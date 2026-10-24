@@ -73,24 +73,23 @@ export const LIVE_REPORT_WARDS = [
   { id: 'F2', label: 'F2', fullName: 'Female Ward-2', color: '#2563eb' },
   { id: 'LWD', label: 'LWD', fullName: 'Labour Ward', color: '#06b6d4' },
   { id: 'PS1', label: 'PS1', fullName: 'PS Ward', color: '#b45309' },
-  { id: 'PS2', label: 'PS2', fullName: 'SNCU', color: '#64748b' },
+  { id: 'PS2', label: 'PS2', fullName: 'PS Ward-2', color: '#64748b' },
+  { id: 'SNCU', label: 'SNCU', fullName: 'Special Newborn Care Unit', color: '#0ea5e9' },
   { id: 'CH-M', label: 'CH-M', fullName: 'Children Ward – Male', color: '#f97316' },
   { id: 'CH-F', label: 'CH-F', fullName: 'Children Ward – Female', color: '#ea580c' },
   { id: 'EYE M', label: 'EYE M', fullName: 'Eye Ward – Male', color: '#ec4899' },
   { id: 'EYE F', label: 'EYE F', fullName: 'Eye Ward – Female', color: '#db2777' },
   { id: 'Ortho 1', label: 'Ortho 1', fullName: 'Orthopaedic Ward', color: '#166534' },
-  { id: 'CMCHIS M', label: 'CMCHIS M', fullName: 'CMCHIS Male Ward', color: '#1d4ed8' },
-  { id: 'CMCHIS F', label: 'CMCHIS F', fullName: 'CMCHIS Female Ward', color: '#6366f1' },
+  { id: '500-M', label: '500-M', fullName: '500 Ward – Male', color: '#1d4ed8' },
+  { id: '500-F', label: '500-F', fullName: '500 Ward – Female', color: '#6366f1' },
   { id: 'HD-M', label: 'HD-M', fullName: 'HD Unit – Male', color: '#0891b2' },
   { id: 'HD-F', label: 'HD-F', fullName: 'HD Unit – Female', color: '#0e7490' },
   { id: 'AE-M', label: 'AE-M', fullName: 'AE Male Ward', color: '#991b1b' },
   { id: 'AE-F', label: 'AE-F', fullName: 'AE Female Ward', color: '#b91c1c' },
-  { id: 'FW-M', label: 'FW-M', fullName: 'Fever Ward – Male', color: '#d97706' },
-  { id: 'FW-F', label: 'FW-F', fullName: 'Fever Ward – Female', color: '#ca8a04' },
-  { id: 'FC-M', label: 'FC-M', fullName: 'Fever Child Male Ward', color: '#059669' },
-  { id: 'FC-F', label: 'FC-F', fullName: 'Fever Child Female Ward', color: '#10b981' },
-  { id: '500-M', label: '500-M', fullName: '500 Ward – Male', color: '#4f46e5' },
-  { id: '500-F', label: '500-F', fullName: '500 Ward – Female', color: '#7e22ce' }
+  { id: 'Fever-M', label: 'Fever-M', fullName: 'Fever Ward – Male', color: '#d97706' },
+  { id: 'Fever-F', label: 'Fever-F', fullName: 'Fever Ward – Female', color: '#ca8a04' },
+  { id: 'Fever-CH-M', label: 'Fever-CH-M', fullName: 'Fever Child Male Ward', color: '#059669' },
+  { id: 'Fever-CH-F', label: 'Fever-CH-F', fullName: 'Fever Child Female Ward', color: '#10b981' }
 ];
 
 export const findLiveReportWard = (wardStr, genderStr = '') => {
@@ -10717,153 +10716,280 @@ const isPatientActive = (p) => {
                       </div>
 
                       {/* WARD LIVE REPORTS BREAKDOWN */}
-                      <div style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-                        {/* 1. BED OCCUPIED , AVAILABLE PATIENT IN WARD */}
-                        <div style={{
-                          background: '#ffffff',
-                          borderRadius: '8px',
-                          boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06)',
-                          border: '2px solid #0284c7',
-                          overflow: 'hidden'
-                        }}>
-                          <div style={{
-                            background: '#0284c7',
-                            color: '#ffffff',
-                            padding: '7px 14px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '10px',
-                            fontWeight: '800',
-                            fontSize: '15px',
-                            letterSpacing: '0.5px'
-                          }}>
-                            <Users size={19} color="#ffffff" />
-                            <span>BED OCCUPIED , AVAILABLE PATIENT IN WARD</span>
-                          </div>
-                          <div style={{ overflowX: 'auto', width: '100%' }}>
-                            <div style={{
-                              display: 'grid',
-                gridTemplateColumns: `repeat(${LIVE_REPORT_WARDS.length}, minmax(62px, 1fr))`,
-                              minWidth: '816px'
-                            }}>
-                              {LIVE_REPORT_WARDS.map((w, idx) => (
-                                <div
-                                  key={w.id}
-                                  onClick={() => openStatsModal('OCCUPIED_BEDS', `Occupied Beds / Active Patients - ${w.fullName}`, w.id)}
-                                  title={`Click to view ${w.fullName} active patients`}
-                                  style={{
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    borderRight: idx < LIVE_REPORT_WARDS.length - 1 ? '1px solid #cbd5e1' : 'none',
-                                    cursor: 'pointer',
-                                    userSelect: 'none',
-                                    transition: 'filter 0.15s ease'
-                                  }}
-                                  onMouseEnter={(e) => e.currentTarget.style.filter = 'brightness(0.95)'}
-                                  onMouseLeave={(e) => e.currentTarget.style.filter = 'none'}
-                                >
-                                  <div style={{
-                                    background: w.color,
-                                    color: '#ffffff',
-                                    padding: '6px 2px',
-                                    fontWeight: '800',
-                                    fontSize: '13px',
-                                    textAlign: 'center',
-                                    whiteSpace: 'nowrap',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis'
-                                  }}>
-                                    {w.label}
-                                  </div>
-                                  <div style={{
-                                    background: '#ffffff',
-                                    color: '#0f172a',
-                                    padding: '8px 2px',
-                                    fontWeight: '900',
-                                    fontSize: '20px',
-                                    textAlign: 'center'
-                                  }}>
-                                    {wardOccupiedLiveCounts[w.id] || 0}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
+                      {(() => {
+                        const visibleOccupiedWards = LIVE_REPORT_WARDS.filter(w => (wardOccupiedLiveCounts[w.id] || 0) >= 1);
+                        const totalOccupiedPatients = LIVE_REPORT_WARDS.reduce((sum, w) => sum + (wardOccupiedLiveCounts[w.id] || 0), 0);
+                        const visibleDischargeWards = LIVE_REPORT_WARDS.filter(w => (wardDischargeLiveCounts[w.id] || 0) >= 1);
+                        const totalDischargedPatients = LIVE_REPORT_WARDS.reduce((sum, w) => sum + (wardDischargeLiveCounts[w.id] || 0), 0);
 
-                        {/* 2. Discharge Live Report */}
-                        <div style={{
-                          background: '#ffffff',
-                          borderRadius: '8px',
-                          boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06)',
-                          border: '2px solid #0284c7',
-                          overflow: 'hidden'
-                        }}>
-                          <div style={{
-                            background: '#0284c7',
-                            color: '#ffffff',
-                            padding: '7px 14px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '10px',
-                            fontWeight: '800',
-                            fontSize: '16px',
-                            letterSpacing: '0.5px'
-                          }}>
-                            <BedDouble size={19} color="#ffffff" />
-                            <span>Discharge Live Report</span>
-                          </div>
-                          <div style={{ overflowX: 'auto', width: '100%' }}>
+                        return (
+                          <div style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                            {/* 1. BED OCCUPIED , AVAILABLE PATIENT IN WARD (Only wards with count >= 1) */}
                             <div style={{
-                              display: 'grid',
-                gridTemplateColumns: `repeat(${LIVE_REPORT_WARDS.length}, minmax(62px, 1fr))`,
-                              minWidth: '816px'
+                              background: '#ffffff',
+                              borderRadius: '8px',
+                              boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06)',
+                              border: '2px solid #0284c7',
+                              overflow: 'hidden'
                             }}>
-                              {LIVE_REPORT_WARDS.map((w, idx) => (
-                                <div
-                                  key={w.id}
-                                  onClick={() => openStatsModal('TODAY_DISCHARGES', `Today's Discharges - ${w.fullName}`, w.id)}
-                                  title={`Click to view ${w.fullName} today discharges`}
-                                  style={{
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    borderRight: idx < LIVE_REPORT_WARDS.length - 1 ? '1px solid #cbd5e1' : 'none',
-                                    cursor: 'pointer',
-                                    userSelect: 'none',
-                                    transition: 'filter 0.15s ease'
-                                  }}
-                                  onMouseEnter={(e) => e.currentTarget.style.filter = 'brightness(0.95)'}
-                                  onMouseLeave={(e) => e.currentTarget.style.filter = 'none'}
-                                >
-                                  <div style={{
-                                    background: w.color,
-                                    color: '#ffffff',
-                                    padding: '6px 2px',
-                                    fontWeight: '800',
-                                    fontSize: '13px',
-                                    textAlign: 'center',
-                                    whiteSpace: 'nowrap',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis'
-                                  }}>
-                                    {w.label}
-                                  </div>
-                                  <div style={{
-                                    background: '#ffffff',
-                                    color: '#0f172a',
-                                    padding: '8px 2px',
-                                    fontWeight: '900',
-                                    fontSize: '20px',
-                                    textAlign: 'center'
-                                  }}>
-                                    {wardDischargeLiveCounts[w.id] || 0}
-                                  </div>
+                              <div style={{
+                                background: '#0284c7',
+                                color: '#ffffff',
+                                padding: '7px 14px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                flexWrap: 'wrap',
+                                gap: '10px',
+                                fontWeight: '800',
+                                fontSize: '15px',
+                                letterSpacing: '0.5px'
+                              }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                  <Users size={19} color="#ffffff" />
+                                  <span>BED OCCUPIED , AVAILABLE PATIENT IN WARD</span>
                                 </div>
-                              ))}
+                                <div
+                                  onClick={() => openStatsModal('OCCUPIED_BEDS', 'Occupied Beds / Active Patients (All Wards)')}
+                                  style={{
+                                    background: '#0f172a',
+                                    color: '#ffffff',
+                                    padding: '3px 12px',
+                                    borderRadius: '999px',
+                                    fontSize: '13.5px',
+                                    fontWeight: '900',
+                                    cursor: 'pointer',
+                                    border: '1.5px solid #bae6fd'
+                                  }}
+                                  title="Click to view all Active Patients"
+                                >
+                                  TOTAL ACTIVE: {totalOccupiedPatients}
+                                </div>
+                              </div>
+                              <div style={{ overflowX: 'auto', width: '100%' }}>
+                                {visibleOccupiedWards.length > 0 ? (
+                                  <div style={{
+                                    display: 'grid',
+                                    gridTemplateColumns: `repeat(${visibleOccupiedWards.length + 1}, minmax(68px, 1fr))`,
+                                    minWidth: `${Math.max(400, (visibleOccupiedWards.length + 1) * 68)}px`
+                                  }}>
+                                    {visibleOccupiedWards.map((w) => (
+                                      <div
+                                        key={w.id}
+                                        onClick={() => openStatsModal('OCCUPIED_BEDS', `Occupied Beds / Active Patients - ${w.fullName}`, w.id)}
+                                        title={`Click to view ${w.fullName} active patients`}
+                                        style={{
+                                          display: 'flex',
+                                          flexDirection: 'column',
+                                          borderRight: '1px solid #cbd5e1',
+                                          cursor: 'pointer',
+                                          userSelect: 'none',
+                                          transition: 'filter 0.15s ease'
+                                        }}
+                                        onMouseEnter={(e) => e.currentTarget.style.filter = 'brightness(0.95)'}
+                                        onMouseLeave={(e) => e.currentTarget.style.filter = 'none'}
+                                      >
+                                        <div style={{
+                                          background: w.color,
+                                          color: '#ffffff',
+                                          padding: '6px 4px',
+                                          fontWeight: '800',
+                                          fontSize: '13px',
+                                          textAlign: 'center',
+                                          whiteSpace: 'nowrap',
+                                          overflow: 'hidden',
+                                          textOverflow: 'ellipsis'
+                                        }}>
+                                          {w.label}
+                                        </div>
+                                        <div style={{
+                                          background: '#ffffff',
+                                          color: '#0f172a',
+                                          padding: '8px 2px',
+                                          fontWeight: '900',
+                                          fontSize: '20px',
+                                          textAlign: 'center'
+                                        }}>
+                                          {wardOccupiedLiveCounts[w.id]}
+                                        </div>
+                                      </div>
+                                    ))}
+                                    {/* Total Active Summary Column */}
+                                    <div
+                                      onClick={() => openStatsModal('OCCUPIED_BEDS', 'Occupied Beds / Active Patients (All Wards)')}
+                                      title="Total Active Patients across all wards"
+                                      style={{
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        cursor: 'pointer',
+                                        userSelect: 'none'
+                                      }}
+                                    >
+                                      <div style={{
+                                        background: '#0f172a',
+                                        color: '#ffffff',
+                                        padding: '6px 4px',
+                                        fontWeight: '900',
+                                        fontSize: '13px',
+                                        textAlign: 'center',
+                                        whiteSpace: 'nowrap'
+                                      }}>
+                                        TOTAL
+                                      </div>
+                                      <div style={{
+                                        background: '#f0f9ff',
+                                        color: '#0369a1',
+                                        padding: '8px 2px',
+                                        fontWeight: '900',
+                                        fontSize: '20px',
+                                        textAlign: 'center'
+                                      }}>
+                                        {totalOccupiedPatients}
+                                      </div>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div style={{ padding: '12px', textAlign: 'center', color: '#64748b', fontWeight: 700, fontSize: '14px' }}>
+                                    No Active Patients Currently in Wards (Total: 0)
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* 2. Discharge Live Report (Only wards with count >= 1) */}
+                            <div style={{
+                              background: '#ffffff',
+                              borderRadius: '8px',
+                              boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06)',
+                              border: '2px solid #0284c7',
+                              overflow: 'hidden'
+                            }}>
+                              <div style={{
+                                background: '#0284c7',
+                                color: '#ffffff',
+                                padding: '7px 14px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                flexWrap: 'wrap',
+                                gap: '10px',
+                                fontWeight: '800',
+                                fontSize: '16px',
+                                letterSpacing: '0.5px'
+                              }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                  <BedDouble size={19} color="#ffffff" />
+                                  <span>Discharge Live Report</span>
+                                </div>
+                                <div
+                                  onClick={() => openStatsModal('TODAY_DISCHARGES', "Today's Discharges (All Wards)")}
+                                  style={{
+                                    background: '#0f172a',
+                                    color: '#ffffff',
+                                    padding: '3px 12px',
+                                    borderRadius: '999px',
+                                    fontSize: '13.5px',
+                                    fontWeight: '900',
+                                    cursor: 'pointer',
+                                    border: '1.5px solid #bae6fd'
+                                  }}
+                                  title="Click to view Today's Discharges"
+                                >
+                                  TOTAL DISCHARGES: {totalDischargedPatients}
+                                </div>
+                              </div>
+                              <div style={{ overflowX: 'auto', width: '100%' }}>
+                                {visibleDischargeWards.length > 0 ? (
+                                  <div style={{
+                                    display: 'grid',
+                                    gridTemplateColumns: `repeat(${visibleDischargeWards.length + 1}, minmax(68px, 1fr))`,
+                                    minWidth: `${Math.max(300, (visibleDischargeWards.length + 1) * 68)}px`
+                                  }}>
+                                    {visibleDischargeWards.map((w) => (
+                                      <div
+                                        key={w.id}
+                                        onClick={() => openStatsModal('TODAY_DISCHARGES', `Today's Discharges - ${w.fullName}`, w.id)}
+                                        title={`Click to view ${w.fullName} today discharges`}
+                                        style={{
+                                          display: 'flex',
+                                          flexDirection: 'column',
+                                          borderRight: '1px solid #cbd5e1',
+                                          cursor: 'pointer',
+                                          userSelect: 'none',
+                                          transition: 'filter 0.15s ease'
+                                        }}
+                                        onMouseEnter={(e) => e.currentTarget.style.filter = 'brightness(0.95)'}
+                                        onMouseLeave={(e) => e.currentTarget.style.filter = 'none'}
+                                      >
+                                        <div style={{
+                                          background: w.color,
+                                          color: '#ffffff',
+                                          padding: '6px 4px',
+                                          fontWeight: '800',
+                                          fontSize: '13px',
+                                          textAlign: 'center',
+                                          whiteSpace: 'nowrap',
+                                          overflow: 'hidden',
+                                          textOverflow: 'ellipsis'
+                                        }}>
+                                          {w.label}
+                                        </div>
+                                        <div style={{
+                                          background: '#ffffff',
+                                          color: '#0f172a',
+                                          padding: '8px 2px',
+                                          fontWeight: '900',
+                                          fontSize: '20px',
+                                          textAlign: 'center'
+                                        }}>
+                                          {wardDischargeLiveCounts[w.id]}
+                                        </div>
+                                      </div>
+                                    ))}
+                                    {/* Total Discharges Summary Column */}
+                                    <div
+                                      onClick={() => openStatsModal('TODAY_DISCHARGES', "Today's Discharges (All Wards)")}
+                                      title="Total Discharges Today across all wards"
+                                      style={{
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        cursor: 'pointer',
+                                        userSelect: 'none'
+                                      }}
+                                    >
+                                      <div style={{
+                                        background: '#0f172a',
+                                        color: '#ffffff',
+                                        padding: '6px 4px',
+                                        fontWeight: '900',
+                                        fontSize: '13px',
+                                        textAlign: 'center',
+                                        whiteSpace: 'nowrap'
+                                      }}>
+                                        TOTAL
+                                      </div>
+                                      <div style={{
+                                        background: '#fef2f2',
+                                        color: '#dc2626',
+                                        padding: '8px 2px',
+                                        fontWeight: '900',
+                                        fontSize: '20px',
+                                        textAlign: 'center'
+                                      }}>
+                                        {totalDischargedPatients}
+                                      </div>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div style={{ padding: '12px', textAlign: 'center', color: '#64748b', fontWeight: 700, fontSize: '14px' }}>
+                                    No Discharges Recorded Yet Today (Total: 0)
+                                  </div>
+                                )}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </div>
+                        );
+                      })()}
 
               <style>{`
                 .new-adm-wrapper {

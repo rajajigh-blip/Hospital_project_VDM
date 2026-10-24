@@ -6,6 +6,8 @@ import {
   EXCEL_REPORT_23_WARDS,
   WARD_MASTER_14_DETAILS,
   mapToCanonicalWard,
+  isSelfFoodPatientForDiet,
+  isNewbornBabyPatient,
   deduplicateActiveAndTemporaryPatients,
   isPatientActive,
   isTrueActivePatient
@@ -17,20 +19,17 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org
 export function mapPatientToExcel23WardCode(p) {
   if (!p) return 'M1';
   const rawWard = String(p.wardName || p.ward || p.admissionWard || p.dischargeWard || '').trim();
-  const upper = rawWard.toUpperCase();
   const isFemale = String(p.gender || p.sex || '').trim().toUpperCase().startsWith('F');
 
-  if (upper.startsWith('500-F') || upper === '500 FEMALE' || (upper.includes('500') && upper.includes('FEMALE'))) return '500-F';
-  if (upper.startsWith('500-M') || upper === '500 MALE' || (upper.includes('500') && upper.includes('MALE'))) return '500-M';
-  if (upper.includes('500')) return isFemale ? '500-F' : '500-M';
-
-  const canonical = mapToCanonicalWard(rawWard, p.gender || p.sex);
+  let canonical = mapToCanonicalWard(rawWard, p.gender || p.sex);
+  if (canonical === 'PS2' && isNewbornBabyPatient(p)) {
+    canonical = 'SNCU';
+  }
   const found = EXCEL_REPORT_23_WARDS.find(
     w => w.code.toUpperCase() === canonical.toUpperCase() || w.canonical.toUpperCase() === canonical.toUpperCase()
   );
   if (found) return found.code;
 
-  if (canonical === 'Ortho 1') return isFemale ? 'AE-F' : 'AE-M';
   return isFemale ? 'F1' : 'M1';
 }
 
@@ -253,31 +252,19 @@ export default function AllWardsReportHub({ initialMode = 'IP_REPORT', activePat
       if (!entry) continue;
       entry.totalPatients += 1;
 
-      // HD-M and HD-F: Neither DIET nor EGG is counted
-      if (!entry.dietEligible) {
-        entry.selfFoodCount += 1;
-        continue;
-      }
-
-      const isSelf =
-        isBabyName(p.patientName) ||
-        p.selfFood === true ||
-        p.selfFood === 'true' ||
-        p.selfFood === 'Yes' ||
-        p.dietRequired === false ||
-        p.dietRequired === 'false' ||
-        p.dietRequired === 'No';
-
-      if (isSelf) {
+      // Check 4:00 PM cut-off, Dialysis (HD-M/HD-F), Newborn Babies, and SNCU Ward
+      if (!entry.dietEligible || isSelfFoodPatientForDiet(p, entry.canonical)) {
         entry.selfFoodCount += 1;
       } else {
         entry.dietCount += 1;
-        // EGG is counted ONLY for CH-M, CH-F, LW, PS
-        if (entry.eggEligible && p.eggRequired !== false && p.eggRequired !== 'false' && p.eggRequired !== 'No') {
-          entry.eggCount += 1;
-        }
       }
     }
+
+    // Strict 3-Ward Egg Rule: ONLY LW (LWD), PS1, PS2 get Egg Count = Diet Count; all others = 0
+    EXCEL_REPORT_23_WARDS.forEach(w => {
+      const entry = map[w.code];
+      entry.eggCount = entry.eggEligible ? entry.dietCount : 0;
+    });
 
     const rows = EXCEL_REPORT_23_WARDS.map(w => map[w.code]);
     const totalActive = rows.reduce((s, r) => s + r.totalPatients, 0);
@@ -306,7 +293,7 @@ export default function AllWardsReportHub({ initialMode = 'IP_REPORT', activePat
         return 'DIET';
       }),
       'DIET TOTAL',
-      'EGG TOTAL (CH-M, CH-F, LW, PS)'
+      'EGG TOTAL (LW, PS1, PS2)'
     ];
 
     const s1DietRow = [
@@ -331,10 +318,10 @@ export default function AllWardsReportHub({ initialMode = 'IP_REPORT', activePat
       f: 'SUM(B4:M4,P4:X4)',
       v: dietWardSummary.totalDiet
     };
-    // Formula in Z5 (TOTAL EGG = SUM(F5:I5) for CH-M, CH-F, LW, PS)
+    // Formula in Z5 (TOTAL EGG = SUM(H5:J5) for LW, PS1, PS2)
     ws1['Z5'] = {
       t: 'n',
-      f: 'SUM(F5:I5)',
+      f: 'SUM(H5:J5)',
       v: dietWardSummary.totalEgg
     };
     ws1['!cols'] = [{ wch: 20 }, ...EXCEL_REPORT_23_WARDS.map(() => ({ wch: 12 })), { wch: 16 }, { wch: 16 }];
@@ -356,12 +343,12 @@ export default function AllWardsReportHub({ initialMode = 'IP_REPORT', activePat
         !r.dietEligible ? 'HD Unit (No DIET / No EGG)' : (r.selfFoodCount > 0 ? `Self Food: ${r.selfFoodCount}` : '—')
       ]),
       ['Y', 'TOTAL DIET', 'மொத்தம் (All Eligible Wards)', dietWardSummary.totalActive, dietWardSummary.totalDiet, '—', 'Formula: =SUM(E3:E25)'],
-      ['Z', 'TOTAL EGG', 'மொத்தம் (CH-M, CH-F, LW, PS)', '—', '—', dietWardSummary.totalEgg, 'Formula: =SUM(F7:F10)']
+      ['Z', 'TOTAL EGG', 'மொத்தம் (LW, PS1, PS2)', '—', '—', dietWardSummary.totalEgg, 'Formula: =SUM(F9:F11)']
     ];
     const ws2 = XLSX.utils.aoa_to_sheet([s2Header, ...s2Rows]);
     // Set SUM formulas on Sheet 2 total rows (Rows 26 and 27 in 1-based Excel indexing)
     ws2['E26'] = { t: 'n', f: 'SUM(E3:E25)', v: dietWardSummary.totalDiet };
-    ws2['F27'] = { t: 'n', f: 'SUM(F7:F10)', v: dietWardSummary.totalEgg };
+    ws2['F27'] = { t: 'n', f: 'SUM(F9:F11)', v: dietWardSummary.totalEgg };
     ws2['!cols'] = [{ wch: 14 }, { wch: 14 }, { wch: 28 }, { wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 28 }];
     XLSX.utils.book_append_sheet(wb, ws2, 'Ward Wise Diet & Egg');
 
@@ -624,7 +611,7 @@ export default function AllWardsReportHub({ initialMode = 'IP_REPORT', activePat
         <div>
           <div style={{ marginBottom: '0.75rem', padding: '0.65rem 1rem', backgroundColor: '#f0fdf4', borderRadius: '8px', border: '1px solid #86efac', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
             <span style={{ fontWeight: 800, color: '#065f46', fontSize: '0.95rem' }}>
-              Diet Report – All 23 Wards (Active Patients Table Reference | EGG Only for CH-M, CH-F, LW, PS | HD-M & HD-F Excluded)
+              Diet Report – All 23 Wards (Active Patients Table Reference | EGG Only for LW, PS1, PS2 | HD-M & HD-F Excluded)
             </span>
             <div style={{ display: 'flex', gap: '1.25rem', fontWeight: 900, fontSize: '0.95rem' }}>
               <span style={{ color: '#1d4ed8' }}>TOTAL DIET: {dietWardSummary.totalDiet}</span>
@@ -688,13 +675,13 @@ export default function AllWardsReportHub({ initialMode = 'IP_REPORT', activePat
                 <tr style={{ backgroundColor: '#fffbeb', fontWeight: 900 }}>
                   <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Z</td>
                   <td style={{ padding: '8px', border: '1px solid #cbd5e1', color: '#b45309' }}>TOTAL EGG</td>
-                  <td style={{ padding: '8px', border: '1px solid #cbd5e1', color: '#b45309' }}>மொத்தம் (CH-M, CH-F, LW, PS Only)</td>
+                  <td style={{ padding: '8px', border: '1px solid #cbd5e1', color: '#b45309' }}>மொத்தம் (LW, PS1, PS2 Only)</td>
                   <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>—</td>
                   <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>—</td>
                   <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#d97706', color: '#ffffff', fontSize: '1rem' }}>
                     {dietWardSummary.totalEgg}
                   </td>
-                  <td style={{ padding: '8px', border: '1px solid #cbd5e1', fontSize: '0.8rem', color: '#b45309' }}>Excel Formula: <code>=SUM(F5:I5)</code></td>
+                  <td style={{ padding: '8px', border: '1px solid #cbd5e1', fontSize: '0.8rem', color: '#b45309' }}>Excel Formula: <code>=SUM(H5:J5)</code></td>
                 </tr>
               </tfoot>
             </table>

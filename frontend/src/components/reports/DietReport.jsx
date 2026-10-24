@@ -1,5 +1,5 @@
 import { formatTime12Hour } from '../../utils/timeFormat';
-import { DIET_WARD_OPTIONS_14, getWardDisplayWithFull, mapToCanonicalWard, deduplicateActiveAndTemporaryPatients, isPatientActive, isTrueActivePatient } from '../../utils/activePatientsHelper';
+import { DIET_WARD_OPTIONS_14, getWardDisplayWithFull, mapToCanonicalWard, isEggEligibleWard, isSelfFoodPatientForDiet, deduplicateActiveAndTemporaryPatients, isPatientActive, isTrueActivePatient } from '../../utils/activePatientsHelper';
 import React, { useState, useEffect } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -128,9 +128,9 @@ export default function DietReport() {
     if (!admDate) return null;
     admDate.setHours(0, 0, 0, 0);
     const mins = parseTime24(formatTime12Hour(p.admissionTime));
-    // <= 01:59 PM (13:59 -> 839 mins) -> next day
-    // >= 02:00 PM (14:00 -> 840 mins) -> day after next
-    const addDays = mins >= 840 ? 2 : 1;
+    // <= 03:59 PM (15:59 -> 959 mins) -> next day
+    // >= 04:00 PM (16:00 -> 960 mins) -> day after next
+    const addDays = mins >= 960 ? 2 : 1;
     admDate.setDate(admDate.getDate() + addDays);
     return admDate;
   };
@@ -216,25 +216,12 @@ export default function DietReport() {
     
     wardAbstractMap[w].Total++;
 
-    // Diet overrides based on hospital rules
-    let dReq = p.dietRequired === true || p.dietRequired === "true" || p.dietRequired === "Yes";
-    let sFood = p.selfFood === true || p.selfFood === "true" || p.selfFood === "Yes";
-    let eReq = p.eggRequired === true || p.eggRequired === "true" || p.eggRequired === "Yes";
-    
-    if (mapToCanonicalWard(w) === 'PS2' || isBabyName(p.patientName)) {
-      dReq = false;
-      sFood = true;
-      eReq = false;
-    }
-    
-    const isEggWard = ['LWD', 'PS1', 'CH-M', 'CH-F'].includes(mapToCanonicalWard(w));
-    if (!isEggWard || isBabyName(p.patientName)) {
-      eReq = false;
-    }
-    
-    if (!dReq && !sFood) {
-      dReq = true;
-    }
+    // Diet & Egg overrides based on 4:00 PM cut-off, Self Food categories, and strict 3-Ward Egg rule (LWD, PS1, PS2)
+    const canonicalCode = mapToCanonicalWard(w);
+    const isSelf = isSelfFoodPatientForDiet(p, canonicalCode, toDate);
+    const dReq = !isSelf;
+    const sFood = isSelf;
+    const eReq = dReq && isEggEligibleWard(canonicalCode);
 
     if (dReq) wardAbstractMap[w].DietRequired++;
     if (sFood) wardAbstractMap[w].SelfFood++;

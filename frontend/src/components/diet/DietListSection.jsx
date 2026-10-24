@@ -4,7 +4,7 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import html2canvas from 'html2canvas';
-import { calculateDietSupplies, getStoredContractors, getStoredDietItems, WARD_MASTER_14_DETAILS, DIET_WARD_OPTIONS_14, mapToCanonicalWard, buildLiveDietRowsFromActivePatients } from '../../utils/activePatientsHelper';
+import { calculateDietSupplies, getStoredContractors, getStoredDietItems, WARD_MASTER_14_DETAILS, DIET_WARD_OPTIONS_14, mapToCanonicalWard, getWardDisplayWithFull, isEggEligibleWard, buildLiveDietRowsFromActivePatients } from '../../utils/activePatientsHelper';
 import MonthlyDietSheetModal from './MonthlyDietSheetModal';
 import FoodItemSupplierModal from './FoodItemSupplierModal';
 import HospitalDietDbBackupView from './HospitalDietDbBackupView';
@@ -46,10 +46,41 @@ export const DEFAULT_MANUAL_DIET_ROWS = WARD_MASTER_14_DETAILS.map((w, idx) => (
   dietCount: 0,
   selfFoodCount: 0,
   eggCount: 0,
-  remarks: w.code === 'PS2' ? 'SNCU' : ''
+  remarks: w.code === 'SNCU' ? 'SNCU - Self Food' : (w.code === 'HD-M' || w.code === 'HD-F' ? 'Dialysis - Self Food' : '')
 }));
 
 export const WARD_OPTIONS = DIET_WARD_OPTIONS_14;
+
+export const sanitizeAndNormalizeDietRows = (rows) => {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  return rows.map((r, idx) => {
+    let rawW = String(r?.wardName || '').trim();
+    const upper = rawW.toUpperCase();
+    // Upgrade legacy row 7 "PS2 - SNCU" to "PS2 - PS Ward-2"
+    if (upper === 'PS2 - SNCU' || upper === 'PS2' || upper.startsWith('PS2 -')) {
+      rawW = 'PS2 - PS Ward-2';
+    }
+    const canonicalDisplay = getWardDisplayWithFull(rawW) || rawW;
+    const dCount = Math.max(0, parseInt(r?.dietCount, 10) || 0);
+    const sCount = Math.max(0, parseInt(r?.selfFoodCount, 10) || 0);
+    // Strict 3-Ward Egg Rule: ONLY LWD, PS1, PS2 get Egg Required Count = Diet Count; all others = 0
+    const eCount = isEggEligibleWard(canonicalDisplay) ? dCount : 0;
+    let rem = r?.remarks || '';
+    if (canonicalDisplay.startsWith('PS2') && rem === 'SNCU') {
+      rem = '';
+    }
+    return {
+      ...r,
+      id: String(idx + 1),
+      wardName: canonicalDisplay,
+      dietCount: dCount,
+      selfFoodCount: sCount,
+      eggCount: eCount,
+      remarks: rem,
+      isLocked: r?.isLocked !== undefined ? !!r.isLocked : false
+    };
+  });
+};
 
 const isLegacyOrDummyDietRows = (rows) => {
   if (!Array.isArray(rows) || rows.length !== WARD_MASTER_14_DETAILS.length) return true;
@@ -62,6 +93,10 @@ const isLegacyOrDummyDietRows = (rows) => {
     if (!rows[i] || rows[i].wardName !== WARD_MASTER_14_DETAILS[i].displayWithFull) {
       return true;
     }
+    // Check if any non-egg-eligible ward erroneously has eggCount > 0
+    if (!isEggEligibleWard(rows[i].wardName) && (parseInt(rows[i].eggCount, 10) || 0) > 0) {
+      return true;
+    }
   }
   return false;
 };
@@ -72,7 +107,7 @@ const getStoredManualDiet = (dateStr) => {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length === WARD_MASTER_14_DETAILS.length && !isLegacyOrDummyDietRows(parsed)) {
-        return parsed;
+        return sanitizeAndNormalizeDietRows(parsed);
       }
     }
   } catch (e) {
@@ -153,7 +188,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     const todayStr = new Date().toISOString().split('T')[0];
     const stored = getStoredManualDiet(todayStr);
     const locked = getStoredManualDietLock(todayStr);
-    const rows = stored || buildLiveDietRowsFromActivePatients(activePatients);
+    const rows = stored || buildLiveDietRowsFromActivePatients(activePatients, null, todayStr);
     return rows.map(r => ({ ...r, isLocked: r.isLocked !== undefined ? r.isLocked : locked }));
   });
 
@@ -162,7 +197,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     if (!Array.isArray(activePatients) || activePatients.length === 0) return;
     setManualRows(prev => {
       if (isLegacyOrDummyDietRows(prev) || prev.every(r => !r.isLocked)) {
-        const liveRows = buildLiveDietRowsFromActivePatients(activePatients, prev);
+        const liveRows = buildLiveDietRowsFromActivePatients(activePatients, prev, selectedDate);
         saveStoredManualDiet(selectedDate, liveRows);
         return liveRows;
       }
@@ -327,7 +362,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         if (localData) {
           setManualRows(localData.map(r => ({ ...r, isLocked: r.isLocked !== undefined ? !!r.isLocked : false })));
         } else {
-          setManualRows(buildLiveDietRowsFromActivePatients(activePatients));
+          setManualRows(buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate));
         }
         setExcludedItemIds(localExcluded);
         setIsDietLocked(localLock);
@@ -346,15 +381,21 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             try {
               const parsedBackend = JSON.parse(data.dataJson);
               if (Array.isArray(parsedBackend) && parsedBackend.length > 0) {
-                setManualRows(parsedBackend.map(r => ({ ...r, isLocked: r.isLocked !== undefined ? !!r.isLocked : false })));
-                saveStoredManualDiet(selectedDate, parsedBackend);
+                const sanitized = isLegacyOrDummyDietRows(parsedBackend)
+                  ? buildLiveDietRowsFromActivePatients(activePatients, sanitizeAndNormalizeDietRows(parsedBackend), selectedDate)
+                  : sanitizeAndNormalizeDietRows(parsedBackend);
+                setManualRows(sanitized);
+                saveStoredManualDiet(selectedDate, sanitized);
               } else if (parsedBackend && typeof parsedBackend === 'object') {
                 const backendLock = parsedBackend.isLocked !== undefined ? !!parsedBackend.isLocked : localLock;
                 setIsDietLocked(backendLock);
                 saveStoredManualDietLock(selectedDate, backendLock);
                 if (Array.isArray(parsedBackend.rows)) {
-                  setManualRows(parsedBackend.rows.map(r => ({ ...r, isLocked: r.isLocked !== undefined ? !!r.isLocked : false })));
-                  saveStoredManualDiet(selectedDate, parsedBackend.rows);
+                  const sanitized = isLegacyOrDummyDietRows(parsedBackend.rows)
+                    ? buildLiveDietRowsFromActivePatients(activePatients, sanitizeAndNormalizeDietRows(parsedBackend.rows), selectedDate)
+                    : sanitizeAndNormalizeDietRows(parsedBackend.rows);
+                  setManualRows(sanitized);
+                  saveStoredManualDiet(selectedDate, sanitized);
                 }
                 if (Array.isArray(parsedBackend.excludedItemIds)) {
                   setExcludedItemIds(parsedBackend.excludedItemIds);
@@ -389,7 +430,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               console.error('Failed to parse backend dataJson', err);
             }
           } else if (!localData && isMounted) {
-            setManualRows(buildLiveDietRowsFromActivePatients(activePatients));
+            setManualRows(buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate));
             setIsDietLocked(false);
             saveStoredManualDietLock(selectedDate, false);
             setChilliSetCount(localChilliSets);
@@ -916,12 +957,24 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const handleCellChange = (index, field, value) => {
     setManualRows(prev => {
       const updated = [...prev];
-      updated[index] = {
-        ...updated[index],
-        [field]: (field === 'dietCount' || field === 'selfFoodCount' || field === 'eggCount')
-          ? (value === '' ? '' : Math.max(0, parseInt(value, 10) || 0))
-          : value
-      };
+      const currentRow = { ...updated[index] };
+      if (field === 'dietCount' || field === 'selfFoodCount' || field === 'eggCount') {
+        const numVal = value === '' ? '' : Math.max(0, parseInt(value, 10) || 0);
+        currentRow[field] = numVal;
+        if (field === 'dietCount') {
+          // Automatically sync Egg Required Count for LWD, PS1, PS2; force 0 for all other wards
+          currentRow.eggCount = isEggEligibleWard(currentRow.wardName) ? (numVal === '' ? 0 : numVal) : 0;
+        } else if (field === 'eggCount' && !isEggEligibleWard(currentRow.wardName)) {
+          currentRow.eggCount = 0;
+        }
+      } else if (field === 'wardName') {
+        currentRow.wardName = value;
+        const dCount = parseInt(currentRow.dietCount, 10) || 0;
+        currentRow.eggCount = isEggEligibleWard(value) ? dCount : 0;
+      } else {
+        currentRow[field] = value;
+      }
+      updated[index] = currentRow;
       saveStoredManualDiet(selectedDate, updated);
       return updated;
     });
@@ -950,8 +1003,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   };
 
   const handleResetDefault = () => {
-    if (window.confirm('Sync all 14 wards and counts directly from the Active Patients table?')) {
-      const liveRows = buildLiveDietRowsFromActivePatients(activePatients);
+    if (window.confirm('Sync all wards and counts directly from the Active Patients table (As of 4:00 PM cut-off)?')) {
+      const liveRows = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate);
       setManualRows(liveRows);
       saveStoredManualDiet(selectedDate, liveRows);
     }
@@ -1183,7 +1236,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         ['அரசு மருத்துவமனை, விருத்தாசலம் - கடலூர் மாவட்டம்'],
         ['GOVERNMENT HOSPITAL, VIRUDHACHALAM, CUDDALORE DISTRICT'],
         ['WARD WISE DIET DETAILS (MANUAL ENTRY)'],
-        [`தேதி (Date): ${formattedSelectedDate} (As of 2:00 PM)`, `மருத்துவமனை: அரசு தலைமை மருத்துவமனை, விருத்தாசலம்`],
+        [`தேதி (Date): ${formattedSelectedDate} (As of 4:00 PM)`, `மருத்துவமனை: அரசு தலைமை மருத்துவமனை, விருத்தாசலம்`],
         [`மொத்த உணவு (TOTAL DIET): ${manualTotalDiet}`, `சுய உணவு (TOTAL SELF FOOD): ${manualTotalSelfFood}`, `முட்டை (TOTAL EGGS): ${manualTotalEgg}`],
         [],
         ['Sl.No', 'வார்டு பெயர் (Ward Name)', 'உணவு எண்ணிக்கை (Diet Count)', 'சுய உணவு (Self Food Count)', 'முட்டை தேவை (Egg Required Count)', 'குறிப்புகள் (Remarks)']
@@ -1372,7 +1425,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         // Subtitle
         doc.setFontSize(7.5);
         doc.setFont('helvetica', 'normal');
-        doc.text(`WARD WISE DIET DETAILS (MANUAL ENTRY)   |   Date: ${formattedDate} (As of 2:00 PM)`, 105, startY + 9.8, { align: 'center' });
+        doc.text(`WARD WISE DIET DETAILS (MANUAL ENTRY)   |   Date: ${formattedDate} (As of 4:00 PM)`, 105, startY + 9.8, { align: 'center' });
 
         // Top Summary Bar
         doc.setFillColor(10, 42, 102); // #0a2a66
@@ -2762,7 +2815,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               WARD WISE DIET DETAILS (MANUAL ENTRY)
             </div>
             <div style={{ color: '#ffffff', display: 'flex', justifyContent: 'center', gap: '2rem', fontSize: '0.95rem', fontWeight: '500', opacity: 0.95, flexWrap: 'wrap' }}>
-              <span>Date: <strong>{formattedSelectedDate}</strong> (As of 2:00 PM)</span>
+              <span>Date: <strong>{formattedSelectedDate}</strong> (As of 4:00 PM)</span>
               <span>Hospital: Government Hospital, Virudhachalam</span>
             </div>
             {/* Top Summary Banner */}

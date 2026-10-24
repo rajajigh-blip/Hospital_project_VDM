@@ -53,12 +53,12 @@ export default function MonthlyDietSheetModal({ isOpen, onClose, activePatients 
 
   const isEggAllowed = (wardName) => {
     const code = mapToCanonicalWard(wardName);
-    return ['LWD', 'PS1', 'CH-M', 'CH-F'].includes(code);
+    return ['LWD', 'PS1', 'PS2'].includes(code);
   };
 
   const isHdUnit = (wardName) => {
     const code = mapToCanonicalWard(wardName);
-    return code === 'PS2';
+    return code === 'HD-M' || code === 'HD-F' || code === 'SNCU';
   };
 
   const isBabyName = (name) => {
