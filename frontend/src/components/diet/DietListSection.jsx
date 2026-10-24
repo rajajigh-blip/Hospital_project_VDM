@@ -4,7 +4,7 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import html2canvas from 'html2canvas';
-import { calculateDietSupplies, getStoredContractors, getStoredDietItems, WARD_MASTER_14_DETAILS, DIET_WARD_OPTIONS_14, mapToCanonicalWard, getWardDisplayWithFull, isEggEligibleWard, buildLiveDietRowsFromActivePatients } from '../../utils/activePatientsHelper';
+import { calculateDietSupplies, getStoredContractors, getStoredDietItems, saveStoredContractors, saveStoredDietItems, isRemovedIndividualVegetableItem, WARD_MASTER_14_DETAILS, DIET_WARD_OPTIONS_14, mapToCanonicalWard, getWardDisplayWithFull, isEggEligibleWard, buildLiveDietRowsFromActivePatients } from '../../utils/activePatientsHelper';
 import MonthlyDietSheetModal from './MonthlyDietSheetModal';
 import FoodItemSupplierModal from './FoodItemSupplierModal';
 import HospitalDietDbBackupView from './HospitalDietDbBackupView';
@@ -326,8 +326,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             try {
               const parsedI = typeof data.items === 'string' ? JSON.parse(data.items) : data.items;
               if (Array.isArray(parsedI) && parsedI.length > 0) {
-                setDietItemsList(parsedI);
-                saveStoredDietItems(parsedI);
+                const cleanedItems = parsedI.filter(it => !isRemovedIndividualVegetableItem(it));
+                setDietItemsList(cleanedItems);
+                saveStoredDietItems(cleanedItems);
               }
             } catch (e) {
               console.error('Failed to parse database items', e);
@@ -541,7 +542,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     roundedQty: ci.supplyFormatted
   })) : [];
 
-  // Dynamic Poriyal Vegetable calculation (Head: பொறியல் காய்கறி - 0.100 Kg / 100g)
+  // Dynamic Consolidated Vegetable calculation (Item Name: காய்கறி - 0.100 Kg / 100g per Active Diet Patient)
   const poriyalSupply = calculatePoriyalSupplies(totalDietPatientsCount, selectedDate, poriyalSelection);
   const poriyalCalculatedItem = {
     slNo: 998,
@@ -550,9 +551,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     contractorId: poriyalSupply.contractorCode,
     contractorCode: poriyalSupply.contractorCode,
     contractorName: poriyalSupply.contractorName,
-    itemName: poriyalSupply.itemName,
-    itemNameEn: poriyalSupply.itemNameEn,
-    head: 'பொறியல் காய்கறி',
+    itemName: 'காய்கறி',
+    itemNameEn: 'Vegetables',
+    head: 'காய்கறி',
     perPersonQty: '0.100 Kg (100g)',
     wastageRate: 0.0,
     wastageFraction: '—',
@@ -2290,7 +2291,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '1.4rem' }}>🥬</span>
             <span style={{ fontWeight: 900, fontSize: '1.18rem', color: isPoriyalLocked ? '#1e293b' : '#064e3b' }}>
-              Head: பொறியல் காய்கறி (Poriyal Vegetable)
+              காய்கறி (Vegetables)
             </span>
             <span style={{ backgroundColor: isPoriyalLocked ? '#e2e8f0' : '#dcfce7', color: isPoriyalLocked ? '#475569' : '#065f46', padding: '0.28rem 0.7rem', borderRadius: '6px', fontSize: '0.85rem', fontWeight: 800, border: isPoriyalLocked ? '1px solid #cbd5e1' : '1.5px solid #34d399' }}>
               1 Diet Qty: 0.100 Kg (100 கிராம்)

@@ -169,16 +169,16 @@ export default function FoodItemSupplierModal({
       }
     });
 
-    const hasPoriyal = healed.some(i => i.itemName === 'பொறியல் காய்கறி' || i.itemId === 998);
+    const hasPoriyal = healed.some(i => i.itemName === 'காய்கறி' || i.itemName === 'பொறியல் காய்கறி' || i.itemId === 998);
     if (!hasPoriyal) {
       needsHeal = true;
       healed.push({
         itemId: 998,
         serialNo: 36,
         contractorId: 2,
-        contractorName: 'Dynamic (Mon-Thu: Jamunali / Fri-Sun: Srinivasan)',
-        itemName: 'பொறியல் காய்கறி',
-        itemNameEn: 'Poriyal Vegetable (100g)',
+        contractorName: 'Dynamic (1–15: Jamunali / 16–End: Srinivasan)',
+        itemName: 'காய்கறி',
+        itemNameEn: 'Vegetables (100g)',
         perPersonQty: '0.100',
         unit: 'Kg',
         wastageRate: 0.0,

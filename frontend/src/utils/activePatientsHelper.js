@@ -905,25 +905,10 @@ export const DIET_ITEM_MASTER = [
     rate: 50.00,
     isEgg: false
   },
-  // 20. உருளைக்கிழங்கு
-  {
-    itemId: 20,
-    serialNo: 5,
-    contractorId: 1,
-    contractorName: 'Srinivasan B',
-    itemName: 'உருளைக்கிழங்கு',
-    itemNameEn: 'Potato',
-    perPersonQty: 0.050,
-    wastageRate: 0.1250, // 1/8 (12.5%)
-    unit: 'Kg',
-    approvedRate: 25.00,
-    rate: 25.00,
-    isEgg: false
-  },
   // 21. தக்காளி
   {
     itemId: 21,
-    serialNo: 6,
+    serialNo: 5,
     contractorId: 2,
     contractorName: 'Jamunali JM',
     itemName: 'தக்காளி',
@@ -935,40 +920,10 @@ export const DIET_ITEM_MASTER = [
     rate: 30.00,
     isEgg: false
   },
-  // 22. பீன்ஸ்
-  {
-    itemId: 22,
-    serialNo: 7,
-    contractorId: 2,
-    contractorName: 'Jamunali JM',
-    itemName: 'பீன்ஸ்',
-    itemNameEn: 'Beans',
-    perPersonQty: 0.025,
-    wastageRate: 0.2500, // 1/4 (25%)
-    unit: 'Kg',
-    approvedRate: 25.00,
-    rate: 25.00,
-    isEgg: false
-  },
-  // 23. கேரட்
-  {
-    itemId: 23,
-    serialNo: 8,
-    contractorId: 2,
-    contractorName: 'Jamunali JM',
-    itemName: 'கேரட்',
-    itemNameEn: 'Carrot',
-    perPersonQty: 0.025,
-    wastageRate: 0.2500, // 1/4 (25%)
-    unit: 'Kg',
-    approvedRate: 25.00,
-    rate: 25.00,
-    isEgg: false
-  },
   // 24. சின்ன வெங்காயம்
   {
     itemId: 24,
-    serialNo: 9,
+    serialNo: 6,
     contractorId: 2,
     contractorName: 'Jamunali JM',
     itemName: 'சின்ன வெங்காயம்',
@@ -978,141 +933,6 @@ export const DIET_ITEM_MASTER = [
     unit: 'Kg',
     approvedRate: 45.00,
     rate: 45.00,
-    isEgg: false
-  },
-  // 25. கொத்தவரங்காய்
-  {
-    itemId: 25,
-    serialNo: 10,
-    contractorId: 2,
-    contractorName: 'Jamunali JM',
-    itemName: 'கொத்தவரங்காய்',
-    itemNameEn: 'Cluster Beans',
-    perPersonQty: 0.050,
-    wastageRate: 0.2500, // 1/4 (25%)
-    unit: 'Kg',
-    approvedRate: 19.00,
-    rate: 19.00,
-    isEgg: false
-  },
-  // 26. அவரைக்காய்
-  {
-    itemId: 26,
-    serialNo: 11,
-    contractorId: 1,
-    contractorName: 'Srinivasan B',
-    itemName: 'அவரைக்காய்',
-    itemNameEn: 'Broad Beans',
-    perPersonQty: 0.050,
-    wastageRate: 0.2500, // 1/4 (25%)
-    unit: 'Kg',
-    approvedRate: 30.00,
-    rate: 30.00,
-    isEgg: false
-  },
-  // 27. சௌசௌ
-  {
-    itemId: 27,
-    serialNo: 12,
-    contractorId: 2,
-    contractorName: 'Jamunali JM',
-    itemName: 'சௌசௌ',
-    itemNameEn: 'Chow Chow',
-    perPersonQty: 0.050,
-    wastageRate: 0.2500, // 1/4 (25%)
-    unit: 'Kg',
-    approvedRate: 25.00,
-    rate: 25.00,
-    isEgg: false
-  },
-  // 28. பீட்ரூட்
-  {
-    itemId: 28,
-    serialNo: 13,
-    contractorId: 1,
-    contractorName: 'Srinivasan B',
-    itemName: 'பீட்ரூட்',
-    itemNameEn: 'Beetroot',
-    perPersonQty: 0.025,
-    wastageRate: 0.2500, // 1/4 (25%)
-    unit: 'Kg',
-    approvedRate: 30.00,
-    rate: 30.00,
-    isEgg: false
-  },
-  // 29. முள்ளங்கி
-  {
-    itemId: 29,
-    serialNo: 14,
-    contractorId: 2,
-    contractorName: 'Jamunali JM',
-    itemName: 'முள்ளங்கி',
-    itemNameEn: 'Radish',
-    perPersonQty: 0.050,
-    wastageRate: 0.2500, // 1/4 (25%)
-    unit: 'Kg',
-    approvedRate: 22.00,
-    rate: 22.00,
-    isEgg: false
-  },
-  // 30. முருங்கைக்காய்
-  {
-    itemId: 30,
-    serialNo: 15,
-    contractorId: 1,
-    contractorName: 'Srinivasan B',
-    itemName: 'முருங்கைக்காய்',
-    itemNameEn: 'Drumstick',
-    perPersonQty: 0.050,
-    wastageRate: 0.2500, // 1/4 (25%)
-    unit: 'Kg',
-    approvedRate: 25.00,
-    rate: 25.00,
-    isEgg: false
-  },
-  // 31. வெண்டைக்காய்
-  {
-    itemId: 31,
-    serialNo: 16,
-    contractorId: 2,
-    contractorName: 'Jamunali JM',
-    itemName: 'வெண்டைக்காய்',
-    itemNameEn: 'Ladies Finger',
-    perPersonQty: 0.050,
-    wastageRate: 0.2500, // 1/4 (25%)
-    unit: 'Kg',
-    approvedRate: 24.00,
-    rate: 24.00,
-    isEgg: false
-  },
-  // 32. கத்திரிக்காய்
-  {
-    itemId: 32,
-    serialNo: 17,
-    contractorId: 2,
-    contractorName: 'Jamunali JM',
-    itemName: 'கத்திரிக்காய்',
-    itemNameEn: 'Brinjal',
-    perPersonQty: 0.050,
-    wastageRate: 0.2500, // 1/4 (25%)
-    unit: 'Kg',
-    approvedRate: 23.00,
-    rate: 23.00,
-    isEgg: false
-  },
-  // 33. புடலங்காய்
-  {
-    itemId: 33,
-    serialNo: 18,
-    contractorId: 2,
-    contractorName: 'Jamunali JM',
-    itemName: 'புடலங்காய்',
-    itemNameEn: 'Snake Gourd',
-    perPersonQty: 0.050,
-    wastageRate: 0.2500, // 1/4 (25%)
-    unit: 'Kg',
-    approvedRate: 23.00,
-    rate: 23.00,
     isEgg: false
   },
   // 34. வாழைப்பழம் – பூவன்
@@ -1147,6 +967,51 @@ export const DIET_ITEM_MASTER = [
   }
 ];
 
+// Individual vegetable items removed and consolidated into single "காய்கறி (Vegetables)" (100g/patient)
+export const REMOVED_INDIVIDUAL_VEGETABLE_ITEM_IDS = [20, 22, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33, 998, 999];
+
+export const REMOVED_INDIVIDUAL_VEGETABLE_NAMES = [
+  'கொத்தவரங்காய்',
+  'சௌசௌ',
+  'முள்ளங்கி',
+  'வெண்டைக்காய்',
+  'கத்திரிக்காய்',
+  'புடலங்காய்',
+  'கொத்தலங்காய்',
+  'உருளைக்கிழங்கு',
+  'அவரைக்காய்',
+  'பீட்ரூட்',
+  'முருங்கைக்காய்',
+  'பீன்ஸ்',
+  'கேரட்',
+  'பொறியல் காய்கறி',
+  'Cluster Beans',
+  'Chow Chow',
+  'Radish',
+  'Ladies Finger',
+  'Brinjal',
+  'Snake Gourd',
+  'Potato',
+  'Broad Beans',
+  'Beetroot',
+  'Drumstick',
+  'Beans',
+  'Carrot',
+  'Poriyal Vegetable'
+];
+
+export const isRemovedIndividualVegetableItem = (item) => {
+  if (!item) return false;
+  const id = Number(item.itemId);
+  if (REMOVED_INDIVIDUAL_VEGETABLE_ITEM_IDS.includes(id)) return true;
+  const nameTa = String(item.itemName || '').trim();
+  const nameEn = String(item.itemNameEn || '').trim();
+  if (nameTa === 'மிளகாய் அறவை' && (item.unit === 'Set' || id === 999)) return true;
+  return REMOVED_INDIVIDUAL_VEGETABLE_NAMES.some(
+    v => nameTa === v || nameEn.toLowerCase() === v.toLowerCase() || nameTa.startsWith('பொறியல் காய்கறி') || nameEn.toLowerCase().startsWith('poriyal vegetable')
+  );
+};
+
 export const DEFAULT_CONTRACTORS = [
   { code: 1, name: 'Srinivasan B', shortName: 'Contractor 1', category: 'Eggs & Bananas' },
   { code: 2, name: 'Jamunali JM', shortName: 'Contractor 2', category: 'Vegetables & Greens' },
@@ -1156,7 +1021,7 @@ export const DEFAULT_CONTRACTORS = [
 ];
 
 export const CONTRACTORS_VERSION = 'v3_srinivasan_jamunali';
-export const DIET_ITEMS_VERSION = 'v6_with_approved_rates';
+export const DIET_ITEMS_VERSION = 'v7_consolidated_vegetable_100g';
 
 export const getStoredContractors = () => {
   try {
@@ -1202,7 +1067,14 @@ export const getStoredDietItems = () => {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
         let hasModified = false;
-        const updated = parsed.map(it => {
+        const filtered = parsed.filter(it => {
+          if (isRemovedIndividualVegetableItem(it)) {
+            hasModified = true;
+            return false;
+          }
+          return true;
+        });
+        const updated = filtered.map(it => {
           let item = { ...it };
           if (item.itemId === 35 || item.itemName === 'முட்டை' || item.itemNameEn === 'Egg') {
             item.isEgg = true;
@@ -1228,14 +1100,14 @@ export const getStoredDietItems = () => {
             localStorage.setItem('gh_diet_items_version', DIET_ITEMS_VERSION);
           } catch (e) {}
         }
-        return updated;
+        if (updated.length > 0) return updated;
       }
     }
   } catch (e) {
     console.error('Failed to parse gh_diet_food_items_master', e);
   }
 
-  // Auto-migrate to the new 35 items master with approvedRate initialized
+  // Initialize from clean DIET_ITEM_MASTER (without individual vegetables)
   const initializedMaster = DIET_ITEM_MASTER.map(it => ({
     ...it,
     approvedRate: it.approvedRate || MASTER_APPROVED_RATES[it.itemName] || MASTER_APPROVED_RATES[it.itemNameEn] || 25.0,
@@ -1254,7 +1126,8 @@ export const getStoredDietItems = () => {
 
 export const saveStoredDietItems = (items) => {
   try {
-    localStorage.setItem('gh_diet_food_items_master', JSON.stringify(items));
+    const cleaned = Array.isArray(items) ? items.filter(it => !isRemovedIndividualVegetableItem(it)) : [];
+    localStorage.setItem('gh_diet_food_items_master', JSON.stringify(cleaned));
     localStorage.setItem('gh_diet_items_version', DIET_ITEMS_VERSION);
   } catch (e) {
     console.error('Failed to save gh_diet_food_items_master', e);
@@ -1263,7 +1136,8 @@ export const saveStoredDietItems = (items) => {
 
 // Helper to compute calculated quantities given Diet Count and Egg Count
 export const calculateDietSupplies = (totalDietCount, totalEggCount, customItemsList = null) => {
-  const items = (Array.isArray(customItemsList) && customItemsList.length > 0) ? customItemsList : getStoredDietItems();
+  const rawItems = (Array.isArray(customItemsList) && customItemsList.length > 0) ? customItemsList : getStoredDietItems();
+  const items = rawItems.filter(it => !isRemovedIndividualVegetableItem(it));
   return items.map((item, idx) => {
     const isEggItem = item.isEgg === true || item.itemName === 'முட்டை' || item.itemNameEn === 'Egg' || item.itemId === 35;
     const count = isEggItem ? totalEggCount : totalDietCount;

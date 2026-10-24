@@ -273,9 +273,9 @@ export const calculatePoriyalSupplies = (totalDietPatients, dateStr, currentSele
   return {
     itemId: 998,
     serialNo: 98,
-    head: 'பொறியல் காய்கறி',
-    itemName: `பொறியல் காய்கறி (${matchedVeg.name})`,
-    itemNameEn: `Poriyal Vegetable (${matchedVeg.nameEn})`,
+    head: 'காய்கறி',
+    itemName: 'காய்கறி',
+    itemNameEn: 'Vegetables',
     vegetableId: matchedVeg.id,
     vegetableName: matchedVeg.name,
     vegetableNameEn: matchedVeg.nameEn,
