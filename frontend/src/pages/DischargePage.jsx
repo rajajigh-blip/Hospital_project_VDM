@@ -226,9 +226,9 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
       setDestinationTable('death_discharge');
     } else if (caseType === 'MLC') {
       setDestinationTable('mlc_discharge');
-    } else if (['Labour Ward', 'CH-Children Ward', 'SNCU', 'Children Ward'].includes(dischargeWard)) {
+    } else if (['LWD', 'CH-M', 'CH-F', 'PS2', 'Labour Ward', 'CH-Children Ward', 'SNCU', 'Children Ward'].includes(dischargeWard)) {
       setDestinationTable('maternity_block_discharge');
-    } else if (['HD-Dialysis ward', 'CMCHIS Male Ward', 'CMCHIS Female Ward', 'Dialysis Ward'].includes(dischargeWard)) {
+    } else if (['CMCHIS M', 'CMCHIS F', 'HD-Dialysis ward', 'CMCHIS Male Ward', 'CMCHIS Female Ward', 'Dialysis Ward'].includes(dischargeWard)) {
       setDestinationTable('insurance_block_discharge');
     } else {
       setDestinationTable('general_side_discharge');
@@ -897,18 +897,20 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
                           style={{ width: '100%', padding: '0.25rem', borderRadius: '0.25rem', border: '1px solid var(--border-color)', marginTop: '0.25rem', backgroundColor: 'white' }}
                         >
                           <option value="">Select Ward</option>
-                          <option value="Male Ward-1">Male Ward-1</option>
-                          <option value="Male Ward-2">Male Ward-2</option>
-                          <option value="Female Ward-1">Female Ward-1</option>
-                          <option value="Female Ward-2">Female Ward-2</option>
-                          <option value="Children Ward">Children Ward</option>
-                          <option value="Labour Ward">Labour Ward</option>
-                          <option value="Eye Ward">Eye Ward</option>
-                          <option value="CMCHIS Male Ward">CMCHIS Male Ward</option>
-                          <option value="CMCHIS Female Ward">CMCHIS Female Ward</option>
-                          <option value="Dialysis Patient admitted in AE Ward">Dialysis Patient admitted in AE Ward</option>
-                          <option value="PS Ward">PS Ward</option>
-                          <option value="SNCU">SNCU</option>
+                    <option value="M1">M1</option>
+                    <option value="M2">M2</option>
+                    <option value="F1">F1</option>
+                    <option value="F2">F2</option>
+                    <option value="LWD">LWD</option>
+                    <option value="PS1">PS1</option>
+                    <option value="PS2">PS2</option>
+                    <option value="CH-M">CH-M</option>
+                    <option value="CH-F">CH-F</option>
+                    <option value="EYE M">EYE M</option>
+                    <option value="EYE F">EYE F</option>
+                    <option value="Ortho 1">Ortho 1</option>
+                    <option value="CMCHIS M">CMCHIS M</option>
+                    <option value="CMCHIS F">CMCHIS F</option>
                         </select>
                       )}
                     </div>

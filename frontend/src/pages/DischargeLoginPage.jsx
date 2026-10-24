@@ -42,33 +42,37 @@ const DEFAULT_REGISTERED_OFFICERS = [
 ];
 
 export const STANDARD_WARD_LIST = [
-  'Male Ward-1',
-  'Male Ward-2',
-  'Female Ward-1',
-  'Female Ward-2',
-  'Children Ward',
-  'Labour Ward',
-  'Eye Ward',
-  'CMCHIS Male Ward',
-  'CMCHIS Female Ward',
-  'Dialysis Patient admitted in AE Ward',
-  'PS Ward',
-  'SNCU'
+  'M1',
+  'M2',
+  'F1',
+  'F2',
+  'LWD',
+  'PS1',
+  'PS2',
+  'CH-M',
+  'CH-F',
+  'EYE M',
+  'EYE F',
+  'Ortho 1',
+  'CMCHIS M',
+  'CMCHIS F'
 ];
 
 export const STANDARD_WARD_DEFINITIONS = [
-  { wardId: 'WARD_01', wardName: 'Male Ward-1' },
-  { wardId: 'WARD_02', wardName: 'Male Ward-2' },
-  { wardId: 'WARD_03', wardName: 'Female Ward-1' },
-  { wardId: 'WARD_04', wardName: 'Female Ward-2' },
-  { wardId: 'WARD_05', wardName: 'Children Ward' },
-  { wardId: 'WARD_06', wardName: 'Labour Ward' },
-  { wardId: 'WARD_07', wardName: 'Eye Ward' },
-  { wardId: 'WARD_08', wardName: 'CMCHIS Male Ward' },
-  { wardId: 'WARD_09', wardName: 'CMCHIS Female Ward' },
-  { wardId: 'WARD_10', wardName: 'Dialysis Patient admitted in AE Ward' },
-  { wardId: 'WARD_11', wardName: 'PS Ward' },
-  { wardId: 'WARD_12', wardName: 'SNCU' }
+  { wardId: 'WARD_01', wardName: 'M1' },
+  { wardId: 'WARD_02', wardName: 'M2' },
+  { wardId: 'WARD_03', wardName: 'F1' },
+  { wardId: 'WARD_04', wardName: 'F2' },
+  { wardId: 'WARD_05', wardName: 'LWD' },
+  { wardId: 'WARD_06', wardName: 'PS1' },
+  { wardId: 'WARD_07', wardName: 'PS2' },
+  { wardId: 'WARD_08', wardName: 'CH-M' },
+  { wardId: 'WARD_09', wardName: 'CH-F' },
+  { wardId: 'WARD_10', wardName: 'EYE M' },
+  { wardId: 'WARD_11', wardName: 'EYE F' },
+  { wardId: 'WARD_12', wardName: 'Ortho 1' },
+  { wardId: 'WARD_13', wardName: 'CMCHIS M' },
+  { wardId: 'WARD_14', wardName: 'CMCHIS F' }
 ];
 
 export default function DischargeLoginPage() {

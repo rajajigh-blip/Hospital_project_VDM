@@ -65,45 +65,25 @@ const FILTER_COLUMNS = {
 
 export const LIVE_REPORT_WARDS = [
   { id: 'M1', label: 'M1', fullName: 'Male Ward-1', color: '#16a34a' },
-  { id: 'M2', label: 'M2', fullName: 'Male Ward-2', color: '#ef4444' },
+  { id: 'M2', label: 'M2', fullName: 'Male Ward-2', color: '#dc2626' },
   { id: 'F1', label: 'F1', fullName: 'Female Ward-1', color: '#7c3aed' },
   { id: 'F2', label: 'F2', fullName: 'Female Ward-2', color: '#2563eb' },
-  { id: 'CH', label: 'CH', fullName: 'Children Ward', color: '#f97316' },
-  { id: 'Lab.W', label: 'Lab.W', fullName: 'Labour Ward', color: '#06b6d4' },
-  { id: 'Eye', label: 'Eye', fullName: 'Eye Ward', color: '#ec4899' },
+  { id: 'LWD', label: 'LWD', fullName: 'Labour Ward', color: '#06b6d4' },
+  { id: 'PS1', label: 'PS1', fullName: 'PS Ward', color: '#b45309' },
+  { id: 'PS2', label: 'PS2', fullName: 'SNCU', color: '#64748b' },
+  { id: 'CH-M', label: 'CH-M', fullName: 'Children Ward – Male', color: '#f97316' },
+  { id: 'CH-F', label: 'CH-F', fullName: 'Children Ward – Female', color: '#ea580c' },
+  { id: 'EYE M', label: 'EYE M', fullName: 'Eye Ward – Male', color: '#ec4899' },
+  { id: 'EYE F', label: 'EYE F', fullName: 'Eye Ward – Female', color: '#db2777' },
+  { id: 'Ortho 1', label: 'Ortho 1', fullName: 'Orthopaedic Ward', color: '#166534' },
   { id: 'CMCHIS M', label: 'CMCHIS M', fullName: 'CMCHIS Male Ward', color: '#1d4ed8' },
-  { id: 'CMCHIS F', label: 'CMCHIS F', fullName: 'CMCHIS Female Ward', color: '#6366f1' },
-  { id: 'AE (HD)', label: 'AE (HD)', fullName: 'Dialysis Patient admitted in AE Ward', color: '#166534' },
-  { id: 'PS', label: 'PS', fullName: 'PS Ward', color: '#b45309' },
-  { id: 'SNCU', label: 'SNCU', fullName: 'SNCU', color: '#64748b' }
+  { id: 'CMCHIS F', label: 'CMCHIS F', fullName: 'CMCHIS Female Ward', color: '#6366f1' }
 ];
 
-export const findLiveReportWard = (wardStr) => {
+export const findLiveReportWard = (wardStr, genderStr = '') => {
   if (!wardStr) return null;
-  const s = wardStr.toString().trim().toLowerCase().replace(/[\s\-_.]/g, '');
-  if (s.includes('sncu')) return LIVE_REPORT_WARDS.find(w => w.id === 'SNCU');
-  if (s === 'ps' || s.startsWith('ps') || s.includes('plasticsurgery')) return LIVE_REPORT_WARDS.find(w => w.id === 'PS');
-  if (s.includes('dialysis') || s.includes('hd') || s.includes('ae')) return LIVE_REPORT_WARDS.find(w => w.id === 'AE (HD)');
-  if (s.includes('cmchis')) {
-    if (s.includes('female') || s.endsWith('f') || s.includes('fem')) return LIVE_REPORT_WARDS.find(w => w.id === 'CMCHIS F');
-    return LIVE_REPORT_WARDS.find(w => w.id === 'CMCHIS M');
-  }
-  if (s.includes('labour') || s.includes('labor') || s === 'labw') return LIVE_REPORT_WARDS.find(w => w.id === 'Lab.W');
-  if (s.includes('child') || s === 'ch') return LIVE_REPORT_WARDS.find(w => w.id === 'CH');
-  if (s.includes('eye')) return LIVE_REPORT_WARDS.find(w => w.id === 'Eye');
-  if (s.includes('female')) {
-    if (s.includes('2') || s === 'f2') return LIVE_REPORT_WARDS.find(w => w.id === 'F2');
-    return LIVE_REPORT_WARDS.find(w => w.id === 'F1');
-  }
-  if (s === 'f1') return LIVE_REPORT_WARDS.find(w => w.id === 'F1');
-  if (s === 'f2') return LIVE_REPORT_WARDS.find(w => w.id === 'F2');
-  if (s.includes('male')) {
-    if (s.includes('2') || s === 'm2') return LIVE_REPORT_WARDS.find(w => w.id === 'M2');
-    return LIVE_REPORT_WARDS.find(w => w.id === 'M1');
-  }
-  if (s === 'm1') return LIVE_REPORT_WARDS.find(w => w.id === 'M1');
-  if (s === 'm2') return LIVE_REPORT_WARDS.find(w => w.id === 'M2');
-  return null;
+  const code = mapToCanonicalWard(wardStr, genderStr);
+  return LIVE_REPORT_WARDS.find(w => w.id === code) || null;
 };
 
 // 156 Verified Active IP Numbers provided by GH Administration
@@ -166,18 +146,20 @@ const parsePatientIp = (patientOrId) => {
 };
 
 const ALLOWED_WARDS = [
-  'Male Ward-1',
-  'Male Ward-2',
-  'Female Ward-1',
-  'Female Ward-2',
-  'Children Ward',
-  'Labour Ward',
-  'Eye Ward',
-  'CMCHIS Male Ward',
-  'CMCHIS Female Ward',
-  'Dialysis Patient admitted in AE Ward',
-  'PS Ward',
-  'SNCU'
+  'M1',
+  'M2',
+  'F1',
+  'F2',
+  'LWD',
+  'PS1',
+  'PS2',
+  'CH-M',
+  'CH-F',
+  'EYE M',
+  'EYE F',
+  'Ortho 1',
+  'CMCHIS M',
+  'CMCHIS F'
 ];
 
 const DUPLICATE_SEARCH_FIELDS = [
@@ -2318,6 +2300,29 @@ const AdminDashboard = ({ initialTab }) => {
   const [statsModalData, setStatsModalData] = useState([]);
   const [statsModalLoading, setStatsModalLoading] = useState(false);
 
+    const parseHourFromAdmissionTime = (timeStr) => {
+    if (!timeStr) return null;
+    const s = String(timeStr).trim().toUpperCase();
+    const isPM = s.includes('PM');
+    const isAM = s.includes('AM');
+    const parts = s.replace(/[^0-9:]/g, '').split(':');
+    if (!parts[0]) return null;
+    let h = parseInt(parts[0], 10);
+    if (isNaN(h)) return null;
+    if (isPM && h < 12) h += 12;
+    if (isAM && h === 12) h = 0;
+    return h;
+  };
+
+  const isDateMatchingToday = (dateVal, todayIso) => {
+    if (!dateVal || !todayIso) return false;
+    const s = String(dateVal).trim();
+    if (s.startsWith(todayIso)) return true;
+    const [yyyy, mm, dd] = todayIso.split('-');
+    if (s.startsWith(`${dd}-${mm}-${yyyy}`) || s.startsWith(`${dd}/${mm}/${yyyy}`)) return true;
+    return false;
+  };
+
   const openStatsModal = async (type, title, targetWardId = null) => {
     setStatsModalTitle(title);
     setIsStatsModalOpen(true);
@@ -2325,68 +2330,56 @@ const AdminDashboard = ({ initialTab }) => {
     setStatsModalData([]);
     try {
       const today = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
-      let url = '';
-      let filterFn = (patients) => patients;
 
-      if (type === 'TODAY_ADMISSIONS') {
-        url = `${API_BASE_URL}/api/patients/master-admissions/paginated?page=0&size=2000`;
-        filterFn = (patients) => {
-          let list = patients.filter(p => p.admissionDate && p.admissionDate.startsWith(today));
-          if (targetWardId) {
-            list = list.filter(p => {
-              const w = findLiveReportWard(p.wardName || p.admissionWard || p.ward);
-              return w && w.id === targetWardId;
-            });
-          }
-          return list;
-        };
-      } else if (type === 'TODAY_DISCHARGES') {
-        url = `${API_BASE_URL}/api/patients/discharge-entries/paginated?page=0&size=2000`;
-        filterFn = (patients) => {
-          let list = patients.filter(p => p.dischargeDate && p.dischargeDate.startsWith(today));
-          if (targetWardId) {
-            list = list.filter(p => {
-              const w = findLiveReportWard(p.dischargeWard || p.wardName || p.ward || p.admissionWard);
-              return w && w.id === targetWardId;
-            });
-          }
-          return list;
-        };
-      } else if (type === 'OCCUPIED_BEDS') {
-        url = `${API_BASE_URL}/api/patients/active/paginated?page=0&size=2000`;
-        filterFn = (patients) => {
-          let list = patients.filter(isPatientInActiveList);
-          if (targetWardId) {
-            list = list.filter(p => {
-              const w = findLiveReportWard(p.wardName || p.admissionWard || p.ward);
-              return w && w.id === targetWardId;
-            });
-          }
-          return list;
-        };
-      } else if (type.startsWith('SHIFT_')) {
-        url = `${API_BASE_URL}/api/patients/active/paginated?page=0&size=2000`;
-        filterFn = (patients) => {
-          return patients.filter(p => {
-            if (!p.admissionDate || !p.admissionDate.startsWith(today) || !p.admissionTime) return false;
-            const timeParts = p.admissionTime.split(':');
-            if (timeParts.length < 2) return false;
-            const hour = parseInt(timeParts[0], 10);
+      if (type === 'OCCUPIED_BEDS') {
+        let list = [...(uniqueActivePatients || [])];
+        if (targetWardId) {
+          list = list.filter(p => {
+            const w = findLiveReportWard(p.wardName || p.admissionWard || p.ward, p.gender || p.sex);
+            return w && w.id === targetWardId;
+          });
+        }
+        setStatsModalData(list);
+        setStatsModalLoading(false);
+        return;
+      }
+
+      if (type === 'TODAY_ADMISSIONS' || type.startsWith('SHIFT_')) {
+        let list = (uniqueActivePatients || []).filter(p => isDateMatchingToday(p.admissionDate, today));
+        if (type.startsWith('SHIFT_')) {
+          list = list.filter(p => {
+            const hour = parseHourFromAdmissionTime(p.admissionTime);
+            if (hour === null) return false;
             if (type === 'SHIFT_1') return hour >= 0 && hour < 6;
             if (type === 'SHIFT_2') return hour >= 6 && hour < 12;
             if (type === 'SHIFT_3') return hour >= 12 && hour < 18;
             if (type === 'SHIFT_4') return hour >= 18 && hour <= 23;
             return false;
           });
-        };
+        }
+        if (targetWardId) {
+          list = list.filter(p => {
+            const w = findLiveReportWard(p.wardName || p.admissionWard || p.ward, p.gender || p.sex);
+            return w && w.id === targetWardId;
+          });
+        }
+        setStatsModalData(list);
+        setStatsModalLoading(false);
+        return;
       }
 
-      if (url) {
-        const response = await fetch(url);
+      if (type === 'TODAY_DISCHARGES') {
+        const response = await fetch(`${API_BASE_URL}/api/patients/discharge-entries/paginated?page=0&size=2000`);
         if (response.ok) {
           const data = await response.json();
-          const list = data.content || [];
-          setStatsModalData(filterFn(list));
+          let list = (data.content || []).filter(p => isDateMatchingToday(p.dischargeDate, today));
+          if (targetWardId) {
+            list = list.filter(p => {
+              const w = findLiveReportWard(p.dischargeWard || p.wardName || p.ward || p.admissionWard, p.gender || p.sex || p.patient?.gender);
+              return w && w.id === targetWardId;
+            });
+          }
+          setStatsModalData(list);
         }
       }
     } catch (err) {
@@ -4184,6 +4177,14 @@ const isPatientActive = (p) => {
           return false;
         }
       }
+      if (activeReportWard) {
+        const cWard = mapToCanonicalWard(patient.wardName || patient.ward || patient.admissionWard, patient.gender || patient.sex);
+        if (cWard !== activeReportWard && patient.wardName !== activeReportWard) return false;
+      }
+      if (patient.admissionDate) {
+        if (activeReportDateFrom && patient.admissionDate < activeReportDateFrom) return false;
+        if (activeReportDateTo && patient.admissionDate > activeReportDateTo) return false;
+      }
       return filters.every(filter => {
         return evaluateFilterMatch(patient, uniqueActivePatients, filter, getRecordColumnValue);
       });
@@ -4202,8 +4203,9 @@ const isPatientActive = (p) => {
         const rowStr = Object.values(patient).join(' ').toLowerCase();
         if (!rowStr.includes(q)) return false;
       }
-      if (temporaryActiveReportWard && patient.wardName !== temporaryActiveReportWard) {
-        return false;
+      if (temporaryActiveReportWard) {
+        const cWard = mapToCanonicalWard(patient.wardName || patient.ward || patient.admissionWard, patient.gender || patient.sex);
+        if (cWard !== temporaryActiveReportWard && patient.wardName !== temporaryActiveReportWard) return false;
       }
       if (patient.admissionDate) {
         if (temporaryActiveReportDateFrom && patient.admissionDate < temporaryActiveReportDateFrom) return false;
@@ -4370,28 +4372,50 @@ const isPatientActive = (p) => {
     });
   }, [filteredPatients, recordsSort, activeDuplicateFilter, showMissingInRecordsTable, patientsQuery, missingIpData]);
 
-    const totalVerifiedActiveCount = React.useMemo(() => {
-    if (filteredActivePatients && filteredActivePatients.length > 0) {
-      return filteredActivePatients.length;
+      const totalVerifiedActiveCount = React.useMemo(() => {
+    if (uniqueActivePatients && uniqueActivePatients.length > 0) {
+      return uniqueActivePatients.length;
     }
-    if (activePatients && Array.isArray(activePatients) && activePatients.length > 0) {
-      const activeList = activePatients.filter(isPatientInActiveList);
-      if (activeList.length > 0) return activeList.length;
+    return 0;
+  }, [uniqueActivePatients]);
+
+  const liveTodayShiftStats = React.useMemo(() => {
+    const todayIso = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+    let todaysAdmissions = 0;
+    let shift1 = 0;
+    let shift2 = 0;
+    let shift3 = 0;
+    let shift4 = 0;
+
+    for (const p of (uniqueActivePatients || [])) {
+      if (!isDateMatchingToday(p.admissionDate, todayIso)) continue;
+      todaysAdmissions++;
+      const h = parseHourFromAdmissionTime(p.admissionTime);
+      if (h !== null) {
+        if (h >= 0 && h < 6) shift1++;
+        else if (h >= 6 && h < 12) shift2++;
+        else if (h >= 12 && h < 18) shift3++;
+        else if (h >= 18 && h <= 23) shift4++;
+      }
     }
-    return 145;
-  }, [filteredActivePatients, activePatients]);
+
+    return {
+      todaysAdmissions,
+      todaysDischarges: Math.max(Number(dashboardStats?.todaysDischarges) || 0, (todaysDischargesList || []).length),
+      shift1,
+      shift2,
+      shift3,
+      shift4
+    };
+  }, [uniqueActivePatients, todaysDischargesList, dashboardStats]);
 
   const wardOccupiedLiveCounts = React.useMemo(() => {
     const counts = {};
     LIVE_REPORT_WARDS.forEach(w => { counts[w.id] = 0; });
 
-    const listToCount = (filteredActivePatients && filteredActivePatients.length > 0)
-      ? filteredActivePatients
-      : (activePatients || []).filter(isPatientInActiveList);
-
-    if (listToCount && listToCount.length > 0) {
-      listToCount.forEach(p => {
-        const ward = findLiveReportWard(p.wardName || p.admissionWard || p.ward);
+    if (uniqueActivePatients && uniqueActivePatients.length > 0) {
+      uniqueActivePatients.forEach(p => {
+        const ward = findLiveReportWard(p.wardName || p.admissionWard || p.ward, p.gender || p.sex);
         if (ward) {
           counts[ward.id] = (counts[ward.id] || 0) + 1;
         }
@@ -4406,7 +4430,7 @@ const isPatientActive = (p) => {
     }
 
     return counts;
-  }, [filteredActivePatients, activePatients, dashboardStats]);
+  }, [uniqueActivePatients, dashboardStats]);
 
   const wardDischargeLiveCounts = React.useMemo(() => {
     const counts = {};
@@ -4414,7 +4438,7 @@ const isPatientActive = (p) => {
 
     if (todaysDischargesList && todaysDischargesList.length > 0) {
       todaysDischargesList.forEach(p => {
-        const ward = findLiveReportWard(p.dischargeWard || p.wardName || p.ward || p.admissionWard);
+        const ward = findLiveReportWard(p.dischargeWard || p.wardName || p.ward || p.admissionWard, p.gender || p.sex || p.patient?.gender);
         if (ward) {
           counts[ward.id] = (counts[ward.id] || 0) + 1;
         }
@@ -10511,7 +10535,7 @@ const isPatientActive = (p) => {
                           <div className="stat-text">
                             <div className="stat-label">TODAY'S ADMISSIONS</div>
                             <div className="stat-value">
-                              {dashboardStats.todaysAdmissions}
+                              {liveTodayShiftStats.todaysAdmissions}
                             </div>
                           </div>
                         </div>
@@ -10520,7 +10544,7 @@ const isPatientActive = (p) => {
                           <div className="stat-text">
                             <div className="stat-label">TODAY'S DISCHARGES</div>
                             <div className="stat-value">
-                              {dashboardStats.todaysDischarges}
+                              {liveTodayShiftStats.todaysDischarges}
                             </div>
                           </div>
                         </div>
@@ -10553,19 +10577,19 @@ const isPatientActive = (p) => {
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '1.5rem', marginTop: '1.5rem' }}>
                         <div style={{ background: 'linear-gradient(135deg, #fdfbfb 0%, #ebedee 100%)', padding: '1rem', borderRadius: '8px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', textAlign: 'center', border: '1px solid #e2e8f0', cursor: 'pointer' }} onClick={() => openStatsModal('SHIFT_1', 'Shift 1 Admissions (12 AM - 6 AM)')}>
                           <h4 style={{ margin: '0 0 0.5rem 0', color: '#475569', fontSize: '0.9rem', textTransform: 'uppercase' }}>Shift 1 (12 AM - 6 AM)</h4>
-                          <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#1e293b' }}>{dashboardStats.shift1Admissions || 0}</div>
+                          <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#1e293b' }}>{liveTodayShiftStats.shift1}</div>
                         </div>
                         <div style={{ background: 'linear-gradient(135deg, #e0c3fc 0%, #8ec5fc 100%)', padding: '1rem', borderRadius: '8px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', textAlign: 'center', border: '1px solid #e2e8f0', cursor: 'pointer' }} onClick={() => openStatsModal('SHIFT_2', 'Shift 2 Admissions (6 AM - 12 PM)')}>
                           <h4 style={{ margin: '0 0 0.5rem 0', color: '#475569', fontSize: '0.9rem', textTransform: 'uppercase' }}>Shift 2 (6 AM - 12 PM)</h4>
-                          <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#1e293b' }}>{dashboardStats.shift2Admissions || 0}</div>
+                          <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#1e293b' }}>{liveTodayShiftStats.shift2}</div>
                         </div>
                         <div style={{ background: 'linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%)', padding: '1rem', borderRadius: '8px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', textAlign: 'center', border: '1px solid #e2e8f0', cursor: 'pointer' }} onClick={() => openStatsModal('SHIFT_3', 'Shift 3 Admissions (12 PM - 6 PM)')}>
                           <h4 style={{ margin: '0 0 0.5rem 0', color: '#475569', fontSize: '0.9rem', textTransform: 'uppercase' }}>Shift 3 (12 PM - 6 PM)</h4>
-                          <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#1e293b' }}>{dashboardStats.shift3Admissions || 0}</div>
+                          <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#1e293b' }}>{liveTodayShiftStats.shift3}</div>
                         </div>
                         <div style={{ background: 'linear-gradient(135deg, #cfd9df 0%, #e2ebf0 100%)', padding: '1rem', borderRadius: '8px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', textAlign: 'center', border: '1px solid #e2e8f0', cursor: 'pointer' }} onClick={() => openStatsModal('SHIFT_4', 'Shift 4 Admissions (6 PM - 12 AM)')}>
                           <h4 style={{ margin: '0 0 0.5rem 0', color: '#475569', fontSize: '0.9rem', textTransform: 'uppercase' }}>Shift 4 (6 PM - 12 AM)</h4>
-                          <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#1e293b' }}>{dashboardStats.shift4Admissions || 0}</div>
+                          <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#1e293b' }}>{liveTodayShiftStats.shift4}</div>
                         </div>
                       </div>
 
@@ -10596,7 +10620,7 @@ const isPatientActive = (p) => {
                           <div style={{ overflowX: 'auto', width: '100%' }}>
                             <div style={{
                               display: 'grid',
-                              gridTemplateColumns: 'repeat(12, minmax(68px, 1fr))',
+                              gridTemplateColumns: 'repeat(14, minmax(62px, 1fr))',
                               minWidth: '816px'
                             }}>
                               {LIVE_REPORT_WARDS.map((w, idx) => (
@@ -10607,7 +10631,7 @@ const isPatientActive = (p) => {
                                   style={{
                                     display: 'flex',
                                     flexDirection: 'column',
-                                    borderRight: idx < 11 ? '1px solid #cbd5e1' : 'none',
+                                    borderRight: idx < 13 ? '1px solid #cbd5e1' : 'none',
                                     cursor: 'pointer',
                                     userSelect: 'none',
                                     transition: 'filter 0.15s ease'
@@ -10669,7 +10693,7 @@ const isPatientActive = (p) => {
                           <div style={{ overflowX: 'auto', width: '100%' }}>
                             <div style={{
                               display: 'grid',
-                              gridTemplateColumns: 'repeat(12, minmax(68px, 1fr))',
+                              gridTemplateColumns: 'repeat(14, minmax(62px, 1fr))',
                               minWidth: '816px'
                             }}>
                               {LIVE_REPORT_WARDS.map((w, idx) => (
@@ -10680,7 +10704,7 @@ const isPatientActive = (p) => {
                                   style={{
                                     display: 'flex',
                                     flexDirection: 'column',
-                                    borderRight: idx < 11 ? '1px solid #cbd5e1' : 'none',
+                                    borderRight: idx < 13 ? '1px solid #cbd5e1' : 'none',
                                     cursor: 'pointer',
                                     userSelect: 'none',
                                     transition: 'filter 0.15s ease'
@@ -11848,18 +11872,9 @@ const isPatientActive = (p) => {
                             required
                           >
                             <option value="">Select Ward</option>
-                            <option value="Male Ward-1">Male Ward-1</option>
-                            <option value="Male Ward-2">Male Ward-2</option>
-                            <option value="Female Ward-1">Female Ward-1</option>
-                            <option value="Female Ward-2">Female Ward-2</option>
-                            <option value="Children Ward">Children Ward</option>
-                            <option value="Labour Ward">Labour Ward</option>
-                            <option value="Eye Ward">Eye Ward</option>
-                            <option value="CMCHIS Male Ward">CMCHIS Male Ward</option>
-                            <option value="CMCHIS Female Ward">CMCHIS Female Ward</option>
-                            <option value="Dialysis Patient admitted in AE Ward">Dialysis Patient admitted in AE Ward</option>
-                            <option value="PS Ward">PS Ward</option>
-                            <option value="SNCU">SNCU</option>
+                            {ALLOWED_WARDS.map(w => (
+                              <option key={w} value={w}>{w}</option>
+                            ))}
                           </select>
                         </div>
 

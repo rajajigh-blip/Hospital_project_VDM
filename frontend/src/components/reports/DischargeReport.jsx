@@ -1,4 +1,5 @@
 import { formatTime12Hour } from '../../utils/timeFormat';
+import { WARD_MASTER_14, mapToCanonicalWard } from '../../utils/activePatientsHelper';
 import React, { useState, useEffect } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -6,12 +7,7 @@ import * as XLSX from 'xlsx';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-const standardWards = [
-  'Male Ward-1', 'Male Ward-2', 'Female Ward-1', 'Female Ward-2',
-  'Children Ward', 'Labour Ward', 'Eye Ward', 'CMCHIS Male Ward',
-  'CMCHIS Female Ward', 'Dialysis Patient admitted in AE Ward',
-  'PS Ward', 'SNCU'
-];
+const standardWards = WARD_MASTER_14;
 
 export default function DischargeReport() {
   const [admissions, setAdmissions] = useState([]);
@@ -96,8 +92,7 @@ export default function DischargeReport() {
 
       // Filter by Ward
       if (selectedWard !== 'All Wards') {
-        let w = p.dischargeWard || p.admissionWard || p.wardName || p.ward || 'Other';
-        w = w.replace('Male Ward 1', 'Male Ward-1').replace('Male Ward 2', 'Male Ward-2').replace('Female Ward 1', 'Female Ward-1').replace('Female Ward 2', 'Female Ward-2');
+        let w = mapToCanonicalWard(p.dischargeWard || p.admissionWard || p.wardName || p.ward, p.gender || p.sex) || 'Other';
         if (w !== selectedWard) return false;
       }
 
@@ -127,8 +122,7 @@ export default function DischargeReport() {
   });
 
   filteredData.forEach(p => {
-    let w = p.dischargeWard || p.admissionWard || p.wardName || p.ward || 'Other';
-    w = w.replace('Male Ward 1', 'Male Ward-1').replace('Male Ward 2', 'Male Ward-2').replace('Female Ward 1', 'Female Ward-1').replace('Female Ward 2', 'Female Ward-2');
+    let w = mapToCanonicalWard(p.dischargeWard || p.admissionWard || p.wardName || p.ward, p.gender || p.sex) || 'Other';
     if (!wardAbstractMap[w]) {
       wardAbstractMap[w] = { Male: 0, Female: 0, MaleChild: 0, FemaleChild: 0, Total: 0 };
     }
@@ -238,8 +232,7 @@ export default function DischargeReport() {
     doc.text("PATIENT DISCHARGE DETAILS", 15, 20);
 
     const detailsBody = filteredData.map((p, i) => {
-      let w = p.dischargeWard || p.admissionWard || p.wardName || p.ward || 'Other';
-      w = w.replace('Male Ward 1', 'Male Ward-1').replace('Male Ward 2', 'Male Ward-2').replace('Female Ward 1', 'Female Ward-1').replace('Female Ward 2', 'Female Ward-2');
+      let w = mapToCanonicalWard(p.dischargeWard || p.admissionWard || p.wardName || p.ward, p.gender || p.sex) || 'Other';
       const los = calculateLOS(p.admissionDate, p.dischargeDate);
       return [
         i + 1, formatDateToDDMMYYYY(p.admissionDate), formatDateToDDMMYYYY(p.dischargeDate), formatTime12Hour(p.dischargeTime || ''), p.customPatientId || p.patientId || '', p.patientName || '',
@@ -339,8 +332,7 @@ export default function DischargeReport() {
       ['PATIENT DISCHARGE DETAILS'],
       ['Sl.No', 'Admission Date', 'Discharge Date', 'Discharge Time', 'IP No.', 'Patient Name', 'Age / Sex', 'Ward Name', 'Length of Stay (Days)', 'Discharge Type'],
       ...filteredData.map((p, i) => {
-        let w = p.dischargeWard || p.admissionWard || p.wardName || p.ward || 'Other';
-        w = w.replace('Male Ward 1', 'Male Ward-1').replace('Male Ward 2', 'Male Ward-2').replace('Female Ward 1', 'Female Ward-1').replace('Female Ward 2', 'Female Ward-2');
+        let w = mapToCanonicalWard(p.dischargeWard || p.admissionWard || p.wardName || p.ward, p.gender || p.sex) || 'Other';
         const los = calculateLOS(p.admissionDate, p.dischargeDate);
         return [
           i + 1, formatDateToDDMMYYYY(p.admissionDate), formatDateToDDMMYYYY(p.dischargeDate), formatTime12Hour(p.dischargeTime || ''), p.customPatientId || p.patientId || '', p.patientName || '',
@@ -532,8 +524,7 @@ export default function DischargeReport() {
               </thead>
               <tbody>
                 {filteredData.length > 0 ? filteredData.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage).map((p, i) => {
-                  let w = p.dischargeWard || p.admissionWard || p.wardName || p.ward || 'Other';
-                  w = w.replace('Male Ward 1', 'Male Ward-1').replace('Male Ward 2', 'Male Ward-2').replace('Female Ward 1', 'Female Ward-1').replace('Female Ward 2', 'Female Ward-2');
+                  let w = mapToCanonicalWard(p.dischargeWard || p.admissionWard || p.wardName || p.ward, p.gender || p.sex) || 'Other';
                   const los = calculateLOS(p.admissionDate, p.dischargeDate);
                   const globalIndex = (currentPage - 1) * rowsPerPage + i;
                   

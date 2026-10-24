@@ -6,18 +6,8 @@ import './LoginPage.css';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 export const STANDARD_WARD_LIST = [
-  'Male Ward-1',
-  'Male Ward-2',
-  'Female Ward-1',
-  'Female Ward-2',
-  'Children Ward',
-  'Labour Ward',
-  'Eye Ward',
-  'CMCHIS Male Ward',
-  'CMCHIS Female Ward',
-  'Dialysis Patient admitted in AE Ward',
-  'PS Ward',
-  'SNCU'
+  'M1', 'M2', 'F1', 'F2', 'LWD', 'PS1', 'PS2',
+  'CH-M', 'CH-F', 'EYE M', 'EYE F', 'Ortho 1', 'CMCHIS M', 'CMCHIS F'
 ];
 
 export default function DischargeRegisterPage() {

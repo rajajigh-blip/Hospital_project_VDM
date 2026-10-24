@@ -4,7 +4,7 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import html2canvas from 'html2canvas';
-import { calculateDietSupplies, getStoredContractors, getStoredDietItems } from '../../utils/activePatientsHelper';
+import { calculateDietSupplies, getStoredContractors, getStoredDietItems, WARD_MASTER_14_DETAILS, DIET_WARD_OPTIONS_14, mapToCanonicalWard, buildLiveDietRowsFromActivePatients } from '../../utils/activePatientsHelper';
 import MonthlyDietSheetModal from './MonthlyDietSheetModal';
 import FoodItemSupplierModal from './FoodItemSupplierModal';
 import HospitalDietDbBackupView from './HospitalDietDbBackupView';
@@ -38,46 +38,42 @@ import { Lock, Unlock, Mail, KeyRound, AlertCircle, Check, X, ShieldCheck, Packa
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-export const DEFAULT_MANUAL_DIET_ROWS = [
-  { id: '1', wardName: 'Male Ward - 1', dietCount: 120, selfFoodCount: 10, eggCount: 0, remarks: '' },
-  { id: '2', wardName: 'Male Ward - 2', dietCount: 95, selfFoodCount: 12, eggCount: 0, remarks: '' },
-  { id: '3', wardName: 'Female Ward - 1', dietCount: 110, selfFoodCount: 15, eggCount: 0, remarks: '' },
-  { id: '4', wardName: 'Female Ward - 2', dietCount: 100, selfFoodCount: 20, eggCount: 0, remarks: '' },
-  { id: '5', wardName: 'Labour Ward', dietCount: 80, selfFoodCount: 5, eggCount: 80, remarks: '' },
-  { id: '6', wardName: 'PS Ward', dietCount: 40, selfFoodCount: 5, eggCount: 40, remarks: '' },
-  { id: '7', wardName: 'Children Ward', dietCount: 75, selfFoodCount: 10, eggCount: 75, remarks: '' },
-  { id: '8', wardName: 'Eye Ward', dietCount: 30, selfFoodCount: 5, eggCount: 0, remarks: '' },
-  { id: '9', wardName: 'CMCHIS Ward - Male', dietCount: 60, selfFoodCount: 8, eggCount: 0, remarks: '' },
-  { id: '10', wardName: 'CMCHIS Ward - Female', dietCount: 55, selfFoodCount: 7, eggCount: 0, remarks: '' },
-  { id: '11', wardName: 'AE Ward', dietCount: 35, selfFoodCount: 5, eggCount: 0, remarks: '' },
-  { id: '12', wardName: 'HD Unit (Male / Female)', dietCount: 0, selfFoodCount: 0, eggCount: 0, remarks: 'No food / No egg' },
-];
+export const DEFAULT_MANUAL_DIET_ROWS = WARD_MASTER_14_DETAILS.map((w, idx) => ({
+  id: String(idx + 1),
+  wardCode: w.code,
+  fullWardName: w.fullName,
+  wardName: w.displayWithFull,
+  dietCount: 0,
+  selfFoodCount: 0,
+  eggCount: 0,
+  remarks: w.code === 'PS2' ? 'SNCU' : ''
+}));
 
-export const WARD_OPTIONS = [
-  'Male Ward - 1',
-  'Male Ward - 2',
-  'Female Ward - 1',
-  'Female Ward - 2',
-  'Labour Ward',
-  'PS Ward',
-  'Children Ward',
-  'Eye Ward',
-  'CMCHIS Ward - Male',
-  'CMCHIS Ward - Female',
-  'AE Ward',
-  'HD Unit (Male / Female)',
-  'Maternity Ward',
-  'SNCU',
-  'Dialysis Ward',
-  'Other / Unassigned'
-];
+export const WARD_OPTIONS = DIET_WARD_OPTIONS_14;
+
+const isLegacyOrDummyDietRows = (rows) => {
+  if (!Array.isArray(rows) || rows.length !== 14) return true;
+  const totalDiet = rows.reduce((s, r) => s + (parseInt(r.dietCount, 10) || 0), 0);
+  const totalSelf = rows.reduce((s, r) => s + (parseInt(r.selfFoodCount, 10) || 0), 0);
+  const totalEgg = rows.reduce((s, r) => s + (parseInt(r.eggCount, 10) || 0), 0);
+  if (totalDiet === 800 && totalSelf === 102 && totalEgg === 195) return true;
+  if (totalDiet === 0 && totalSelf === 0 && totalEgg === 0) return true;
+  for (let i = 0; i < WARD_MASTER_14_DETAILS.length; i++) {
+    if (!rows[i] || rows[i].wardName !== WARD_MASTER_14_DETAILS[i].displayWithFull) {
+      return true;
+    }
+  }
+  return false;
+};
 
 const getStoredManualDiet = (dateStr) => {
   try {
     const raw = localStorage.getItem(`gh_manual_diet_${dateStr}`);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && parsed.length === 14 && !isLegacyOrDummyDietRows(parsed)) {
+        return parsed;
+      }
     }
   } catch (e) {
     console.error('Error reading manual diet from localStorage', e);
@@ -153,13 +149,26 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     return getStoredManualDietLock(`${yyyy}-${mm}-${dd}`);
   });
 
-  const [manualRows, setManualRows] = useState(() => {
+    const [manualRows, setManualRows] = useState(() => {
     const todayStr = new Date().toISOString().split('T')[0];
     const stored = getStoredManualDiet(todayStr);
     const locked = getStoredManualDietLock(todayStr);
-    const rows = stored || JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS));
+    const rows = stored || buildLiveDietRowsFromActivePatients(activePatients);
     return rows.map(r => ({ ...r, isLocked: r.isLocked !== undefined ? r.isLocked : locked }));
   });
+
+  // Sync diet table rows from Active Patients table whenever activePatients loads
+  useEffect(() => {
+    if (!Array.isArray(activePatients) || activePatients.length === 0) return;
+    setManualRows(prev => {
+      if (isLegacyOrDummyDietRows(prev) || prev.every(r => !r.isLocked)) {
+        const liveRows = buildLiveDietRowsFromActivePatients(activePatients, prev);
+        saveStoredManualDiet(selectedDate, liveRows);
+        return liveRows;
+      }
+      return prev;
+    });
+  }, [activePatients, selectedDate]);
 
   const [excludedItemIds, setExcludedItemIds] = useState(() => {
     const today = new Date();
@@ -318,7 +327,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         if (localData) {
           setManualRows(localData.map(r => ({ ...r, isLocked: r.isLocked !== undefined ? !!r.isLocked : false })));
         } else {
-          setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)).map(r => ({ ...r, isLocked: false })));
+          setManualRows(buildLiveDietRowsFromActivePatients(activePatients));
         }
         setExcludedItemIds(localExcluded);
         setIsDietLocked(localLock);
@@ -380,7 +389,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               console.error('Failed to parse backend dataJson', err);
             }
           } else if (!localData && isMounted) {
-            setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)).map(r => ({ ...r, isLocked: false })));
+            setManualRows(buildLiveDietRowsFromActivePatients(activePatients));
             setIsDietLocked(false);
             saveStoredManualDietLock(selectedDate, false);
             setChilliSetCount(localChilliSets);
@@ -388,7 +397,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             setIsPoriyalLocked(localPoriyalLock);
           }
         } else if (!localData && isMounted) {
-          setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)).map(r => ({ ...r, isLocked: false })));
+          setManualRows(buildLiveDietRowsFromActivePatients(activePatients));
           setIsDietLocked(false);
           saveStoredManualDietLock(selectedDate, false);
           setChilliSetCount(localChilliSets);
@@ -398,7 +407,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       } catch (e) {
         console.error('Error fetching manual diet from backend', e);
         if (!localData && isMounted) {
-          setManualRows(JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS)).map(r => ({ ...r, isLocked: false })));
+          setManualRows(buildLiveDietRowsFromActivePatients(activePatients));
           setIsDietLocked(false);
           saveStoredManualDietLock(selectedDate, false);
           setChilliSetCount(localChilliSets);
@@ -920,7 +929,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
   const handleAddRow = () => {
     const newId = Date.now().toString();
-    const newRow = { id: newId, wardName: 'Male Ward - 1', dietCount: 0, selfFoodCount: 0, eggCount: 0, remarks: '' };
+    const newRow = { id: newId, wardName: 'M1 - Male Ward-1', dietCount: 0, selfFoodCount: 0, eggCount: 0, remarks: '' };
     setManualRows(prev => {
       const updated = [...prev, newRow];
       saveStoredManualDiet(selectedDate, updated);
@@ -941,10 +950,10 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   };
 
   const handleResetDefault = () => {
-    if (window.confirm('Reset ward list and counts to standard default template?')) {
-      const defaults = JSON.parse(JSON.stringify(DEFAULT_MANUAL_DIET_ROWS));
-      setManualRows(defaults);
-      saveStoredManualDiet(selectedDate, defaults);
+    if (window.confirm('Sync all 14 wards and counts directly from the Active Patients table?')) {
+      const liveRows = buildLiveDietRowsFromActivePatients(activePatients);
+      setManualRows(liveRows);
+      saveStoredManualDiet(selectedDate, liveRows);
     }
   };
 
@@ -3102,9 +3111,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   fontSize: '0.85rem',
                   cursor: isDietLocked ? 'not-allowed' : 'pointer'
                 }}
-                title="Reset wards back to standard 12 wards"
+                title="Sync 14 wards from Active Patients table"
               >
-                ↺ Reset Standard 12 Wards
+                ↺ Sync 14 Wards (Active Patients)
               </button>
             </div>
           </div>

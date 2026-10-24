@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { X, Printer, Download, FileSpreadsheet, RefreshCw } from 'lucide-react';
+import { mapToCanonicalWard } from '../../utils/activePatientsHelper';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -51,15 +52,13 @@ export default function MonthlyDietSheetModal({ isOpen, onClose, activePatients 
   }, [selectedYear, selectedMonth]);
 
   const isEggAllowed = (wardName) => {
-    if (!wardName) return false;
-    const w = String(wardName).toLowerCase();
-    return w.includes('labour') || w.includes('maternity') || w.includes('family welfare') || w.includes('மகப்பேறு') || w.includes('குடும்பநலம்');
+    const code = mapToCanonicalWard(wardName);
+    return ['LWD', 'PS1', 'CH-M', 'CH-F'].includes(code);
   };
 
   const isHdUnit = (wardName) => {
-    if (!wardName) return false;
-    const w = String(wardName).toLowerCase();
-    return w.includes('hd unit') || w.includes('dialysis');
+    const code = mapToCanonicalWard(wardName);
+    return code === 'PS2';
   };
 
   const isBabyName = (name) => {

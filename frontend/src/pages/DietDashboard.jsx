@@ -29,7 +29,7 @@ import HospitalDietDbBackupView from '../components/diet/HospitalDietDbBackupVie
 import FoodItemSupplierModal from '../components/diet/FoodItemSupplierModal';
 import MonthlyDietSheetModal from '../components/diet/MonthlyDietSheetModal';
 import DietItemsReceivedPage from './DietItemsReceivedPage';
-import { getStoredContractors, getStoredDietItems } from '../utils/activePatientsHelper';
+import { getStoredContractors, getStoredDietItems, deduplicateActiveAndTemporaryPatients, isPatientActive, isTrueActivePatient, getWardDisplayWithFull } from '../utils/activePatientsHelper';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -55,15 +55,35 @@ export default function DietDashboard() {
     }
   }, [navigate]);
 
-  // Fetch live active patients for diet calculations and active patients tab
+    // Fetch live active patients strictly from Active Patients table (excluding Temporary Active & Discharged)
   const fetchActivePatients = async () => {
     setLoadingPatients(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/patients/active/paginated?page=0&size=2000&_t=${Date.now()}`);
+      const [res, dischRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/patients/active/paginated?page=0&size=2000&_t=${Date.now()}`),
+        fetch(`${API_BASE_URL}/api/patients/discharge-entries/paginated?page=0&size=5000&_t=${Date.now()}`).catch(() => null)
+      ]);
+      const dischSet = new Set();
+      if (dischRes && dischRes.ok) {
+        const dData = await dischRes.json().catch(() => ({}));
+        const dList = dData.content || (Array.isArray(dData) ? dData : []);
+        dList.forEach(d => {
+          const pid = String(d.customPatientId || (d.patient && d.patient.patientId) || d.patientId || '').trim();
+          if (pid) {
+            dischSet.add(pid);
+            if (pid.includes('-')) dischSet.add(pid.substring(pid.lastIndexOf('-') + 1).trim());
+          }
+        });
+      }
       if (res.ok) {
         const data = await res.json();
         const list = data.content || (Array.isArray(data) ? data : []);
-        setActivePatients(list);
+        const { uniqueActivePatients } = deduplicateActiveAndTemporaryPatients(
+          list,
+          (p) => isPatientActive(p, dischSet),
+          (p) => isTrueActivePatient(p)
+        );
+        setActivePatients(uniqueActivePatients);
       }
     } catch (e) {
       console.warn('Failed to fetch active patients for diet dashboard', e);
@@ -507,7 +527,7 @@ export default function DietDashboard() {
                         <td style={{ padding: '0.55rem', border: '1px solid #e2e8f0', textAlign: 'center' }}>{p.age || '-'}</td>
                         <td style={{ padding: '0.55rem', border: '1px solid #e2e8f0', textAlign: 'center' }}>{p.gender || p.sex || '-'}</td>
                         <td style={{ padding: '0.55rem', border: '1px solid #e2e8f0', fontWeight: 600, color: '#047857' }}>
-                          {p.wardName || p.ward || '-'}
+                          {getWardDisplayWithFull(p.wardName || p.ward, p.gender || p.sex) || '-'}
                         </td>
                         <td style={{ padding: '0.55rem', border: '1px solid #e2e8f0', textAlign: 'center' }}>{p.admissionDate || '-'}</td>
                         <td style={{ padding: '0.55rem', border: '1px solid #e2e8f0', textAlign: 'center' }}>{p.admissionTime || '-'}</td>

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import tnLogo from '../../asserts/tn_logo.jpg';
 import { STANDARD_WARD_LIST, STANDARD_WARD_DEFINITIONS } from './DischargeLoginPage';
+import { mapToCanonicalWard } from '../utils/activePatientsHelper';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -18,22 +19,13 @@ const DISCHARGE_TYPES = [
 ];
 
 // Canonical ward_id helper to avoid fragile string matching on display names
-export function getCanonicalWardId(wardName) {
+export function getCanonicalWardId(wardName, gender = '') {
   if (!wardName || !String(wardName).trim()) return 'WARD_UNKNOWN';
   const w = String(wardName).trim().toLowerCase().replace(/\s+/g, ' ');
   if (w === 'all ward' || w === 'all wards' || w === 'all' || w === 'all_ward') return 'ALL_WARD';
-  if (w === 'ward_01' || w === 'male ward-1' || w === 'male ward - 1' || w === 'male ward 1' || w === 'male medical ward') return 'WARD_01';
-  if (w === 'ward_02' || w === 'male ward-2' || w === 'male ward - 2' || w === 'male ward 2' || w === 'male surgical ward') return 'WARD_02';
-  if (w === 'ward_03' || w === 'female ward-1' || w === 'female ward - 1' || w === 'female ward 1' || w === 'female medical ward') return 'WARD_03';
-  if (w === 'ward_04' || w === 'female ward-2' || w === 'female ward - 2' || w === 'female ward 2' || w === 'female surgical ward') return 'WARD_04';
-  if (w === 'ward_05' || w === 'children ward' || w === 'ch-children ward' || w === 'paediatric ward' || w === 'pediatric ward') return 'WARD_05';
-  if (w === 'ward_06' || w === 'labour ward' || w === 'maternity ward' || w === 'post natal ward' || w === 'antenatal ward') return 'WARD_06';
-  if (w === 'ward_07' || w === 'eye ward' || w === 'ophthalmology ward') return 'WARD_07';
-  if (w === 'ward_08' || w === 'cmchis male ward' || w === 'cmchis-male ward') return 'WARD_08';
-  if (w === 'ward_09' || w === 'cmchis female ward' || w === 'cmchis-female ward') return 'WARD_09';
-  if (w === 'ward_10' || w === 'dialysis patient admitted in ae ward' || w === 'hd-dialysis ward' || w === 'dialysis ward' || w.includes('dialysis')) return 'WARD_10';
-  if (w === 'ward_11' || w === 'ps ward' || w === 'pedia surgery ward') return 'WARD_11';
-  if (w === 'ward_12' || w === 'sncu' || w === 'sncu ward' || w === 'nicu') return 'WARD_12';
+  const code = mapToCanonicalWard(wardName, gender);
+  const found = STANDARD_WARD_DEFINITIONS.find(d => d.wardName.toUpperCase() === code.toUpperCase());
+  if (found) return found.wardId;
   return 'WARD_' + w.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
 }
 
@@ -787,9 +779,9 @@ export default function DischargeStandalonePage() {
         targetTable = 'death_discharge';
       } else if (patientData.caseType === 'MLC') {
         targetTable = 'mlc_discharge';
-      } else if (['Labour Ward', 'CH-Children Ward', 'SNCU', 'Children Ward'].includes(patientData.wardName)) {
+      } else if (['LWD', 'CH-M', 'CH-F', 'PS2', 'Labour Ward', 'CH-Children Ward', 'SNCU', 'Children Ward'].includes(patientData.wardName)) {
         targetTable = 'maternity_block_discharge';
-      } else if (['HD-Dialysis ward', 'CMCHIS Male Ward', 'CMCHIS Female Ward', 'Dialysis Ward', 'Dialysis Patient admitted in AE Ward'].includes(patientData.wardName)) {
+      } else if (['CMCHIS M', 'CMCHIS F', 'HD-Dialysis ward', 'CMCHIS Male Ward', 'CMCHIS Female Ward', 'Dialysis Ward', 'Dialysis Patient admitted in AE Ward'].includes(patientData.wardName)) {
         targetTable = 'insurance_block_discharge';
       }
 

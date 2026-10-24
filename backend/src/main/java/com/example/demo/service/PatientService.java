@@ -82,16 +82,12 @@ public class PatientService {
             System.err.println("Error fetching occupiedBeds: " + e.getMessage());
         }
 
-        String shiftQuery = "SELECT DISTINCT ON (m.patient_id) " +
-                "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('00:00:00' AS TIME) AND CAST(admission_time AS TIME) < CAST('06:00:00' AS TIME) THEN 1 ELSE 0 END) AS shift1, "
-                +
-                "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('06:00:00' AS TIME) AND CAST(admission_time AS TIME) < CAST('12:00:00' AS TIME) THEN 1 ELSE 0 END) AS shift2, "
-                +
-                "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('12:00:00' AS TIME) AND CAST(admission_time AS TIME) < CAST('18:00:00' AS TIME) THEN 1 ELSE 0 END) AS shift3, "
-                +
-                "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('18:00:00' AS TIME) AND CAST(admission_time AS TIME) <= CAST('23:59:59' AS TIME) THEN 1 ELSE 0 END) AS shift4 "
-                +
-                "FROM master_admission_table_of_patients WHERE admission_date = ?";
+        String shiftQuery = "SELECT " +
+                "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('00:00:00' AS TIME) AND CAST(admission_time AS TIME) < CAST('06:00:00' AS TIME) THEN 1 ELSE 0 END) AS shift1, " +
+                "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('06:00:00' AS TIME) AND CAST(admission_time AS TIME) < CAST('12:00:00' AS TIME) THEN 1 ELSE 0 END) AS shift2, " +
+                "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('12:00:00' AS TIME) AND CAST(admission_time AS TIME) < CAST('18:00:00' AS TIME) THEN 1 ELSE 0 END) AS shift3, " +
+                "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('18:00:00' AS TIME) AND CAST(admission_time AS TIME) <= CAST('23:59:59' AS TIME) THEN 1 ELSE 0 END) AS shift4 " +
+                "FROM (SELECT DISTINCT ON (patient_id) patient_id, admission_time FROM active_patients WHERE admission_date = ?) sub";
         java.util.Map<String, Object> shiftCounts = null;
         try {
             shiftCounts = jdbcTemplate.queryForMap(shiftQuery, sqlToday);
@@ -2711,7 +2707,7 @@ public class PatientService {
         }
     }
 
-    public static String getCanonicalWardId(String wardName) {
+        public static String getCanonicalWardId(String wardName) {
         if (wardName == null || wardName.trim().isEmpty()) {
             return "WARD_UNKNOWN";
         }
@@ -2719,41 +2715,53 @@ public class PatientService {
         if ("all ward".equals(w) || "all wards".equals(w) || "all".equals(w) || "all_ward".equals(w)) {
             return "ALL_WARD";
         }
-        if (w.equals("ward_01") || w.equals("male ward-1") || w.equals("male ward - 1") || w.equals("male ward 1") || w.equals("male medical ward")) {
+        if (w.equals("m1") || w.equals("ward_01") || w.equals("male ward-1") || w.equals("male ward - 1") || w.equals("male ward 1") || w.equals("male medical ward")) {
             return "WARD_01";
         }
-        if (w.equals("ward_02") || w.equals("male ward-2") || w.equals("male ward - 2") || w.equals("male ward 2") || w.equals("male surgical ward")) {
+        if (w.equals("m2") || w.equals("ward_02") || w.equals("male ward-2") || w.equals("male ward - 2") || w.equals("male ward 2") || w.equals("male surgical ward")) {
             return "WARD_02";
         }
-        if (w.equals("ward_03") || w.equals("female ward-1") || w.equals("female ward - 1") || w.equals("female ward 1") || w.equals("female medical ward")) {
+        if (w.equals("f1") || w.equals("ward_03") || w.equals("female ward-1") || w.equals("female ward - 1") || w.equals("female ward 1") || w.equals("female medical ward")) {
             return "WARD_03";
         }
-        if (w.equals("ward_04") || w.equals("female ward-2") || w.equals("female ward - 2") || w.equals("female ward 2") || w.equals("female surgical ward")) {
+        if (w.equals("f2") || w.equals("ward_04") || w.equals("female ward-2") || w.equals("female ward - 2") || w.equals("female ward 2") || w.equals("female surgical ward")) {
             return "WARD_04";
         }
-        if (w.equals("ward_05") || w.equals("children ward") || w.equals("ch-children ward") || w.equals("paediatric ward") || w.equals("pediatric ward")) {
+        if (w.equals("lwd") || w.equals("ward_05") || w.equals("labour ward") || w.equals("maternity ward") || w.equals("post natal ward") || w.equals("antenatal ward")) {
             return "WARD_05";
         }
-        if (w.equals("ward_06") || w.equals("labour ward") || w.equals("maternity ward") || w.equals("post natal ward") || w.equals("antenatal ward")) {
+        if (w.equals("ps1") || w.equals("ward_06") || w.equals("ps ward") || w.equals("pedia surgery ward") || w.equals("surgical ward")) {
             return "WARD_06";
         }
-        if (w.equals("ward_07") || w.equals("eye ward") || w.equals("ophthalmology ward")) {
+        if (w.equals("ps2") || w.equals("ward_07") || w.equals("sncu") || w.equals("sncu ward") || w.equals("nicu")) {
             return "WARD_07";
         }
-        if (w.equals("ward_08") || w.equals("cmchis male ward") || w.equals("cmchis-male ward")) {
+        if (w.equals("ch-m") || w.equals("ch m") || w.equals("ward_08") || w.equals("children ward – male") || w.equals("children ward - male")) {
             return "WARD_08";
         }
-        if (w.equals("ward_09") || w.equals("cmchis female ward") || w.equals("cmchis-female ward")) {
+        if (w.equals("ch-f") || w.equals("ch f") || w.equals("ward_09") || w.equals("children ward – female") || w.equals("children ward - female")) {
             return "WARD_09";
         }
-        if (w.equals("ward_10") || w.equals("dialysis patient admitted in ae ward") || w.equals("hd-dialysis ward") || w.equals("dialysis ward") || w.contains("dialysis")) {
+        if (w.equals("children ward") || w.equals("ch-children ward") || w.equals("paediatric ward") || w.equals("pediatric ward")) {
+            return "WARD_08";
+        }
+        if (w.equals("eye m") || w.equals("eye-m") || w.equals("ward_10") || w.equals("eye ward – male") || w.equals("eye ward - male")) {
             return "WARD_10";
         }
-        if (w.equals("ward_11") || w.equals("ps ward") || w.equals("pedia surgery ward")) {
+        if (w.equals("eye f") || w.equals("eye-f") || w.equals("ward_11") || w.equals("eye ward – female") || w.equals("eye ward - female")) {
             return "WARD_11";
         }
-        if (w.equals("ward_12") || w.equals("sncu") || w.equals("sncu ward") || w.equals("nicu")) {
+        if (w.equals("eye ward") || w.equals("ophthalmology ward")) {
+            return "WARD_10";
+        }
+        if (w.equals("ortho 1") || w.equals("ortho-1") || w.equals("ward_12") || w.equals("orthopaedic ward") || w.equals("dialysis patient admitted in ae ward") || w.equals("hd-dialysis ward") || w.equals("dialysis ward") || w.contains("dialysis") || w.contains("ortho")) {
             return "WARD_12";
+        }
+        if (w.equals("cmchis m") || w.equals("cmchis-m") || w.equals("500 male") || w.equals("ward_13") || w.equals("cmchis male ward") || w.equals("cmchis-male ward")) {
+            return "WARD_13";
+        }
+        if (w.equals("cmchis f") || w.equals("cmchis-f") || w.equals("500 female") || w.equals("ward_14") || w.equals("cmchis female ward") || w.equals("cmchis-female ward")) {
+            return "WARD_14";
         }
         return "WARD_" + w.toUpperCase().replaceAll("[^A-Z0-9]+", "_");
     }
@@ -2765,18 +2773,20 @@ public class PatientService {
         String wardId = getCanonicalWardId(wardNameOrId);
         switch (wardId) {
             case "ALL_WARD": return "All Ward";
-            case "WARD_01": return "Male Ward-1";
-            case "WARD_02": return "Male Ward-2";
-            case "WARD_03": return "Female Ward-1";
-            case "WARD_04": return "Female Ward-2";
-            case "WARD_05": return "Children Ward";
-            case "WARD_06": return "Labour Ward";
-            case "WARD_07": return "Eye Ward";
-            case "WARD_08": return "CMCHIS Male Ward";
-            case "WARD_09": return "CMCHIS Female Ward";
-            case "WARD_10": return "Dialysis Patient admitted in AE Ward";
-            case "WARD_11": return "PS Ward";
-            case "WARD_12": return "SNCU";
+            case "WARD_01": return "M1";
+            case "WARD_02": return "M2";
+            case "WARD_03": return "F1";
+            case "WARD_04": return "F2";
+            case "WARD_05": return "LWD";
+            case "WARD_06": return "PS1";
+            case "WARD_07": return "PS2";
+            case "WARD_08": return "CH-M";
+            case "WARD_09": return "CH-F";
+            case "WARD_10": return "EYE M";
+            case "WARD_11": return "EYE F";
+            case "WARD_12": return "Ortho 1";
+            case "WARD_13": return "CMCHIS M";
+            case "WARD_14": return "CMCHIS F";
             default: return wardNameOrId.trim();
         }
     }

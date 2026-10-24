@@ -1,4 +1,5 @@
 import { formatTime12Hour } from '../../utils/timeFormat';
+import { DIET_WARD_OPTIONS_14, getWardDisplayWithFull, mapToCanonicalWard, deduplicateActiveAndTemporaryPatients, isPatientActive, isTrueActivePatient } from '../../utils/activePatientsHelper';
 import React, { useState, useEffect } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -6,12 +7,7 @@ import * as XLSX from 'xlsx';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-const standardWards = [
-  'Male Ward-1', 'Male Ward-2', 'Female Ward-1', 'Female Ward-2',
-  'Children Ward', 'Labour Ward', 'Eye Ward', 'CMCHIS Male Ward',
-  'CMCHIS Female Ward', 'Dialysis Patient admitted in AE Ward',
-  'PS Ward', 'SNCU'
-];
+const standardWards = DIET_WARD_OPTIONS_14;
 
 export default function DietReport() {
   const [admissions, setAdmissions] = useState([]);
@@ -57,14 +53,31 @@ export default function DietReport() {
         endStr = `${year}-${pad(month)}-${pad(lastDay)}`;
       }
 
-      const [resAdm, resDisch] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/patients/master-admissions/diet-eligible?endDate=${endStr}`),
-        fetch(`${API_BASE_URL}/api/patients/discharge-entries/diet-eligible?startDate=${startStr}&endDate=${endStr}`)
+      const [resActive, resDisch] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/patients/active/paginated?page=0&size=2000&_t=${Date.now()}`),
+        fetch(`${API_BASE_URL}/api/patients/discharge-entries/paginated?page=0&size=5000&_t=${Date.now()}`).catch(() => ({ ok: false }))
       ]);
-      if (!resAdm.ok || !resDisch.ok) throw new Error('Failed to fetch patient data');
-      const activeData = await resAdm.json();
-      const dischData = await resDisch.json();
-      setAdmissions([...activeData, ...dischData]);
+      if (!resActive.ok) throw new Error('Failed to fetch active patient data');
+      const rawActiveJson = await resActive.json();
+      const rawActiveList = rawActiveJson.content || (Array.isArray(rawActiveJson) ? rawActiveJson : []);
+      const dischSet = new Set();
+      if (resDisch && resDisch.ok) {
+        const dJson = await resDisch.json().catch(() => ({}));
+        const dList = dJson.content || (Array.isArray(dJson) ? dJson : []);
+        dList.forEach(d => {
+          const pid = String(d.customPatientId || (d.patient && d.patient.patientId) || d.patientId || '').trim();
+          if (pid) {
+            dischSet.add(pid);
+            if (pid.includes('-')) dischSet.add(pid.substring(pid.lastIndexOf('-') + 1).trim());
+          }
+        });
+      }
+      const { uniqueActivePatients } = deduplicateActiveAndTemporaryPatients(
+        rawActiveList,
+        (p) => isPatientActive(p, dischSet),
+        (p) => isTrueActivePatient(p)
+      );
+      setAdmissions(uniqueActivePatients);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -140,8 +153,7 @@ export default function DietReport() {
     admissions.forEach(p => {
       // Filter by Ward if applicable
       if (selectedWard !== 'All Wards') {
-        let w = p.wardName || p.ward || p.admissionWard || 'Other';
-        w = w.replace('Male Ward 1', 'Male Ward-1').replace('Male Ward 2', 'Male Ward-2').replace('Female Ward 1', 'Female Ward-1').replace('Female Ward 2', 'Female Ward-2');
+        let w = getWardDisplayWithFull(p.wardName || p.ward || p.admissionWard, p.gender || p.sex) || 'Other';
         if (w !== selectedWard) return;
       }
 
@@ -197,8 +209,7 @@ export default function DietReport() {
   });
 
   eligiblePatients.forEach(p => {
-    let w = p.wardName || p.ward || p.admissionWard || 'Other';
-    w = w.replace('Male Ward 1', 'Male Ward-1').replace('Male Ward 2', 'Male Ward-2').replace('Female Ward 1', 'Female Ward-1').replace('Female Ward 2', 'Female Ward-2');
+    let w = getWardDisplayWithFull(p.wardName || p.ward || p.admissionWard, p.gender || p.sex) || 'Other';
     if (!wardAbstractMap[w]) {
       wardAbstractMap[w] = { Total: 0, DietRequired: 0, SelfFood: 0, Egg: 0 };
     }
@@ -210,13 +221,13 @@ export default function DietReport() {
     let sFood = p.selfFood === true || p.selfFood === "true" || p.selfFood === "Yes";
     let eReq = p.eggRequired === true || p.eggRequired === "true" || p.eggRequired === "Yes";
     
-    if (w === 'HD Unit' || w === 'SNCU' || isBabyName(p.patientName)) {
+    if (mapToCanonicalWard(w) === 'PS2' || isBabyName(p.patientName)) {
       dReq = false;
       sFood = true;
       eReq = false;
     }
     
-    const isEggWard = ['Labour Ward', 'Maternity Ward', 'Family Welfare Ward'].includes(w);
+    const isEggWard = ['LWD', 'PS1', 'CH-M', 'CH-F'].includes(mapToCanonicalWard(w));
     if (!isEggWard || isBabyName(p.patientName)) {
       eReq = false;
     }
@@ -320,8 +331,7 @@ export default function DietReport() {
       let dReq = p.dietRequired === true || p.dietRequired === "true" || p.dietRequired === "Yes";
       let sFood = p.selfFood === true || p.selfFood === "true" || p.selfFood === "Yes";
       let eReq = p.eggRequired === true || p.eggRequired === "true" || p.eggRequired === "Yes";
-      let w = p.wardName || p.ward || p.admissionWard || 'Other';
-      w = w.replace('Male Ward 1', 'Male Ward-1').replace('Male Ward 2', 'Male Ward-2').replace('Female Ward 1', 'Female Ward-1').replace('Female Ward 2', 'Female Ward-2');
+      let w = getWardDisplayWithFull(p.wardName || p.ward || p.admissionWard, p.gender || p.sex) || 'Other';
       if (w === 'HD Unit' || w === 'SNCU' || isBabyName(p.patientName)) { dReq = false; sFood = true; eReq = false; }
       const isEggWard = ['Labour Ward', 'Maternity Ward', 'Family Welfare Ward'].includes(w);
       if (!isEggWard || isBabyName(p.patientName)) eReq = false;
@@ -403,8 +413,7 @@ export default function DietReport() {
         let dReq = p.dietRequired === true || p.dietRequired === "true" || p.dietRequired === "Yes";
         let sFood = p.selfFood === true || p.selfFood === "true" || p.selfFood === "Yes";
         let eReq = p.eggRequired === true || p.eggRequired === "true" || p.eggRequired === "Yes";
-        let w = p.wardName || p.ward || p.admissionWard || 'Other';
-        w = w.replace('Male Ward 1', 'Male Ward-1').replace('Male Ward 2', 'Male Ward-2').replace('Female Ward 1', 'Female Ward-1').replace('Female Ward 2', 'Female Ward-2');
+        let w = getWardDisplayWithFull(p.wardName || p.ward || p.admissionWard, p.gender || p.sex) || 'Other';
         if (w === 'HD Unit' || w === 'SNCU' || isBabyName(p.patientName)) { dReq = false; sFood = true; eReq = false; }
         const isEggWard = ['Labour Ward', 'Maternity Ward', 'Family Welfare Ward'].includes(w);
         if (!isEggWard || isBabyName(p.patientName)) eReq = false;
@@ -572,8 +581,7 @@ export default function DietReport() {
                   let dReq = p.dietRequired === true || p.dietRequired === "true" || p.dietRequired === "Yes";
                   let sFood = p.selfFood === true || p.selfFood === "true" || p.selfFood === "Yes";
                   let eReq = p.eggRequired === true || p.eggRequired === "true" || p.eggRequired === "Yes";
-                  let w = p.wardName || p.ward || p.admissionWard || 'Other';
-                  w = w.replace('Male Ward 1', 'Male Ward-1').replace('Male Ward 2', 'Male Ward-2').replace('Female Ward 1', 'Female Ward-1').replace('Female Ward 2', 'Female Ward-2');
+                  let w = getWardDisplayWithFull(p.wardName || p.ward || p.admissionWard, p.gender || p.sex) || 'Other';
                   if (w === 'HD Unit' || w === 'SNCU' || isBabyName(p.patientName)) { dReq = false; sFood = true; eReq = false; }
                   const isEggWard = ['Labour Ward', 'Maternity Ward', 'Family Welfare Ward'].includes(w);
                   if (!isEggWard || isBabyName(p.patientName)) eReq = false;

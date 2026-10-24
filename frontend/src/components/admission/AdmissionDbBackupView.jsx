@@ -22,23 +22,11 @@ import {
   AlertCircle
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import { WARD_MASTER_14_DETAILS, mapToCanonicalWard, deduplicateActiveAndTemporaryPatients, isPatientActive, isTrueActivePatient } from '../../utils/activePatientsHelper';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-const STANDARD_WARDS = [
-  { id: 'M1', label: 'M1', fullName: 'Male Ward-1' },
-  { id: 'M2', label: 'M2', fullName: 'Male Ward-2' },
-  { id: 'F1', label: 'F1', fullName: 'Female Ward-1' },
-  { id: 'F2', label: 'F2', fullName: 'Female Ward-2' },
-  { id: 'CH', label: 'CH', fullName: 'Children Ward' },
-  { id: 'Lab.W', label: 'Lab.W', fullName: 'Labour Ward' },
-  { id: 'Eye', label: 'Eye', fullName: 'Eye Ward' },
-  { id: 'CMCHIS M', label: 'CMCHIS M', fullName: 'CMCHIS Male Ward' },
-  { id: 'CMCHIS F', label: 'CMCHIS F', fullName: 'CMCHIS Female Ward' },
-  { id: 'AE (HD)', label: 'AE (HD)', fullName: 'Dialysis Patient admitted in AE Ward' },
-  { id: 'PS', label: 'PS', fullName: 'PS Ward' },
-  { id: 'SNCU', label: 'SNCU', fullName: 'SNCU' }
-];
+const STANDARD_WARDS = WARD_MASTER_14_DETAILS.map(w => ({ id: w.code, label: w.code, fullName: w.displayWithFull }));
 
 const getTimestampString = () => {
   const d = new Date();
@@ -117,7 +105,7 @@ export default function AdmissionDbBackupView({ onClose }) {
         if (activeRes.ok) {
           const aData = await activeRes.json();
           const rawList = aData.content || (Array.isArray(aData) ? aData : []);
-          activeList = rawList.filter(p => isPatientStrictActive(p, dischSet));
+          activeList = deduplicateActiveAndTemporaryPatients(rawList, (p) => isPatientActive(p, dischSet), (p) => isTrueActivePatient(p)).uniqueActivePatients;
         }
       } catch (e) {
         console.warn('Active patients fetch fallback:', e);
@@ -177,22 +165,10 @@ export default function AdmissionDbBackupView({ onClose }) {
     });
 
     activePatients.forEach(p => {
-      const wName = String(p.wardName || p.ward || p.admissionWard || 'Other / General').trim();
-      let matched = false;
-      for (const w of STANDARD_WARDS) {
-        const simpleW = w.fullName.toLowerCase().replace(/[\s\-_.]/g, '');
-        const simpleName = wName.toLowerCase().replace(/[\s\-_.]/g, '');
-        if (simpleName.includes(simpleW) || simpleW.includes(simpleName) || (w.id.toLowerCase() === simpleName)) {
-          map.get(w.fullName).count += 1;
-          matched = true;
-          break;
-        }
-      }
-      if (!matched) {
-        if (!map.has(wName)) {
-          map.set(wName, { code: 'OTH', fullName: wName, count: 0 });
-        }
-        map.get(wName).count += 1;
+      const code = mapToCanonicalWard(p.wardName || p.ward || p.admissionWard, p.gender || p.sex);
+      const found = STANDARD_WARDS.find(w => w.id === code);
+      if (found && map.has(found.fullName)) {
+        map.get(found.fullName).count += 1;
       }
     });
 

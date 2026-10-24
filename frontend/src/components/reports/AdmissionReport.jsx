@@ -1,4 +1,5 @@
 import { formatTime12Hour } from '../../utils/timeFormat';
+import { WARD_MASTER_14, mapToCanonicalWard } from '../../utils/activePatientsHelper';
 import React, { useState, useEffect } from 'react';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
@@ -7,12 +8,7 @@ import { Download, FileText, FileSpreadsheet, Calendar, Filter } from 'lucide-re
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-const standardWards = [
-  'Male Ward-1', 'Male Ward-2', 'Female Ward-1', 'Female Ward-2',
-  'Children Ward', 'Labour Ward', 'Eye Ward', 'CMCHIS Male Ward',
-  'CMCHIS Female Ward', 'Dialysis Patient admitted in AE Ward',
-  'PS Ward', 'SNCU'
-];
+const standardWards = WARD_MASTER_14;
 
 export default function AdmissionReport() {
   const [periodType, setPeriodType] = useState('Daily');
@@ -92,8 +88,7 @@ export default function AdmissionReport() {
   const getFilteredData = () => {
     return admissions.filter(p => {
       if (selectedWard !== 'All Wards') {
-        let w = p.wardName || p.ward || p.admissionWard || 'Other';
-        w = w.replace('Male Ward 1', 'Male Ward-1').replace('Male Ward 2', 'Male Ward-2').replace('Female Ward 1', 'Female Ward-1').replace('Female Ward 2', 'Female Ward-2');
+        let w = mapToCanonicalWard(p.wardName || p.ward || p.admissionWard, p.gender || p.sex) || 'Other';
         return w === selectedWard;
       }
       return true;
@@ -120,8 +115,7 @@ export default function AdmissionReport() {
       else { totalFemale++; cat = 'Female'; }
     }
 
-    let w = p.wardName || p.ward || p.admissionWard || 'Other';
-    w = w.replace('Male Ward 1', 'Male Ward-1').replace('Male Ward 2', 'Male Ward-2').replace('Female Ward 1', 'Female Ward-1').replace('Female Ward 2', 'Female Ward-2');
+    let w = mapToCanonicalWard(p.wardName || p.ward || p.admissionWard, p.gender || p.sex) || 'Other';
     if (!wardAbstractMap[w]) {
       wardAbstractMap[w] = { Male: 0, Female: 0, MaleChild: 0, FemaleChild: 0, Total: 0 };
     }
