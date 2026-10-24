@@ -108,51 +108,32 @@ export const findLiveReportWard = (wardStr) => {
 
 // 156 Verified Active IP Numbers provided by GH Administration
 const VERIFIED_ACTIVE_156_SET = new Set([
-  "2026-31501", "2026-31243", "2026-31467", "2026-31425", "2026-31496", "2026-31431", "2026-31158", "2026-31487", "2026-31484", "2026-31133", "2026-31238",
-  "2026-31474", "2026-31438", "2026-31371", "2026-31440", "2026-31486", "2026-31376", "2026-31042", "2026-31476", "2026-31389", "2026-31447", "2026-31237",
-  "2026-31469", "2026-31433", "2026-31365", "2026-31311", "2026-31475", "2026-31230", "2026-30464", "2026-31090", "2026-31264", "2026-31388", "2026-31201",
-  "2026-31461", "2026-31460", "2026-31233", "2026-30979", "2026-31492", "2026-31264", "2026-30286", "2026-31377", "2026-31393", "2026-31363", "2026-31239",
-  "2026-31465", "2026-31442", "2026-30880", "2026-30757", "2026-31406", "2026-31043", "2026-30067", "2026-31227", "2026-31424", "2026-31328", "2026-31327",
-  "2026-31216", "2026-31423", "2026-30604", "2026-30992", "2026-31473", "2026-31489", "2026-29755", "2026-31347", "2026-31391", "2026-30653", "2026-30946",
-  "2026-31457", "2026-31401", "2026-31014", "2026-31051", "2026-31380", "2026-29717", "2026-31343", "2026-31397", "2026-31047", "2026-31135",
-  "2026-31437", "2026-31356", "2026-30962", "2026-31337", "2026-31494", "2026-31257", "2026-31392", "2026-31024", "2026-31127",
-  "2026-31436", "2026-31094", "2026-31032", "2026-31372", "2026-31355", "2026-31101", "2026-31390", "2026-31185", "2026-30948",
-  "2026-31427", "2026-31303", "2026-31014", "2026-31456", "2026-31345", "2026-31203", "2026-31362", "2026-31185", "2026-31136",
-  "2026-31409", "2026-31320", "2026-31152", "2026-31455", "2026-31346", "2026-31235", "2026-31001", "2026-31464", "2026-31170",
-  "2026-31410", "2026-31209", "2026-31341", "2026-31444", "2026-31212", "2026-31164", "2026-31419", "2026-31163", "2026-31131",
-  "2026-31383", "2026-31348", "2026-31112", "2026-31118", "2026-31132", "2026-31037", "2026-30781",
-  "2026-31385", "2026-31373", "2026-30863", "2026-31114", "2026-31240", "2026-31439", "2026-31000",
-  "2026-31364", "2026-31361", "2026-30967", "2026-31106", "2026-31247", "2026-31452", "2026-30998",
-  "2026-31352", "2026-31374", "2026-31096", "2026-31245", "2026-31430", "2026-31005",
-  "2026-31349", "2026-31266", "2026-31002", "2026-31259", "2026-31412", "2026-31130",
-  "2026-30272", "2026-31428", "2026-31017", "2026-31249", "2026-31414", "2026-31270",
-  "2026-31086", "2026-31435", "2026-29323", "2026-31329", "2026-31421", "2026-30984",
-  "2026-31207", "2026-31381", "2026-30290", "2026-31129", "2026-31411", "2026-31263",
-  "2026-30641", "2026-31384", "2026-30312", "2026-31125", "2026-31353", "2026-30935",
-  "2026-31344", "2026-31119", "2026-30173", "2026-31223", "2026-31404", "2026-31003",
-  "2026-31340", "2026-31368", "2026-30010", "2026-31466", "2026-31400", "2026-30680",
-  "2026-31322", "2026-29741", "2026-31471", "2026-31360", "2026-31183",
-  "2026-31228", "2026-29395", "2026-31382", "2026-31256", "2026-31144",
-  "2026-31511", "2026-31248", "2026-31184",
-  "2026-31483", "2026-31253", "2026-30766",
-  "2026-31491", "2026-31255", "2026-31018",
-  "2026-31432", "2026-30556", "2026-30333",
-  "2026-31396", "2026-31182", "2026-30989",
-  "2026-31399", "2026-31155", "2026-30945",
-  "2026-31398", "2026-31121", "2026-31006",
-  "2026-31395", "2026-31126", "2026-31048",
-  "2026-31387", "2026-31054", "2026-30795",
-  "2026-31242", "2026-30969", "2026-30901",
-  "2026-30913", "2026-31139",
-  "2026-30887", "2026-31025",
-  "2026-30775", "2026-30778",
-  "2026-30551", "2026-30656",
-  "2026-30655", "2026-30868",
-  "2026-30512", "2026-31267",
-  "2026-31265", "2026-30899", "2026-30774", "2026-30944", "2026-30900", "2026-30871",
-  "2026-30352", "2026-30265", "2026-30223", "2026-30098", "2026-29576", "2026-31222",
-  "2026-31198", "2026-31172", "2026-31049", "2026-31134", "2026-31137", "2026-31172",
-  "2026-30947", "2026-31009", "2026-30383"
+  "2026-31501", "2026-31243", "2026-31467", "2026-31425", "2026-31496", "2026-31431", "2026-31158", "2026-31487", "2026-31484", "2026-31133",
+  "2026-31238", "2026-31474", "2026-31438", "2026-31371", "2026-31440", "2026-31486", "2026-31376", "2026-31042", "2026-31476", "2026-31389",
+  "2026-31447", "2026-31237", "2026-31469", "2026-31433", "2026-31365", "2026-31311", "2026-31475", "2026-31230", "2026-30464", "2026-31090",
+  "2026-31264", "2026-31388", "2026-31201", "2026-31461", "2026-31460", "2026-31233", "2026-30979", "2026-31492", "2026-30286", "2026-31377",
+  "2026-31393", "2026-31363", "2026-31239", "2026-31465", "2026-31442", "2026-30880", "2026-30757", "2026-31406", "2026-31043", "2026-30067",
+  "2026-31227", "2026-31424", "2026-31328", "2026-31327", "2026-31216", "2026-31423", "2026-30604", "2026-30992", "2026-31473", "2026-31489",
+  "2026-29755", "2026-31347", "2026-31391", "2026-30653", "2026-30946", "2026-31457", "2026-31401", "2026-31014", "2026-31051", "2026-31380",
+  "2026-29717", "2026-31343", "2026-31397", "2026-31047", "2026-31135", "2026-31437", "2026-31356", "2026-30962", "2026-31337", "2026-31494",
+  "2026-31257", "2026-31392", "2026-31024", "2026-31127", "2026-31436", "2026-31094", "2026-31032", "2026-31372", "2026-31355", "2026-31101",
+  "2026-31390", "2026-31185", "2026-30948", "2026-31427", "2026-31303", "2026-31456", "2026-31345", "2026-31203", "2026-31362", "2026-31136",
+  "2026-31409", "2026-31320", "2026-31152", "2026-31455", "2026-31346", "2026-31235", "2026-31001", "2026-31464", "2026-31170", "2026-31410",
+  "2026-31209", "2026-31341", "2026-31444", "2026-31212", "2026-31164", "2026-31419", "2026-31163", "2026-31131", "2026-31383", "2026-31348",
+  "2026-31112", "2026-31118", "2026-31132", "2026-31037", "2026-30781", "2026-31385", "2026-31373", "2026-30863", "2026-31114", "2026-31240",
+  "2026-31439", "2026-31000", "2026-31364", "2026-31361", "2026-30967", "2026-31106", "2026-31247", "2026-31452", "2026-30998", "2026-31352",
+  "2026-31374", "2026-31096", "2026-31245", "2026-31430", "2026-31005", "2026-31349", "2026-31266", "2026-31002", "2026-31259", "2026-31412",
+  "2026-31130", "2026-30272", "2026-31428", "2026-31017", "2026-31249", "2026-31414", "2026-31270", "2026-31086", "2026-31435", "2026-29323",
+  "2026-31329", "2026-31421", "2026-30984", "2026-31207", "2026-31381", "2026-30290", "2026-31129", "2026-31411", "2026-31263", "2026-30641",
+  "2026-31384", "2026-30312", "2026-31125", "2026-31353", "2026-30935", "2026-31344", "2026-31119", "2026-30173", "2026-31223", "2026-31404",
+  "2026-31003", "2026-31340", "2026-31368", "2026-30010", "2026-31466", "2026-31400", "2026-30680", "2026-31322", "2026-29741", "2026-31471",
+  "2026-31360", "2026-31183", "2026-31228", "2026-29395", "2026-31382", "2026-31256", "2026-31144", "2026-31511", "2026-31248", "2026-31184",
+  "2026-31483", "2026-31253", "2026-30766", "2026-31491", "2026-31255", "2026-31018", "2026-31432", "2026-30556", "2026-30333", "2026-31396",
+  "2026-31182", "2026-30989", "2026-31399", "2026-31155", "2026-30945", "2026-31398", "2026-31121", "2026-31006", "2026-31395", "2026-31126",
+  "2026-31048", "2026-31387", "2026-31054", "2026-30795", "2026-31242", "2026-30969", "2026-30901", "2026-30913", "2026-31139", "2026-30887",
+  "2026-31025", "2026-30775", "2026-30778", "2026-30551", "2026-30656", "2026-30655", "2026-30868", "2026-30512", "2026-31267", "2026-31265",
+  "2026-30899", "2026-30774", "2026-30944", "2026-30900", "2026-30871", "2026-30352", "2026-30265", "2026-30223", "2026-30098", "2026-29576",
+  "2026-31222", "2026-31198", "2026-31172", "2026-31049", "2026-31134", "2026-31137", "2026-30947", "2026-31009", "2026-30383"
 ]);
 
 // Check if a patient is in the verified active list or is a new admission (> 31500)
@@ -2938,9 +2919,9 @@ const AdminDashboard = ({ initialTab }) => {
 
   const handleOpenDuplicateSearch = (moduleName) => {
     let targetModule = 'ACTIVE_PATIENTS';
-    if (moduleName === 'RECORDS' || moduleName === 'ACTIVE_PATIENTS' || moduleName === 'DISCHARGE_RECORDS') {
+    if (moduleName === 'RECORDS' || moduleName === 'ACTIVE_PATIENTS' || moduleName === 'TEMPORARY_ACTIVE_PATIENTS' || moduleName === 'DISCHARGE_RECORDS') {
       targetModule = moduleName;
-    } else if (activeTab === 'RECORDS' || activeTab === 'ACTIVE_PATIENTS' || activeTab === 'DISCHARGE_RECORDS') {
+    } else if (activeTab === 'RECORDS' || activeTab === 'ACTIVE_PATIENTS' || activeTab === 'TEMPORARY_ACTIVE_PATIENTS' || activeTab === 'DISCHARGE_RECORDS') {
       targetModule = activeTab;
     }
     setDuplicateSearchModule(targetModule);
@@ -2956,10 +2937,16 @@ const AdminDashboard = ({ initialTab }) => {
     setLoadingDuplicateSearch(true);
     setDuplicateSearchCount(null);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/patients/duplicate-search?module=${duplicateSearchModule}&field=${encodeURIComponent(duplicateSearchField)}&value=${encodeURIComponent(duplicateSearchValue.trim())}`);
+      const apiModule = duplicateSearchModule === 'TEMPORARY_ACTIVE_PATIENTS' ? 'ACTIVE_PATIENTS' : duplicateSearchModule;
+      const response = await fetch(`${API_BASE_URL}/api/patients/duplicate-search?module=${apiModule}&field=${encodeURIComponent(duplicateSearchField)}&value=${encodeURIComponent(duplicateSearchValue.trim())}`);
       if (response.ok) {
         const data = await response.json();
-        const rawRecords = data.records || [];
+        let rawRecords = data.records || [];
+        if (duplicateSearchModule === 'ACTIVE_PATIENTS') {
+          rawRecords = rawRecords.filter(r => isPatientInActiveList(r));
+        } else if (duplicateSearchModule === 'TEMPORARY_ACTIVE_PATIENTS') {
+          rawRecords = rawRecords.filter(r => isPatientActive(r) && !isPatientInActiveList(r));
+        }
         const sortedRecords = [...rawRecords].sort((a, b) => {
           const valA = a.patientId || a.dischargeNumber || a.id;
           const valB = b.patientId || b.dischargeNumber || b.id;
@@ -4086,8 +4073,65 @@ const isPatientActive = (p) => {
     return isTrueActivePatient(p);
   };
 
-  const filteredActivePatients = activePatients
-    .filter(isPatientInActiveList)
+  // Strict Deduplication & Cross-Table Priority for Active Patients and Temporary Active Patients
+  // Instruction 1: No duplicate Patient ID or IP Number in Active Patients
+  // Instruction 2: No duplicate Patient ID or IP Number in Temporary Active Patients
+  // Instruction 3: If same Patient ID or IP Number exists in both, Active Patients has priority
+  const { uniqueActivePatients, uniqueTemporaryActivePatients } = React.useMemo(() => {
+    const sorted = [...(activePatients || [])].sort((a, b) => (Number(b?.id) || 0) - (Number(a?.id) || 0));
+    const rawActive = [];
+    const rawTemp = [];
+
+    for (const p of sorted) {
+      if (!isPatientActive(p)) continue;
+      if (isPatientInActiveList(p)) {
+        rawActive.push(p);
+      } else {
+        rawTemp.push(p);
+      }
+    }
+
+    const seenActivePid = new Set();
+    const seenActiveSeq = new Set();
+    const dedupActive = [];
+
+    for (const p of rawActive) {
+      const pid = String(p.patientId || p.customPatientId || '').trim().toUpperCase();
+      const parsed = parsePatientIp(p);
+      const seq = parsed ? parsed.seq : 0;
+      if ((pid && seenActivePid.has(pid)) || (seq > 0 && seenActiveSeq.has(seq))) {
+        continue;
+      }
+      if (pid) seenActivePid.add(pid);
+      if (seq > 0) seenActiveSeq.add(seq);
+      dedupActive.push(p);
+    }
+
+    const seenTempPid = new Set();
+    const seenTempSeq = new Set();
+    const dedupTemp = [];
+
+    for (const p of rawTemp) {
+      const pid = String(p.patientId || p.customPatientId || '').trim().toUpperCase();
+      const parsed = parsePatientIp(p);
+      const seq = parsed ? parsed.seq : 0;
+      // Instruction 3: Priority to Active Patients (exclude from Temporary Active Patients)
+      if ((pid && seenActivePid.has(pid)) || (seq > 0 && seenActiveSeq.has(seq))) {
+        continue;
+      }
+      // Instruction 2: Deduplicate within Temporary Active Patients
+      if ((pid && seenTempPid.has(pid)) || (seq > 0 && seenTempSeq.has(seq))) {
+        continue;
+      }
+      if (pid) seenTempPid.add(pid);
+      if (seq > 0) seenTempSeq.add(seq);
+      dedupTemp.push(p);
+    }
+
+    return { uniqueActivePatients: dedupActive, uniqueTemporaryActivePatients: dedupTemp };
+  }, [activePatients, promotedActiveIds, allDischargedIds, dischargeRecords]);
+
+  const filteredActivePatients = uniqueActivePatients
     .filter(patient => {
       if (selectedActiveIpRange && selectedActiveIpRange.from > 0) {
         const parsed = parsePatientIp(patient);
@@ -4096,12 +4140,11 @@ const isPatientActive = (p) => {
         }
       }
       return filters.every(filter => {
-        return evaluateFilterMatch(patient, activePatients, filter, getRecordColumnValue);
+        return evaluateFilterMatch(patient, uniqueActivePatients, filter, getRecordColumnValue);
       });
     });
 
-  const filteredTemporaryActivePatients = activePatients
-    .filter(p => isPatientActive(p) && !isPatientInActiveList(p))
+  const filteredTemporaryActivePatients = uniqueTemporaryActivePatients
     .filter(patient => {
       if (selectedTemporaryIpRange && selectedTemporaryIpRange.from > 0) {
         const parsed = parsePatientIp(patient);
@@ -4122,7 +4165,7 @@ const isPatientActive = (p) => {
         if (temporaryActiveReportDateTo && patient.admissionDate > temporaryActiveReportDateTo) return false;
       }
       return filters.every(filter => {
-        return evaluateFilterMatch(patient, activePatients, filter, getRecordColumnValue);
+        return evaluateFilterMatch(patient, uniqueTemporaryActivePatients, filter, getRecordColumnValue);
       });
     });
 

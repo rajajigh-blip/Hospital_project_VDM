@@ -82,7 +82,7 @@ public class PatientService {
             System.err.println("Error fetching occupiedBeds: " + e.getMessage());
         }
 
-        String shiftQuery = "SELECT " +
+        String shiftQuery = "SELECT DISTINCT ON (m.patient_id) " +
                 "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('00:00:00' AS TIME) AND CAST(admission_time AS TIME) < CAST('06:00:00' AS TIME) THEN 1 ELSE 0 END) AS shift1, "
                 +
                 "SUM(CASE WHEN CAST(admission_time AS TIME) >= CAST('06:00:00' AS TIME) AND CAST(admission_time AS TIME) < CAST('12:00:00' AS TIME) THEN 1 ELSE 0 END) AS shift2, "
@@ -617,7 +617,7 @@ public class PatientService {
                 "AND NOT EXISTS (" +
                 "    SELECT 1 FROM active_patients a " +
                 "    WHERE a.patient_id = m.patient_id" +
-                ")";
+                ") ORDER BY m.patient_id, m.id DESC";
         try {
             int inserted = jdbcTemplate.update(sql);
             System.out.println("Fast synced " + inserted + " active patients from master table.");
