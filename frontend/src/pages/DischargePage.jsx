@@ -257,7 +257,7 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
         fetch(`${API_BASE_URL}/api/patients/discharge-entry/${idToSearch}`).catch(() => null)
       ]);
       
-      const savedPromoted = localStorage.getItem('gh_promoted_active_ids');
+      const savedPromoted = localStorage.getItem('gh_promoted_active_ids_v31500');
       const promotedSet = new Set(savedPromoted ? JSON.parse(savedPromoted) : []);
 
       if (activeRes && activeRes.ok) {
@@ -369,10 +369,10 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
       }
 
       // Add to promoted active IDs in localStorage
-      const savedPromoted = localStorage.getItem('gh_promoted_active_ids');
+      const savedPromoted = localStorage.getItem('gh_promoted_active_ids_v31500');
       const promotedSet = new Set(savedPromoted ? JSON.parse(savedPromoted) : []);
       promotedSet.add(patientId);
-      localStorage.setItem('gh_promoted_active_ids', JSON.stringify([...promotedSet]));
+      localStorage.setItem('gh_promoted_active_ids_v31500', JSON.stringify([...promotedSet]));
 
       // Save Audit log entry
       const auditEntry = saveMoveAuditLog(patientId, locationLabel);
