@@ -196,12 +196,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   useEffect(() => {
     if (!Array.isArray(activePatients) || activePatients.length === 0) return;
     setManualRows(prev => {
-      if (isLegacyOrDummyDietRows(prev) || prev.every(r => !r.isLocked)) {
-        const liveRows = buildLiveDietRowsFromActivePatients(activePatients, prev, selectedDate);
-        saveStoredManualDiet(selectedDate, liveRows);
-        return liveRows;
-      }
-      return prev;
+      const liveRows = buildLiveDietRowsFromActivePatients(activePatients, prev, selectedDate);
+      saveStoredManualDiet(selectedDate, liveRows);
+      return liveRows;
     });
   }, [activePatients, selectedDate]);
 
@@ -412,8 +409,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   saveStoredChilliGrindingLock(selectedDate, cLock);
                 }
                 if (parsedBackend.poriyalSelection) {
-                  setPoriyalSelection(parsedBackend.poriyalSelection);
                   saveStoredPoriyalSelection(selectedDate, parsedBackend.poriyalSelection);
+                  setPoriyalSelection(getStoredPoriyalSelection(selectedDate));
                 } else {
                   const defSel = getStoredPoriyalSelection(selectedDate);
                   setPoriyalSelection(defSel);
@@ -2412,7 +2409,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           <span>
             ஒப்பந்ததாரர்: <strong style={{ color: isPoriyalLocked ? '#0f172a' : '#047857', fontWeight: 900, fontSize: '1.15rem' }}>{poriyalConfig.contractorName} ({poriyalConfig.contractorShortName})</strong>
             <span style={{ margin: '0 0.5rem', color: '#94a3b8' }}>•</span>
-            <span style={{ fontSize: '0.96rem', fontWeight: 700 }}>குறைந்த விலை இயல்புநிலைப் பொருள் தானாகத் தேர்வு செய்யப்பட்டுள்ளது.</span>
+            <span style={{ fontSize: '0.96rem', fontWeight: 700 }}>மாதத் தேதி அட்டவணை: 1–15 தேதி திரு. ஜாமூனாளி | 16–மாத இறுதி திரு. பி. சீனிவாசன் (₹19/- / கிலோ)</span>
           </span>
         </div>
 
@@ -2442,7 +2439,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             >
               {poriyalConfig.availableVegetables.map(v => (
                 <option key={v.id} value={v.id}>
-                  {v.name} ({v.nameEn}) - ₹{v.rate}/கிலோ {v.isDefault ? '⭐ [Default - குறைந்த விலை]' : ''}
+                  {v.name} ({v.nameEn}) - ₹{v.rate}/கிலோ {v.isDefault ? '⭐ [இன்றைய சுழற்சி காய்கறி]' : ''}
                 </option>
               ))}
             </select>

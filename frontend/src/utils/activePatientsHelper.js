@@ -482,17 +482,19 @@ export const buildLiveDietRowsFromActivePatients = (patientsList = [], existingR
 
   return WARD_MASTER_14_DETAILS.map((w, idx) => {
     const c = countsMap[w.code] || { dietCount: 0, selfFoodCount: 0, eggCount: 0 };
+    const hasZeroActiveInWard = sourceList.length > 0 && (c.dietCount + c.selfFoodCount) === 0;
     const existingRow = Array.isArray(existingRows)
       ? existingRows.find(r => mapToCanonicalWard(r.wardName) === w.code)
       : null;
     const isRowLocked = existingRow ? !!existingRow.isLocked : false;
     const isSelfOnlyWard = w.code === 'HD-M' || w.code === 'HD-F' || w.code === 'SNCU';
-    const finalDietCount = isSelfOnlyWard
+    // If the ward has 0 active patients in the Active Patients table (e.g. EYE M, EYE F), Diet Count & Self Food Count MUST be 0!
+    const finalDietCount = (hasZeroActiveInWard || isSelfOnlyWard)
       ? 0
       : (isRowLocked && existingRow?.dietCount !== undefined ? (parseInt(existingRow.dietCount, 10) || 0) : c.dietCount);
-    const finalSelfFoodCount = isRowLocked && existingRow?.selfFoodCount !== undefined
-      ? (parseInt(existingRow.selfFoodCount, 10) || 0)
-      : c.selfFoodCount;
+    const finalSelfFoodCount = hasZeroActiveInWard
+      ? 0
+      : (isRowLocked && existingRow?.selfFoodCount !== undefined ? (parseInt(existingRow.selfFoodCount, 10) || 0) : c.selfFoodCount);
     // Enforce Egg rule even on locked/existing rows: only LWD, PS1, PS2 get eggCount = finalDietCount; all others get 0!
     const finalEggCount = EGG_ELIGIBLE_WARD_CODES.has(w.code) ? finalDietCount : 0;
 

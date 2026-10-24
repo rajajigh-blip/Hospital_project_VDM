@@ -1658,7 +1658,7 @@ export default function FoodItemSupplierModal({
 
                     <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                       <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#15803d', backgroundColor: '#ffffff', padding: '0.35rem 0.75rem', borderRadius: '6px', border: '1px solid #86efac' }}>
-                        திங்கள்-வியாழன்: ஜாமுனாலி (கொத்தவரங்காய் ₹19) | வெள்ளி-ஞாயிறு: சீனிவாசன் (உருளைக்கிழங்கு ₹25)
+                        1–15 தேதி: திரு. ஜாமூனாளி (₹19/கிலோ) | 16–மாத இறுதி வரை: திரு. பி. சீனிவாசன் (₹19/கிலோ)
                       </span>
                     </div>
                   </div>
@@ -1783,7 +1783,7 @@ export default function FoodItemSupplierModal({
                       <div style={{ backgroundColor: '#fff7ed', padding: '0.6rem 0.85rem', borderBottom: '1px solid #fed7aa', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <div>
                           <span style={{ fontWeight: 800, fontSize: '0.88rem', color: '#9a3412' }}>திரு. பி. சீனிவாசன் (Srinivasan B)</span>
-                          <span style={{ display: 'block', fontSize: '0.72rem', color: '#c2410c', fontWeight: 600 }}>வெள்ளி முதல் ஞாயிறு வரை (Fri - Sun)</span>
+                          <span style={{ display: 'block', fontSize: '0.72rem', color: '#c2410c', fontWeight: 600 }}>மாதம் 16ஆம் தேதி முதல் மாத இறுதி வரை (16th - End of Month)</span>
                         </div>
                         <span style={{ backgroundColor: '#ffedd5', color: '#9a3412', padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 700 }}>
                           Contractor 1
@@ -1823,7 +1823,7 @@ export default function FoodItemSupplierModal({
                       <div style={{ backgroundColor: '#f0f9ff', padding: '0.6rem 0.85rem', borderBottom: '1px solid #bae6fd', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <div>
                           <span style={{ fontWeight: 800, fontSize: '0.88rem', color: '#0369a1' }}>திரு. ஜாமுனாலி (Jamunali JM)</span>
-                          <span style={{ display: 'block', fontSize: '0.72rem', color: '#0284c7', fontWeight: 600 }}>திங்கள் முதல் வியாழன் வரை (Mon - Thu)</span>
+                          <span style={{ display: 'block', fontSize: '0.72rem', color: '#0284c7', fontWeight: 600 }}>மாதம் 1ஆம் தேதி முதல் 15ஆம் தேதி வரை (1st - 15th of Month)</span>
                         </div>
                         <span style={{ backgroundColor: '#e0f2fe', color: '#0369a1', padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 700 }}>
                           Contractor 2
