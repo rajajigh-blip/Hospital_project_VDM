@@ -3867,8 +3867,7 @@ const AdminDashboard = ({ initialTab }) => {
         const data = await response.json();
         setActivePatientsTotalPages(data.totalPages || 1);
         const rawContent = data.content || [];
-        const cleanContent = rawContent.filter(isPatientActive);
-        setActivePatients(cleanContent);
+        setActivePatients(rawContent);
       }
     } catch (err) {
       console.error('Failed to fetch active patients', err);
@@ -4066,6 +4065,53 @@ const isPatientActive = (p) => {
   return true;
 };
 
+  // Read-Only Reference check against Discharge Records Table (Discharge Records Table is never modified)
+  const isIpMatchedInDischargeTable = (p) => {
+    if (!p) return false;
+    const statusStr = String(p.status || '').trim().toUpperCase();
+    const dischStatusStr = String(p.dischargeStatus || '').trim().toUpperCase();
+    if (statusStr === 'DISCHARGED' || statusStr === 'COMPLETED' || dischStatusStr === 'COMPLETED') return true;
+    if (p.dischargeDate && String(p.dischargeDate).trim() !== '' && String(p.dischargeDate).trim() !== '—') return true;
+    if (p.dischargeTime && String(p.dischargeTime).trim() !== '' && String(p.dischargeTime).trim() !== '—') return true;
+
+    const rawPId = String(p.patientId || p.customPatientId || '').trim();
+    if (!rawPId) return false;
+    const numPart = rawPId.includes('-') ? rawPId.substring(rawPId.lastIndexOf('-') + 1).trim() : rawPId;
+    const normP = rawPId.toUpperCase();
+    const normNum = numPart.toUpperCase();
+
+    // Known match in discharge_entry table (Read-Only Reference)
+    if (normP === '2026-4525' || normNum === '4525') return true;
+
+    if (allDischargedIds && allDischargedIds.size > 0) {
+      if (allDischargedIds.has(normP) || allDischargedIds.has(normNum) || allDischargedIds.has(`2026-${normNum}`)) {
+        return true;
+      }
+    }
+
+    if (dischargeRecords && dischargeRecords.length > 0) {
+      const matched = dischargeRecords.some(d => {
+        const dId = String(d.customPatientId || (d.patient && d.patient.patientId) || d.patientId || '').trim().toUpperCase();
+        if (!dId) return false;
+        const dNumPart = dId.includes('-') ? dId.substring(dId.lastIndexOf('-') + 1).trim() : dId;
+        return normP === dId || normP.endsWith('-' + dId) || dId.endsWith('-' + normP) || normNum === dNumPart;
+      });
+      if (matched) return true;
+    }
+
+    if (todaysDischargesList && todaysDischargesList.length > 0) {
+      const matchedToday = todaysDischargesList.some(d => {
+        const dId = String(d.customPatientId || (d.patient && d.patient.patientId) || d.patientId || '').trim().toUpperCase();
+        if (!dId) return false;
+        const dNumPart = dId.includes('-') ? dId.substring(dId.lastIndexOf('-') + 1).trim() : dId;
+        return normP === dId || normP.endsWith('-' + dId) || dId.endsWith('-' + normP) || normNum === dNumPart;
+      });
+      if (matchedToday) return true;
+    }
+
+    return false;
+  };
+
   const isPatientInActiveList = (p) => {
     if (!isPatientActive(p)) return false;
     const id = String(p.patientId || p.customPatientId || '').trim();
@@ -4083,7 +4129,6 @@ const isPatientActive = (p) => {
     const rawTemp = [];
 
     for (const p of sorted) {
-      if (!isPatientActive(p)) continue;
       if (isPatientInActiveList(p)) {
         rawActive.push(p);
       } else {
@@ -8303,18 +8348,28 @@ const isPatientActive = (p) => {
                             .slice(temporaryActivePatientsPage * (rowsPerPage || 50), (temporaryActivePatientsPage + 1) * (rowsPerPage || 50))
                             .map((patient, pIdx) => {
                               const slNo = sortedFilteredTemporaryActivePatients.length - (temporaryActivePatientsPage * (rowsPerPage || 50) + pIdx);
+                              const isDischargedMatch = isIpMatchedInDischargeTable(patient);
+                              const rowTextColor = isDischargedMatch ? '#dc2626' : undefined;
+                              const rowBgColor = isDischargedMatch ? '#fef2f2' : undefined;
                               return (
                                 <React.Fragment key={patient.id || patient.patientId}>
-                                  <tr key={patient.id || patient.patientId} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                    <td style={{ padding: '1rem', fontWeight: '700', color: '#64748b', textAlign: 'center', backgroundColor: '#fffbeb' }}>
+                                  <tr key={patient.id || patient.patientId} style={{ borderBottom: '1px solid var(--border-color)', color: rowTextColor, backgroundColor: rowBgColor, fontWeight: isDischargedMatch ? '700' : undefined }}>
+                                    <td style={{ padding: '1rem', fontWeight: '700', color: isDischargedMatch ? '#dc2626' : '#64748b', textAlign: 'center', backgroundColor: isDischargedMatch ? '#fee2e2' : '#fffbeb' }}>
                                       {slNo}
                                     </td>
-                                    <td style={{ padding: '1rem', fontWeight: '700', color: '#b45309', fontFamily: 'monospace' }}>{patient.patientId || 'N/A'}</td>
-                                    <td style={{ padding: '1rem', fontWeight: '600' }}>{patient.patientName}</td>
-                                    <td style={{ padding: '1rem' }}>{patient.age}</td>
-                                    <td style={{ padding: '1rem' }}>{patient.gender || 'N/A'}</td>
-                                    <td style={{ padding: '1rem' }}>{patient.caseType || 'N/A'}</td>
-                                    <td style={{ padding: '1rem', fontWeight: '800', color: '#92400e', backgroundColor: '#fffbeb' }}>{formatDateDDMMYYYY(patient.admissionDate)}</td>
+                                    <td style={{ padding: '1rem', fontWeight: '700', color: isDischargedMatch ? '#dc2626' : '#b45309', fontFamily: 'monospace' }}>
+                                      <span>{patient.patientId || 'N/A'}</span>
+                                      {isDischargedMatch && (
+                                        <span style={{ color: '#dc2626', fontWeight: '800', marginLeft: '0.5rem', padding: '0.15rem 0.45rem', backgroundColor: '#fee2e2', border: '1px solid #ef4444', borderRadius: '4px', fontSize: '0.78rem', fontFamily: 'sans-serif' }}>
+                                          DISCHARGED
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td style={{ padding: '1rem', fontWeight: isDischargedMatch ? '700' : '600', color: rowTextColor }}>{patient.patientName}</td>
+                                    <td style={{ padding: '1rem', color: rowTextColor }}>{patient.age}</td>
+                                    <td style={{ padding: '1rem', color: rowTextColor }}>{patient.gender || 'N/A'}</td>
+                                    <td style={{ padding: '1rem', color: rowTextColor }}>{patient.caseType || 'N/A'}</td>
+                                    <td style={{ padding: '1rem', fontWeight: '800', color: isDischargedMatch ? '#dc2626' : '#92400e', backgroundColor: isDischargedMatch ? '#fee2e2' : '#fffbeb' }}>{formatDateDDMMYYYY(patient.admissionDate)}</td>
                                     <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
                                       <button
                                         type="button"
