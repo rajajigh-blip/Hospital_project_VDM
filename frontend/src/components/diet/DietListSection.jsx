@@ -52,7 +52,7 @@ export const DEFAULT_MANUAL_DIET_ROWS = WARD_MASTER_14_DETAILS.map((w, idx) => (
 export const WARD_OPTIONS = DIET_WARD_OPTIONS_14;
 
 const isLegacyOrDummyDietRows = (rows) => {
-  if (!Array.isArray(rows) || rows.length !== 14) return true;
+  if (!Array.isArray(rows) || rows.length !== WARD_MASTER_14_DETAILS.length) return true;
   const totalDiet = rows.reduce((s, r) => s + (parseInt(r.dietCount, 10) || 0), 0);
   const totalSelf = rows.reduce((s, r) => s + (parseInt(r.selfFoodCount, 10) || 0), 0);
   const totalEgg = rows.reduce((s, r) => s + (parseInt(r.eggCount, 10) || 0), 0);
@@ -71,7 +71,7 @@ const getStoredManualDiet = (dateStr) => {
     const raw = localStorage.getItem(`gh_manual_diet_${dateStr}`);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length === 14 && !isLegacyOrDummyDietRows(parsed)) {
+      if (Array.isArray(parsed) && parsed.length === WARD_MASTER_14_DETAILS.length && !isLegacyOrDummyDietRows(parsed)) {
         return parsed;
       }
     }

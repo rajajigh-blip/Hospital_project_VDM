@@ -125,32 +125,70 @@ export const deduplicateActiveAndTemporaryPatients = (patientsList, isActiveFn, 
 };
 
 
-// 14 Official Ward Master Definitions (Code + Full Ward Name)
+// Official Ward Master Definitions (Code + Full Ward Name)
 export const WARD_MASTER_14 = [
   'M1', 'M2', 'F1', 'F2', 'LWD', 'PS1', 'PS2',
-  'CH-M', 'CH-F', 'EYE M', 'EYE F', 'Ortho 1', 'CMCHIS M', 'CMCHIS F'
+  'CH-M', 'CH-F', 'EYE M', 'EYE F', 'Ortho 1', 'CMCHIS M', 'CMCHIS F',
+  '500-M', '500-F', 'HD-M', 'HD-F', 'AE-M', 'AE-F', 'FW-M', 'FW-F', 'FC-M', 'FC-F'
 ];
 
 export const WARD_MASTER_14_DETAILS = [
-  { slNo: 1, code: 'M1', fullName: 'Male Ward-1', displayWithFull: 'M1 - Male Ward-1' },
-  { slNo: 2, code: 'M2', fullName: 'Male Ward-2', displayWithFull: 'M2 - Male Ward-2' },
-  { slNo: 3, code: 'F1', fullName: 'Female Ward-1', displayWithFull: 'F1 - Female Ward-1' },
-  { slNo: 4, code: 'F2', fullName: 'Female Ward-2', displayWithFull: 'F2 - Female Ward-2' },
-  { slNo: 5, code: 'LWD', fullName: 'Labour Ward', displayWithFull: 'LWD - Labour Ward' },
-  { slNo: 6, code: 'PS1', fullName: 'PS Ward', displayWithFull: 'PS1 - PS Ward' },
-  { slNo: 7, code: 'PS2', fullName: 'SNCU', displayWithFull: 'PS2 - SNCU' },
-  { slNo: 8, code: 'CH-M', fullName: 'Children Ward – Male', displayWithFull: 'CH-M - Children Ward – Male' },
-  { slNo: 9, code: 'CH-F', fullName: 'Children Ward – Female', displayWithFull: 'CH-F - Children Ward – Female' },
-  { slNo: 10, code: 'EYE M', fullName: 'Eye Ward – Male', displayWithFull: 'EYE M - Eye Ward – Male' },
-  { slNo: 11, code: 'EYE F', fullName: 'Eye Ward – Female', displayWithFull: 'EYE F - Eye Ward – Female' },
-  { slNo: 12, code: 'Ortho 1', fullName: 'Orthopaedic Ward', displayWithFull: 'Ortho 1 - Orthopaedic Ward' },
-  { slNo: 13, code: 'CMCHIS M', fullName: 'CMCHIS Male Ward', displayWithFull: 'CMCHIS M - CMCHIS Male Ward' },
-  { slNo: 14, code: 'CMCHIS F', fullName: 'CMCHIS Female Ward', displayWithFull: 'CMCHIS F - CMCHIS Female Ward' }
+  { slNo: 1, code: 'M1', excelCode: 'M1', fullName: 'Male Ward-1', displayWithFull: 'M1 - Male Ward-1' },
+  { slNo: 2, code: 'M2', excelCode: 'M2', fullName: 'Male Ward-2', displayWithFull: 'M2 - Male Ward-2' },
+  { slNo: 3, code: 'F1', excelCode: 'F1', fullName: 'Female Ward-1', displayWithFull: 'F1 - Female Ward-1' },
+  { slNo: 4, code: 'F2', excelCode: 'F2', fullName: 'Female Ward-2', displayWithFull: 'F2 - Female Ward-2' },
+  { slNo: 5, code: 'LWD', excelCode: 'LW', fullName: 'Labour Ward', displayWithFull: 'LWD - Labour Ward' },
+  { slNo: 6, code: 'PS1', excelCode: 'PS', fullName: 'PS Ward', displayWithFull: 'PS1 - PS Ward' },
+  { slNo: 7, code: 'PS2', excelCode: 'SNCU', fullName: 'SNCU (Special Newborn Care Unit)', displayWithFull: 'PS2 - SNCU' },
+  { slNo: 8, code: 'CH-M', excelCode: 'CH-M', fullName: 'Children Ward – Male', displayWithFull: 'CH-M - Children Ward – Male' },
+  { slNo: 9, code: 'CH-F', excelCode: 'CH-F', fullName: 'Children Ward – Female', displayWithFull: 'CH-F - Children Ward – Female' },
+  { slNo: 10, code: 'EYE M', excelCode: 'EYE-M', fullName: 'Eye Ward – Male', displayWithFull: 'EYE M - Eye Ward – Male' },
+  { slNo: 11, code: 'EYE F', excelCode: 'EYE-F', fullName: 'Eye Ward – Female', displayWithFull: 'EYE F - Eye Ward – Female' },
+  { slNo: 12, code: 'Ortho 1', excelCode: 'Ortho 1', fullName: 'Orthopaedic Ward', displayWithFull: 'Ortho 1 - Orthopaedic Ward' },
+  { slNo: 13, code: 'CMCHIS M', excelCode: 'CMCHIS-M', fullName: 'CMCHIS Male Ward', displayWithFull: 'CMCHIS M - CMCHIS Male Ward' },
+  { slNo: 14, code: 'CMCHIS F', excelCode: 'CMCHIS-F', fullName: 'CMCHIS Female Ward', displayWithFull: 'CMCHIS F - CMCHIS Female Ward' },
+  { slNo: 15, code: '500-M', excelCode: '500-M', fullName: '500 Ward – Male', displayWithFull: '500-M - 500 Ward – Male' },
+  { slNo: 16, code: '500-F', excelCode: '500-F', fullName: '500 Ward – Female', displayWithFull: '500-F - 500 Ward – Female' },
+  { slNo: 17, code: 'HD-M', excelCode: 'HD-M', fullName: 'HD Unit – Male', displayWithFull: 'HD-M - HD Unit – Male' },
+  { slNo: 18, code: 'HD-F', excelCode: 'HD-F', fullName: 'HD Unit – Female', displayWithFull: 'HD-F - HD Unit – Female' },
+  { slNo: 19, code: 'AE-M', excelCode: 'AE-M', fullName: 'AE Male Ward', displayWithFull: 'AE-M - AE Male Ward' },
+  { slNo: 20, code: 'AE-F', excelCode: 'AE-F', fullName: 'AE Female Ward', displayWithFull: 'AE-F - AE Female Ward' },
+  { slNo: 21, code: 'FW-M', excelCode: 'FW-M', fullName: 'Fever Ward – Male', displayWithFull: 'FW-M - Fever Ward – Male' },
+  { slNo: 22, code: 'FW-F', excelCode: 'FW-F', fullName: 'Fever Ward – Female', displayWithFull: 'FW-F - Fever Ward – Female' },
+  { slNo: 23, code: 'FC-M', excelCode: 'FC-M', fullName: 'Fever Child Male Ward', displayWithFull: 'FC-M - Fever Child Male Ward' },
+  { slNo: 24, code: 'FC-F', excelCode: 'FC-F', fullName: 'Fever Child Female Ward', displayWithFull: 'FC-F - Fever Child Female Ward' }
+];
+
+// 23-Ward Excel Columns (B through X) matching user's exact Admission Report & Diet Report Excel Specification
+export const EXCEL_REPORT_23_WARDS = [
+  { col: 'B', code: 'M1', canonical: 'M1', fullName: 'Male Ward-1', dietEligible: true, eggEligible: false },
+  { col: 'C', code: 'M2', canonical: 'M2', fullName: 'Male Ward-2', dietEligible: true, eggEligible: false },
+  { col: 'D', code: 'F1', canonical: 'F1', fullName: 'Female Ward-1', dietEligible: true, eggEligible: false },
+  { col: 'E', code: 'F2', canonical: 'F2', fullName: 'Female Ward-2', dietEligible: true, eggEligible: false },
+  { col: 'F', code: 'CH-M', canonical: 'CH-M', fullName: 'Children Ward – Male', dietEligible: true, eggEligible: true },
+  { col: 'G', code: 'CH-F', canonical: 'CH-F', fullName: 'Children Ward – Female', dietEligible: true, eggEligible: true },
+  { col: 'H', code: 'LW', canonical: 'LWD', fullName: 'Labour Ward', dietEligible: true, eggEligible: true },
+  { col: 'I', code: 'PS', canonical: 'PS1', fullName: 'PS Ward', dietEligible: true, eggEligible: true },
+  { col: 'J', code: '500-M', canonical: '500-M', fullName: '500 Ward – Male', dietEligible: true, eggEligible: false },
+  { col: 'K', code: '500-F', canonical: '500-F', fullName: '500 Ward – Female', dietEligible: true, eggEligible: false },
+  { col: 'L', code: 'EYE-M', canonical: 'EYE M', fullName: 'Eye Ward – Male', dietEligible: true, eggEligible: false },
+  { col: 'M', code: 'EYE-F', canonical: 'EYE F', fullName: 'Eye Ward – Female', dietEligible: true, eggEligible: false },
+  { col: 'N', code: 'HD-M', canonical: 'HD-M', fullName: 'HD Unit – Male', dietEligible: false, eggEligible: false },
+  { col: 'O', code: 'HD-F', canonical: 'HD-F', fullName: 'HD Unit – Female', dietEligible: false, eggEligible: false },
+  { col: 'P', code: 'CMCHIS-M', canonical: 'CMCHIS M', fullName: 'CMCHIS Male Ward', dietEligible: true, eggEligible: false },
+  { col: 'Q', code: 'CMCHIS-F', canonical: 'CMCHIS F', fullName: 'CMCHIS Female Ward', dietEligible: true, eggEligible: false },
+  { col: 'R', code: 'AE-M', canonical: 'AE-M', fullName: 'AE Male Ward', dietEligible: true, eggEligible: false },
+  { col: 'S', code: 'AE-F', canonical: 'AE-F', fullName: 'AE Female Ward', dietEligible: true, eggEligible: false },
+  { col: 'T', code: 'FW-M', canonical: 'FW-M', fullName: 'Fever Ward – Male', dietEligible: true, eggEligible: false },
+  { col: 'U', code: 'FW-F', canonical: 'FW-F', fullName: 'Fever Ward – Female', dietEligible: true, eggEligible: false },
+  { col: 'V', code: 'FC-M', canonical: 'FC-M', fullName: 'Fever Child Male Ward', dietEligible: true, eggEligible: false },
+  { col: 'W', code: 'FC-F', canonical: 'FC-F', fullName: 'Fever Child Female Ward', dietEligible: true, eggEligible: false },
+  { col: 'X', code: 'SNCU', canonical: 'PS2', fullName: 'Special Newborn Care Unit', dietEligible: true, eggEligible: false }
 ];
 
 export const DIET_WARD_OPTIONS_14 = WARD_MASTER_14_DETAILS.map(w => w.displayWithFull);
 
-// Map any legacy or new ward name to the 14 canonical Ward Master codes
+// Map any legacy or new ward name to the canonical Ward Master codes
 export const mapToCanonicalWard = (rawWard, rawGender = '') => {
   if (!rawWard) return '';
   const w = String(rawWard).trim();
@@ -161,6 +199,7 @@ export const mapToCanonicalWard = (rawWard, rawGender = '') => {
   for (const item of WARD_MASTER_14_DETAILS) {
     if (
       upper === item.code.toUpperCase() ||
+      upper === item.excelCode.toUpperCase() ||
       upper === item.fullName.toUpperCase() ||
       upper === item.displayWithFull.toUpperCase()
     ) {
@@ -172,50 +211,67 @@ export const mapToCanonicalWard = (rawWard, rawGender = '') => {
   if (upper.startsWith('M2 -') || upper === 'M-2' || upper === 'MALE WARD-2' || upper === 'MALE WARD - 2' || upper === 'MALE WARD 2' || upper === 'MALE WARD-II') return 'M2';
   if (upper.startsWith('F1 -') || upper === 'F-1' || upper === 'FEMALE WARD-1' || upper === 'FEMALE WARD - 1' || upper === 'FEMALE WARD 1' || upper === 'FEMALE WARD-I') return 'F1';
   if (upper.startsWith('F2 -') || upper === 'F-2' || upper === 'FEMALE WARD-2' || upper === 'FEMALE WARD - 2' || upper === 'FEMALE WARD 2' || upper === 'FEMALE WARD-II') return 'F2';
-  if (upper.startsWith('LWD -') || upper === 'LW' || upper === 'LAB.W' || upper.includes('LABOUR') || upper.includes('MATERNITY') || upper.includes('GYNAEC') || upper.includes('FAMILY WELFARE')) return 'LWD';
-  if (upper.startsWith('PS1 -') || upper === 'PS-1' || upper === 'PS' || upper === 'PS WARD' || upper.includes('POST SURGICAL') || upper.includes('POST OPERATIVE') || upper === 'SURGICAL WARD') return 'PS1';
+  if (upper.startsWith('LWD -') || upper.startsWith('LW -') || upper === 'LW' || upper === 'LAB.W' || upper.includes('LABOUR') || upper.includes('MATERNITY') || upper.includes('GYNAEC') || upper.includes('FAMILY WELFARE')) return 'LWD';
+  if (upper.startsWith('PS1 -') || upper.startsWith('PS -') || upper === 'PS-1' || upper === 'PS' || upper === 'PS WARD' || upper.includes('POST SURGICAL') || upper.includes('POST OPERATIVE') || upper === 'SURGICAL WARD') return 'PS1';
   if (upper.startsWith('PS2 -') || upper === 'PS-2' || upper.includes('SNCU') || upper.includes('NICU')) return 'PS2';
 
+  // Fever Child Ward (FC-M / FC-F)
+  if (upper.startsWith('FC-F') || upper.startsWith('FCW-F') || (upper.includes('FEVER') && upper.includes('CHILD') && upper.includes('FEMALE'))) return 'FC-F';
+  if (upper.startsWith('FC-M') || upper.startsWith('FCW-M') || (upper.includes('FEVER') && upper.includes('CHILD') && upper.includes('MALE'))) return 'FC-M';
+  if (upper.includes('FEVER') && upper.includes('CHILD')) return isFemale ? 'FC-F' : 'FC-M';
+
+  // Fever Ward (FW-M / FW-F)
+  if (upper.startsWith('FW-F') || (upper.includes('FEVER') && upper.includes('FEMALE'))) return 'FW-F';
+  if (upper.startsWith('FW-M') || (upper.includes('FEVER') && upper.includes('MALE'))) return 'FW-M';
+  if (upper.includes('FEVER')) return isFemale ? 'FW-F' : 'FW-M';
+
+  // Children Ward (CH-M / CH-F)
   if (upper.startsWith('CH-F') || upper === 'CH F' || (upper.includes('CHILDREN') && upper.includes('FEMALE'))) return 'CH-F';
   if (upper.startsWith('CH-M') || upper === 'CH M' || (upper.includes('CHILDREN') && upper.includes('MALE'))) return 'CH-M';
   if (upper.includes('CHILDREN') || upper === 'CH' || upper.includes('PAEDIATRIC') || upper.includes('PEDIATRIC')) {
     return isFemale ? 'CH-F' : 'CH-M';
   }
 
-  if (upper.startsWith('EYE F') || upper === 'EYE-F' || (upper.includes('EYE') && upper.includes('FEMALE'))) return 'EYE F';
-  if (upper.startsWith('EYE M') || upper === 'EYE-M' || (upper.includes('EYE') && upper.includes('MALE'))) return 'EYE M';
+  // Eye Ward (EYE M / EYE F)
+  if (upper.startsWith('EYE F') || upper.startsWith('EYE-F') || (upper.includes('EYE') && upper.includes('FEMALE'))) return 'EYE F';
+  if (upper.startsWith('EYE M') || upper.startsWith('EYE-M') || (upper.includes('EYE') && upper.includes('MALE'))) return 'EYE M';
   if (upper.includes('EYE') || upper.includes('OPHTHAL')) {
     return isFemale ? 'EYE F' : 'EYE M';
   }
 
-  if (
-    upper.startsWith('ORTHO') ||
-    upper.includes('ORTHO') ||
-    upper.includes('DIALYSIS') ||
-    upper.includes('AE WARD') ||
-    upper === 'AE (HD)' ||
-    upper === 'AE' ||
-    upper.includes('HD UNIT') ||
-    upper.includes('EMERGENCY') ||
-    upper.includes('POISON') ||
-    upper.includes('TRAUMA')
-  ) {
+  // HD Unit / Dialysis (HD-M / HD-F)
+  if (upper.startsWith('HD-F') || upper === 'HD F' || ((upper.includes('HD') || upper.includes('DIALYSIS')) && upper.includes('FEMALE'))) return 'HD-F';
+  if (upper.startsWith('HD-M') || upper === 'HD M' || ((upper.includes('HD') || upper.includes('DIALYSIS')) && upper.includes('MALE'))) return 'HD-M';
+  if (upper.includes('DIALYSIS') || upper.includes('HD UNIT') || upper === 'AE (HD)') {
+    return isFemale ? 'HD-F' : 'HD-M';
+  }
+
+  // AE Ward (AE-M / AE-F)
+  if (upper.startsWith('AE-F') || upper === 'AE F' || (upper.includes('AE') && upper.includes('FEMALE'))) return 'AE-F';
+  if (upper.startsWith('AE-M') || upper === 'AE M' || (upper.includes('AE') && upper.includes('MALE'))) return 'AE-M';
+  if (upper === 'AE WARD' || upper === 'AE' || upper.includes('EMERGENCY')) {
+    return isFemale ? 'AE-F' : 'AE-M';
+  }
+
+  // Ortho 1
+  if (upper.startsWith('ORTHO') || upper.includes('ORTHO') || upper.includes('TRAUMA')) {
     return 'Ortho 1';
   }
 
+  // 500 Ward (500-M / 500-F) vs CMCHIS (CMCHIS M / CMCHIS F)
+  if (upper.startsWith('500-F') || upper === '500 FEMALE' || (upper.includes('500') && upper.includes('FEMALE'))) return 'CMCHIS F';
+  if (upper.startsWith('500-M') || upper === '500 MALE' || (upper.includes('500') && upper.includes('MALE'))) return 'CMCHIS M';
   if (
     upper.startsWith('CMCHIS F') ||
-    upper === 'CMCHIS-F' ||
-    upper === '500 FEMALE' ||
-    ((upper.includes('500') || upper.includes('CMCHIS') || upper.includes('INSURANCE')) && upper.includes('FEMALE'))
+    upper.startsWith('CMCHIS-F') ||
+    ((upper.includes('CMCHIS') || upper.includes('INSURANCE')) && upper.includes('FEMALE'))
   ) {
     return 'CMCHIS F';
   }
   if (
     upper.startsWith('CMCHIS M') ||
-    upper === 'CMCHIS-M' ||
-    upper === '500 MALE' ||
-    ((upper.includes('500') || upper.includes('CMCHIS') || upper.includes('INSURANCE')) && upper.includes('MALE'))
+    upper.startsWith('CMCHIS-M') ||
+    ((upper.includes('CMCHIS') || upper.includes('INSURANCE')) && upper.includes('MALE'))
   ) {
     return 'CMCHIS M';
   }
@@ -232,7 +288,7 @@ export const getWardDisplayWithFull = (rawWard, rawGender = '') => {
   return found ? found.displayWithFull : (rawWard || '');
 };
 
-// Build 14 Ward rows for Diet Table strictly from the Active Patients table
+// Build Ward rows for Diet Table strictly from the Active Patients table
 export const buildLiveDietRowsFromActivePatients = (patientsList = [], existingRows = null) => {
   const { uniqueActivePatients } = deduplicateActiveAndTemporaryPatients(
     Array.isArray(patientsList) ? patientsList : [],
@@ -255,10 +311,17 @@ export const buildLiveDietRowsFromActivePatients = (patientsList = [], existingR
   };
 
   const eggWards = new Set(['LWD', 'PS1', 'CH-M', 'CH-F']);
+  const noDietWards = new Set(['HD-M', 'HD-F']);
 
   for (const p of sourceList) {
     const code = mapToCanonicalWard(p.wardName || p.ward || p.admissionWard, p.gender || p.sex);
     if (!countsMap[code]) continue;
+
+    // HD Unit (HD-M / HD-F) has NO DIET and NO EGG
+    if (noDietWards.has(code)) {
+      countsMap[code].selfFoodCount += 1;
+      continue;
+    }
 
     const isSelf =
       code === 'PS2' ||
@@ -288,15 +351,16 @@ export const buildLiveDietRowsFromActivePatients = (patientsList = [], existingR
       ? existingRows.find(r => mapToCanonicalWard(r.wardName) === w.code)
       : null;
     const isRowLocked = existingRow ? !!existingRow.isLocked : false;
+    const isHd = w.code === 'HD-M' || w.code === 'HD-F';
     return {
       id: String(idx + 1),
       wardCode: w.code,
       fullWardName: w.fullName,
       wardName: w.displayWithFull,
-      dietCount: isRowLocked && existingRow?.dietCount !== undefined ? existingRow.dietCount : c.dietCount,
+      dietCount: isHd ? 0 : (isRowLocked && existingRow?.dietCount !== undefined ? existingRow.dietCount : c.dietCount),
       selfFoodCount: isRowLocked && existingRow?.selfFoodCount !== undefined ? existingRow.selfFoodCount : c.selfFoodCount,
-      eggCount: isRowLocked && existingRow?.eggCount !== undefined ? existingRow.eggCount : c.eggCount,
-      remarks: existingRow?.remarks || (w.code === 'PS2' ? 'SNCU' : ''),
+      eggCount: isHd ? 0 : (isRowLocked && existingRow?.eggCount !== undefined ? existingRow.eggCount : c.eggCount),
+      remarks: existingRow?.remarks || (isHd ? 'No food / No egg' : (w.code === 'PS2' ? 'SNCU' : '')),
       isLocked: isRowLocked
     };
   });

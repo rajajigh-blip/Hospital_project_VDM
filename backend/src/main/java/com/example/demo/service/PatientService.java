@@ -60,7 +60,7 @@ public class PatientService {
 
         Integer todaysAdmissions = 0;
         try {
-            String admissionsQuery = "SELECT COUNT(*) FROM master_admission_table_of_patients WHERE admission_date = ?";
+            String admissionsQuery = "SELECT COUNT(DISTINCT patient_id) FROM active_patients WHERE admission_date = ?";
             todaysAdmissions = jdbcTemplate.queryForObject(admissionsQuery, Integer.class, sqlToday);
         } catch (Exception e) {
             System.err.println("Error fetching todaysAdmissions: " + e.getMessage());

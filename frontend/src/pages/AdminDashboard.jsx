@@ -38,6 +38,9 @@ import AdmissionReport from '../components/reports/AdmissionReport';
 import DischargeReport from '../components/reports/DischargeReport';
 import HMISReport from '../components/reports/HMISReport';
 import AdmissionDbBackupView from '../components/admission/AdmissionDbBackupView';
+import DietReport from '../components/reports/DietReport';
+import AllWardsReportHub from '../components/reports/AllWardsReportHub';
+import { mapToCanonicalWard, WARD_MASTER_14 } from '../utils/activePatientsHelper';
 
 
 const OCCUPATION_OPTIONS = {
@@ -77,7 +80,17 @@ export const LIVE_REPORT_WARDS = [
   { id: 'EYE F', label: 'EYE F', fullName: 'Eye Ward – Female', color: '#db2777' },
   { id: 'Ortho 1', label: 'Ortho 1', fullName: 'Orthopaedic Ward', color: '#166534' },
   { id: 'CMCHIS M', label: 'CMCHIS M', fullName: 'CMCHIS Male Ward', color: '#1d4ed8' },
-  { id: 'CMCHIS F', label: 'CMCHIS F', fullName: 'CMCHIS Female Ward', color: '#6366f1' }
+  { id: 'CMCHIS F', label: 'CMCHIS F', fullName: 'CMCHIS Female Ward', color: '#6366f1' },
+  { id: 'HD-M', label: 'HD-M', fullName: 'HD Unit – Male', color: '#0891b2' },
+  { id: 'HD-F', label: 'HD-F', fullName: 'HD Unit – Female', color: '#0e7490' },
+  { id: 'AE-M', label: 'AE-M', fullName: 'AE Male Ward', color: '#991b1b' },
+  { id: 'AE-F', label: 'AE-F', fullName: 'AE Female Ward', color: '#b91c1c' },
+  { id: 'FW-M', label: 'FW-M', fullName: 'Fever Ward – Male', color: '#d97706' },
+  { id: 'FW-F', label: 'FW-F', fullName: 'Fever Ward – Female', color: '#ca8a04' },
+  { id: 'FC-M', label: 'FC-M', fullName: 'Fever Child Male Ward', color: '#059669' },
+  { id: 'FC-F', label: 'FC-F', fullName: 'Fever Child Female Ward', color: '#10b981' },
+  { id: '500-M', label: '500-M', fullName: '500 Ward – Male', color: '#4f46e5' },
+  { id: '500-F', label: '500-F', fullName: '500 Ward – Female', color: '#7e22ce' }
 ];
 
 export const findLiveReportWard = (wardStr, genderStr = '') => {
@@ -145,22 +158,7 @@ const parsePatientIp = (patientOrId) => {
   return parsePatientId(patientOrId);
 };
 
-const ALLOWED_WARDS = [
-  'M1',
-  'M2',
-  'F1',
-  'F2',
-  'LWD',
-  'PS1',
-  'PS2',
-  'CH-M',
-  'CH-F',
-  'EYE M',
-  'EYE F',
-  'Ortho 1',
-  'CMCHIS M',
-  'CMCHIS F'
-];
+const ALLOWED_WARDS = WARD_MASTER_14;
 
 const DUPLICATE_SEARCH_FIELDS = [
   'Patient ID',
@@ -2345,15 +2343,29 @@ const AdminDashboard = ({ initialTab }) => {
       }
 
       if (type === 'TODAY_ADMISSIONS' || type.startsWith('SHIFT_')) {
-        let list = (uniqueActivePatients || []).filter(p => isDateMatchingToday(p.admissionDate, today));
+        const seenPid = new Set();
+        const seenSeq = new Set();
+        let list = [];
+        const sortedToday = [...(activePatients || [])].sort((a, b) => (Number(b?.id) || 0) - (Number(a?.id) || 0));
+        for (const p of sortedToday) {
+          if (!isPatientActive(p)) continue;
+          if (!isDateMatchingToday(p.admissionDate, today)) continue;
+          const pid = String(p.patientId || p.customPatientId || '').trim().toUpperCase();
+          const parsed = parsePatientIp(p);
+          const seq = parsed ? parsed.seq : 0;
+          if ((pid && seenPid.has(pid)) || (seq > 0 && seenSeq.has(seq))) continue;
+          if (pid) seenPid.add(pid);
+          if (seq > 0) seenSeq.add(seq);
+          list.push(p);
+        }
         if (type.startsWith('SHIFT_')) {
           list = list.filter(p => {
             const hour = parseHourFromAdmissionTime(p.admissionTime);
-            if (hour === null) return false;
-            if (type === 'SHIFT_1') return hour >= 0 && hour < 6;
-            if (type === 'SHIFT_2') return hour >= 6 && hour < 12;
-            if (type === 'SHIFT_3') return hour >= 12 && hour < 18;
-            if (type === 'SHIFT_4') return hour >= 18 && hour <= 23;
+            const h = hour !== null ? hour : 12;
+            if (type === 'SHIFT_1') return h >= 0 && h < 6;
+            if (type === 'SHIFT_2') return h >= 6 && h < 12;
+            if (type === 'SHIFT_3') return h >= 12 && h < 18;
+            if (type === 'SHIFT_4') return h >= 18 && h <= 23;
             return false;
           });
         }
@@ -3700,7 +3712,7 @@ const AdminDashboard = ({ initialTab }) => {
     } else if (activeTab === 'RECORD_ISSUE_RECEIPT_REGISTER') {
       fetchDischargeRecords();
       fetchRecordMovementsAndSummary();
-    } else if (activeTab === 'ADMISSION') {
+    } else if (activeTab === 'ADMISSION' || activeTab === 'IP_REPORT' || activeTab === 'DIET_REPORT' || activeTab === 'BED_OCCUPIED' || activeTab === 'ADMISSION_REPORT') {
       const fetchStats = async () => {
         try {
           const localDateStr = new Date().toLocaleDateString('en-CA');
@@ -4381,23 +4393,34 @@ const isPatientActive = (p) => {
 
   const liveTodayShiftStats = React.useMemo(() => {
     const todayIso = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
-    let todaysAdmissions = 0;
     let shift1 = 0;
     let shift2 = 0;
     let shift3 = 0;
     let shift4 = 0;
 
-    for (const p of (uniqueActivePatients || [])) {
+    const seenPid = new Set();
+    const seenSeq = new Set();
+    const sortedToday = [...(activePatients || [])].sort((a, b) => (Number(b?.id) || 0) - (Number(a?.id) || 0));
+
+    for (const p of sortedToday) {
+      if (!isPatientActive(p)) continue;
       if (!isDateMatchingToday(p.admissionDate, todayIso)) continue;
-      todaysAdmissions++;
-      const h = parseHourFromAdmissionTime(p.admissionTime);
-      if (h !== null) {
-        if (h >= 0 && h < 6) shift1++;
-        else if (h >= 6 && h < 12) shift2++;
-        else if (h >= 12 && h < 18) shift3++;
-        else if (h >= 18 && h <= 23) shift4++;
-      }
+      const pid = String(p.patientId || p.customPatientId || '').trim().toUpperCase();
+      const parsed = parsePatientIp(p);
+      const seq = parsed ? parsed.seq : 0;
+      if ((pid && seenPid.has(pid)) || (seq > 0 && seenSeq.has(seq))) continue;
+      if (pid) seenPid.add(pid);
+      if (seq > 0) seenSeq.add(seq);
+
+      const parsedHour = parseHourFromAdmissionTime(p.admissionTime);
+      const h = parsedHour !== null ? parsedHour : 12;
+      if (h >= 0 && h < 6) shift1++;
+      else if (h >= 6 && h < 12) shift2++;
+      else if (h >= 12 && h < 18) shift3++;
+      else if (h >= 18 && h <= 23) shift4++;
     }
+
+    const todaysAdmissions = shift1 + shift2 + shift3 + shift4;
 
     return {
       todaysAdmissions,
@@ -4407,7 +4430,7 @@ const isPatientActive = (p) => {
       shift3,
       shift4
     };
-  }, [uniqueActivePatients, todaysDischargesList, dashboardStats]);
+  }, [activePatients, allDischargedIds, dischargeRecords, todaysDischargesList, dashboardStats]);
 
   const wardOccupiedLiveCounts = React.useMemo(() => {
     const counts = {};
@@ -5484,7 +5507,7 @@ const isPatientActive = (p) => {
           <div className="nav-item-group">
             <a 
               href="#" 
-              className={`nav-item ${['ADMISSION_REPORT', 'DIET_REPORT', 'DISCHARGE_REPORT', 'HMIS_REPORT'].includes(activeTab) ? 'active' : ''}`} 
+              className={`nav-item ${['ADMISSION_REPORT', 'DIET_REPORT', 'DISCHARGE_REPORT', 'HMIS_REPORT', 'IP_REPORT', 'BED_OCCUPIED'].includes(activeTab) ? 'active' : ''}`} 
               onClick={(e) => { e.preventDefault(); setIsReportDropdownOpen(!isReportDropdownOpen); }}
               style={{ justifyContent: 'space-between' }}
             >
@@ -5535,6 +5558,78 @@ const isPatientActive = (p) => {
                   title="HMIS National Portal IPD Monthly Report"
                 >
                   <FileText size={14} /> HMIS-REPORT
+                </a>
+                <a 
+                  href="#" 
+                  className={`nav-item ${activeTab === 'IP_REPORT' ? 'active' : ''}`} 
+                  style={{ 
+                    padding: '0.42rem 0.65rem', 
+                    fontSize: '0.84rem', 
+                    fontWeight: '800',
+                    color: activeTab === 'IP_REPORT' ? '#ffffff' : '#0f172a',
+                    backgroundColor: activeTab === 'IP_REPORT' ? '#dc2626' : '#ffffff',
+                    borderRadius: '8px',
+                    border: '2px solid #dc2626',
+                    marginTop: '0.35rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.35rem',
+                    textDecoration: 'none',
+                    boxShadow: '0 1px 3px rgba(220, 38, 38, 0.18)'
+                  }} 
+                  onClick={(e) => { e.preventDefault(); setActiveTab('IP_REPORT'); setIsSidebarOpen(false); }}
+                  title="Admission Report – All Ward Names (Excel Format A-Y)"
+                >
+                  IP Report
+                </a>
+                <a 
+                  href="#" 
+                  className={`nav-item ${activeTab === 'DIET_REPORT' ? 'active' : ''}`} 
+                  style={{ 
+                    padding: '0.42rem 0.65rem', 
+                    fontSize: '0.84rem', 
+                    fontWeight: '800',
+                    color: activeTab === 'DIET_REPORT' ? '#ffffff' : '#0f172a',
+                    backgroundColor: activeTab === 'DIET_REPORT' ? '#16a34a' : '#ffffff',
+                    borderRadius: '8px',
+                    border: '2px solid #16a34a',
+                    marginTop: '0.35rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.35rem',
+                    textDecoration: 'none',
+                    boxShadow: '0 1px 3px rgba(22, 163, 74, 0.18)'
+                  }} 
+                  onClick={(e) => { e.preventDefault(); setActiveTab('DIET_REPORT'); setIsSidebarOpen(false); }}
+                  title="Diet Report – All Ward Names (DIET & EGG Excel Format A-Z)"
+                >
+                  Diet Report
+                </a>
+                <a 
+                  href="#" 
+                  className={`nav-item ${activeTab === 'BED_OCCUPIED' ? 'active' : ''}`} 
+                  style={{ 
+                    padding: '0.42rem 0.65rem', 
+                    fontSize: '0.84rem', 
+                    fontWeight: '800',
+                    color: activeTab === 'BED_OCCUPIED' ? '#ffffff' : '#0f172a',
+                    backgroundColor: activeTab === 'BED_OCCUPIED' ? '#dc2626' : '#ffffff',
+                    borderRadius: '8px',
+                    border: '2px solid #dc2626',
+                    marginTop: '0.35rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.35rem',
+                    textDecoration: 'none',
+                    boxShadow: '0 1px 3px rgba(220, 38, 38, 0.18)'
+                  }} 
+                  onClick={(e) => { e.preventDefault(); setActiveTab('BED_OCCUPIED'); setIsSidebarOpen(false); }}
+                  title="Bed Occupied – All Ward Names (Active Patients Reference)"
+                >
+                  Bed Occupied
                 </a>
               </div>
             )}
@@ -5597,7 +5692,17 @@ const isPatientActive = (p) => {
               <h1>Admission Report</h1>
               <p className="subtitle">View admission statistics and reports.</p>
             </div>
-          ) : activeTab === 'BED_OCCUPANCY' ? (
+          ) : activeTab === 'IP_REPORT' ? (
+            <div>
+              <h1>IP Report – Admission Report (All Ward Names)</h1>
+              <p className="subtitle">23-Ward Excel Column Format (A: DATE, B: M1 – X: SNCU, Y: TOTAL =SUM(B3:X3)).</p>
+            </div>
+          ) : activeTab === 'DIET_REPORT' ? (
+            <div>
+              <h1>Diet Report – All Ward Names (DIET & EGG)</h1>
+              <p className="subtitle">All Wards DIET & Eligible Wards EGG Count (Referenced strictly from Active Patients Table).</p>
+            </div>
+          ) : (activeTab === 'BED_OCCUPANCY' || activeTab === 'BED_OCCUPIED') ? (
             <div>
               <h1>Bed Occupancy</h1>
               <p className="subtitle">View current bed occupancy details.</p>
@@ -9860,7 +9965,25 @@ const isPatientActive = (p) => {
           )}
 
           {activeTab === 'ADMISSION_REPORT' && (
-            <AdmissionReport />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+              <AllWardsReportHub initialMode="IP_REPORT" activePatientsProp={uniqueActivePatients} />
+              <AdmissionReport />
+            </div>
+          )}
+
+          {activeTab === 'IP_REPORT' && (
+            <AllWardsReportHub initialMode="IP_REPORT" activePatientsProp={uniqueActivePatients} />
+          )}
+
+          {activeTab === 'DIET_REPORT' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+              <AllWardsReportHub initialMode="DIET_REPORT" activePatientsProp={uniqueActivePatients} />
+              <DietReport />
+            </div>
+          )}
+
+          {(activeTab === 'BED_OCCUPIED' || activeTab === 'BED_OCCUPANCY') && (
+            <AllWardsReportHub initialMode="BED_OCCUPIED" activePatientsProp={uniqueActivePatients} />
           )}
 
           {activeTab === 'DISCHARGE_REPORT' && (
@@ -10620,7 +10743,7 @@ const isPatientActive = (p) => {
                           <div style={{ overflowX: 'auto', width: '100%' }}>
                             <div style={{
                               display: 'grid',
-                              gridTemplateColumns: 'repeat(14, minmax(62px, 1fr))',
+                gridTemplateColumns: `repeat(${LIVE_REPORT_WARDS.length}, minmax(62px, 1fr))`,
                               minWidth: '816px'
                             }}>
                               {LIVE_REPORT_WARDS.map((w, idx) => (
@@ -10631,7 +10754,7 @@ const isPatientActive = (p) => {
                                   style={{
                                     display: 'flex',
                                     flexDirection: 'column',
-                                    borderRight: idx < 13 ? '1px solid #cbd5e1' : 'none',
+                                    borderRight: idx < LIVE_REPORT_WARDS.length - 1 ? '1px solid #cbd5e1' : 'none',
                                     cursor: 'pointer',
                                     userSelect: 'none',
                                     transition: 'filter 0.15s ease'
@@ -10693,7 +10816,7 @@ const isPatientActive = (p) => {
                           <div style={{ overflowX: 'auto', width: '100%' }}>
                             <div style={{
                               display: 'grid',
-                              gridTemplateColumns: 'repeat(14, minmax(62px, 1fr))',
+                gridTemplateColumns: `repeat(${LIVE_REPORT_WARDS.length}, minmax(62px, 1fr))`,
                               minWidth: '816px'
                             }}>
                               {LIVE_REPORT_WARDS.map((w, idx) => (
@@ -10704,7 +10827,7 @@ const isPatientActive = (p) => {
                                   style={{
                                     display: 'flex',
                                     flexDirection: 'column',
-                                    borderRight: idx < 13 ? '1px solid #cbd5e1' : 'none',
+                                    borderRight: idx < LIVE_REPORT_WARDS.length - 1 ? '1px solid #cbd5e1' : 'none',
                                     cursor: 'pointer',
                                     userSelect: 'none',
                                     transition: 'filter 0.15s ease'
