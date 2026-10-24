@@ -569,13 +569,15 @@ export const MASTER_APPROVED_RATES = {
 
   // Contractor 2: Vegetables & Greens
   'கீரை – அரைக்கீரை மட்டும்': 30.00, 'Greens (Araikeerai only)': 30.00,
-  'வெங்காயம்  பெல்லாரி': 35.00, 'Bellary Onion': 35.00,
+  'வெங்காயம்  பெல்லாரி': 30.00, 'வெங்காயம் பெல்லாரி': 30.00, 'Bellary Onion': 30.00,
+  'பீன்ஸ்': 40.00, 'Beans': 40.00,
+  'கேரட்': 30.00, 'Carrot': 30.00,
   'கருவேப்பிலை': 40.00, 'Curry Leaves': 40.00,
   'கொத்தமல்லித்தழை': 50.00, 'Coriander Leaves': 50.00,
   'பச்சை மிளகாய்': 60.00, 'Green Chilli': 60.00,
   'பூண்டு': 180.00, 'Garlic': 180.00,
   'இஞ்சி': 120.00, 'Ginger': 120.00,
-  'தக்காளி': 30.00, 'Tomato': 30.00,
+  'தக்காளி': 24.40, 'Tomato': 24.40,
   'சின்ன வெங்காயம்': 45.00, 'Small Onion (Shallots)': 45.00,
   'சௌசௌ': 25.00, 'Chow Chow': 25.00,
   'புடலங்காய்': 23.00, 'Snake Gourd': 23.00,
@@ -863,16 +865,16 @@ export const DIET_ITEM_MASTER = [
   // 17. வெங்காயம்  பெல்லாரி
   {
     itemId: 17,
-    serialNo: 2,
-    contractorId: 2,
-    contractorName: 'Jamunali JM',
+    serialNo: 4,
+    contractorId: 1,
+    contractorName: 'Srinivasan B',
     itemName: 'வெங்காயம்  பெல்லாரி',
     itemNameEn: 'Bellary Onion',
     perPersonQty: 0.050,
     wastageRate: 0.1250, // 1/8 (12.5%)
     unit: 'Kg',
-    approvedRate: 35.00,
-    rate: 35.00,
+    approvedRate: 30.00,
+    rate: 30.00,
     isEgg: false
   },
   // 18. கருவேப்பிலை
@@ -909,12 +911,42 @@ export const DIET_ITEM_MASTER = [
   {
     itemId: 21,
     serialNo: 5,
-    contractorId: 2,
-    contractorName: 'Jamunali JM',
+    contractorId: 1,
+    contractorName: 'Srinivasan B',
     itemName: 'தக்காளி',
     itemNameEn: 'Tomato',
     perPersonQty: 0.050,
     wastageRate: 0.1250, // 1/8 (12.5%)
+    unit: 'Kg',
+    approvedRate: 24.40,
+    rate: 24.40,
+    isEgg: false
+  },
+  // 22. பீன்ஸ்
+  {
+    itemId: 22,
+    serialNo: 11,
+    contractorId: 1,
+    contractorName: 'Srinivasan B',
+    itemName: 'பீன்ஸ்',
+    itemNameEn: 'Beans',
+    perPersonQty: 0.025,
+    wastageRate: 0.2500, // 1/4 (25%)
+    unit: 'Kg',
+    approvedRate: 40.00,
+    rate: 40.00,
+    isEgg: false
+  },
+  // 23. கேரட்
+  {
+    itemId: 23,
+    serialNo: 12,
+    contractorId: 1,
+    contractorName: 'Srinivasan B',
+    itemName: 'கேரட்',
+    itemNameEn: 'Carrot',
+    perPersonQty: 0.025,
+    wastageRate: 0.2500, // 1/4 (25%)
     unit: 'Kg',
     approvedRate: 30.00,
     rate: 30.00,
@@ -967,8 +999,9 @@ export const DIET_ITEM_MASTER = [
   }
 ];
 
-// Individual vegetable items removed and consolidated into single "காய்கறி (Vegetables)" (100g/patient)
-export const REMOVED_INDIVIDUAL_VEGETABLE_ITEM_IDS = [20, 22, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33, 998, 999];
+// 10 Poriyal vegetable items removed and consolidated into single "காய்கறி (Vegetables)" (100g/patient)
+// Note: பீன்ஸ் (22), கேரட் (23), தக்காளி (21), வெங்காயம் பெல்லாரி (17) are daily items supplied by Srinivasan B and MUST NOT be removed.
+export const REMOVED_INDIVIDUAL_VEGETABLE_ITEM_IDS = [20, 25, 26, 27, 28, 29, 30, 31, 32, 33, 998, 999];
 
 export const REMOVED_INDIVIDUAL_VEGETABLE_NAMES = [
   'கொத்தவரங்காய்',
@@ -982,8 +1015,6 @@ export const REMOVED_INDIVIDUAL_VEGETABLE_NAMES = [
   'அவரைக்காய்',
   'பீட்ரூட்',
   'முருங்கைக்காய்',
-  'பீன்ஸ்',
-  'கேரட்',
   'பொறியல் காய்கறி',
   'Cluster Beans',
   'Chow Chow',
@@ -995,8 +1026,6 @@ export const REMOVED_INDIVIDUAL_VEGETABLE_NAMES = [
   'Broad Beans',
   'Beetroot',
   'Drumstick',
-  'Beans',
-  'Carrot',
   'Poriyal Vegetable'
 ];
 
@@ -1021,7 +1050,37 @@ export const DEFAULT_CONTRACTORS = [
 ];
 
 export const CONTRACTORS_VERSION = 'v3_srinivasan_jamunali';
-export const DIET_ITEMS_VERSION = 'v7_consolidated_vegetable_100g';
+export const DIET_ITEMS_VERSION = 'v8_srinivasan_4_daily_vegs';
+
+// Enforce daily Srinivasan B items: பீன்ஸ் (₹40), கேரட் (₹30), தக்காளி (₹24.40), வெங்காயம் பெல்லாரி (₹30.00)
+export const enforceSrinivasanDailyFourItems = (itemsList) => {
+  if (!Array.isArray(itemsList)) return [];
+  const list = [...itemsList];
+  const mandatorySpecs = [
+    { itemId: 17, serialNo: 4, contractorId: 1, contractorName: 'Srinivasan B', itemName: 'வெங்காயம்  பெல்லாரி', itemNameEn: 'Bellary Onion', perPersonQty: 0.050, wastageRate: 0.1250, unit: 'Kg', approvedRate: 30.00, rate: 30.00, isEgg: false, isLocked: true },
+    { itemId: 21, serialNo: 5, contractorId: 1, contractorName: 'Srinivasan B', itemName: 'தக்காளி', itemNameEn: 'Tomato', perPersonQty: 0.050, wastageRate: 0.1250, unit: 'Kg', approvedRate: 24.40, rate: 24.40, isEgg: false, isLocked: true },
+    { itemId: 22, serialNo: 11, contractorId: 1, contractorName: 'Srinivasan B', itemName: 'பீன்ஸ்', itemNameEn: 'Beans', perPersonQty: 0.025, wastageRate: 0.2500, unit: 'Kg', approvedRate: 40.00, rate: 40.00, isEgg: false, isLocked: true },
+    { itemId: 23, serialNo: 12, contractorId: 1, contractorName: 'Srinivasan B', itemName: 'கேரட்', itemNameEn: 'Carrot', perPersonQty: 0.025, wastageRate: 0.2500, unit: 'Kg', approvedRate: 30.00, rate: 30.00, isEgg: false, isLocked: true }
+  ];
+  mandatorySpecs.forEach(spec => {
+    const idx = list.findIndex(i => Number(i.itemId) === spec.itemId || String(i.itemName || '').trim() === spec.itemName);
+    if (idx !== -1) {
+      list[idx] = {
+        ...list[idx],
+        contractorId: 1,
+        contractorName: 'Srinivasan B',
+        approvedRate: spec.approvedRate,
+        rate: spec.rate,
+        perPersonQty: spec.perPersonQty,
+        wastageRate: spec.wastageRate,
+        unit: spec.unit
+      };
+    } else {
+      list.push(spec);
+    }
+  });
+  return list;
+};
 
 export const getStoredContractors = () => {
   try {
@@ -1100,7 +1159,8 @@ export const getStoredDietItems = () => {
             localStorage.setItem('gh_diet_items_version', DIET_ITEMS_VERSION);
           } catch (e) {}
         }
-        if (updated.length > 0) return updated;
+        const withMandatory = enforceSrinivasanDailyFourItems(updated);
+        if (withMandatory.length > 0) return withMandatory;
       }
     }
   } catch (e) {
@@ -1137,7 +1197,7 @@ export const saveStoredDietItems = (items) => {
 // Helper to compute calculated quantities given Diet Count and Egg Count
 export const calculateDietSupplies = (totalDietCount, totalEggCount, customItemsList = null) => {
   const rawItems = (Array.isArray(customItemsList) && customItemsList.length > 0) ? customItemsList : getStoredDietItems();
-  const items = rawItems.filter(it => !isRemovedIndividualVegetableItem(it));
+  const items = enforceSrinivasanDailyFourItems(rawItems.filter(it => !isRemovedIndividualVegetableItem(it)));
   return items.map((item, idx) => {
     const isEggItem = item.isEgg === true || item.itemName === 'முட்டை' || item.itemNameEn === 'Egg' || item.itemId === 35;
     const count = isEggItem ? totalEggCount : totalDietCount;

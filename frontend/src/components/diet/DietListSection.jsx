@@ -4,7 +4,7 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import html2canvas from 'html2canvas';
-import { calculateDietSupplies, getStoredContractors, getStoredDietItems, saveStoredContractors, saveStoredDietItems, isRemovedIndividualVegetableItem, WARD_MASTER_14_DETAILS, DIET_WARD_OPTIONS_14, mapToCanonicalWard, getWardDisplayWithFull, isEggEligibleWard, buildLiveDietRowsFromActivePatients } from '../../utils/activePatientsHelper';
+import { calculateDietSupplies, getStoredContractors, getStoredDietItems, saveStoredContractors, saveStoredDietItems, isRemovedIndividualVegetableItem, enforceSrinivasanDailyFourItems, WARD_MASTER_14_DETAILS, DIET_WARD_OPTIONS_14, mapToCanonicalWard, getWardDisplayWithFull, isEggEligibleWard, buildLiveDietRowsFromActivePatients } from '../../utils/activePatientsHelper';
 import MonthlyDietSheetModal from './MonthlyDietSheetModal';
 import FoodItemSupplierModal from './FoodItemSupplierModal';
 import HospitalDietDbBackupView from './HospitalDietDbBackupView';
@@ -326,7 +326,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             try {
               const parsedI = typeof data.items === 'string' ? JSON.parse(data.items) : data.items;
               if (Array.isArray(parsedI) && parsedI.length > 0) {
-                const cleanedItems = parsedI.filter(it => !isRemovedIndividualVegetableItem(it));
+                const cleanedItems = enforceSrinivasanDailyFourItems(parsedI.filter(it => !isRemovedIndividualVegetableItem(it)));
                 setDietItemsList(cleanedItems);
                 saveStoredDietItems(cleanedItems);
               }
