@@ -42,12 +42,14 @@ export const getLocalCompanyOverrides = () => {
 };
 
 export const saveLocalCompanyOverride = (company) => {
-  if (!company) return;
+  if (!company) return null;
   try {
     const overrides = getLocalCompanyOverrides();
-    const idKey = company.id != null ? `ID_${company.id}` : null;
+    const idVal = company.id != null ? company.id : (company.companyId != null ? company.companyId : null);
+    const idKey = idVal != null ? `ID_${idVal}` : null;
     const nameKey = company.name ? `NAME_${String(company.name).trim().toUpperCase()}` : null;
     const entry = {
+      id: idVal,
       emailId: (company.emailId || company.email || '').trim().toLowerCase(),
       companyCode: formatCompanyCode(company),
       name: (company.name || '').trim().toUpperCase(),
@@ -61,8 +63,33 @@ export const saveLocalCompanyOverride = (company) => {
     if (idKey) overrides[idKey] = { ...(overrides[idKey] || {}), ...entry };
     if (nameKey) overrides[nameKey] = { ...(overrides[nameKey] || {}), ...entry };
     localStorage.setItem(EMAIL_OVERRIDES_KEY, JSON.stringify(overrides));
+
+    // Also upsert into LOCAL_MASTER_CACHE_KEY so offline/cold-start reads include this company immediately
+    const cachedRaw = JSON.parse(localStorage.getItem(LOCAL_MASTER_CACHE_KEY) || '[]');
+    const cachedList = Array.isArray(cachedRaw) ? [...cachedRaw] : [];
+    const existingIdx = cachedList.findIndex(
+      (c) =>
+        (idVal != null && String(c.id ?? c.companyId) === String(idVal)) ||
+        (entry.name && String(c.name || '').trim().toUpperCase() === entry.name)
+    );
+    const assignedId = idVal != null ? idVal : (existingIdx !== -1 ? cachedList[existingIdx].id : Date.now());
+    const mergedRecord = {
+      ...(existingIdx !== -1 ? cachedList[existingIdx] : {}),
+      ...entry,
+      id: assignedId,
+      companyId: assignedId,
+      companyCode: formatCompanyCode({ ...entry, id: assignedId })
+    };
+    if (existingIdx !== -1) {
+      cachedList[existingIdx] = mergedRecord;
+    } else {
+      cachedList.unshift(mergedRecord);
+    }
+    localStorage.setItem(LOCAL_MASTER_CACHE_KEY, JSON.stringify(cachedList));
+    return mergedRecord;
   } catch (e) {
     console.warn('Failed to save local company override:', e);
+    return null;
   }
 };
 

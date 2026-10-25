@@ -42,36 +42,13 @@ public class CompanyDataSeeder implements CommandLineRunner {
         }
 
         try {
-            // Ensure unique company_code is populated for all existing Company Master records
-            List<Company> companies = companyRepository.findAll();
-            boolean updatedAny = false;
-            for (Company c : companies) {
-                if (c.getId() != null) {
-                    String expectedCode = String.format("COMP-%04d", c.getId());
-                    boolean changed = false;
-                    // Check raw field via getter; if null or not persisted, set it
-                    if (c.getCompanyCode() == null || c.getCompanyCode().isBlank()) {
-                        c.setCompanyCode(expectedCode);
-                        changed = true;
-                    }
-                    if (c.getCreatedAt() == null) {
-                        c.setCreatedAt(LocalDateTime.now());
-                        changed = true;
-                    }
-                    if (c.getUpdatedAt() == null) {
-                        c.setUpdatedAt(LocalDateTime.now());
-                        changed = true;
-                    }
-                    if (changed) {
-                        updatedAny = true;
-                    }
-                }
-            }
-            if (updatedAny) {
-                companyRepository.saveAll(companies);
-            }
+            // Fast single-query backfill for company_code & timestamps (avoids N+1 updates on startup)
             entityManager.createNativeQuery(
-                "UPDATE company_details SET company_code = 'COMP-' || LPAD(id::text, 4, '0') WHERE company_code IS NULL OR TRIM(company_code) = ''"
+                "UPDATE company_details SET " +
+                "company_code = COALESCE(NULLIF(TRIM(company_code), ''), 'COMP-' || LPAD(id::text, 4, '0')), " +
+                "created_at = COALESCE(created_at, CURRENT_TIMESTAMP), " +
+                "updated_at = COALESCE(updated_at, CURRENT_TIMESTAMP) " +
+                "WHERE company_code IS NULL OR TRIM(company_code) = '' OR created_at IS NULL OR updated_at IS NULL"
             ).executeUpdate();
         } catch (Exception e) {
             System.err.println("Company code backfill notice: " + e.getMessage());

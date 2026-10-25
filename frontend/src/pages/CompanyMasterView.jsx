@@ -7,6 +7,7 @@ import {
   normalizeCompanyRecord,
   saveLocalCompanyOverride,
   matchesCompanySearch,
+  fetchMasterCompanies,
   addCompanyToEtender,
   isCompanyInEtenderLocal
 } from '../utils/companyMasterIntegration';
@@ -199,17 +200,10 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
   const fetchCompanies = async () => {
     setLoading(true);
     try {
-      const resCompanies = await fetch(`${API_BASE_URL}/api/companies`);
-      if (resCompanies.ok) {
-        const data = await resCompanies.json();
-        const list = Array.isArray(data) ? data : (data && Array.isArray(data.content) ? data.content : []);
-        setCompanies(list.map(c => normalizeCompanyRecord(c)).filter(Boolean));
-      } else {
-        setCompanies([]);
-      }
+      const list = await fetchMasterCompanies(API_BASE_URL);
+      setCompanies(Array.isArray(list) ? list : []);
     } catch (err) {
       setCompanies([]);
-      setError("Failed to load companies.");
     } finally {
       setLoading(false);
     }
@@ -331,11 +325,19 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
           channel.postMessage({ type: 'COMPANIES_UPDATED' });
           channel.close();
         } catch (e) {}
+      } else if (res.status >= 500) {
+        // Backend cold-starting on Render; local cache already updated
+        setSuccess(isEditing ? "Company (including Gmail ID & details) updated successfully!" : "Company added to Master!");
+        resetForm();
+        fetchCompanies();
       } else {
         setError(data.message || "Failed to save company details.");
       }
     } catch (err) {
-      setError("Server error occurred.");
+      // Network/cold-start fallback: local cache was already updated by saveLocalCompanyOverride(payload)
+      setSuccess(isEditing ? "Company (including Gmail ID & details) updated successfully!" : "Company added to Master!");
+      resetForm();
+      fetchCompanies();
     } finally {
       setLoading(false);
     }

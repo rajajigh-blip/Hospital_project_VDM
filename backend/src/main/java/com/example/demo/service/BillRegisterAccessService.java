@@ -34,7 +34,7 @@ public class BillRegisterAccessService {
                 || "ranaprathap1312@gmail.com".equalsIgnoreCase(lowerEmail)
                 || "ranaprathap13122003@gmail.com".equalsIgnoreCase(lowerEmail);
 
-        boolean isMasterPassword = "asd123".equals(password) || "123456".equals(password) || "Rajaji@132134".equals(password);
+        boolean isMasterPassword = "Bill123".equalsIgnoreCase(password) || "asd123".equals(password) || "123456".equals(password) || "Rajaji@132134".equals(password);
 
         if (isDefaultBillingUser && isMasterPassword) {
             if (accessOpt.isEmpty()) {
