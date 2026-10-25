@@ -20,7 +20,7 @@ public class Company {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "company_code", unique = true)
+    @Column(name = "company_code")
     @JsonAlias({"company_code", "code"})
     private String companyCode;
 

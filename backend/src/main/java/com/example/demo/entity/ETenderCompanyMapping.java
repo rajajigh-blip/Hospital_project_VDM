@@ -4,19 +4,14 @@ import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(
-    name = "etender_company_mapping",
-    uniqueConstraints = {
-        @UniqueConstraint(name = "uk_etender_company_id", columnNames = {"company_id"})
-    }
-)
+@Table(name = "etender_company_mapping")
 public class ETenderCompanyMapping {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "company_id", nullable = false, unique = true)
+    @Column(name = "company_id", nullable = false)
     private Long companyId;
 
     @Column(name = "company_code")
