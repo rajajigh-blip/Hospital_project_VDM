@@ -499,6 +499,7 @@ export default function ETenderSystemPage() {
   const [wmoLastSavedId, setWmoLastSavedId] = useState(null);
   const [pharmacistShowLetter, setPharmacistShowLetter] = useState(false);
   const [taShowWmoLetter, setTaShowWmoLetter] = useState(false);
+  const [activeUtilityPanel, setActiveUtilityPanel] = useState(null); // 'STATUS' | 'MASTER' | 'AUDIT' | 'BACKUP' | null
   const [selectedTenderId, setSelectedTenderId] = useState(tenders[0]?.id || '');
 
   // Tender Assistant Dashboard State (Modals, Selected Letter Preview Company, New Item / Resend / Lock / Delete)
@@ -2369,6 +2370,254 @@ export default function ETenderSystemPage() {
 
       {/* ── MAIN BODY CONTAINER ── */}
       <div style={{ maxWidth: '1440px', margin: '1rem auto', padding: '0 1rem' }}>
+        {/* ── CLICK-TO-OPEN UTILITY OPTIONS BAR: STATUS | MASTER DATA | AUDIT HISTORY | BACKUP DATA ── */}
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.65rem',
+            backgroundColor: '#ffffff',
+            border: '1px solid #cbd5e1',
+            borderRadius: '12px',
+            padding: '0.65rem 1rem',
+            marginBottom: '1rem',
+            boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
+          }}
+        >
+          <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0b3558' }}>
+            Quick Options (Click to Open / Close):
+          </span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
+            {[
+              { id: 'STATUS', label: '📊 Tender Status', bg: '#eff6ff', border: '#93c5fd', activeBg: '#1d4ed8', color: '#1e3a8a' },
+              { id: 'MASTER', label: '📋 Master Data', bg: '#f0fdf4', border: '#86efac', activeBg: '#15803d', color: '#166534' },
+              { id: 'AUDIT', label: '🕒 Audit History', bg: '#fffbeb', border: '#fde68a', activeBg: '#d97706', color: '#92400e' },
+              { id: 'BACKUP', label: '💾 Backup Data', bg: '#f5f3ff', border: '#c4b5fd', activeBg: '#6d28d9', color: '#4c1d95' },
+            ].map((opt) => {
+              const isOpen = activeUtilityPanel === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setActiveUtilityPanel(isOpen ? null : opt.id)}
+                  style={{
+                    backgroundColor: isOpen ? opt.activeBg : opt.bg,
+                    color: isOpen ? '#ffffff' : opt.color,
+                    border: `1.5px solid ${isOpen ? opt.activeBg : opt.border}`,
+                    borderRadius: '8px',
+                    padding: '0.45rem 0.95rem',
+                    fontSize: '0.8rem',
+                    fontWeight: '800',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                  }}
+                >
+                  {opt.label} {isOpen ? '▲' : '▼'}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* ── EXPANDABLE UTILITY PANELS (OPEN ONLY WHEN CLICKED) ── */}
+        {activeUtilityPanel === 'STATUS' && (
+          <div style={{ backgroundColor: '#ffffff', border: '2px solid #1d4ed8', borderRadius: '12px', padding: '1rem 1.25rem', marginBottom: '1rem', boxShadow: '0 4px 12px rgba(29,78,216,0.1)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+              <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: '900', color: '#1e3a8a' }}>
+                📊 Overall Tender Status & Workflow Tracker ({activeTendersList.length} Records)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActiveUtilityPanel(null)}
+                style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 10px', fontSize: '0.76rem', fontWeight: '800', cursor: 'pointer' }}
+              >
+                ✕ Close Status
+              </button>
+            </div>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#eff6ff', textAlign: 'left', color: '#1e3a8a' }}>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Reference Number</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Date</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Ward & Doctor</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Category</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Items</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Current Workflow Status</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeTendersList.map((t) => (
+                    <tr key={t.id}>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#166534' }}>
+                        {t.originalRefNo || t.tenderFileNo}
+                      </td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
+                        {t.requirementDate || toSlashFormat(t.dateRequestWMO)}
+                      </td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
+                        <strong>{t.wardName || 'General Ward'}</strong> ({t.doctorName || 'MO'})
+                      </td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{t.category}</td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{t.items?.length || 0}</td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#1d4ed8' }}>{t.status}</td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedTenderId(t.id);
+                            setActiveView(t.status === 'PENDING_PHARMACIST' ? 'PHARMACIST' : 'TENDER_ASST');
+                            setActiveUtilityPanel(null);
+                          }}
+                          style={{ backgroundColor: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer' }}
+                        >
+                          Open Stage →
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {activeUtilityPanel === 'MASTER' && (
+          <div style={{ backgroundColor: '#ffffff', border: '2px solid #15803d', borderRadius: '12px', padding: '1rem 1.25rem', marginBottom: '1rem', boxShadow: '0 4px 12px rgba(21,128,61,0.1)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+              <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: '900', color: '#166534' }}>
+                📋 Medicine & Equipment Rate Master Data ({masterItems.length} Items)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActiveUtilityPanel(null)}
+                style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 10px', fontSize: '0.76rem', fontWeight: '800', cursor: 'pointer' }}
+              >
+                ✕ Close Master Data
+              </button>
+            </div>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f0fdf4', textAlign: 'left', color: '#166534' }}>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Code</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Unit</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Category</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>TNMSC Rate (₹)</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Old Rate (₹)</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Available Stock</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {masterItems.map((m, idx) => (
+                    <tr key={m.id || idx}>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#b91c1c' }}>{m.itemCode}</td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{m.itemName}</td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{m.unit}</td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{m.category}</td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800' }}>₹{m.tnmscRate}</td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', color: '#92400e' }}>₹{m.oldRate ?? m.marketRate ?? 0}</td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>{m.availableStock}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {activeUtilityPanel === 'AUDIT' && (
+          <div style={{ backgroundColor: '#ffffff', border: '2px solid #d97706', borderRadius: '12px', padding: '1rem 1.25rem', marginBottom: '1rem', boxShadow: '0 4px 12px rgba(217,119,6,0.1)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+              <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: '900', color: '#92400e' }}>
+                🕒 Audit History & Automated Dispatch Trail ({emailLogs.length} Entries)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActiveUtilityPanel(null)}
+                style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 10px', fontSize: '0.76rem', fontWeight: '800', cursor: 'pointer' }}
+              >
+                ✕ Close Audit History
+              </button>
+            </div>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#fffbeb', textAlign: 'left', color: '#92400e' }}>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Timestamp</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Event</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Recipients</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Subject / Reference</th>
+                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {emailLogs.map((log) => (
+                    <tr key={log.id}>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>{log.sentAt}</td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#1d4ed8' }}>{log.event}</td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{log.to}</td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{log.subject}</td>
+                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', color: '#15803d', fontWeight: '800' }}>{log.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {activeUtilityPanel === 'BACKUP' && (
+          <div style={{ backgroundColor: '#ffffff', border: '2px solid #6d28d9', borderRadius: '12px', padding: '1rem 1.25rem', marginBottom: '1rem', boxShadow: '0 4px 12px rgba(109,40,217,0.1)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+              <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: '900', color: '#4c1d95' }}>
+                💾 Backup Data & Restore Master Records
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActiveUtilityPanel(null)}
+                style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 10px', fontSize: '0.76rem', fontWeight: '800', cursor: 'pointer' }}
+              >
+                ✕ Close Backup
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.85rem' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  const payload = {
+                    exportedAt: new Date().toISOString(),
+                    tenders,
+                    companies,
+                    masterItems,
+                    emailLogs,
+                  };
+                  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `GHVDM_ETender_Full_Backup_${getBritishDateNow()}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  showToast('✓ Full E-Tender Backup Data downloaded successfully!');
+                }}
+                style={{ backgroundColor: '#6d28d9', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.2rem', fontSize: '0.82rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+              >
+                <Download size={15} /> Download Full Backup Data (.JSON)
+              </button>
+              <span style={{ fontSize: '0.8rem', color: '#475569', fontWeight: '600' }}>
+                Includes {tenders.length} Tenders, {companies.length} E-Tender Companies, {masterItems.length} Master Items & {emailLogs.length} Audit Logs.
+              </span>
+            </div>
+          </div>
+        )}
+
         {activeView === 'HUB' ? (
           <>
             {/* ── ROW 1: 4 TOP PORTAL CARDS ── */}
@@ -4016,16 +4265,18 @@ export default function ETenderSystemPage() {
                       </div>
                     </div>
 
+                    <div style={{ marginBottom: '0.5rem', fontSize: '0.78rem', fontWeight: '700', color: '#92400e', backgroundColor: '#fffbeb', border: '1px solid #fde68a', padding: '0.4rem 0.75rem', borderRadius: '6px' }}>
+                      ℹ️ Note: <strong>TNMSC Rate (₹)</strong> and <strong>Old Rate (₹) (பழைய கொள்முதல் விலை)</strong> will be verified and filled by the <strong>Chief Pharmacist</strong>.
+                    </div>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', marginBottom: '1rem', backgroundColor: '#fff' }}>
                       <thead>
                         <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left' }}>
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '65px', textAlign: 'center' }}>Sl. No.</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '125px', textAlign: 'center', color: '#b91c1c' }}>Batch No</th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '135px', textAlign: 'center', color: '#b91c1c' }}>Batch No</th>
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Item Name</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '95px' }}>Unit</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '120px' }}>Available Stock</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '120px' }}>Required Qty *</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '120px' }}>TNMSC Rate (₹)</th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '105px' }}>Unit</th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '135px' }}>Available Stock</th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '135px' }}>Required Qty *</th>
                           {wmoRows.length > 1 && (
                             <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '50px', textAlign: 'center' }}>Del</th>
                           )}
@@ -4096,19 +4347,6 @@ export default function ETenderSystemPage() {
                                   onChange={(e) => {
                                     const copy = [...wmoRows];
                                     copy[i].requiredQty = e.target.value;
-                                    setWmoRows(copy);
-                                  }}
-                                  style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
-                                />
-                              </td>
-                              <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  value={r.tnmscRate}
-                                  onChange={(e) => {
-                                    const copy = [...wmoRows];
-                                    copy[i].tnmscRate = e.target.value;
                                     setWmoRows(copy);
                                   }}
                                   style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
@@ -5193,6 +5431,8 @@ export default function ETenderSystemPage() {
                             <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '90px' }}>Required Qty</th>
                             {/* 7. TNMSC Rate (₹) */}
                             <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '95px' }}>TNMSC Rate (₹)</th>
+                            {/* 7B. Old Rate (₹) */}
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '95px', backgroundColor: '#fffbeb', color: '#92400e' }}>Old Rate (₹)</th>
                             {/* 8. Dynamic Company Quotation Columns */}
                             {dynamicCompanyColumns.map(({ company, quote }) => {
                               const isVerified = quote.participationStatus === 'OTP_VERIFIED' && quote.isSubmitted;
@@ -5307,8 +5547,11 @@ export default function ETenderSystemPage() {
                                 <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>
                                   {item.requiredQty}
                                 </td>
-                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>
+                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '700' }}>
                                   ₹{Number(item.tnmscRate || 0).toFixed(2)}
+                                </td>
+                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '700', color: '#92400e', backgroundColor: '#fffbeb' }}>
+                                  ₹{Number(item.oldRate ?? item.marketRate ?? 0).toFixed(2)}
                                 </td>
                                 {dynamicCompanyColumns.map(({ company, quote }) => {
                                   const rawRate = quote.rates?.[item.id];
@@ -6130,57 +6373,6 @@ export default function ETenderSystemPage() {
                     )}
                   </div>
 
-                  {/* ── SECTION 6: AUTOMATED EMAIL DISPATCH AUDIT LOG ── */}
-                  <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
-                    <div
-                      style={{
-                        backgroundColor: '#0b3558',
-                        color: '#ffffff',
-                        padding: '0.65rem 1rem',
-                        fontWeight: '800',
-                        fontSize: '0.86rem',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <span>Automated Email Dispatch Audit Log (Preserved Historical Trail)</span>
-                      <span style={{ fontSize: '0.75rem', color: '#bfdbfe' }}>Total Entries: {emailLogs.length}</span>
-                    </div>
-                    <div style={{ overflowX: 'auto' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
-                        <thead>
-                          <tr style={{ backgroundColor: '#f8fafc', textAlign: 'left', color: '#0f172a' }}>
-                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Timestamp</th>
-                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Event</th>
-                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Recipient</th>
-                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Tender Number</th>
-                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Reference Number</th>
-                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Email Status</th>
-                            <th style={{ padding: '8px 10px', borderBottom: '1px solid #cbd5e1' }}>Subject / Audit Details</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {emailLogs.map((log) => (
-                            <tr key={log.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                              <td style={{ padding: '6px 10px', whiteSpace: 'nowrap', fontWeight: '600' }}>{log.sentAt}</td>
-                              <td style={{ padding: '6px 10px', fontWeight: '800', color: '#1d4ed8' }}>{log.event}</td>
-                              <td style={{ padding: '6px 10px' }}>{log.to}</td>
-                              <td style={{ padding: '6px 10px', fontWeight: '700' }}>
-                                {log.tenderNo || activeTender.tenderFileNo}
-                              </td>
-                              <td style={{ padding: '6px 10px', fontWeight: '700', color: '#0b3558' }}>
-                                {log.refNo || getOfficialRefNo(activeTender)}
-                              </td>
-                              <td style={{ padding: '6px 10px', color: '#15803d', fontWeight: '800' }}>{log.status}</td>
-                              <td style={{ padding: '6px 10px', color: '#334155' }}>{log.subject}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
                   {/* ── CONFIRMATION & WORKFLOW MODALS FOR TENDER ASSISTANT ── */}
                   {/* 1. Send Quotation Emails Authorisation Modal */}
                   {taEmailConfirmModalOpen && (
@@ -6822,18 +7014,49 @@ export default function ETenderSystemPage() {
                       </div>
                     )}
 
-                    {/* Requirement Items Table (Batch Number, Item Name, Unit, Available Stock, Required Quantity, TNMSC Rate) */}
+                    {/* Chief Pharmacist Instruction Banner */}
+                    <div
+                      style={{
+                        backgroundColor: '#fef3c7',
+                        border: '1.5px solid #f59e0b',
+                        borderRadius: '8px',
+                        padding: '0.6rem 0.9rem',
+                        marginBottom: '0.75rem',
+                        fontSize: '0.84rem',
+                        fontWeight: '800',
+                        color: '#92400e',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '0.5rem',
+                      }}
+                    >
+                      <span>💊 Chief Pharmacist Work: Fill TNMSC Rate (₹) and Old Rate (₹) (பழைய கொள்முதல் விலை) & Verify Stock</span>
+                      <span style={{ backgroundColor: '#ffffff', padding: '3px 10px', borderRadius: '6px', border: '1px solid #fcd34d', color: '#b45309', fontSize: '0.78rem' }}>
+                        Mandatory before forwarding to Tender Assistant
+                      </span>
+                    </div>
+
+                    {/* Requirement Items Table (Batch Number, Item Name, Unit, Available Stock, Required Quantity, TNMSC Rate, Old Rate) */}
                     <div style={{ overflowX: 'auto' }}>
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', backgroundColor: '#ffffff' }}>
                         <thead>
                           <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left' }}>
-                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '60px', textAlign: 'center' }}>Sl. No.</th>
-                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '130px', textAlign: 'center', color: '#b91c1c' }}>Batch Number</th>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '55px', textAlign: 'center' }}>Sl. No.</th>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '125px', textAlign: 'center', color: '#b91c1c' }}>Batch Number</th>
                             <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Item Name</th>
-                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '95px', textAlign: 'center' }}>Unit</th>
-                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '140px', textAlign: 'right' }}>Available Stock</th>
-                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '140px', textAlign: 'right' }}>Required Quantity</th>
-                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '140px', textAlign: 'right' }}>TNMSC Rate (₹)</th>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '85px', textAlign: 'center' }}>Unit</th>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '130px', textAlign: 'right' }}>Available Stock</th>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '130px', textAlign: 'right' }}>Required Quantity</th>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '155px', textAlign: 'right', backgroundColor: '#dbeafe', color: '#1e3a8a' }}>
+                              TNMSC Rate (₹) *<br />
+                              <span style={{ fontSize: '0.68rem', fontWeight: '700' }}>(Chief Pharmacist Fill)</span>
+                            </th>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '155px', textAlign: 'right', backgroundColor: '#fef3c7', color: '#92400e' }}>
+                              Old Rate (₹) *<br />
+                              <span style={{ fontSize: '0.68rem', fontWeight: '700' }}>(பழைய விலை - Chief Pharmacist Fill)</span>
+                            </th>
                           </tr>
                         </thead>
                         <tbody>
@@ -6879,10 +7102,11 @@ export default function ETenderSystemPage() {
                                   style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', textAlign: 'right', fontWeight: '800', color: '#15803d', boxSizing: 'border-box' }}
                                 />
                               </td>
-                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', backgroundColor: '#eff6ff' }}>
                                 <input
                                   type="number"
                                   step="0.01"
+                                  placeholder="Enter TNMSC Rate"
                                   value={item.tnmscRate ?? 0}
                                   onChange={(e) => {
                                     const val = Number(e.target.value || 0);
@@ -6891,7 +7115,25 @@ export default function ETenderSystemPage() {
                                       items: t.items.map((it, i) => (i === idx ? { ...it, tnmscRate: val } : it)),
                                     }));
                                   }}
-                                  style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', textAlign: 'right', fontWeight: '700', boxSizing: 'border-box' }}
+                                  style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #2563eb', textAlign: 'right', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
+                                />
+                              </td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', backgroundColor: '#fffbeb' }}>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  placeholder="Enter Old Rate"
+                                  value={item.oldRate ?? item.marketRate ?? 0}
+                                  onChange={(e) => {
+                                    const val = Number(e.target.value || 0);
+                                    updateActiveTender((t) => ({
+                                      ...t,
+                                      items: t.items.map((it, i) =>
+                                        i === idx ? { ...it, oldRate: val, marketRate: val } : it
+                                      ),
+                                    }));
+                                  }}
+                                  style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #d97706', textAlign: 'right', fontWeight: '800', color: '#92400e', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
                                 />
                               </td>
                             </tr>
@@ -7071,6 +7313,7 @@ export default function ETenderSystemPage() {
                         <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Avail Stock</th>
                         <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Req Qty</th>
                         <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>TNMSC Rate</th>
+                        <th style={{ padding: '8px', border: '1px solid #cbd5e1', backgroundColor: '#fffbeb', color: '#92400e' }}>Old Rate</th>
                         {activeTender.quotations.map((q, idx) => (
                           <th key={q.companyId} style={{ padding: '8px', border: '1px solid #cbd5e1', backgroundColor: q.participationStatus === 'OTP_VERIFIED' ? '#eff6ff' : '#fef2f2' }}>
                             <div>{q.companyName}</div>
@@ -7092,6 +7335,7 @@ export default function ETenderSystemPage() {
                           <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>{item.availableStock}</td>
                           <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '700' }}>{item.requiredQty}</td>
                           <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>₹{item.tnmscRate}</td>
+                          <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '700', color: '#92400e', backgroundColor: '#fffbeb' }}>₹{item.oldRate ?? item.marketRate ?? 0}</td>
                           {activeTender.quotations.map((q) => {
                             const rate = q.rates?.[item.id];
                             const isVerified = q.participationStatus === 'OTP_VERIFIED';
@@ -7136,35 +7380,6 @@ export default function ETenderSystemPage() {
                     </p>
                   </div>
                 )}
-
-                {/* Email Automation Audit Log */}
-                <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', overflow: 'hidden' }}>
-                  <div style={{ backgroundColor: '#f1f5f9', padding: '0.6rem 1rem', fontWeight: '800', fontSize: '0.85rem' }}>
-                    Automated Email Dispatch Audit Log (ghvdmpharmacist@gmail.com / viruthachalamgh@gmail.com / Companies)
-                  </div>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
-                    <thead>
-                      <tr style={{ backgroundColor: '#f8fafc', textAlign: 'left' }}>
-                        <th style={{ padding: '8px', borderBottom: '1px solid #cbd5e1' }}>Timestamp</th>
-                        <th style={{ padding: '8px', borderBottom: '1px solid #cbd5e1' }}>Event</th>
-                        <th style={{ padding: '8px', borderBottom: '1px solid #cbd5e1' }}>Recipients</th>
-                        <th style={{ padding: '8px', borderBottom: '1px solid #cbd5e1' }}>Subject</th>
-                        <th style={{ padding: '8px', borderBottom: '1px solid #cbd5e1' }}>Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {emailLogs.map((log) => (
-                        <tr key={log.id}>
-                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #f1f5f9' }}>{log.sentAt}</td>
-                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #f1f5f9', fontWeight: '700', color: '#1d4ed8' }}>{log.event}</td>
-                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #f1f5f9' }}>{log.to}</td>
-                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #f1f5f9' }}>{log.subject}</td>
-                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #f1f5f9', color: '#15803d', fontWeight: '800' }}>{log.status}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
               </div>
             )}
           </div>
