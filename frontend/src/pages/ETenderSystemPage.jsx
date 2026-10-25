@@ -176,19 +176,23 @@ const INITIAL_MASTER_ITEMS = [
 const INITIAL_TENDERS = [
   {
     id: 'tnd-1',
-    refCode: '001',
-    tenderFileNo: 'GHVDM/TND/2026/001',
-    title: 'Emergency Medicines & Dialysis Consumables',
-    category: 'Medicine',
-    status: 'PENDING_SUPERINTENDENT',
-    createdAt: '2026-10-18T10:00:00Z',
-    dateRequestWMO: '2026-10-18T10:00:00Z',
-    dateRequestCMO: '2026-10-18T12:30:00Z',
-    dateRequestPharmacist: '2026-10-18T15:00:00Z',
-    dateQuotationCall: '2026-10-19T09:30:00Z',
-    tenderPeriodFrom: '20/10/2026',
-    tenderPeriodTo: '27/10/2026',
-    tenderOpeningDate: '28/10/2026',
+    refCode: '126',
+    tenderFileNo: 'R.No:126/Cemonce Center/2026 Dated:25.10.2026',
+    originalRefNo: 'R.No:126/Cemonce Center/2026 Dated:25.10.2026',
+    title: 'Cemonce Center – Medicine Procurement (மருந்துகள் கொள்முதல்)',
+    wardName: 'Cemonce Center',
+    doctorName: 'Dr. R. Karthikeyan, MBBS, MD',
+    requirementDate: '25/10/2026',
+    uploadedFileName: 'Ward_Requirement_126.pdf',
+    category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
+    status: 'QUOTATION_CALL',
+    createdAt: '2026-10-25T10:00:00Z',
+    dateRequestWMO: '2026-10-25T10:00:00Z',
+    dateRequestPharmacist: '2026-10-25T15:00:00Z',
+    dateQuotationCall: '2026-10-25T16:30:00Z',
+    tenderPeriodFrom: '25/10/2026',
+    tenderPeriodTo: '01/11/2026',
+    tenderOpeningDate: '02/11/2026',
     dateSuperintendent: null,
     dateTenderApproved: null,
     isLocked: false,
@@ -198,16 +202,17 @@ const INITIAL_TENDERS = [
     selectedItemIds: ['ti-1', 'ti-2'],
     selectedCompanyIds: ['comp-1', 'comp-2', 'comp-3', 'comp-4', 'comp-5', 'comp-6', 'comp-7'],
     letterTemplateType: 'MEDICINE',
-    remarks: 'Stock & TNMSC benchmark rates verified',
+    pharmacistNote: 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது. உள்ளூர் கொள்முதல் (Local Purchase) மூலம் வாங்கப் பரிந்துரைக்கப்படுகிறது.',
+    remarks: 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது. உள்ளூர் கொள்முதல் (Local Purchase) மூலம் வாங்கப் பரிந்துரைக்கப்படுகிறது.',
     items: [
       {
         id: 'ti-1',
-        batchNo: 'B-001-01',
+        batchNo: 'B-126-01',
         itemCode: 'MED-001',
-        itemName: 'Paracetamol Tablets IP 500mg (10x10)',
+        itemName: 'Paracetamol Tablets IP 500mg (10×10)',
         unit: 'Box',
         availableStock: 120,
-        requiredQty: 500,
+        requiredQty: 200,
         workDetails: 'Supply as per IP specification',
         tnmscRate: 18.5,
         marketRate: 24.0,
@@ -217,28 +222,28 @@ const INITIAL_TENDERS = [
       },
       {
         id: 'ti-2',
-        batchNo: 'B-001-02',
-        itemCode: 'SUR-001',
-        itemName: 'Disposable Syringe with Needle 5ml',
-        unit: 'Nos',
-        availableStock: 500,
-        requiredQty: 2000,
-        workDetails: 'Sterile single-use syringe supply',
-        tnmscRate: 3.2,
-        marketRate: 5.5,
-        lowestRate: 3.4,
+        batchNo: 'B-126-02',
+        itemCode: 'MED-002',
+        itemName: 'Amoxicillin Capsules IP 500mg (10×10)',
+        unit: 'Box',
+        availableStock: 45,
+        requiredQty: 100,
+        workDetails: 'Supply as per IP specification',
+        tnmscRate: 52.0,
+        marketRate: 68.0,
+        lowestRate: 54.0,
         lowestCompany: 'Company 2',
         isTie: false,
       },
     ],
     quotations: [
-      { companyId: 'comp-1', companyName: 'Company 1', email: 'company1@gmail.com', quotationNo: 'Q-101', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 20.5, 'ti-2': 3.8 } },
-      { companyId: 'comp-2', companyName: 'Company 2', email: 'company2@gmail.com', quotationNo: 'Q-102', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 19.2, 'ti-2': 3.4 } },
-      { companyId: 'comp-3', companyName: 'Company 3', email: 'company3@gmail.com', quotationNo: 'Q-103', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 21.0, 'ti-2': 3.9 } },
-      { companyId: 'comp-4', companyName: 'Company 4', email: 'company4@gmail.com', quotationNo: 'Q-104', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 19.8, 'ti-2': 3.6 } },
-      { companyId: 'comp-5', companyName: 'Company 5', email: 'company5@gmail.com', quotationNo: 'Q-105', gstPercent: 18, isSubmitted: true, participationStatus: 'DISQUALIFIED_NO_OTP', otpCode: '654321', rates: { 'ti-1': 18.9, 'ti-2': 3.3 } },
-      { companyId: 'comp-6', companyName: 'Company 6', email: 'company6@gmail.com', quotationNo: 'Q-106', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 20.0, 'ti-2': 3.7 } },
-      { companyId: 'comp-7', companyName: 'Company 7', email: 'company7@gmail.com', quotationNo: 'Q-107', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 20.2, 'ti-2': 3.75 } },
+      { companyId: 'comp-1', companyName: 'Company 1', email: 'company1@gmail.com', quotationNo: 'Q-101', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 20.5, 'ti-2': 56.0 } },
+      { companyId: 'comp-2', companyName: 'Company 2', email: 'company2@gmail.com', quotationNo: 'Q-102', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 19.2, 'ti-2': 54.0 } },
+      { companyId: 'comp-3', companyName: 'Company 3', email: 'company3@gmail.com', quotationNo: 'Q-103', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 21.0, 'ti-2': 58.0 } },
+      { companyId: 'comp-4', companyName: 'Company 4', email: 'company4@gmail.com', quotationNo: 'Q-104', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 19.8, 'ti-2': 55.0 } },
+      { companyId: 'comp-5', companyName: 'Company 5', email: 'company5@gmail.com', quotationNo: 'Q-105', gstPercent: 18, isSubmitted: true, participationStatus: 'DISQUALIFIED_NO_OTP', otpCode: '654321', rates: { 'ti-1': 18.9, 'ti-2': 51.0 } },
+      { companyId: 'comp-6', companyName: 'Company 6', email: 'company6@gmail.com', quotationNo: 'Q-106', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 20.0, 'ti-2': 55.5 } },
+      { companyId: 'comp-7', companyName: 'Company 7', email: 'company7@gmail.com', quotationNo: 'Q-107', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 20.2, 'ti-2': 56.5 } },
     ],
     companyDispatches: {},
     purchaseOrder: null,
@@ -275,28 +280,46 @@ export default function ETenderSystemPage() {
       const saved = localStorage.getItem('ghvdm_etender_files');
       if (!saved) return INITIAL_TENDERS;
       const parsed = JSON.parse(saved);
-      return parsed.map((t, idx) => ({
-        ...t,
-        selectedItemIds: Array.isArray(t.selectedItemIds) ? t.selectedItemIds : (t.items || []).map((it) => it.id),
-        selectedCompanyIds: Array.isArray(t.selectedCompanyIds)
-          ? t.selectedCompanyIds
-          : (t.quotations || []).map((q) => q.companyId),
-        tenderPeriodFrom: t.tenderPeriodFrom || '20/10/2026',
-        tenderPeriodTo: t.tenderPeriodTo || '27/10/2026',
-        tenderOpeningDate:
-          t.tenderOpeningDate && t.tenderOpeningDate.includes('T')
-            ? '28/10/2026'
-            : t.tenderOpeningDate || '28/10/2026',
-        letterTemplateType: t.letterTemplateType || 'MEDICINE',
-        isLocked: Boolean(t.isLocked),
-        lockHistory: Array.isArray(t.lockHistory) ? t.lockHistory : [],
-        companyDispatches: t.companyDispatches || {},
-        refCode:
-          t.refCode ||
-          (t.tenderFileNo?.match(/R\.No:(\d+)/)?.[1] ||
-            t.tenderFileNo?.match(/\/(\d{3})\b/)?.[1] ||
-            String(126 + idx)),
-      }));
+      return parsed.map((t, idx) => {
+        // Migrate any legacy PENDING_CMO status directly to PENDING_PHARMACIST without losing data
+        const migratedStatus = t.status === 'PENDING_CMO' ? 'PENDING_PHARMACIST' : (t.status || 'PENDING_PHARMACIST');
+        const extractedWard =
+          t.wardName ||
+          (t.tenderFileNo?.match(/R\.No:\d+\/([^/]+)\//)?.[1]) ||
+          (t.title?.includes('–') ? t.title.split('–')[0].trim() : 'Cemonce Center');
+        return {
+          ...t,
+          status: migratedStatus,
+          wardName: extractedWard,
+          doctorName: t.doctorName || 'Dr. R. Karthikeyan, MBBS',
+          requirementDate:
+            t.requirementDate ||
+            (t.tenderFileNo?.match(/Dated:(\d{2}\.\d{2}\.\d{4})/)?.[1]?.replace(/\./g, '/')) ||
+            '25/10/2026',
+          originalRefNo: t.originalRefNo || t.tenderFileNo,
+          pharmacistNote: t.pharmacistNote ?? t.remarks ?? '',
+          uploadedFileName: t.uploadedFileName || '',
+          selectedItemIds: Array.isArray(t.selectedItemIds) ? t.selectedItemIds : (t.items || []).map((it) => it.id),
+          selectedCompanyIds: Array.isArray(t.selectedCompanyIds)
+            ? t.selectedCompanyIds
+            : (t.quotations || []).map((q) => q.companyId),
+          tenderPeriodFrom: t.tenderPeriodFrom || '25/10/2026',
+          tenderPeriodTo: t.tenderPeriodTo || '01/11/2026',
+          tenderOpeningDate:
+            t.tenderOpeningDate && t.tenderOpeningDate.includes('T')
+              ? '02/11/2026'
+              : t.tenderOpeningDate || '02/11/2026',
+          letterTemplateType: t.letterTemplateType || 'MEDICINE',
+          isLocked: Boolean(t.isLocked),
+          lockHistory: Array.isArray(t.lockHistory) ? t.lockHistory : [],
+          companyDispatches: t.companyDispatches || {},
+          refCode:
+            t.refCode ||
+            (t.tenderFileNo?.match(/R\.No:(\d+)/)?.[1] ||
+              t.tenderFileNo?.match(/\/(\d{3})\b/)?.[1] ||
+              String(126 + idx)),
+        };
+      });
     } catch {
       return INITIAL_TENDERS;
     }
@@ -472,6 +495,10 @@ export default function ETenderSystemPage() {
     { batchNo: 'B-126-01', itemName: 'Paracetamol Tablets IP 500mg (10×10)', unit: 'Box', availableStock: 120, requiredQty: 200, tnmscRate: 18.5, marketRate: 24.0 },
     { batchNo: 'B-126-02', itemName: 'Amoxicillin Capsules IP 500mg (10×10)', unit: 'Box', availableStock: 45, requiredQty: 100, tnmscRate: 52.0, marketRate: 68.0 },
   ]);
+  const [wmoExpandedRefId, setWmoExpandedRefId] = useState(null);
+  const [wmoLastSavedId, setWmoLastSavedId] = useState(null);
+  const [pharmacistShowLetter, setPharmacistShowLetter] = useState(false);
+  const [taShowWmoLetter, setTaShowWmoLetter] = useState(false);
   const [selectedTenderId, setSelectedTenderId] = useState(tenders[0]?.id || '');
 
   // Tender Assistant Dashboard State (Modals, Selected Letter Preview Company, New Item / Resend / Lock / Delete)
@@ -630,11 +657,23 @@ export default function ETenderSystemPage() {
   };
 
   // Trigger Printable / Downloadable Official Tamil Letter Window
-  const handleDownloadLetter = () => {
-    const letter = getOfficialLetterDetails(wmoCategory, wmoRows);
-    const wardLine = wmoWardName.trim() ? wmoWardName.trim() : '________________________';
-    const doctorLine = wmoDoctorName.trim() ? wmoDoctorName.trim() : '________________________';
-    const refDateLine = getFormattedRefLine(generatedSeqNo, wmoWardName);
+  const handleDownloadLetter = (customTender = null) => {
+    const isCustom = customTender && typeof customTender === 'object' && Array.isArray(customTender.items);
+    const targetCategory = isCustom ? (customTender.category || wmoCategory) : wmoCategory;
+    const targetRows = isCustom ? customTender.items : wmoRows;
+    const letter = getOfficialLetterDetails(targetCategory, targetRows);
+    const wardLine = isCustom
+      ? (customTender.wardName?.trim() || '________________________')
+      : (wmoWardName.trim() ? wmoWardName.trim() : '________________________');
+    const doctorLine = isCustom
+      ? (customTender.doctorName?.trim() || '________________________')
+      : (wmoDoctorName.trim() ? wmoDoctorName.trim() : '________________________');
+    const refDateLine = isCustom
+      ? (customTender.originalRefNo || customTender.tenderFileNo || getFormattedRefLine(customTender.refCode, customTender.wardName))
+      : getFormattedRefLine(generatedSeqNo, wmoWardName);
+    const attachedFileName = isCustom
+      ? (customTender.uploadedFileName || '')
+      : (wmoUploadedFile?.name || '');
     const htmlContent = `<!DOCTYPE html>
 <html lang="ta">
 <head>
@@ -811,7 +850,7 @@ export default function ETenderSystemPage() {
 
     ${letter.paragraphs.map((p) => `<div class="body-para">${p}</div>`).join('')}
 
-    <div class="attach-line"><strong>இணைப்பு:</strong> ${letter.attachmentLabel}${wmoUploadedFile ? ` (Uploaded File: ${wmoUploadedFile.name})` : ''}</div>
+    <div class="attach-line"><strong>இணைப்பு:</strong> ${letter.attachmentLabel}${attachedFileName ? ` (Uploaded File: ${attachedFileName})` : ''}</div>
 
     <div class="bottom-layout">
       <table class="items-table">
@@ -863,11 +902,11 @@ export default function ETenderSystemPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${wmoCategory.replace(/\s+/g, '_')}_Letter.html`;
+      a.download = `${targetCategory.replace(/\s+/g, '_')}_Letter.html`;
       a.click();
       URL.revokeObjectURL(url);
     }
-    showToast(`Official Letter generated for "${wmoCategory}"!`);
+    showToast(`Official Letter generated for "${targetCategory}"!`);
   };
 
   // Vendor Quotation Form State
@@ -1084,10 +1123,9 @@ export default function ETenderSystemPage() {
     );
   };
 
-  // Create / Save Requirement & Generate Auto Number (Step 1 - WMO)
-  const handleCreateRequirement = (e) => {
-    e.preventDefault();
-    const seqNum = 125 + tenders.length;
+  // Create / Save Requirement & Generate Auto Number (Stage 1 - Ward Medical Officer -> Chief Pharmacist)
+  const buildNewWmoTender = (forwardImmediately = false) => {
+    const seqNum = 125 + tenders.length + 1;
     const formattedRef = getFormattedRefLine(seqNum, wmoWardName);
     const autoTitle = wmoWardName.trim()
       ? `${wmoWardName.trim()} – ${wmoCategory}`
@@ -1133,50 +1171,114 @@ export default function ETenderSystemPage() {
     const fmtSlash = (d) =>
       `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
 
-    const newTender = {
-      id: `tnd-${Date.now()}`,
-      refCode: String(seqNum),
-      tenderFileNo: formattedRef,
-      title: autoTitle,
-      wardName: wmoWardName.trim(),
-      doctorName: wmoDoctorName.trim(),
-      uploadedFileName: wmoUploadedFile?.name || '',
-      category: wmoCategory,
-      status: 'PENDING_CMO',
-      createdAt: new Date().toISOString(),
-      dateRequestWMO: new Date().toISOString(),
-      tenderPeriodFrom: fmtSlash(now),
-      tenderPeriodTo: fmtSlash(nextWeek),
-      tenderOpeningDate: fmtSlash(openDay),
-      selectedItemIds: newItems.map((it) => it.id),
-      selectedCompanyIds: activeComps.map((c) => c.id),
-      letterTemplateType: defaultLetterType,
-      isLocked: false,
-      lockHistory: [],
-      companyDispatches: {},
-      items: newItems,
-      quotations: newQuotations,
-      purchaseOrder: null,
+    return {
+      seqNum,
+      formattedRef,
+      autoTitle,
+      now,
+      tenderObj: {
+        id: `tnd-${Date.now()}`,
+        refCode: String(seqNum),
+        tenderFileNo: formattedRef,
+        originalRefNo: formattedRef,
+        title: autoTitle,
+        wardName: wmoWardName.trim() || 'General Ward',
+        doctorName: wmoDoctorName.trim() || 'Duty Medical Officer',
+        requirementDate: fmtSlash(now),
+        uploadedFileName: wmoUploadedFile?.name || '',
+        category: wmoCategory,
+        status: 'PENDING_PHARMACIST',
+        forwardedToPharmacist: forwardImmediately,
+        createdAt: now.toISOString(),
+        dateRequestWMO: now.toISOString(),
+        tenderPeriodFrom: fmtSlash(now),
+        tenderPeriodTo: fmtSlash(nextWeek),
+        tenderOpeningDate: fmtSlash(openDay),
+        selectedItemIds: newItems.map((it) => it.id),
+        selectedCompanyIds: activeComps.map((c) => c.id),
+        letterTemplateType: defaultLetterType,
+        pharmacistNote: '',
+        remarks: '',
+        isLocked: false,
+        lockHistory: [],
+        companyDispatches: {},
+        items: newItems,
+        quotations: newQuotations,
+        purchaseOrder: null,
+      },
     };
+  };
 
+  const handleCreateRequirement = (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    const { seqNum, formattedRef, tenderObj } = buildNewWmoTender(false);
     setGeneratedSeqNo(seqNum);
     setGeneratedAutoNo(formattedRef);
-    setTenders([newTender, ...tenders]);
-    setSelectedTenderId(newTender.id);
-    setEmailLogs([
+    setWmoLastSavedId(tenderObj.id);
+    setTenders([tenderObj, ...tenders]);
+    setSelectedTenderId(tenderObj.id);
+    showToast(`✓ Saved! Reference Number Generated: ${formattedRef}`);
+  };
+
+  const handleForwardWmoToPharmacist = (targetId = null) => {
+    const idToForward = targetId || wmoLastSavedId;
+    if (idToForward && tenders.some((t) => t.id === idToForward)) {
+      const target = tenders.find((t) => t.id === idToForward);
+      setTenders((prev) =>
+        prev.map((t) =>
+          t.id === idToForward
+            ? {
+                ...t,
+                status: 'PENDING_PHARMACIST',
+                forwardedToPharmacist: true,
+                dateRequestWMO: new Date().toISOString(),
+              }
+            : t
+        )
+      );
+      setSelectedTenderId(idToForward);
+      setEmailLogs((prev) => [
+        {
+          id: `e-${Date.now()}`,
+          sentAt: getBritishDateTimeNow(),
+          event: 'WMO_FORWARD_TO_PHARMACIST',
+          to: 'ghvdmpharmacist@gmail.com',
+          tenderNo: target?.tenderFileNo || '',
+          refNo: target?.originalRefNo || target?.tenderFileNo || '',
+          subject: `[GHVDM] Requirement Forwarded to Chief Pharmacist – ${target?.tenderFileNo || ''}`,
+          status: 'Sent',
+        },
+        ...prev,
+      ]);
+      showToast(`✓ Forwarded directly to Chief Pharmacist: ${target?.tenderFileNo || ''}`);
+      return;
+    }
+
+    // If not saved yet, validate & save + forward immediately
+    if (!wmoWardName.trim() || !wmoDoctorName.trim()) {
+      alert('Please enter Ward Name and Doctor Name before forwarding to the Chief Pharmacist.');
+      return;
+    }
+    const { seqNum, formattedRef, autoTitle, now, tenderObj } = buildNewWmoTender(true);
+    setGeneratedSeqNo(seqNum);
+    setGeneratedAutoNo(formattedRef);
+    setWmoLastSavedId(tenderObj.id);
+    setTenders([tenderObj, ...tenders]);
+    setSelectedTenderId(tenderObj.id);
+    setEmailLogs((prev) => [
       {
         id: `e-${Date.now()}`,
         sentAt: getBritishDateTimeNow(),
-        event: 'WMO_REQUEST',
-        to: 'ghvdmpharmacist@gmail.com, viruthachalamgh@gmail.com',
+        event: 'WMO_FORWARD_TO_PHARMACIST',
+        to: 'ghvdmpharmacist@gmail.com',
         tenderNo: formattedRef,
         refNo: `R.No. ${seqNum}/Tender/${now.getFullYear()}`,
-        subject: `[GHVDM New Requirement] ${formattedRef} - ${autoTitle}`,
+        subject: `[GHVDM] Requirement Forwarded to Chief Pharmacist – ${formattedRef} (${autoTitle})`,
         status: 'Sent',
       },
-      ...emailLogs,
+      ...prev,
     ]);
-    showToast(`Saved! Auto Number Generated: ${formattedRef}`);
+    showToast(`✓ Saved & Forwarded directly to Chief Pharmacist: ${formattedRef}`);
   };
 
   // Workflow Status Update Helper
@@ -1185,8 +1287,13 @@ export default function ETenderSystemPage() {
     setTenders((prev) =>
       prev.map((t) => {
         if (t.id !== tenderId) return t;
-        const updated = { ...t, status: nextStatus, remarks: roleNote };
-        if (nextStatus === 'PENDING_PHARMACIST') updated.dateRequestCMO = new Date().toISOString();
+        const updated = {
+          ...t,
+          status: nextStatus,
+          remarks: roleNote || t.remarks,
+          pharmacistNote: nextStatus === 'QUOTATION_CALL' ? (roleNote ?? t.pharmacistNote ?? '') : t.pharmacistNote,
+        };
+        if (nextStatus === 'PENDING_PHARMACIST') updated.dateRequestWMO = new Date().toISOString();
         if (nextStatus === 'QUOTATION_CALL') updated.dateRequestPharmacist = new Date().toISOString();
         if (nextStatus === 'PENDING_JAO') updated.dateSuperintendent = new Date().toISOString();
         if (nextStatus === 'PO_GENERATED' || nextStatus === 'APPROVED') {
@@ -1217,7 +1324,7 @@ export default function ETenderSystemPage() {
         ...prev,
       ]);
     }
-    showToast(`Tender status updated to ${nextStatus}`);
+    showToast(`✓ Status updated: ${nextStatus === 'QUOTATION_CALL' ? 'Forwarded directly to Tender Assistant Dashboard' : nextStatus}`);
   };
 
   // Calculate Comparative Statement (L1 & Ties among OTP_VERIFIED companies, never treating missing/0 as L1)
@@ -2077,18 +2184,17 @@ export default function ETenderSystemPage() {
     showToast(`Downloaded Excel workbook with ${selectedItems.length} selected item(s)!`);
   };
 
-  // 10 Workflow Steps matching Bottom Bar of Image 2
+  // 9 Workflow Steps (Direct: Ward Medical Officer -> Chief Pharmacist -> Tender Assistant)
   const workflowSteps = [
     { num: '01', title: 'Requirement Entry', role: 'Ward Medical Officer', color: '#2563eb', bg: '#eff6ff', view: 'WARD_MO', icon: FileText },
-    { num: '02', title: 'Verification', role: 'CCSMO', color: '#16a34a', bg: '#f0fdf4', view: 'CCSMO', icon: ClipboardCheck },
-    { num: '03', title: 'Stock & Rate Check', role: 'Chief Pharmacist', color: '#d97706', bg: '#fffbeb', view: 'PHARMACIST', icon: Pill },
-    { num: '04', title: 'Tender Preparation', role: 'Tender Assistant', color: '#7c3aed', bg: '#f5f3ff', view: 'TENDER_ASST', icon: FileSpreadsheet },
-    { num: '05', title: 'Quotation Received', role: 'Vendor Portal (1-7)', color: '#db2777', bg: '#fdf2f8', view: 'VENDOR_PORTAL', icon: Mail },
-    { num: '06', title: 'Comparative Statement', role: 'L1 Rate Evaluation', color: '#0284c7', bg: '#f0f9ff', view: 'TENDER_ASST', icon: BarChart3 },
-    { num: '07', title: 'Superintendent Verification', role: 'Superintendent', color: '#dc2626', bg: '#fef2f2', view: 'SUPERINTENDENT', icon: Building2 },
-    { num: '08', title: 'Final Approval', role: 'JAO', color: '#15803d', bg: '#f0fdf4', view: 'JAO', icon: ShieldCheck },
-    { num: '09', title: 'Purchase Order / Repair Work Order', role: 'Order Dispatch', color: '#4f46e5', bg: '#eef2ff', view: 'JAO', icon: Award },
-    { num: '10', title: 'Completion & Closure', role: 'File Closed', color: '#0d9488', bg: '#f0fdfa', view: 'JAO', icon: CheckSquare },
+    { num: '02', title: 'Stock & Recommendation', role: 'Chief Pharmacist', color: '#d97706', bg: '#fffbeb', view: 'PHARMACIST', icon: Pill },
+    { num: '03', title: 'Tender Preparation', role: 'Tender Assistant', color: '#7c3aed', bg: '#f5f3ff', view: 'TENDER_ASST', icon: FileSpreadsheet },
+    { num: '04', title: 'Quotation Received', role: 'Vendor Portal (1-7)', color: '#db2777', bg: '#fdf2f8', view: 'VENDOR_PORTAL', icon: Mail },
+    { num: '05', title: 'Comparative Statement', role: 'L1 Rate Evaluation', color: '#0284c7', bg: '#f0f9ff', view: 'TENDER_ASST', icon: BarChart3 },
+    { num: '06', title: 'Superintendent Verification', role: 'Superintendent', color: '#dc2626', bg: '#fef2f2', view: 'SUPERINTENDENT', icon: Building2 },
+    { num: '07', title: 'Final Approval', role: 'JAO', color: '#15803d', bg: '#f0fdf4', view: 'JAO', icon: ShieldCheck },
+    { num: '08', title: 'Purchase Order / Repair Work Order', role: 'Order Dispatch', color: '#4f46e5', bg: '#eef2ff', view: 'JAO', icon: Award },
+    { num: '09', title: 'Completion & Closure', role: 'File Closed', color: '#0d9488', bg: '#f0fdfa', view: 'JAO', icon: CheckSquare },
   ];
 
   return (
@@ -2333,66 +2439,7 @@ export default function ETenderSystemPage() {
                 </div>
               </div>
 
-              {/* Card 2: Direct Dashboard Hub */}
-              <div
-                style={{
-                  background: 'linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)',
-                  border: '1px solid #a7f3d0',
-                  borderRadius: '14px',
-                  padding: '1.1rem 1.35rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '1.1rem',
-                  boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-                }}
-              >
-                <div
-                  style={{
-                    width: '68px',
-                    height: '68px',
-                    borderRadius: '50%',
-                    backgroundColor: '#059669',
-                    color: '#ffffff',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    boxShadow: '0 4px 10px rgba(5,150,105,0.3)',
-                  }}
-                >
-                  <Rocket size={34} />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#0f172a' }}>
-                    Direct Dashboard Hub
-                  </h2>
-                  <p style={{ margin: '0.2rem 0 0.65rem', fontSize: '0.82rem', color: '#334155', lineHeight: 1.35 }}>
-                    Quick access to all dashboards<br />Tender status, reports and summary
-                  </p>
-                  <button
-                    onClick={() => setActiveView('DIRECT_HUB')}
-                    style={{
-                      backgroundColor: '#15803d',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '8px',
-                      padding: '0.48rem 1.4rem',
-                      fontSize: '0.85rem',
-                      fontWeight: '700',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      width: '100%',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    Open Dashboard <ArrowRight size={15} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Card 3: Higher Official (CCSMO) */}
+              {/* Card 2: Higher Official (CCSMO) */}
               <div
                 style={{
                   background: 'linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%)',
@@ -2451,7 +2498,7 @@ export default function ETenderSystemPage() {
                 </div>
               </div>
 
-              {/* Card 4: Dedicated Company Management Card (Centralized Master & Selective E-Tender Onboarding) */}
+              {/* Card 3: Dedicated Company Management Card (Centralized Master & Selective E-Tender Onboarding) */}
               <div
                 style={{
                   background: 'linear-gradient(135deg, #f0fdfa 0%, #ccfbf1 100%)',
@@ -2511,7 +2558,7 @@ export default function ETenderSystemPage() {
               </div>
             </div>
 
-            {/* ── ROW 2: 6 OFFICIAL ROLE CARDS (EXACT MATCH TO IMAGE 2) ── */}
+            {/* ── ROW 2: 5 OFFICIAL ROLE CARDS (DIRECT WMO -> PHARMACIST -> TENDER ASSISTANT) ── */}
             <div
               style={{
                 display: 'grid',
@@ -2533,21 +2580,9 @@ export default function ETenderSystemPage() {
                   icon: Stethoscope,
                 },
                 {
-                  id: 'CCSMO',
-                  title: 'CCSMO',
-                  subtitle: '(Chief Medical Officer)',
-                  desc: 'Verify and approve requirements',
-                  bg: 'linear-gradient(180deg, #f0fdf4 0%, #dcfce7 100%)',
-                  border: '#bbf7d0',
-                  btnBg: '#15803d',
-                  iconBg: '#bbf7d0',
-                  iconColor: '#15803d',
-                  icon: UserCheck,
-                },
-                {
                   id: 'PHARMACIST',
                   title: 'Chief Pharmacist',
-                  desc: 'Check stock, required quantity, TNMSC / market rate',
+                  desc: 'Verify requirement, stock, TNMSC rate & add recommendation',
                   bg: 'linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%)',
                   border: '#fde68a',
                   btnBg: '#d97706',
@@ -3623,15 +3658,13 @@ export default function ETenderSystemPage() {
                 </button>
                 <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '900', color: '#0f172a' }}>
                   {activeView === 'PORTAL_LOGIN' && 'முதன்மை Portal (Login & Staff Registration)'}
-                  {activeView === 'DIRECT_HUB' && 'Direct Dashboard Hub – Reports, Master Data & Backup'}
                   {activeView === 'HIGHER_OFFICIAL' && 'Higher Official (CCSMO) Executive Dashboard – rajaji.gh@gmail.com'}
                   {activeView === 'WARD_MO' && '01. Ward Medical Officer Dashboard – Requirement Entry'}
-                  {activeView === 'CCSMO' && '02. CCSMO Dashboard – Requirement Verification & Forwarding'}
-                  {activeView === 'PHARMACIST' && '03. Chief Pharmacist Dashboard – Stock & TNMSC Rate Check'}
-                  {activeView === 'TENDER_ASST' && '04–06. Tender Assistant Dashboard – Quotation Call, OTP & Comparative Statement'}
-                  {activeView === 'VENDOR_PORTAL' && `05. Company Vendor Portal – ${selectedCompanyForPortal?.name || 'Company 1'}`}
-                  {activeView === 'SUPERINTENDENT' && '07. Hospital Superintendent Dashboard – Comparative Statement Review'}
-                  {activeView === 'JAO' && '08–10. JAO Final Approval, Purchase/Repair Order & Closure'}
+                  {activeView === 'PHARMACIST' && '02. Chief Pharmacist Dashboard – Requirement Verification, Stock Check & Recommendation'}
+                  {activeView === 'TENDER_ASST' && '03–05. Tender Assistant Dashboard – Quotation Call, OTP & Comparative Statement'}
+                  {activeView === 'VENDOR_PORTAL' && `04. Company Vendor Portal – ${selectedCompanyForPortal?.name || 'Company 1'}`}
+                  {activeView === 'SUPERINTENDENT' && '06. Hospital Superintendent Dashboard – Comparative Statement Review'}
+                  {activeView === 'JAO' && '07–09. JAO Final Approval, Purchase/Repair Order & Closure'}
                   {activeView === 'COMPANY_MANAGEMENT' && '🏢 Centralized Company Management & Selective E-Tender Onboarding'}
                 </h2>
               </div>
@@ -3702,11 +3735,10 @@ export default function ETenderSystemPage() {
                       style={{ width: '100%', padding: '0.5rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}
                     >
                       <option value="Ward Medical Officer">1. Ward Medical Officer</option>
-                      <option value="CCSMO">2. CCSMO</option>
-                      <option value="Chief Pharmacist">3. Chief Pharmacist</option>
-                      <option value="Tender Assistant">4. Tender Assistant</option>
-                      <option value="Superintendent">5. Superintendent</option>
-                      <option value="JAO – Final Approval">6. JAO – Final Approval</option>
+                      <option value="Chief Pharmacist">2. Chief Pharmacist</option>
+                      <option value="Tender Assistant">3. Tender Assistant</option>
+                      <option value="Superintendent">4. Superintendent</option>
+                      <option value="JAO – Final Approval">5. JAO – Final Approval</option>
                     </select>
                   </div>
                   <div style={{ marginBottom: '0.75rem' }}>
@@ -4125,6 +4157,13 @@ export default function ETenderSystemPage() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                         {/* Auto Number Display Box (Generated when Save is clicked) */}
                         <div
+                          onClick={() => {
+                            const targetId = wmoLastSavedId || activeTendersList[0]?.id;
+                            if (targetId) {
+                              setWmoExpandedRefId(wmoExpandedRefId === targetId ? null : targetId);
+                            }
+                          }}
+                          title="Click Reference Number to open/close Requirement List"
                           style={{
                             backgroundColor: generatedAutoNo ? '#dcfce7' : '#ffffff',
                             border: generatedAutoNo ? '2px solid #16a34a' : '1px dashed #94a3b8',
@@ -4135,9 +4174,10 @@ export default function ETenderSystemPage() {
                             color: generatedAutoNo ? '#166534' : '#b91c1c',
                             minWidth: '240px',
                             textAlign: 'center',
+                            cursor: 'pointer',
                           }}
                         >
-                          {generatedAutoNo ? `✓ ${liveRefLine}` : liveRefLine}
+                          {generatedAutoNo ? `✓ ${generatedAutoNo}` : liveRefLine}
                         </div>
 
                         <button
@@ -4147,7 +4187,7 @@ export default function ETenderSystemPage() {
                             color: '#fff',
                             border: 'none',
                             borderRadius: '8px',
-                            padding: '0.6rem 2rem',
+                            padding: '0.6rem 1.75rem',
                             fontSize: '0.9rem',
                             fontWeight: '800',
                             cursor: 'pointer',
@@ -4156,110 +4196,209 @@ export default function ETenderSystemPage() {
                         >
                           Save
                         </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleForwardWmoToPharmacist()}
+                          style={{
+                            backgroundColor: '#d97706',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.6rem 1.35rem',
+                            fontSize: '0.88rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.45rem',
+                            boxShadow: '0 2px 6px rgba(217, 119, 6, 0.35)',
+                          }}
+                        >
+                          Forwarded to the Chief Pharmacist <ArrowRight size={16} />
+                        </button>
                       </div>
                     </div>
                   </form>
 
-                  {/* Live Official Tamil Letter Preview Card (Auto-updates from Ward Name, Doctor Name, Category & First 2 Items) */}
-                  <div style={{ backgroundColor: '#ffffff', border: '2px solid #475569', borderRadius: '10px', padding: '1.5rem 2rem', maxWidth: '820px', margin: '0 auto', width: '100%', boxSizing: 'border-box', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', borderBottom: '1px dashed #cbd5e1', paddingBottom: '0.6rem' }}>
-                      <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#475569' }}>
-                        கடித மாதிரி முன்னோட்டம் (Selected Category: <strong>{wmoCategory}</strong>)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleDownloadLetter}
-                        style={{ backgroundColor: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '6px', padding: '5px 12px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                      >
-                        <Download size={14} /> Download / Print Letter
-                      </button>
-                    </div>
-
-                    <div style={{ textAlign: 'center', marginBottom: '0.6rem' }}>
-                      <span style={{ display: 'inline-block', backgroundColor: currentLetter.badgeBg, color: currentLetter.badgeColor, fontWeight: '900', fontSize: '1rem', padding: '4px 22px', borderRadius: '8px' }}>
-                        {currentLetter.badgeTitle}
+                  {/* Clickable Reference Number List (Click any Reference Number to open its Requirement Item List & Letter) */}
+                  <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1rem 1.25rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                      <h4 style={{ margin: 0, fontSize: '0.92rem', fontWeight: '800', color: '#0f172a' }}>
+                        Registered Requirement Reference Numbers (Click Reference Number to Open Requirement List)
+                      </h4>
+                      <span style={{ fontSize: '0.76rem', color: '#475569', fontWeight: '700' }}>
+                        Total Requirements: {activeTendersList.length}
                       </span>
                     </div>
 
-                    <div style={{ textAlign: 'center', fontWeight: '800', fontSize: '0.92rem', color: '#0f172a', marginBottom: '0.75rem' }}>
-                      அரசு மருத்துவமனை, விருத்தாசலம், கடலூர் மாவட்டம்.
-                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                      {activeTendersList.map((tItem) => {
+                        const isExpanded = wmoExpandedRefId === tItem.id;
+                        const refText = tItem.originalRefNo || tItem.tenderFileNo;
+                        const itemLetter = getOfficialLetterDetails(tItem.category, tItem.items);
+                        return (
+                          <div
+                            key={tItem.id}
+                            style={{
+                              border: isExpanded ? '2px solid #16a34a' : '1px solid #cbd5e1',
+                              borderRadius: '10px',
+                              backgroundColor: isExpanded ? '#f0fdf4' : '#f8fafc',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            {/* Clickable Reference Number Row */}
+                            <div
+                              onClick={() => setWmoExpandedRefId(isExpanded ? null : tItem.id)}
+                              style={{
+                                padding: '0.65rem 1rem',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                flexWrap: 'wrap',
+                                gap: '0.75rem',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                                <span
+                                  style={{
+                                    backgroundColor: '#dcfce7',
+                                    border: '1.5px solid #16a34a',
+                                    color: '#166534',
+                                    padding: '0.35rem 0.85rem',
+                                    borderRadius: '6px',
+                                    fontWeight: '800',
+                                    fontSize: '0.84rem',
+                                  }}
+                                >
+                                  ✓ {refText}
+                                </span>
+                                <span style={{ fontSize: '0.82rem', fontWeight: '700', color: '#0f172a' }}>
+                                  Ward: <strong>{tItem.wardName || 'General Ward'}</strong> | Doctor: <strong>{tItem.doctorName || 'Medical Officer'}</strong>
+                                </span>
+                                <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#1d4ed8', backgroundColor: '#eff6ff', padding: '3px 8px', borderRadius: '6px', border: '1px solid #bfdbfe' }}>
+                                  {tItem.category} ({tItem.items?.length || 0} Items)
+                                </span>
+                              </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', fontSize: '0.84rem', marginBottom: '0.85rem', lineHeight: 1.55 }}>
-                      <div>
-                        <div style={{ fontWeight: '800' }}>அனுப்புநர்,</div>
-                        <div>மருத்துவ அலுவலர்: <strong>{doctorDisplay}</strong></div>
-                        <div>வார்டு பெயர்: <strong>{wardDisplay}</strong></div>
-                        <div>அரசு மருத்துவமனை,</div>
-                        <div>விருத்தாசலம், கடலூர் மாவட்டம்.</div>
-                      </div>
-                      <div>
-                        <div style={{ fontWeight: '800' }}>பெறுநர்,</div>
-                        <div>முதன்மைக் குடிமை மருத்துவ அலுவலர்,</div>
-                        <div>அரசு மருத்துவமனை,</div>
-                        <div>விருத்தாசலம், கடலூர் மாவட்டம்.</div>
-                      </div>
-                    </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }} onClick={(e) => e.stopPropagation()}>
+                                <span
+                                  style={{
+                                    fontSize: '0.75rem',
+                                    fontWeight: '800',
+                                    padding: '4px 10px',
+                                    borderRadius: '999px',
+                                    backgroundColor: tItem.status === 'PENDING_PHARMACIST' ? '#fef3c7' : '#dcfce7',
+                                    color: tItem.status === 'PENDING_PHARMACIST' ? '#b45309' : '#15803d',
+                                    border: tItem.status === 'PENDING_PHARMACIST' ? '1px solid #fde68a' : '1px solid #86efac',
+                                  }}
+                                >
+                                  {tItem.status === 'PENDING_PHARMACIST' ? 'Forwarded to Chief Pharmacist' : tItem.status}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleForwardWmoToPharmacist(tItem.id)}
+                                  style={{
+                                    backgroundColor: '#d97706',
+                                    color: '#fff',
+                                    border: 'none',
+                                    borderRadius: '6px',
+                                    padding: '5px 10px',
+                                    fontSize: '0.76rem',
+                                    fontWeight: '800',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  Forwarded to the Chief Pharmacist →
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setWmoExpandedRefId(isExpanded ? null : tItem.id)}
+                                  style={{
+                                    backgroundColor: '#0b3558',
+                                    color: '#fff',
+                                    border: 'none',
+                                    borderRadius: '6px',
+                                    padding: '5px 10px',
+                                    fontSize: '0.76rem',
+                                    fontWeight: '800',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  {isExpanded ? '▲ Close List' : '▼ Open Requirement List'}
+                                </button>
+                              </div>
+                            </div>
 
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '1rem', marginBottom: '0.65rem' }}>
-                      <span style={{ fontWeight: '800', fontSize: '0.85rem' }}>ஐயா,</span>
-                      <span
-                        style={{
-                          flex: 1,
-                          textAlign: 'center',
-                          fontWeight: '800',
-                          fontSize: '0.86rem',
-                          color: '#b91c1c',
-                          borderBottom: '1.5px solid #16a34a',
-                          paddingBottom: '2px',
-                        }}
-                      >
-                        {liveRefLine}
-                      </span>
-                    </div>
+                            {/* Expanded Requirement Item List & Official Letter when Reference Number is clicked */}
+                            {isExpanded && (
+                              <div style={{ padding: '1rem', backgroundColor: '#ffffff', borderTop: '1px solid #bbf7d0' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                                  <div style={{ fontSize: '0.84rem', fontWeight: '800', color: '#0f172a' }}>
+                                    Requirement Item List for <span style={{ color: '#166534' }}>{refText}</span>
+                                    {tItem.uploadedFileName && (
+                                      <span style={{ marginLeft: '10px', color: '#b91c1c', fontSize: '0.78rem' }}>
+                                        (Attached File: {tItem.uploadedFileName})
+                                      </span>
+                                    )}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDownloadLetter(tItem)}
+                                    style={{
+                                      backgroundColor: '#1d4ed8',
+                                      color: '#fff',
+                                      border: 'none',
+                                      borderRadius: '6px',
+                                      padding: '6px 12px',
+                                      fontSize: '0.78rem',
+                                      fontWeight: '800',
+                                      cursor: 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px',
+                                    }}
+                                  >
+                                    <Download size={14} /> Download / Print Original Requirement Letter
+                                  </button>
+                                </div>
 
-                    <div style={{ marginLeft: '1.5rem', fontWeight: '800', fontSize: '0.86rem', marginBottom: '0.75rem', lineHeight: 1.55, color: '#0f172a' }}>
-                      பொருள்: {currentLetter.subject}
-                    </div>
+                                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
+                                  <thead>
+                                    <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left' }}>
+                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '60px', textAlign: 'center' }}>Sl. No.</th>
+                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '120px', textAlign: 'center', color: '#b91c1c' }}>Batch No</th>
+                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
+                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '90px', textAlign: 'center' }}>Unit</th>
+                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '115px', textAlign: 'right' }}>Available Stock</th>
+                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '115px', textAlign: 'right' }}>Required Qty</th>
+                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '115px', textAlign: 'right' }}>TNMSC Rate (₹)</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {(tItem.items || []).map((it, idx) => (
+                                      <tr key={it.id || idx}>
+                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{idx + 1}</td>
+                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#b91c1c' }}>{it.batchNo}</td>
+                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{it.itemName}</td>
+                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{it.unit}</td>
+                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>{it.availableStock}</td>
+                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', color: '#15803d' }}>{it.requiredQty}</td>
+                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>₹{it.tnmscRate}</td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
 
-                    {currentLetter.paragraphs.map((p, idx) => (
-                      <p key={idx} style={{ textIndent: '2rem', fontSize: '0.84rem', lineHeight: 1.6, margin: '0 0 0.6rem 0', textAlign: 'justify', color: '#1e293b' }}>
-                        {p}
-                      </p>
-                    ))}
-
-                    <div style={{ fontSize: '0.84rem', margin: '0.75rem 0 0.5rem 0' }}>
-                      <strong>இணைப்பு:</strong> {currentLetter.attachmentLabel}
-                      {wmoUploadedFile && <span style={{ color: '#15803d', fontWeight: '700', marginLeft: '8px' }}>(Uploaded: {wmoUploadedFile.name})</span>}
-                    </div>
-
-                    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: '1rem', marginTop: '0.5rem' }}>
-                      <table style={{ width: '65%', minWidth: '300px', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
-                        <thead>
-                          <tr style={{ backgroundColor: '#dbeafe', textAlign: 'center' }}>
-                            <th style={{ border: '1px solid #475569', padding: '5px 8px', width: '50px' }}>Sl. No.</th>
-                            <th style={{ border: '1px solid #475569', padding: '5px 8px', width: '90px' }}>Batch No</th>
-                            <th style={{ border: '1px solid #475569', padding: '5px 8px' }}>Name of the Items</th>
-                            <th style={{ border: '1px solid #475569', padding: '5px 8px', width: '105px' }}>Required Qty</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {currentLetter.tableRows.map((tr) => (
-                            <tr key={tr.slNo}>
-                              <td style={{ border: '1px solid #475569', padding: '5px 8px', textAlign: 'center', fontWeight: '700' }}>{tr.slNo}</td>
-                              <td style={{ border: '1px solid #475569', padding: '5px 8px', textAlign: 'center', fontWeight: '700', color: '#b91c1c' }}>{tr.batchNo}</td>
-                              <td style={{ border: '1px solid #475569', padding: '5px 8px', fontWeight: '600' }}>{tr.itemName}</td>
-                              <td style={{ border: '1px solid #475569', padding: '5px 8px', textAlign: 'center', fontWeight: '700' }}>{tr.requiredQty}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-
-                      <div style={{ textAlign: 'center', fontSize: '0.84rem', fontWeight: '700', minWidth: '180px' }}>
-                        <div>இப்படிக்கு,</div>
-                        <div style={{ marginTop: '1.2rem' }}>மருத்துவ அலுவலர்: {doctorDisplay}</div>
-                        <div style={{ marginTop: '0.2rem' }}>வார்டு பெயர்: {wardDisplay}</div>
-                      </div>
+                                <div style={{ fontSize: '0.8rem', color: '#334155', backgroundColor: '#f8fafc', padding: '0.6rem 0.85rem', borderRadius: '8px', border: '1px dashed #cbd5e1' }}>
+                                  <strong>பொருள்:</strong> {itemLetter.subject}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -4707,6 +4846,100 @@ export default function ETenderSystemPage() {
                           />
                         </div>
                       </div>
+                    </div>
+
+                    {/* ── WARD MEDICAL OFFICER ORIGINAL REQUIREMENT & CHIEF PHARMACIST RECOMMENDATION SUMMARY ── */}
+                    <div
+                      style={{
+                        marginTop: '0.85rem',
+                        backgroundColor: '#fffbeb',
+                        border: '1px solid #fde68a',
+                        borderRadius: '10px',
+                        padding: '0.85rem 1rem',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.55rem' }}>
+                        <div style={{ fontSize: '0.82rem', fontWeight: '900', color: '#92400e', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          <span>📋 Ward Medical Officer Requirement & Chief Pharmacist Verification</span>
+                          <span style={{ backgroundColor: '#dcfce7', color: '#166534', border: '1px solid #86efac', padding: '2px 8px', borderRadius: '6px', fontSize: '0.76rem', fontWeight: '800' }}>
+                            Original Ref No: {activeTender.originalRefNo || activeTender.tenderFileNo}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={() => setTaShowWmoLetter(!taShowWmoLetter)}
+                            style={{
+                              backgroundColor: '#0b3558',
+                              color: '#fff',
+                              border: 'none',
+                              borderRadius: '6px',
+                              padding: '5px 10px',
+                              fontSize: '0.75rem',
+                              fontWeight: '800',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {taShowWmoLetter ? '▲ Hide Original Requirement Letter' : '▼ View Original Requirement Letter'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadLetter(activeTender)}
+                            style={{
+                              backgroundColor: '#1d4ed8',
+                              color: '#fff',
+                              border: 'none',
+                              borderRadius: '6px',
+                              padding: '5px 10px',
+                              fontSize: '0.75rem',
+                              fontWeight: '800',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                            }}
+                          >
+                            <Download size={13} /> Print / Download Original Letter
+                          </button>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.6rem', fontSize: '0.79rem', color: '#1e293b' }}>
+                        <div><strong>Requirement Date:</strong> {activeTender.requirementDate || toSlashFormat(activeTender.dateRequestWMO)}</div>
+                        <div><strong>Ward Name:</strong> {activeTender.wardName || 'General Ward'}</div>
+                        <div><strong>Doctor Name:</strong> {activeTender.doctorName || 'Medical Officer'}</div>
+                        <div><strong>Category:</strong> {activeTender.category}</div>
+                        <div><strong>Attached Documents:</strong> {activeTender.uploadedFileName || 'Official Requirement Letter Attached'}</div>
+                      </div>
+
+                      <div style={{ marginTop: '0.5rem', paddingTop: '0.5rem', borderTop: '1px dashed #fcd34d', fontSize: '0.8rem', color: '#78350f' }}>
+                        <strong>Chief Pharmacist Recommendation Note (தலைமை மருந்தாளுநர் பரிந்துரைக் குறிப்பு):</strong>{' '}
+                        <span style={{ fontWeight: '700', color: '#0f172a' }}>
+                          {activeTender.pharmacistNote || activeTender.remarks || 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது. உள்ளூர் கொள்முதல் மூலம் வாங்கப் பரிந்துரைக்கப்படுகிறது.'}
+                        </span>
+                      </div>
+
+                      {taShowWmoLetter && (() => {
+                        const wmoLetter = getOfficialLetterDetails(activeTender.category, activeTender.items);
+                        return (
+                          <div style={{ marginTop: '0.75rem', backgroundColor: '#ffffff', border: '1.5px solid #475569', borderRadius: '8px', padding: '1rem 1.25rem' }}>
+                            <div style={{ textAlign: 'center', fontWeight: '800', fontSize: '0.88rem', color: '#0f172a', marginBottom: '0.35rem' }}>
+                              {wmoLetter.badgeTitle} – அரசு மருத்துவமனை, விருத்தாசலம்
+                            </div>
+                            <div style={{ fontSize: '0.8rem', fontWeight: '800', color: '#b91c1c', textAlign: 'center', marginBottom: '0.5rem' }}>
+                              {activeTender.originalRefNo || activeTender.tenderFileNo}
+                            </div>
+                            <div style={{ fontSize: '0.8rem', fontWeight: '700', marginBottom: '0.4rem' }}>
+                              பொருள்: {wmoLetter.subject}
+                            </div>
+                            {wmoLetter.paragraphs.map((p, idx) => (
+                              <p key={idx} style={{ fontSize: '0.79rem', margin: '0 0 0.4rem 0', lineHeight: 1.5, color: '#334155' }}>
+                                {p}
+                              </p>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {!dateValidation.valid && (
@@ -6361,8 +6594,413 @@ export default function ETenderSystemPage() {
               );
             })()}
 
-            {/* 5. SHARED TENDER WORKFLOW & COMPARATIVE STATEMENT TABLE FOR OTHER OFFICIAL ROLES */}
-            {['CCSMO', 'PHARMACIST', 'SUPERINTENDENT', 'JAO', 'HIGHER_OFFICIAL', 'DIRECT_HUB'].includes(activeView) && activeTender && (
+            {/* 4B. CHIEF PHARMACIST DASHBOARD (STAGE 2: WARD MEDICAL OFFICER -> CHIEF PHARMACIST -> TENDER ASSISTANT) */}
+            {activeView === 'PHARMACIST' && activeTender && (() => {
+              const wmoLetter = getOfficialLetterDetails(activeTender.category, activeTender.items);
+              const refNumberDisplay = activeTender.originalRefNo || activeTender.tenderFileNo;
+              const reqDateDisplay = activeTender.requirementDate || toSlashFormat(activeTender.dateRequestWMO);
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                  {/* 1. Requirement Selector & Status Header */}
+                  <div
+                    style={{
+                      backgroundColor: '#fffbeb',
+                      border: '1.5px solid #fde68a',
+                      borderRadius: '12px',
+                      padding: '1rem 1.25rem',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '1rem',
+                    }}
+                  >
+                    <div style={{ flex: 1, minWidth: '280px' }}>
+                      <label style={{ fontSize: '0.8rem', fontWeight: '800', color: '#92400e', display: 'block', marginBottom: '4px' }}>
+                        Select Requirement Forwarded by Ward Medical Officer:
+                      </label>
+                      <select
+                        value={activeTender.id}
+                        onChange={(e) => setSelectedTenderId(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '0.55rem 0.85rem',
+                          borderRadius: '8px',
+                          border: '1.5px solid #f59e0b',
+                          fontWeight: '800',
+                          fontSize: '0.86rem',
+                          backgroundColor: '#ffffff',
+                          color: '#0f172a',
+                        }}
+                      >
+                        {activeTendersList.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.originalRefNo || t.tenderFileNo} – {t.wardName || 'Ward'} ({t.category}) [{t.status}]
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          backgroundColor: '#dcfce7',
+                          border: '1.5px solid #16a34a',
+                          color: '#166534',
+                          padding: '0.4rem 0.9rem',
+                          borderRadius: '8px',
+                          fontSize: '0.82rem',
+                          fontWeight: '800',
+                        }}
+                      >
+                        ✓ {refNumberDisplay}
+                      </span>
+                      <span
+                        style={{
+                          backgroundColor: activeTender.status === 'QUOTATION_CALL' ? '#dbeafe' : '#fef3c7',
+                          border: '1px solid #93c5fd',
+                          color: activeTender.status === 'QUOTATION_CALL' ? '#1e40af' : '#92400e',
+                          padding: '0.4rem 0.85rem',
+                          borderRadius: '8px',
+                          fontSize: '0.78rem',
+                          fontWeight: '800',
+                        }}
+                      >
+                        Status: {activeTender.status === 'PENDING_PHARMACIST' ? 'Pending Chief Pharmacist Verification' : activeTender.status === 'QUOTATION_CALL' ? 'Forwarded to Tender Assistant' : activeTender.status}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 2. Exact Ward Medical Officer Requirement Details (Preserved Unchanged) */}
+                  <div
+                    style={{
+                      backgroundColor: '#f8fafc',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '12px',
+                      padding: '1.15rem 1.25rem',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '0.75rem',
+                        borderBottom: '1px solid #e2e8f0',
+                        paddingBottom: '0.75rem',
+                        marginBottom: '0.9rem',
+                      }}
+                    >
+                      <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: '900', color: '#0b3558' }}>
+                        Ward Medical Officer Requirement Details (வார்டு மருத்துவ அலுவலர் பதிவு செய்த விவரங்கள்)
+                      </h3>
+                      <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => setPharmacistShowLetter(!pharmacistShowLetter)}
+                          style={{
+                            backgroundColor: '#0b3558',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.48rem 0.95rem',
+                            fontSize: '0.8rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {pharmacistShowLetter ? '▲ Hide Original Requirement Letter' : '▼ View Original Requirement Letter'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadLetter(activeTender)}
+                          style={{
+                            backgroundColor: '#1d4ed8',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.48rem 0.95rem',
+                            fontSize: '0.8rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                          }}
+                        >
+                          <Download size={14} /> Download / Print Original Requirement Letter
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Metadata Grid: Reference Number, Requirement Date, Ward Name, Doctor Name, Category, Attached Documents */}
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                        gap: '0.85rem',
+                        marginBottom: '1rem',
+                      }}
+                    >
+                      <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.65rem 0.85rem' }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>Reference Number</div>
+                        <div style={{ fontSize: '0.85rem', fontWeight: '900', color: '#166534', marginTop: '2px' }}>{refNumberDisplay}</div>
+                      </div>
+                      <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.65rem 0.85rem' }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>Requirement Date</div>
+                        <div style={{ fontSize: '0.85rem', fontWeight: '800', color: '#0f172a', marginTop: '2px' }}>{reqDateDisplay}</div>
+                      </div>
+                      <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.65rem 0.85rem' }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>Ward Name</div>
+                        <div style={{ fontSize: '0.85rem', fontWeight: '800', color: '#0f172a', marginTop: '2px' }}>{activeTender.wardName || 'General Ward'}</div>
+                      </div>
+                      <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.65rem 0.85rem' }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>Doctor Name</div>
+                        <div style={{ fontSize: '0.85rem', fontWeight: '800', color: '#0f172a', marginTop: '2px' }}>{activeTender.doctorName || 'Medical Officer'}</div>
+                      </div>
+                      <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.65rem 0.85rem' }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>Category</div>
+                        <div style={{ fontSize: '0.85rem', fontWeight: '800', color: '#1d4ed8', marginTop: '2px' }}>{activeTender.category}</div>
+                      </div>
+                      <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.65rem 0.85rem' }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>இணைக்கப்பட்ட ஆவணங்கள் (Attached Documents)</div>
+                        <div style={{ fontSize: '0.83rem', fontWeight: '800', color: '#b91c1c', marginTop: '2px' }}>
+                          {activeTender.uploadedFileName ? `📎 ${activeTender.uploadedFileName}` : '📎 Official Requirement Letter Attached'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Optional Expandable Original Requirement Letter Preview */}
+                    {pharmacistShowLetter && (
+                      <div
+                        style={{
+                          backgroundColor: '#ffffff',
+                          border: '2px solid #475569',
+                          borderRadius: '10px',
+                          padding: '1.25rem 1.5rem',
+                          marginBottom: '1rem',
+                        }}
+                      >
+                        <div style={{ textAlign: 'center', marginBottom: '0.5rem' }}>
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              backgroundColor: wmoLetter.badgeBg,
+                              color: wmoLetter.badgeColor,
+                              fontWeight: '900',
+                              fontSize: '0.95rem',
+                              padding: '4px 18px',
+                              borderRadius: '8px',
+                            }}
+                          >
+                            {wmoLetter.badgeTitle}
+                          </span>
+                        </div>
+                        <div style={{ textAlign: 'center', fontWeight: '800', fontSize: '0.9rem', color: '#0f172a', marginBottom: '0.65rem' }}>
+                          அரசு மருத்துவமனை, விருத்தாசலம், கடலூர் மாவட்டம்.
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', fontSize: '0.82rem', marginBottom: '0.65rem' }}>
+                          <div>
+                            <strong>அனுப்புநர்:</strong> மருத்துவ அலுவலர் ({activeTender.doctorName || '—'}), வார்டு: {activeTender.wardName || '—'}
+                          </div>
+                          <div>
+                            <strong>பெறுநர்:</strong> முதன்மைக் குடிமை மருத்துவ அலுவலர் / தலைமை மருந்தாளுநர், அரசு மருத்துவமனை, விருத்தாசலம்.
+                          </div>
+                        </div>
+                        <div style={{ fontWeight: '800', fontSize: '0.84rem', color: '#b91c1c', textAlign: 'center', borderBottom: '1.5px solid #16a34a', paddingBottom: '3px', marginBottom: '0.6rem' }}>
+                          {refNumberDisplay}
+                        </div>
+                        <div style={{ fontWeight: '800', fontSize: '0.84rem', marginBottom: '0.5rem', color: '#0f172a' }}>
+                          பொருள்: {wmoLetter.subject}
+                        </div>
+                        {wmoLetter.paragraphs.map((p, idx) => (
+                          <p key={idx} style={{ textIndent: '1.5rem', fontSize: '0.82rem', lineHeight: 1.55, margin: '0 0 0.5rem 0', color: '#1e293b' }}>
+                            {p}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Requirement Items Table (Batch Number, Item Name, Unit, Available Stock, Required Quantity, TNMSC Rate) */}
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', backgroundColor: '#ffffff' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left' }}>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '60px', textAlign: 'center' }}>Sl. No.</th>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '130px', textAlign: 'center', color: '#b91c1c' }}>Batch Number</th>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Item Name</th>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '95px', textAlign: 'center' }}>Unit</th>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '140px', textAlign: 'right' }}>Available Stock</th>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '140px', textAlign: 'right' }}>Required Quantity</th>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '140px', textAlign: 'right' }}>TNMSC Rate (₹)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(activeTender.items || []).map((item, idx) => (
+                            <tr key={item.id || idx}>
+                              <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', backgroundColor: '#f8fafc' }}>
+                                {idx + 1}
+                              </td>
+                              <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#b91c1c', backgroundColor: '#fef2f2' }}>
+                                {item.batchNo || `B-${activeTender.refCode || 126}-${String(idx + 1).padStart(2, '0')}`}
+                              </td>
+                              <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a' }}>
+                                {item.itemName}
+                              </td>
+                              <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '600' }}>
+                                {item.unit}
+                              </td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
+                                <input
+                                  type="number"
+                                  value={item.availableStock ?? 0}
+                                  onChange={(e) => {
+                                    const val = Number(e.target.value || 0);
+                                    updateActiveTender((t) => ({
+                                      ...t,
+                                      items: t.items.map((it, i) => (i === idx ? { ...it, availableStock: val } : it)),
+                                    }));
+                                  }}
+                                  style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', textAlign: 'right', fontWeight: '700', boxSizing: 'border-box' }}
+                                />
+                              </td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
+                                <input
+                                  type="number"
+                                  value={item.requiredQty ?? 0}
+                                  onChange={(e) => {
+                                    const val = Number(e.target.value || 0);
+                                    updateActiveTender((t) => ({
+                                      ...t,
+                                      items: t.items.map((it, i) => (i === idx ? { ...it, requiredQty: val } : it)),
+                                    }));
+                                  }}
+                                  style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', textAlign: 'right', fontWeight: '800', color: '#15803d', boxSizing: 'border-box' }}
+                                />
+                              </td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={item.tnmscRate ?? 0}
+                                  onChange={(e) => {
+                                    const val = Number(e.target.value || 0);
+                                    updateActiveTender((t) => ({
+                                      ...t,
+                                      items: t.items.map((it, i) => (i === idx ? { ...it, tnmscRate: val } : it)),
+                                    }));
+                                  }}
+                                  style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', textAlign: 'right', fontWeight: '700', boxSizing: 'border-box' }}
+                                />
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* 3. Chief Pharmacist Verification & Recommendation Note + Save & Forward to Tender Assistant */}
+                  <div
+                    style={{
+                      backgroundColor: '#ffffff',
+                      border: '1.5px solid #f59e0b',
+                      borderRadius: '12px',
+                      padding: '1.15rem 1.25rem',
+                      boxShadow: '0 2px 8px rgba(245, 158, 11, 0.08)',
+                    }}
+                  >
+                    <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: '900', color: '#92400e', marginBottom: '0.5rem' }}>
+                      Chief Pharmacist Verification & Recommendation Note (தலைமை மருந்தாளுநர் சரிபார்ப்பு மற்றும் பரிந்துரைக் குறிப்பு):
+                    </label>
+                    <textarea
+                      rows={3}
+                      placeholder="மருந்தக இருப்பு சரிபார்க்கப்பட்டது. உள்ளூர் கொள்முதல் (Local Purchase / E-Tender) மூலம் வாங்கப் பரிந்துரைக்கப்படுகிறது..."
+                      value={activeTender.pharmacistNote ?? activeTender.remarks ?? ''}
+                      onChange={(e) =>
+                        updateActiveTender({
+                          pharmacistNote: e.target.value,
+                          remarks: e.target.value,
+                        })
+                      }
+                      style={{
+                        width: '100%',
+                        padding: '0.65rem 0.85rem',
+                        borderRadius: '8px',
+                        border: '1px solid #cbd5e1',
+                        fontSize: '0.85rem',
+                        fontWeight: '600',
+                        boxSizing: 'border-box',
+                        marginBottom: '0.9rem',
+                      }}
+                    />
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const note =
+                            activeTender.pharmacistNote ||
+                            activeTender.remarks ||
+                            'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது.';
+                          updateActiveTender({ pharmacistNote: note, remarks: note });
+                          showToast(`✓ Chief Pharmacist verification & recommendation note saved for ${refNumberDisplay}`);
+                        }}
+                        style={{
+                          backgroundColor: '#15803d',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '0.6rem 1.6rem',
+                          fontSize: '0.88rem',
+                          fontWeight: '800',
+                          cursor: 'pointer',
+                          boxShadow: '0 2px 6px rgba(21, 128, 61, 0.3)',
+                        }}
+                      >
+                        Save
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const note =
+                            activeTender.pharmacistNote ||
+                            activeTender.remarks ||
+                            'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது. உள்ளூர் கொள்முதல் மூலம் வாங்கப் பரிந்துரைக்கப்படுகிறது.';
+                          updateTenderStatus(
+                            activeTender.id,
+                            'QUOTATION_CALL',
+                            note,
+                            'PHARMACIST_FORWARD_TO_TENDER_ASST'
+                          );
+                        }}
+                        style={{
+                          backgroundColor: '#d97706',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '0.6rem 1.6rem',
+                          fontSize: '0.88rem',
+                          fontWeight: '800',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.45rem',
+                          boxShadow: '0 2px 6px rgba(217, 119, 6, 0.35)',
+                        }}
+                      >
+                        ✓ Forward to Tender Assistant <ArrowRight size={16} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* 5. SHARED TENDER WORKFLOW & COMPARATIVE STATEMENT TABLE FOR SUPERINTENDENT, JAO & HIGHER OFFICIAL */}
+            {['SUPERINTENDENT', 'JAO', 'HIGHER_OFFICIAL'].includes(activeView) && activeTender && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
                 {/* Tender Selector & Action Bar */}
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '12px', border: '1px solid #cbd5e1' }}>
@@ -6383,32 +7021,6 @@ export default function ETenderSystemPage() {
 
                   {/* Role-Specific Action Buttons */}
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem' }}>
-                    {activeView === 'CCSMO' && (
-                      <>
-                        <button
-                          onClick={() => updateTenderStatus(activeTender.id, 'PENDING_PHARMACIST', 'Verified by CCSMO')}
-                          style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.1rem', fontWeight: '800', cursor: 'pointer' }}
-                        >
-                          ✓ CCSMO Approve & Forward to Pharmacist
-                        </button>
-                        <button
-                          onClick={() => updateTenderStatus(activeTender.id, 'RETURNED_FOR_CORRECTION', 'Returned by CCSMO')}
-                          style={{ backgroundColor: '#dc2626', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1rem', fontWeight: '700', cursor: 'pointer' }}
-                        >
-                          Return for Correction
-                        </button>
-                      </>
-                    )}
-
-                    {activeView === 'PHARMACIST' && (
-                      <button
-                        onClick={() => updateTenderStatus(activeTender.id, 'QUOTATION_CALL', 'Stock & TNMSC Rate Verified', 'PHARMACIST_FORWARD')}
-                        style={{ backgroundColor: '#d97706', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.1rem', fontWeight: '800', cursor: 'pointer' }}
-                      >
-                        ✓ Verify Stock & Forward to Tender Assistant
-                      </button>
-                    )}
-
                     {activeView === 'SUPERINTENDENT' && (
                       <button
                         onClick={() => updateTenderStatus(activeTender.id, 'PENDING_JAO', 'Comparative statement verified by Superintendent')}
