@@ -1,6 +1,15 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Search, Plus, Save, Trash2, Edit2, Building2, MapPin, Hash, Phone, CreditCard, CheckCircle2, AlertCircle, Download, ArrowLeft } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Search, Plus, Save, Trash2, Edit2, Building2, MapPin, Hash, Phone, CreditCard, CheckCircle2, AlertCircle, Download, ArrowLeft, Mail, ShieldCheck, ExternalLink } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import {
+  formatCompanyCode,
+  normalizeCompanyRecord,
+  saveLocalCompanyOverride,
+  matchesCompanySearch,
+  addCompanyToEtender,
+  isCompanyInEtenderLocal
+} from '../utils/companyMasterIntegration';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -123,6 +132,7 @@ function checkCompanyDuplicateClient(newName, existingCompanies, excludeId) {
 }
 
 const CompanyMasterView = ({ onBack, onSelectCompany }) => {
+  const navigate = useNavigate();
   const [companies, setCompanies] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(false);
@@ -131,8 +141,10 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
   const [formData, setFormData] = useState({
     id: null,
+    companyCode: '',
     name: '',
     address: '',
+    emailId: '',
     gstNumber: '',
     phoneNumber: '',
     bankAccountNumber: '',
@@ -158,6 +170,10 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
   const [bulkError, setBulkError] = useState('');
   const [bulkSuccess, setBulkSuccess] = useState('');
 
+  // E-Tender Confirmation Prompt Modal State
+  const [etenderConfirmTarget, setEtenderConfirmTarget] = useState(null);
+  const [etenderAdding, setEtenderAdding] = useState(false);
+
   useEffect(() => {
     fetchCompanies();
     fetchApprovals();
@@ -166,7 +182,12 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     try {
       const channel = new BroadcastChannel('hospital_company_sync');
       channel.onmessage = (event) => {
-        if (event.data?.type === 'COMPANIES_UPDATED' || event.data?.type === 'COMPANY_APPROVED' || event.data?.type === 'APPROVAL_REQUESTED') {
+        if (
+          event.data?.type === 'COMPANIES_UPDATED' ||
+          event.data?.type === 'COMPANY_APPROVED' ||
+          event.data?.type === 'APPROVAL_REQUESTED' ||
+          event.data?.type === 'ETENDER_COMPANIES_UPDATED'
+        ) {
           fetchCompanies();
           fetchApprovals();
         }
@@ -182,7 +203,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       if (resCompanies.ok) {
         const data = await resCompanies.json();
         const list = Array.isArray(data) ? data : (data && Array.isArray(data.content) ? data.content : []);
-        setCompanies(list);
+        setCompanies(list.map(c => normalizeCompanyRecord(c)).filter(Boolean));
       } else {
         setCompanies([]);
       }
@@ -211,14 +232,37 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData({ ...formData, [name]: (value || '').toUpperCase() });
+    if (name === 'emailId') {
+      setFormData({ ...formData, emailId: (value || '').trim().toLowerCase() });
+    } else {
+      setFormData({ ...formData, [name]: (value || '').toUpperCase() });
+    }
+  };
+
+  const handleAppendGmailDomain = () => {
+    setFormData(prev => {
+      const current = (prev.emailId || '').trim().toLowerCase();
+      if (!current) {
+        const baseSlug = (prev.name || '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '')
+          .slice(0, 20);
+        return { ...prev, emailId: baseSlug ? `${baseSlug}@gmail.com` : '@gmail.com' };
+      }
+      if (!current.includes('@')) {
+        return { ...prev, emailId: `${current}@gmail.com` };
+      }
+      return prev;
+    });
   };
 
   const resetForm = () => {
     setFormData({
       id: null,
+      companyCode: '',
       name: '',
       address: '',
+      emailId: '',
       gstNumber: '',
       phoneNumber: '',
       bankAccountNumber: '',
@@ -244,15 +288,33 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     setSuccess('');
 
     try {
+      const payload = {
+        ...formData,
+        name: formData.name.trim().toUpperCase(),
+        address: (formData.address || '').trim().toUpperCase(),
+        emailId: (formData.emailId || '').trim().toLowerCase(),
+        gstNumber: (formData.gstNumber || '').trim().toUpperCase(),
+        phoneNumber: (formData.phoneNumber || '').trim(),
+        bankAccountNumber: (formData.bankAccountNumber || '').trim(),
+        ifscCode: (formData.ifscCode || '').trim().toUpperCase(),
+        companyCode: formData.companyCode || (formData.id ? formatCompanyCode(formData.id) : undefined)
+      };
+
+      // Save local override so emailId & companyCode persist even before backend redeploy
+      saveLocalCompanyOverride(payload);
+
       const res = await fetch(`${API_BASE_URL}/api/companies`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData)
+        body: JSON.stringify(payload)
       });
 
       const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
+        if (data.company) {
+          saveLocalCompanyOverride({ ...payload, id: data.company.id, companyCode: data.company.companyCode || formatCompanyCode(data.company.id) });
+        }
         if (data.routedToJao) {
           setSuccess(data.message || `🔴 Duplicate Candidate Detected (${data.score}% match with '${data.matchedCompany}')! Forwarded to JAO for verification.`);
           resetForm();
@@ -260,7 +322,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
           fetchApprovals();
           setViewTab('APPROVALS');
         } else {
-          setSuccess(isEditing ? "Company updated successfully!" : "Company added directly to Master!");
+          setSuccess(isEditing ? "Company (including Gmail ID & details) updated successfully!" : "Company added directly to Master!");
           resetForm();
           fetchCompanies();
         }
@@ -294,12 +356,15 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       const payload = {
         name: formData.name.trim().toUpperCase(),
         address: (formData.address || '').trim().toUpperCase(),
+        emailId: (formData.emailId || '').trim().toLowerCase(),
         gstNumber: (formData.gstNumber || '').trim().toUpperCase(),
         phoneNumber: (formData.phoneNumber || '').trim(),
         bankAccountNumber: (formData.bankAccountNumber || '').trim(),
         ifscCode: (formData.ifscCode || '').trim().toUpperCase(),
         requestedBy: 'Billing Entry / Master'
       };
+
+      saveLocalCompanyOverride(payload);
 
       const res = await fetch(`${API_BASE_URL}/api/companies/request-approval`, {
         method: 'POST',
@@ -394,14 +459,17 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
   const handleEdit = (company) => {
     if (!company) return;
+    const normalized = normalizeCompanyRecord(company);
     setFormData({
-      id: company.id,
-      name: company.name || '',
-      address: company.address || '',
-      gstNumber: company.gstNumber || '',
-      phoneNumber: company.phoneNumber || '',
-      bankAccountNumber: company.bankAccountNumber || '',
-      ifscCode: company.ifscCode || ''
+      id: normalized.id,
+      companyCode: normalized.companyCode || formatCompanyCode(normalized.id),
+      name: normalized.name || '',
+      address: normalized.address || '',
+      emailId: normalized.emailId || '',
+      gstNumber: normalized.gstNumber || '',
+      phoneNumber: normalized.phoneNumber || '',
+      bankAccountNumber: normalized.bankAccountNumber || '',
+      ifscCode: normalized.ifscCode || ''
     });
     setIsEditing(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -434,16 +502,32 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     }
   };
 
-  // Filter all companies by search query
+  const handleConfirmAddToEtender = async () => {
+    if (!etenderConfirmTarget) return;
+    setEtenderAdding(true);
+    setError('');
+    setSuccess('');
+    try {
+      const result = await addCompanyToEtender(etenderConfirmTarget, 'Billing Register / Company Master');
+      if (result.alreadyAdded) {
+        setError(result.message || `"${etenderConfirmTarget.name}" is already added to E-Tender.`);
+      } else if (result.success) {
+        setSuccess(`✅ ${result.message}`);
+        fetchCompanies();
+      } else {
+        setError(result.message || 'Failed to add company to E-Tender.');
+      }
+    } catch (err) {
+      setError('Error adding company to E-Tender.');
+    } finally {
+      setEtenderAdding(false);
+      setEtenderConfirmTarget(null);
+    }
+  };
+
+  // Multi-criteria search: Name, Company Code, GST, Phone, Email (Gmail ID), or Address
   const filteredCompanies = (Array.isArray(companies) ? companies : [])
-    .filter(c => {
-      if (!c) return false;
-      const q = (searchTerm || '').toLowerCase();
-      const nameMatch = c.name ? String(c.name).toLowerCase().includes(q) : false;
-      const gstMatch = c.gstNumber ? String(c.gstNumber).toLowerCase().includes(q) : false;
-      const addrMatch = c.address ? String(c.address).toLowerCase().includes(q) : false;
-      return nameMatch || gstMatch || addrMatch;
-    })
+    .filter(c => matchesCompanySearch(c, searchTerm))
     .sort((a, b) => {
       const idA = Number(a?.id) || 0;
       const idB = Number(b?.id) || 0;
@@ -518,12 +602,15 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     if (!listToExport || listToExport.length === 0) return;
     const excelData = listToExport.map(c => ({
       'ID': c.id || '',
+      'Company Code': c.companyCode || formatCompanyCode(c.id),
       'Company Name': c.name || '',
       'Full Address': c.address || '',
+      'Company Email ID (Gmail)': c.emailId || '',
       'GST Number': c.gstNumber || '',
       'Phone Number': c.phoneNumber || '',
       'Bank Account Number': c.bankAccountNumber || '',
-      'IFSC Code': c.ifscCode || ''
+      'IFSC Code': c.ifscCode || '',
+      'E-Tender Status': (c.isEtenderActive || isCompanyInEtenderLocal(c.id)) ? 'Added to E-Tender' : 'Billing Only'
     }));
 
     const ws = XLSX.utils.json_to_sheet(excelData);
@@ -537,6 +624,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       {
         'Company Name': 'SRI RAJAIYAN AGENCIE',
         'Full Address': 'SRI RAJAIYAN AGENCIES, Trichy - 02',
+        'Company Email ID': 'srirajaiyanagencies@gmail.com',
         'GST Number': '33AAAAA0000A1Z5',
         'Phone Number': '9876543210',
         'Bank Account Number': '123456789012',
@@ -545,6 +633,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       {
         'Company Name': 'ABC AGENCIES',
         'Full Address': '123 Main Road, Chennai - 600001',
+        'Company Email ID': 'abcagencies@gmail.com',
         'GST Number': '33BBBBB1111B2Z6',
         'Phone Number': '9840123456',
         'Bank Account Number': '987654321098',
@@ -553,6 +642,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       {
         'Company Name': 'XYZ SUPPLIERS',
         'Full Address': '45 Cross Street, Madurai - 625001',
+        'Company Email ID': 'xyzsuppliers@gmail.com',
         'GST Number': '33CCCCC2222C3Z7',
         'Phone Number': '9443123456',
         'Bank Account Number': '555566667777',
@@ -600,6 +690,10 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
             row['Full Address'] || row['Address'] || row['full_address'] || row['address'] || ''
           ).trim().toUpperCase();
 
+          const emailId = String(
+            row['Company Email ID'] || row['Email ID'] || row['Gmail ID'] || row['email_id'] || row['Email'] || ''
+          ).trim().toLowerCase();
+
           const gstNumber = String(
             row['GST Number'] || row['GST'] || row['gst_number'] || row['GstNumber'] || ''
           ).trim().toUpperCase();
@@ -640,6 +734,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
             rowIdx: idx + 1,
             name,
             address,
+            emailId,
             gstNumber,
             phoneNumber,
             bankAccountNumber,
@@ -673,11 +768,14 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       const payload = validRows.map(r => ({
         name: r.name,
         address: r.address,
+        emailId: r.emailId,
         gstNumber: r.gstNumber,
         phoneNumber: r.phoneNumber,
         bankAccountNumber: r.bankAccountNumber,
         ifscCode: r.ifscCode
       }));
+
+      payload.forEach(item => saveLocalCompanyOverride(item));
 
       const res = await fetch(`${API_BASE_URL}/api/companies/bulk-import`, {
         method: 'POST',
@@ -713,43 +811,73 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
   };
 
   return (
-    <div className="company-master-container" style={{ padding: '2rem', maxWidth: '1200px' }}>
+    <div className="company-master-container" style={{ padding: '2rem', maxWidth: '1280px' }}>
       <div className="bill-page-header" style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h1 style={{ fontSize: '1.8rem', color: '#1e293b', fontWeight: '700', marginBottom: '0.5rem' }}>Company Details Management</h1>
-          <p style={{ color: '#64748b', margin: 0 }}>Add and manage master list of companies for billing</p>
+          <p style={{ color: '#64748b', margin: 0 }}>Add and manage master list of companies for Billing Register & selective E-Tender onboarding</p>
         </div>
-        {onBack && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
           <button
             type="button"
-            onClick={onBack}
+            onClick={() => navigate('/company-management')}
             style={{
-              backgroundColor: '#f1f5f9',
-              color: '#334155',
-              border: '1.5px solid #cbd5e1',
-              padding: '0.6rem 1.25rem',
+              background: 'linear-gradient(135deg, #0d9488 0%, #0f766e 100%)',
+              color: 'white',
+              border: 'none',
+              padding: '0.6rem 1.2rem',
               borderRadius: '0.5rem',
               fontWeight: '700',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               gap: '0.5rem',
-              fontSize: '0.95rem'
+              fontSize: '0.9rem',
+              boxShadow: '0 4px 6px -1px rgba(13, 148, 136, 0.25)'
             }}
+            title="Open Centralized Company Management & E-Tender Onboarding Hub"
           >
-            <ArrowLeft size={18} /> ⬅ Back to New Bill Entry
+            <ExternalLink size={17} /> 🏢 Company Management & E-Tender Hub
           </button>
-        )}
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              style={{
+                backgroundColor: '#f1f5f9',
+                color: '#334155',
+                border: '1.5px solid #cbd5e1',
+                padding: '0.6rem 1.25rem',
+                borderRadius: '0.5rem',
+                fontWeight: '700',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                fontSize: '0.95rem'
+              }}
+            >
+              <ArrowLeft size={18} /> ⬅ Back to New Bill Entry
+            </button>
+          )}
+        </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '400px 1fr', gap: '2rem', alignItems: 'start' }}>
         
         {/* Registration Form */}
         <div style={{ backgroundColor: 'white', padding: '2rem', borderRadius: '1rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)', border: '1px solid #e2e8f0' }}>
-          <h3 style={{ fontSize: '1.2rem', color: '#1e3a8a', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            {isEditing ? <Edit2 size={20} /> : <Plus size={20} />}
-            {isEditing ? 'Edit Company' : 'Register New Company'}
-          </h3>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+            <h3 style={{ fontSize: '1.2rem', color: '#1e3a8a', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              {isEditing ? <Edit2 size={20} /> : <Plus size={20} />}
+              {isEditing ? 'Edit Company' : 'Register New Company'}
+            </h3>
+            {isEditing && formData.id && (
+              <span style={{ backgroundColor: '#eef2ff', color: '#4f46e5', fontWeight: '800', fontSize: '0.78rem', padding: '0.25rem 0.6rem', borderRadius: '9999px', border: '1px solid #c7d2fe' }}>
+                {formData.companyCode || formatCompanyCode(formData.id)}
+              </span>
+            )}
+          </div>
 
           <form onSubmit={handleSubmit}>
             <div style={{ marginBottom: '1.25rem' }}>
@@ -807,6 +935,49 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                   placeholder="ENTER FULL ADDRESS"
                   rows="3"
                   style={{ width: '100%', padding: '0.75rem 0.75rem 0.75rem 2.5rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', fontSize: '0.95rem', resize: 'vertical' }}
+                />
+              </div>
+            </div>
+
+            {/* Company Email ID / Gmail.ID Field (Added right below Full Address & above GST Number as requested) */}
+            <div style={{ marginBottom: '1.25rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', fontWeight: '700', color: '#1e3a8a', margin: 0 }}>
+                  <span>Gmail.ID / Company Email ID</span>
+                  <span style={{ backgroundColor: '#fee2e2', color: '#dc2626', fontSize: '0.7rem', padding: '0.1rem 0.45rem', borderRadius: '0.25rem', fontWeight: '800' }}>
+                    Gmail.ID
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  onClick={handleAppendGmailDomain}
+                  style={{
+                    backgroundColor: '#eff6ff',
+                    color: '#2563eb',
+                    border: '1px solid #bfdbfe',
+                    borderRadius: '0.35rem',
+                    padding: '0.18rem 0.55rem',
+                    fontSize: '0.75rem',
+                    fontWeight: '700',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.25rem'
+                  }}
+                  title="Auto-append @gmail.com to email address"
+                >
+                  <Mail size={12} /> + @gmail.com
+                </button>
+              </div>
+              <div style={{ position: 'relative' }}>
+                <Mail size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#ef4444' }} />
+                <input 
+                  type="email" 
+                  name="emailId"
+                  value={formData.emailId}
+                  onChange={handleInputChange}
+                  placeholder="e.g. companyname@gmail.com"
+                  style={{ width: '100%', padding: '0.75rem 0.75rem 0.75rem 2.5rem', borderRadius: '0.5rem', border: '1.5px solid #93c5fd', fontSize: '0.95rem', backgroundColor: '#f8fafc' }}
                 />
               </div>
             </div>
@@ -994,11 +1165,11 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                   Showing {filteredCompanies.length} registered companies
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                  <div style={{ position: 'relative', width: '220px' }}>
+                  <div style={{ position: 'relative', width: '280px' }}>
                     <Search size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
                     <input 
                       type="text" 
-                      placeholder="Search name or GST..."
+                      placeholder="Search Name, Code, GST, Phone, Email..."
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
                       style={{ width: '100%', padding: '0.55rem 0.55rem 0.55rem 2.3rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', fontSize: '0.88rem' }}
@@ -1032,8 +1203,8 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                           Select all
                         </label>
                       </th>
-                      <th># ID</th>
-                      <th>Company Name</th>
+                      <th>Code / ID</th>
+                      <th>Company Name & Gmail ID</th>
                       <th>GST / Phone</th>
                       <th>Bank Details</th>
                       <th>Address</th>
@@ -1041,67 +1212,118 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredCompanies.map((company) => (
-                      <tr key={company.id} className="hover-row" style={{ backgroundColor: selectedCompanyIds.has(company.id) ? '#f5f3ff' : undefined }}>
-                        <td style={{ textAlign: 'center', width: '50px' }}>
-                          <input 
-                            type="checkbox" 
-                            checked={selectedCompanyIds.has(company.id)}
-                            onChange={() => toggleSelectCompany(company.id)}
-                            style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
-                          />
-                        </td>
-                        <td style={{ fontWeight: '700', color: '#4f46e5' }}>{company.id}</td>
-                        <td>
-                          <div style={{ fontWeight: '600', color: '#1e293b' }}>{company.name}</div>
-                        </td>
-                        <td>
-                          <div style={{ fontSize: '0.85rem', color: '#475569' }}>{company.gstNumber || '-'}</div>
-                          <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{company.phoneNumber || '-'}</div>
-                        </td>
-                        <td>
-                          <div style={{ fontSize: '0.85rem', color: '#1e293b', fontWeight: '500' }}>{company.bankAccountNumber || '-'}</div>
-                          <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{company.ifscCode || '-'}</div>
-                        </td>
-                        <td style={{ maxWidth: '250px' }}>
-                          <div style={{ fontSize: '0.85rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={company.address}>
-                            {company.address || '-'}
-                          </div>
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-                            {onSelectCompany && (
-                              <button 
-                                type="button"
-                                onClick={() => onSelectCompany(company)}
-                                style={{ padding: '0.35rem 0.65rem', color: '#047857', backgroundColor: '#d1fae5', border: '1px solid #a7f3d0', borderRadius: '0.35rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
-                                title="Select this company for New Bill Entry"
-                              >
-                                ✓ Select for Bill
-                              </button>
+                    {filteredCompanies.map((company) => {
+                      const inEtender = Boolean(company.isEtenderActive || isCompanyInEtenderLocal(company.id));
+                      return (
+                        <tr key={company.id} className="hover-row" style={{ backgroundColor: selectedCompanyIds.has(company.id) ? '#f5f3ff' : undefined }}>
+                          <td style={{ textAlign: 'center', width: '50px' }}>
+                            <input 
+                              type="checkbox" 
+                              checked={selectedCompanyIds.has(company.id)}
+                              onChange={() => toggleSelectCompany(company.id)}
+                              style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
+                            />
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: '800', color: '#4f46e5', fontSize: '0.82rem' }}>
+                              {company.companyCode || formatCompanyCode(company.id)}
+                            </div>
+                            <div style={{ fontSize: '0.74rem', color: '#94a3b8', fontWeight: '600' }}>#{company.id}</div>
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: '700', color: '#1e293b' }}>{company.name}</div>
+                            {company.emailId ? (
+                              <div style={{ fontSize: '0.8rem', color: '#2563eb', display: 'flex', alignItems: 'center', gap: '0.3rem', marginTop: '0.2rem' }}>
+                                <Mail size={12} /> {company.emailId}
+                              </div>
+                            ) : (
+                              <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.15rem' }}>No Gmail ID set</div>
                             )}
-                            <button 
-                              onClick={() => handleEdit(company)}
-                              style={{ padding: '0.4rem', color: '#4f46e5', backgroundColor: '#eef2ff', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
-                              title="Edit Company"
-                            >
-                              <Edit2 size={16} />
-                            </button>
-                            <button 
-                              onClick={() => handleDelete(company.id)}
-                              style={{ padding: '0.4rem', color: '#ef4444', backgroundColor: '#fee2e2', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
-                              title="Delete Company"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td>
+                            <div style={{ fontSize: '0.85rem', color: '#475569' }}>{company.gstNumber || '-'}</div>
+                            <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{company.phoneNumber || '-'}</div>
+                          </td>
+                          <td>
+                            <div style={{ fontSize: '0.85rem', color: '#1e293b', fontWeight: '500' }}>{company.bankAccountNumber || '-'}</div>
+                            <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{company.ifscCode || '-'}</div>
+                          </td>
+                          <td style={{ maxWidth: '220px' }}>
+                            <div style={{ fontSize: '0.85rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={company.address}>
+                              {company.address || '-'}
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                              {onSelectCompany && (
+                                <button 
+                                  type="button"
+                                  onClick={() => onSelectCompany(company)}
+                                  style={{ padding: '0.35rem 0.65rem', color: '#047857', backgroundColor: '#d1fae5', border: '1px solid #a7f3d0', borderRadius: '0.35rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
+                                  title="Select this company for New Bill Entry"
+                                >
+                                  ✓ Select for Bill
+                                </button>
+                              )}
+                              {inEtender ? (
+                                <span
+                                  style={{
+                                    padding: '0.32rem 0.6rem',
+                                    backgroundColor: '#f0fdf4',
+                                    color: '#15803d',
+                                    border: '1px solid #bbf7d0',
+                                    borderRadius: '0.35rem',
+                                    fontSize: '0.75rem',
+                                    fontWeight: '700',
+                                    whiteSpace: 'nowrap'
+                                  }}
+                                  title="Already Added to E-Tender System"
+                                >
+                                  ✓ Already Added (E-Tender)
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setEtenderConfirmTarget(company)}
+                                  style={{
+                                    padding: '0.32rem 0.6rem',
+                                    backgroundColor: '#eff6ff',
+                                    color: '#1d4ed8',
+                                    border: '1px solid #bfdbfe',
+                                    borderRadius: '0.35rem',
+                                    fontSize: '0.75rem',
+                                    fontWeight: '700',
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap'
+                                  }}
+                                  title="Selectively Add this Company to E-Tender System"
+                                >
+                                  + Add to E-Tender
+                                </button>
+                              )}
+                              <button 
+                                onClick={() => handleEdit(company)}
+                                style={{ padding: '0.4rem', color: '#4f46e5', backgroundColor: '#eef2ff', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
+                                title="Edit Company & Gmail ID"
+                              >
+                                <Edit2 size={16} />
+                              </button>
+                              <button 
+                                onClick={() => handleDelete(company.id)}
+                                style={{ padding: '0.4rem', color: '#ef4444', backgroundColor: '#fee2e2', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
+                                title="Delete Company"
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                     {filteredCompanies.length === 0 && (
                       <tr>
                         <td colSpan="7" style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
-                          No companies found in the master list.
+                          No companies found matching your search criteria.
                         </td>
                       </tr>
                     )}
@@ -1221,7 +1443,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                   <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
                     <tr>
                       <th># ID</th>
-                      <th>Requested Company Name</th>
+                      <th>Requested Company Name & Gmail ID</th>
                       <th>GST / Phone</th>
                       <th>Bank & IFSC</th>
                       <th>Submitted Details</th>
@@ -1238,6 +1460,11 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                           <td>
                             <div style={{ fontWeight: '700', color: '#1e293b' }}>{req.name}</div>
                             {req.address && <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{req.address}</div>}
+                            {req.emailId && (
+                              <div style={{ fontSize: '0.78rem', color: '#2563eb', marginTop: '0.15rem' }}>
+                                ✉️ {req.emailId}
+                              </div>
+                            )}
                             {req.duplicateCandidate && (
                               <div style={{
                                 marginTop: '0.35rem',
@@ -1311,6 +1538,57 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
         </div>
       </div>
 
+      {/* Selective E-Tender Onboarding Confirmation Modal */}
+      {etenderConfirmTarget && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)', zIndex: 10000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <div style={{ backgroundColor: 'white', borderRadius: '0.85rem', width: '100%', maxWidth: '520px', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)', overflow: 'hidden', border: '1px solid #e2e8f0' }}>
+            <div style={{ padding: '1.25rem 1.5rem', background: 'linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%)', color: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontWeight: '800', fontSize: '1.05rem' }}>
+                <ShieldCheck size={22} /> Confirm Add Company to E-Tender
+              </div>
+              <button
+                type="button"
+                onClick={() => setEtenderConfirmTarget(null)}
+                style={{ background: 'none', border: 'none', color: 'white', fontSize: '1.25rem', cursor: 'pointer' }}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ padding: '1.5rem' }}>
+              <p style={{ margin: '0 0 1rem', color: '#334155', fontSize: '0.92rem', lineHeight: 1.5 }}>
+                Are you sure you want to selectively onboard this company from the <strong>Billing Register Company Master</strong> into the <strong>E-Tender Management System</strong>?
+              </p>
+              <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.65rem', padding: '1rem', fontSize: '0.88rem', display: 'grid', gap: '0.45rem' }}>
+                <div><strong style={{ color: '#475569' }}>Company Code:</strong> <span style={{ color: '#4f46e5', fontWeight: '800' }}>{etenderConfirmTarget.companyCode || formatCompanyCode(etenderConfirmTarget.id)}</span></div>
+                <div><strong style={{ color: '#475569' }}>Company Name:</strong> <span style={{ color: '#0f172a', fontWeight: '700' }}>{etenderConfirmTarget.name}</span></div>
+                <div><strong style={{ color: '#475569' }}>Gmail / Email ID:</strong> <span style={{ color: '#2563eb' }}>{etenderConfirmTarget.emailId || 'Not set'}</span></div>
+                <div><strong style={{ color: '#475569' }}>GST Number:</strong> {etenderConfirmTarget.gstNumber || '—'}</div>
+                <div><strong style={{ color: '#475569' }}>Phone Number:</strong> {etenderConfirmTarget.phoneNumber || '—'}</div>
+                <div><strong style={{ color: '#475569' }}>Address:</strong> {etenderConfirmTarget.address || '—'}</div>
+              </div>
+            </div>
+            <div style={{ padding: '1rem 1.5rem', backgroundColor: '#f1f5f9', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+              <button
+                type="button"
+                onClick={() => setEtenderConfirmTarget(null)}
+                disabled={etenderAdding}
+                style={{ padding: '0.6rem 1.25rem', backgroundColor: 'white', color: '#475569', border: '1.5px solid #cbd5e1', borderRadius: '0.5rem', fontWeight: '700', cursor: 'pointer' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmAddToEtender}
+                disabled={etenderAdding}
+                style={{ padding: '0.6rem 1.4rem', backgroundColor: '#16a34a', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', cursor: etenderAdding ? 'not-allowed' : 'pointer', boxShadow: '0 4px 6px -1px rgba(22, 163, 74, 0.3)' }}
+              >
+                {etenderAdding ? 'Adding...' : '✓ Confirm Add'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Bulk Excel Upload Modal */}
       {showBulkModal && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
@@ -1337,7 +1615,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', padding: '1rem', backgroundColor: '#eff6ff', borderRadius: '0.5rem', border: '1px solid #bfdbfe', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
                 <div>
                   <div style={{ fontWeight: '700', color: '#1e3a8a', fontSize: '0.95rem' }}>1. Download Sample Template</div>
-                  <div style={{ fontSize: '0.8rem', color: '#3b82f6' }}>Use official format (Company Name, Full Address, GST Number, Phone Number, Bank Account Number, IFSC Code)</div>
+                  <div style={{ fontSize: '0.8rem', color: '#3b82f6' }}>Use official format (Company Name, Full Address, Company Email ID, GST Number, Phone Number, Bank Account Number, IFSC Code)</div>
                 </div>
                 <button
                   onClick={downloadSampleTemplate}
@@ -1383,7 +1661,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                       <thead style={{ backgroundColor: '#f1f5f9', position: 'sticky', top: 0 }}>
                         <tr>
                           <th style={{ padding: '0.5rem', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>#</th>
-                          <th style={{ padding: '0.5rem', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>Company Name</th>
+                          <th style={{ padding: '0.5rem', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>Company Name & Email</th>
                           <th style={{ padding: '0.5rem', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>GST / Phone</th>
                           <th style={{ padding: '0.5rem', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>Bank & IFSC</th>
                           <th style={{ padding: '0.5rem', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>Validation Status</th>
@@ -1393,7 +1671,10 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                         {bulkPreview.map((item, idx) => (
                           <tr key={idx} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: item.status === 'NEW' ? '#f0fdf4' : (item.status === 'EXISTS' ? '#fefce8' : '#fef2f2') }}>
                             <td style={{ padding: '0.5rem', fontWeight: '600', color: '#64748b' }}>{item.rowIdx}</td>
-                            <td style={{ padding: '0.5rem', fontWeight: '700', color: '#1e293b' }}>{item.name || '—'}</td>
+                            <td style={{ padding: '0.5rem' }}>
+                              <div style={{ fontWeight: '700', color: '#1e293b' }}>{item.name || '—'}</div>
+                              {item.emailId && <div style={{ fontSize: '0.75rem', color: '#2563eb' }}>{item.emailId}</div>}
+                            </td>
                             <td style={{ padding: '0.5rem' }}>
                               <div>{item.gstNumber || '-'}</div>
                               <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{item.phoneNumber || '-'}</div>

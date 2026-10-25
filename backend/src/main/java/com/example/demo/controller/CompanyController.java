@@ -2,17 +2,18 @@ package com.example.demo.controller;
 
 import com.example.demo.entity.Company;
 import com.example.demo.entity.CompanyApprovalRequest;
+import com.example.demo.entity.ETenderCompanyMapping;
 import com.example.demo.repository.CompanyRepository;
 import com.example.demo.repository.CompanyApprovalRequestRepository;
+import com.example.demo.repository.ETenderCompanyMappingRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/companies")
@@ -24,28 +25,67 @@ public class CompanyController {
     @Autowired
     private CompanyApprovalRequestRepository approvalRequestRepository;
 
-    @GetMapping
-    public List<Company> getAllCompanies() {
-        return companyRepository.findAll();
+    @Autowired
+    private ETenderCompanyMappingRepository etenderMappingRepository;
+
+    private String formatCompanyCode(Company c) {
+        if (c == null) return "";
+        if (c.getCompanyCode() != null && !c.getCompanyCode().isBlank()) {
+            return c.getCompanyCode().trim().toUpperCase();
+        }
+        if (c.getId() != null) {
+            return String.format("COMP-%04d", c.getId());
+        }
+        return "";
     }
 
-    private static final java.util.Set<String> GENERIC_WORDS = new java.util.HashSet<>(java.util.Arrays.asList(
+    private boolean matchesMultiCriteria(Company c, String query) {
+        if (c == null) return false;
+        if (query == null || query.isBlank()) return true;
+        String q = query.trim().toLowerCase();
+        String code = formatCompanyCode(c).toLowerCase();
+        String idStr = c.getId() != null ? String.valueOf(c.getId()).toLowerCase() : "";
+        String name = c.getName() != null ? c.getName().toLowerCase() : "";
+        String gst = c.getGstNumber() != null ? c.getGstNumber().toLowerCase() : "";
+        String phone = c.getPhoneNumber() != null ? c.getPhoneNumber().toLowerCase() : "";
+        String email = c.getEmailId() != null ? c.getEmailId().toLowerCase() : "";
+        String address = c.getAddress() != null ? c.getAddress().toLowerCase() : "";
+
+        return name.contains(q)
+            || code.contains(q)
+            || idStr.equals(q)
+            || gst.contains(q)
+            || phone.contains(q)
+            || email.contains(q)
+            || address.contains(q);
+    }
+
+    @GetMapping
+    public List<Company> getAllCompanies(@RequestParam(required = false) String search) {
+        List<Company> all = companyRepository.findAll();
+        if (search != null && !search.isBlank()) {
+            return all.stream()
+                .filter(c -> matchesMultiCriteria(c, search))
+                .collect(Collectors.toList());
+        }
+        return all;
+    }
+
+    @GetMapping("/search")
+    public List<Company> searchCompanies(@RequestParam(required = false, name = "q") String q) {
+        List<Company> all = companyRepository.findAll();
+        if (q == null || q.isBlank()) {
+            return all;
+        }
+        return all.stream()
+            .filter(c -> matchesMultiCriteria(c, q))
+            .collect(Collectors.toList());
+    }
+
+    private static final Set<String> GENERIC_WORDS = new HashSet<>(Arrays.asList(
         "private", "limited", "pvt", "ltd", "co", "company", "corp", "corporation",
         "agency", "agencies", "enterprise", "enterprises", "and", "or", "the", "of", "in"
     ));
-
-    private static java.util.List<String> getCleanWords(String name) {
-        if (name == null) return java.util.Collections.emptyList();
-        String clean = name.toLowerCase().replaceAll("[^a-z0-9\\s]", " ").trim();
-        String[] tokens = clean.split("\\s+");
-        java.util.List<String> list = new java.util.ArrayList<>();
-        for (String t : tokens) {
-            if (t.length() >= 2 && !GENERIC_WORDS.contains(t)) {
-                list.add(t);
-            }
-        }
-        return list;
-    }
 
     public static class DuplicateCheckResult {
         public int score = 0;
@@ -62,13 +102,13 @@ public class CompanyController {
         }
     }
 
-    private static final java.util.List<String> LEGAL_SUFFIXES = java.util.List.of(
+    private static final List<String> LEGAL_SUFFIXES = List.of(
         "PRIVATE LIMITED", "PVT LTD", "PVT. LTD", "PVT.LTD", "PVT", "LIMITED", "LTD", "LTD.",
         "CO-OP SOCIETY LTD", "CO-OP SOCIETY", "CO OP SOCIETY", "CO-OPERATIVE SOCIETY LTD", "COOPERATIVE SOCIETY LTD",
         "COMPANY", "CORP", "CORPORATION", "ENTERPRISE", "ENTERPRISES", "AGENCY", "AGENCIES", "LLP", "CO"
     );
 
-    private static final java.util.List<String> LOCATION_WORDS = java.util.List.of(
+    private static final List<String> LOCATION_WORDS = List.of(
         "CHENNAI", "VRIDHACHALAM", "VIRUDHACHALAM", "NEYVELI", "CUDDALORE", "SALEM",
         "PONDICHERRY", "PUDUCHERRY", "TRICHY", "TIRUCHIRAPPALLI", "COIMBATORE", "ELAMANGALAM"
     );
@@ -86,8 +126,8 @@ public class CompanyController {
         return str.replaceAll("[.,\\-\\/()\\[\\]{}'\"`:#]", " ").replaceAll("\\s+", "");
     }
 
-    private static java.util.List<String> getNameTokens(String name) {
-        if (name == null) return java.util.Collections.emptyList();
+    private static List<String> getNameTokens(String name) {
+        if (name == null) return Collections.emptyList();
         String str = name.toUpperCase().trim().replace("&", " AND ");
         for (String loc : LOCATION_WORDS) {
             str = str.replaceAll("(?i)\\b" + loc + "\\b", " ");
@@ -96,7 +136,7 @@ public class CompanyController {
             str = str.replaceAll("(?i)\\b" + java.util.regex.Pattern.quote(suf) + "\\b", " ");
         }
         String[] parts = str.replaceAll("[.,\\-\\/()\\[\\]{}'\"`:#]", " ").trim().split("\\s+");
-        java.util.List<String> tokens = new java.util.ArrayList<>();
+        List<String> tokens = new ArrayList<>();
         for (String p : parts) {
             if (p.length() >= 2 && !GENERIC_WORDS.contains(p.toLowerCase())) {
                 tokens.add(p);
@@ -123,7 +163,7 @@ public class CompanyController {
         if (newName == null || newName.isBlank()) return new DuplicateCheckResult();
         String trimmedNew = newName.trim();
         String coreNew = normalizeNameCore(trimmedNew);
-        java.util.List<String> tokensNew = getNameTokens(trimmedNew);
+        List<String> tokensNew = getNameTokens(trimmedNew);
 
         DuplicateCheckResult best = new DuplicateCheckResult();
 
@@ -131,21 +171,18 @@ public class CompanyController {
             if (c == null || (excludeId != null && c.getId() != null && c.getId().equals(excludeId)) || c.getName() == null) continue;
             String existingName = c.getName().trim();
 
-            // 1. Exact Name match (100%)
             if (trimmedNew.equalsIgnoreCase(existingName)) {
                 return new DuplicateCheckResult(100, "STRONG", existingName, "Exact Match (100%)");
             }
 
-            // 2. Core Match without spaces/punct/suffix/location (98%)
             String coreExisting = normalizeNameCore(existingName);
             if (!coreNew.isEmpty() && coreNew.equalsIgnoreCase(coreExisting)) {
                 return new DuplicateCheckResult(98, "STRONG", existingName, "Exact Core Match after normalization (98%)");
             }
 
-            // 3. Acronym Match (e.g. NLC vs N.L.C or TNCSC vs TAMIL NADU CIVIL SUPPLIES)
-            java.util.List<String> tokensExisting = getNameTokens(existingName);
-            String acrNew = tokensNew.stream().map(w -> String.valueOf(w.charAt(0))).collect(java.util.stream.Collectors.joining());
-            String acrExisting = tokensExisting.stream().map(w -> String.valueOf(w.charAt(0))).collect(java.util.stream.Collectors.joining());
+            List<String> tokensExisting = getNameTokens(existingName);
+            String acrNew = tokensNew.stream().map(w -> String.valueOf(w.charAt(0))).collect(Collectors.joining());
+            String acrExisting = tokensExisting.stream().map(w -> String.valueOf(w.charAt(0))).collect(Collectors.joining());
 
             if ((tokensNew.size() == 1 && tokensNew.get(0).equalsIgnoreCase(acrExisting) && tokensExisting.size() >= 2) ||
                 (tokensExisting.size() == 1 && tokensExisting.get(0).equalsIgnoreCase(acrNew) && tokensNew.size() >= 2)) {
@@ -156,10 +193,9 @@ public class CompanyController {
                 continue;
             }
 
-            // 4. Token Jaccard + Levenshtein
-            java.util.Set<String> setA = new java.util.HashSet<>(tokensNew);
-            java.util.Set<String> setB = new java.util.HashSet<>(tokensExisting);
-            java.util.Set<String> union = new java.util.HashSet<>(setA);
+            Set<String> setA = new HashSet<>(tokensNew);
+            Set<String> setB = new HashSet<>(tokensExisting);
+            Set<String> union = new HashSet<>(setA);
             union.addAll(setB);
             int intersectCount = 0;
             for (String s : setA) if (setB.contains(s)) intersectCount++;
@@ -215,9 +251,15 @@ public class CompanyController {
                 if (company.getAddress() != null) existing.setAddress(company.getAddress().trim().toUpperCase());
                 if (company.getGstNumber() != null) existing.setGstNumber(company.getGstNumber().trim().toUpperCase());
                 if (company.getPhoneNumber() != null) existing.setPhoneNumber(company.getPhoneNumber().trim());
+                if (company.getEmailId() != null) existing.setEmailId(company.getEmailId().trim().toLowerCase());
                 if (company.getBankAccountNumber() != null) existing.setBankAccountNumber(company.getBankAccountNumber().trim());
                 if (company.getIfscCode() != null) existing.setIfscCode(company.getIfscCode().trim().toUpperCase());
-                return ResponseEntity.ok(Map.of("success", true, "message", "Company updated successfully!", "company", companyRepository.save(existing)));
+                if (existing.getCompanyCode() == null || existing.getCompanyCode().isBlank()) {
+                    existing.setCompanyCode(String.format("COMP-%04d", existing.getId()));
+                }
+                existing.setUpdatedAt(LocalDateTime.now());
+                Company saved = companyRepository.save(existing);
+                return ResponseEntity.ok(Map.of("success", true, "message", "Company updated successfully!", "company", saved));
             }
         }
 
@@ -231,6 +273,7 @@ public class CompanyController {
             req.setAddress(company.getAddress() != null ? company.getAddress().trim().toUpperCase() : "");
             req.setGstNumber(company.getGstNumber() != null ? company.getGstNumber().trim().toUpperCase() : "");
             req.setPhoneNumber(company.getPhoneNumber() != null ? company.getPhoneNumber().trim() : "");
+            req.setEmailId(company.getEmailId() != null ? company.getEmailId().trim().toLowerCase() : "");
             req.setBankAccountNumber(company.getBankAccountNumber() != null ? company.getBankAccountNumber().trim() : "");
             req.setIfscCode(company.getIfscCode() != null ? company.getIfscCode().trim().toUpperCase() : "");
             req.setRequestedBy("Billing Entry / Master");
@@ -260,10 +303,18 @@ public class CompanyController {
         if (company.getAddress() != null) company.setAddress(company.getAddress().trim().toUpperCase());
         if (company.getGstNumber() != null) company.setGstNumber(company.getGstNumber().trim().toUpperCase());
         if (company.getPhoneNumber() != null) company.setPhoneNumber(company.getPhoneNumber().trim());
+        if (company.getEmailId() != null) company.setEmailId(company.getEmailId().trim().toLowerCase());
         if (company.getBankAccountNumber() != null) company.setBankAccountNumber(company.getBankAccountNumber().trim());
         if (company.getIfscCode() != null) company.setIfscCode(company.getIfscCode().trim().toUpperCase());
+        company.setCreatedAt(LocalDateTime.now());
+        company.setUpdatedAt(LocalDateTime.now());
 
         Company savedCompany = companyRepository.save(company);
+        if (savedCompany.getCompanyCode() == null || savedCompany.getCompanyCode().isBlank() || !savedCompany.getCompanyCode().startsWith("COMP-")) {
+            savedCompany.setCompanyCode(String.format("COMP-%04d", savedCompany.getId()));
+            savedCompany = companyRepository.save(savedCompany);
+        }
+
         return ResponseEntity.ok(Map.of(
             "success", true,
             "routedToJao", false,
@@ -272,8 +323,33 @@ public class CompanyController {
         ));
     }
 
+    @PutMapping("/{id}")
+    public ResponseEntity<?> updateCompanyById(@PathVariable Long id, @RequestBody Company company) {
+        Optional<Company> opt = companyRepository.findById(id);
+        if (opt.isEmpty()) {
+            return ResponseEntity.status(404).body(Map.of("success", false, "message", "Company not found"));
+        }
+        Company existing = opt.get();
+        if (company.getName() != null && !company.getName().trim().isEmpty()) {
+            existing.setName(company.getName().trim().toUpperCase());
+        }
+        if (company.getAddress() != null) existing.setAddress(company.getAddress().trim().toUpperCase());
+        if (company.getGstNumber() != null) existing.setGstNumber(company.getGstNumber().trim().toUpperCase());
+        if (company.getPhoneNumber() != null) existing.setPhoneNumber(company.getPhoneNumber().trim());
+        if (company.getEmailId() != null) existing.setEmailId(company.getEmailId().trim().toLowerCase());
+        if (company.getBankAccountNumber() != null) existing.setBankAccountNumber(company.getBankAccountNumber().trim());
+        if (company.getIfscCode() != null) existing.setIfscCode(company.getIfscCode().trim().toUpperCase());
+        if (existing.getCompanyCode() == null || existing.getCompanyCode().isBlank()) {
+            existing.setCompanyCode(String.format("COMP-%04d", existing.getId()));
+        }
+        existing.setUpdatedAt(LocalDateTime.now());
+        Company saved = companyRepository.save(existing);
+        return ResponseEntity.ok(Map.of("success", true, "message", "Company updated successfully!", "company", saved));
+    }
+
     @DeleteMapping("/{id}")
     public void deleteCompany(@PathVariable Long id) {
+        etenderMappingRepository.findByCompanyId(id).ifPresent(m -> etenderMappingRepository.delete(m));
         companyRepository.deleteById(id);
     }
 
@@ -282,6 +358,9 @@ public class CompanyController {
     public ResponseEntity<?> bulkDeleteCompanies(@RequestBody List<Long> ids) {
         if (ids == null || ids.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No IDs provided"));
+        }
+        for (Long id : ids) {
+            etenderMappingRepository.findByCompanyId(id).ifPresent(m -> etenderMappingRepository.delete(m));
         }
         companyRepository.deleteAllById(ids);
         return ResponseEntity.ok(Map.of(
@@ -304,14 +383,16 @@ public class CompanyController {
 
         List<Long> ids = rawIds.stream().map(Number::longValue).toList();
         List<Company> companies = companyRepository.findAllById(ids);
-        List<CompanyApprovalRequest> requests = new java.util.ArrayList<>();
+        List<CompanyApprovalRequest> requests = new ArrayList<>();
 
         for (Company c : companies) {
             CompanyApprovalRequest req = new CompanyApprovalRequest();
+            req.setCompanyCode(formatCompanyCode(c));
             req.setName(c.getName() != null ? c.getName().trim().toUpperCase() : "");
             req.setAddress(c.getAddress() != null ? c.getAddress().trim().toUpperCase() : "");
             req.setGstNumber(c.getGstNumber() != null ? c.getGstNumber().trim().toUpperCase() : "");
             req.setPhoneNumber(c.getPhoneNumber() != null ? c.getPhoneNumber().trim() : "");
+            req.setEmailId(c.getEmailId() != null ? c.getEmailId().trim().toLowerCase() : "");
             req.setBankAccountNumber(c.getBankAccountNumber() != null ? c.getBankAccountNumber().trim() : "");
             req.setIfscCode(c.getIfscCode() != null ? c.getIfscCode().trim().toUpperCase() : "");
             req.setRequestedBy(requestedBy);
@@ -343,6 +424,7 @@ public class CompanyController {
         req.setName(req.getName().trim().toUpperCase());
         if (req.getAddress() != null) req.setAddress(req.getAddress().trim().toUpperCase());
         if (req.getGstNumber() != null) req.setGstNumber(req.getGstNumber().trim().toUpperCase());
+        if (req.getEmailId() != null) req.setEmailId(req.getEmailId().trim().toLowerCase());
         if (req.getIfscCode() != null) req.setIfscCode(req.getIfscCode().trim().toUpperCase());
         if (req.getRequestDate() == null) req.setRequestDate(LocalDate.now());
         req.setStatus("PENDING");
@@ -383,6 +465,8 @@ public class CompanyController {
         if (body.containsKey("address")) req.setAddress(body.get("address") != null ? body.get("address").trim().toUpperCase() : "");
         if (body.containsKey("gstNumber")) req.setGstNumber(body.get("gstNumber") != null ? body.get("gstNumber").trim().toUpperCase() : "");
         if (body.containsKey("phoneNumber")) req.setPhoneNumber(body.get("phoneNumber") != null ? body.get("phoneNumber").trim() : "");
+        if (body.containsKey("emailId")) req.setEmailId(body.get("emailId") != null ? body.get("emailId").trim().toLowerCase() : "");
+        if (body.containsKey("email")) req.setEmailId(body.get("email") != null ? body.get("email").trim().toLowerCase() : "");
         if (body.containsKey("bankAccountNumber")) req.setBankAccountNumber(body.get("bankAccountNumber") != null ? body.get("bankAccountNumber").trim() : "");
         if (body.containsKey("ifscCode")) req.setIfscCode(body.get("ifscCode") != null ? body.get("ifscCode").trim().toUpperCase() : "");
 
@@ -423,6 +507,8 @@ public class CompanyController {
             if (body.containsKey("address") && body.get("address") != null) req.setAddress(body.get("address").trim().toUpperCase());
             if (body.containsKey("gstNumber") && body.get("gstNumber") != null) req.setGstNumber(body.get("gstNumber").trim().toUpperCase());
             if (body.containsKey("phoneNumber") && body.get("phoneNumber") != null) req.setPhoneNumber(body.get("phoneNumber").trim());
+            if (body.containsKey("emailId") && body.get("emailId") != null) req.setEmailId(body.get("emailId").trim().toLowerCase());
+            if (body.containsKey("email") && body.get("email") != null) req.setEmailId(body.get("email").trim().toLowerCase());
             if (body.containsKey("bankAccountNumber") && body.get("bankAccountNumber") != null) req.setBankAccountNumber(body.get("bankAccountNumber").trim());
             if (body.containsKey("ifscCode") && body.get("ifscCode") != null) req.setIfscCode(body.get("ifscCode").trim().toUpperCase());
             if (body.containsKey("remarks") && body.get("remarks") != null) req.setReviewRemarks(body.get("remarks"));
@@ -439,20 +525,29 @@ public class CompanyController {
         Company existing = companyRepository.findByName(req.getName());
         if (existing == null) {
             Company newComp = new Company(
+                null,
                 req.getName(),
                 req.getAddress(),
                 req.getGstNumber(),
                 req.getPhoneNumber(),
+                req.getEmailId(),
                 req.getBankAccountNumber(),
                 req.getIfscCode()
             );
-            companyRepository.save(newComp);
+            Company savedComp = companyRepository.save(newComp);
+            savedComp.setCompanyCode(String.format("COMP-%04d", savedComp.getId()));
+            companyRepository.save(savedComp);
         } else {
-            if (req.getAddress() != null) existing.setAddress(req.getAddress());
-            if (req.getGstNumber() != null) existing.setGstNumber(req.getGstNumber());
-            if (req.getPhoneNumber() != null) existing.setPhoneNumber(req.getPhoneNumber());
-            if (req.getBankAccountNumber() != null) existing.setBankAccountNumber(req.getBankAccountNumber());
-            if (req.getIfscCode() != null) existing.setIfscCode(req.getIfscCode());
+            if (req.getAddress() != null && !req.getAddress().isBlank()) existing.setAddress(req.getAddress());
+            if (req.getGstNumber() != null && !req.getGstNumber().isBlank()) existing.setGstNumber(req.getGstNumber());
+            if (req.getPhoneNumber() != null && !req.getPhoneNumber().isBlank()) existing.setPhoneNumber(req.getPhoneNumber());
+            if (req.getEmailId() != null && !req.getEmailId().isBlank()) existing.setEmailId(req.getEmailId());
+            if (req.getBankAccountNumber() != null && !req.getBankAccountNumber().isBlank()) existing.setBankAccountNumber(req.getBankAccountNumber());
+            if (req.getIfscCode() != null && !req.getIfscCode().isBlank()) existing.setIfscCode(req.getIfscCode());
+            if (existing.getCompanyCode() == null || existing.getCompanyCode().isBlank()) {
+                existing.setCompanyCode(String.format("COMP-%04d", existing.getId()));
+            }
+            existing.setUpdatedAt(LocalDateTime.now());
             companyRepository.save(existing);
         }
 
@@ -495,15 +590,15 @@ public class CompanyController {
         }
 
         List<Company> allExisting = companyRepository.findAll();
-        java.util.Set<String> existingNames = new java.util.HashSet<>();
+        Set<String> existingNames = new HashSet<>();
         for (Company c : allExisting) {
             if (c.getName() != null) existingNames.add(c.getName().trim().toUpperCase());
         }
 
         int importedCount = 0;
         int skippedCount = 0;
-        List<String> skippedNames = new java.util.ArrayList<>();
-        List<Company> toSave = new java.util.ArrayList<>();
+        List<String> skippedNames = new ArrayList<>();
+        List<Company> toSave = new ArrayList<>();
 
         for (Map<String, String> item : companyList) {
             String name = item.get("name") != null ? item.get("name").trim().toUpperCase() : "";
@@ -525,11 +620,15 @@ public class CompanyController {
                 continue;
             }
 
+            String emailVal = item.get("emailId") != null ? item.get("emailId") : (item.get("email") != null ? item.get("email") : "");
+
             Company c = new Company(
+                null,
                 name,
                 item.get("address") != null ? item.get("address").trim().toUpperCase() : "",
                 item.get("gstNumber") != null ? item.get("gstNumber").trim().toUpperCase() : "",
                 item.get("phoneNumber") != null ? item.get("phoneNumber").trim() : "",
+                emailVal != null ? emailVal.trim().toLowerCase() : "",
                 item.get("bankAccountNumber") != null ? item.get("bankAccountNumber").trim() : "",
                 item.get("ifscCode") != null ? item.get("ifscCode").trim().toUpperCase() : ""
             );
@@ -541,7 +640,13 @@ public class CompanyController {
         }
 
         if (!toSave.isEmpty()) {
-            companyRepository.saveAll(toSave);
+            List<Company> savedList = companyRepository.saveAll(toSave);
+            for (Company sc : savedList) {
+                if (sc.getId() != null) {
+                    sc.setCompanyCode(String.format("COMP-%04d", sc.getId()));
+                }
+            }
+            companyRepository.saveAll(savedList);
         }
 
         return ResponseEntity.ok(Map.of(
@@ -561,7 +666,7 @@ public class CompanyController {
         }
 
         List<Company> allExisting = companyRepository.findAll();
-        java.util.Set<String> existingNormalized = new java.util.HashSet<>();
+        Set<String> existingNormalized = new HashSet<>();
         for (Company c : allExisting) {
             if (c.getName() != null) {
                 existingNormalized.add(normalizeNameCore(c.getName()));
@@ -570,7 +675,7 @@ public class CompanyController {
 
         int addedCount = 0;
         int skippedCount = 0;
-        List<Company> toSave = new java.util.ArrayList<>();
+        List<Company> toSave = new ArrayList<>();
 
         for (Map<String, String> item : customList) {
             String name = item.get("name") != null ? item.get("name").trim().toUpperCase() : "";
@@ -582,11 +687,15 @@ public class CompanyController {
                 continue;
             }
 
+            String emailVal = item.get("emailId") != null ? item.get("emailId") : (item.get("email") != null ? item.get("email") : "");
+
             Company c = new Company(
+                null,
                 name,
                 item.get("address") != null ? item.get("address").trim().toUpperCase() : "",
                 item.get("gstNumber") != null ? item.get("gstNumber").trim().toUpperCase() : "",
                 item.get("phoneNumber") != null ? item.get("phoneNumber").trim() : "",
+                emailVal != null ? emailVal.trim().toLowerCase() : "",
                 item.get("bankAccountNumber") != null ? item.get("bankAccountNumber").trim() : "",
                 item.get("ifscCode") != null ? item.get("ifscCode").trim().toUpperCase() : ""
             );
@@ -596,7 +705,13 @@ public class CompanyController {
         }
 
         if (!toSave.isEmpty()) {
-            companyRepository.saveAll(toSave);
+            List<Company> savedList = companyRepository.saveAll(toSave);
+            for (Company sc : savedList) {
+                if (sc.getId() != null) {
+                    sc.setCompanyCode(String.format("COMP-%04d", sc.getId()));
+                }
+            }
+            companyRepository.saveAll(savedList);
         }
 
         return ResponseEntity.ok(Map.of(
@@ -605,6 +720,231 @@ public class CompanyController {
             "skippedCount", skippedCount,
             "totalApprovedInMaster", companyRepository.count(),
             "message", String.format("Successfully seeded %d canonical companies into Master (%d skipped as existing). Total in Master: %d", addedCount, skippedCount, companyRepository.count())
+        ));
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // E-TENDER COMPANY MAPPING & SELECTIVE ONBOARDING ENDPOINTS
+    // ═══════════════════════════════════════════════════════════════════════════
+
+    private Map<String, Object> buildEnrichedEtenderCompany(ETenderCompanyMapping mapping, Company comp) {
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("mappingId", mapping.getId());
+        dto.put("id", comp != null ? comp.getId() : mapping.getCompanyId());
+        dto.put("companyId", comp != null ? comp.getId() : mapping.getCompanyId());
+        dto.put("companyCode", comp != null ? formatCompanyCode(comp) : (mapping.getCompanyCode() != null ? mapping.getCompanyCode() : String.format("COMP-%04d", mapping.getCompanyId())));
+        dto.put("code", comp != null ? formatCompanyCode(comp) : (mapping.getCompanyCode() != null ? mapping.getCompanyCode() : String.format("COMP-%04d", mapping.getCompanyId())));
+        dto.put("name", comp != null && comp.getName() != null ? comp.getName() : "");
+        dto.put("companyName", comp != null && comp.getName() != null ? comp.getName() : "");
+        dto.put("address", comp != null && comp.getAddress() != null ? comp.getAddress() : "");
+        dto.put("fullAddress", comp != null && comp.getAddress() != null ? comp.getAddress() : "");
+        dto.put("gstNumber", comp != null && comp.getGstNumber() != null ? comp.getGstNumber() : "");
+        dto.put("gstin", comp != null && comp.getGstNumber() != null ? comp.getGstNumber() : "");
+        dto.put("phoneNumber", comp != null && comp.getPhoneNumber() != null ? comp.getPhoneNumber() : "");
+        dto.put("phone", comp != null && comp.getPhoneNumber() != null ? comp.getPhoneNumber() : "");
+        dto.put("emailId", comp != null && comp.getEmailId() != null ? comp.getEmailId() : "");
+        dto.put("email", comp != null && comp.getEmailId() != null ? comp.getEmailId() : "");
+        dto.put("bankAccountNumber", comp != null && comp.getBankAccountNumber() != null ? comp.getBankAccountNumber() : "");
+        dto.put("ifscCode", comp != null && comp.getIfscCode() != null ? comp.getIfscCode() : "");
+        dto.put("isActive", mapping.getIsActive() != null ? mapping.getIsActive() : true);
+        dto.put("status", Boolean.TRUE.equals(mapping.getIsActive()) ? "Active" : "Inactive");
+        dto.put("addedBy", mapping.getAddedBy() != null ? mapping.getAddedBy() : "Admin");
+        dto.put("createdAt", mapping.getCreatedAt());
+        dto.put("updatedAt", mapping.getUpdatedAt());
+        return dto;
+    }
+
+    /**
+     * GET /api/companies/etender
+     * Returns only companies explicitly onboarded to E-Tender (active by default, or all if includeInactive=true).
+     */
+    @GetMapping("/etender")
+    public List<Map<String, Object>> getEtenderCompanies(@RequestParam(required = false, defaultValue = "false") boolean includeInactive) {
+        List<ETenderCompanyMapping> mappings = includeInactive
+            ? etenderMappingRepository.findAllByOrderByCreatedAtDesc()
+            : etenderMappingRepository.findByIsActiveTrueOrderByCreatedAtDesc();
+
+        if (mappings.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<Long> companyIds = mappings.stream().map(ETenderCompanyMapping::getCompanyId).collect(Collectors.toList());
+        Map<Long, Company> companyMap = companyRepository.findAllById(companyIds)
+            .stream()
+            .collect(Collectors.toMap(Company::getId, c -> c));
+
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (ETenderCompanyMapping m : mappings) {
+            Company comp = companyMap.get(m.getCompanyId());
+            if (comp != null) {
+                result.add(buildEnrichedEtenderCompany(m, comp));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * GET /api/companies/master-with-etender-status
+     * Returns all Billing Register Master companies with their E-Tender onboarding status and supports multi-criteria search.
+     */
+    @GetMapping("/master-with-etender-status")
+    public List<Map<String, Object>> getMasterWithEtenderStatus(@RequestParam(required = false) String search) {
+        List<Company> allCompanies = companyRepository.findAll();
+        List<ETenderCompanyMapping> mappings = etenderMappingRepository.findAll();
+        Map<Long, ETenderCompanyMapping> mapByCompId = mappings.stream()
+            .collect(Collectors.toMap(ETenderCompanyMapping::getCompanyId, m -> m, (a, b) -> a));
+
+        return allCompanies.stream()
+            .filter(c -> matchesMultiCriteria(c, search))
+            .sorted((a, b) -> Long.compare(b.getId() != null ? b.getId() : 0L, a.getId() != null ? a.getId() : 0L))
+            .map(c -> {
+                ETenderCompanyMapping m = mapByCompId.get(c.getId());
+                boolean isAddedAndActive = m != null && Boolean.TRUE.equals(m.getIsActive());
+                Map<String, Object> dto = new LinkedHashMap<>();
+                dto.put("id", c.getId());
+                dto.put("companyId", c.getId());
+                dto.put("companyCode", formatCompanyCode(c));
+                dto.put("name", c.getName() != null ? c.getName() : "");
+                dto.put("address", c.getAddress() != null ? c.getAddress() : "");
+                dto.put("gstNumber", c.getGstNumber() != null ? c.getGstNumber() : "");
+                dto.put("phoneNumber", c.getPhoneNumber() != null ? c.getPhoneNumber() : "");
+                dto.put("emailId", c.getEmailId() != null ? c.getEmailId() : "");
+                dto.put("bankAccountNumber", c.getBankAccountNumber() != null ? c.getBankAccountNumber() : "");
+                dto.put("ifscCode", c.getIfscCode() != null ? c.getIfscCode() : "");
+                dto.put("addedToEtender", isAddedAndActive);
+                dto.put("etenderMappingId", m != null ? m.getId() : null);
+                dto.put("etenderActive", isAddedAndActive);
+                dto.put("addedBy", m != null ? m.getAddedBy() : null);
+                dto.put("addedAt", m != null ? m.getCreatedAt() : null);
+                return dto;
+            })
+            .collect(Collectors.toList());
+    }
+
+    /**
+     * POST /api/companies/etender/add
+     * Selectively onboard a company from Billing Register Master into E-Tender with duplicate prevention.
+     */
+    @PostMapping("/etender/add")
+    public ResponseEntity<?> addCompanyToEtender(@RequestBody Map<String, Object> payload) {
+        Long companyId = null;
+        if (payload.get("companyId") != null) {
+            companyId = Long.valueOf(String.valueOf(payload.get("companyId")));
+        } else if (payload.get("id") != null) {
+            companyId = Long.valueOf(String.valueOf(payload.get("id")));
+        }
+
+        String companyCode = payload.get("companyCode") != null ? String.valueOf(payload.get("companyCode")).trim() : null;
+        String addedBy = payload.get("addedBy") != null ? String.valueOf(payload.get("addedBy")).trim() : "Admin";
+
+        Optional<Company> compOpt = Optional.empty();
+        if (companyId != null) {
+            compOpt = companyRepository.findById(companyId);
+        } else if (companyCode != null && !companyCode.isEmpty()) {
+            compOpt = companyRepository.findByCompanyCodeIgnoreCase(companyCode);
+        }
+
+        if (compOpt.isEmpty()) {
+            return ResponseEntity.status(404).body(Map.of(
+                "success", false,
+                "message", "Company not found in Billing Register Company Master."
+            ));
+        }
+
+        Company comp = compOpt.get();
+        String resolvedCode = formatCompanyCode(comp);
+        if (comp.getCompanyCode() == null || comp.getCompanyCode().isBlank()) {
+            comp.setCompanyCode(resolvedCode);
+            companyRepository.save(comp);
+        }
+
+        Optional<ETenderCompanyMapping> existingMapOpt = etenderMappingRepository.findByCompanyId(comp.getId());
+        if (existingMapOpt.isPresent()) {
+            ETenderCompanyMapping existingMap = existingMapOpt.get();
+            if (Boolean.TRUE.equals(existingMap.getIsActive())) {
+                return ResponseEntity.status(409).body(Map.of(
+                    "success", false,
+                    "alreadyAdded", true,
+                    "message", String.format("Company '%s' (%s) is already added to E-Tender!", comp.getName(), resolvedCode),
+                    "company", buildEnrichedEtenderCompany(existingMap, comp)
+                ));
+            }
+            // Reactivate previously deactivated mapping
+            existingMap.setIsActive(true);
+            existingMap.setCompanyCode(resolvedCode);
+            existingMap.setAddedBy(addedBy);
+            existingMap.setUpdatedAt(LocalDateTime.now());
+            ETenderCompanyMapping saved = etenderMappingRepository.save(existingMap);
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "alreadyAdded", false,
+                "message", String.format("Company '%s' (%s) re-activated in E-Tender successfully!", comp.getName(), resolvedCode),
+                "company", buildEnrichedEtenderCompany(saved, comp)
+            ));
+        }
+
+        ETenderCompanyMapping newMapping = new ETenderCompanyMapping(
+            comp.getId(),
+            resolvedCode,
+            true,
+            addedBy
+        );
+        ETenderCompanyMapping savedMapping = etenderMappingRepository.save(newMapping);
+
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "alreadyAdded", false,
+            "message", String.format("Company '%s' (%s) successfully added to E-Tender!", comp.getName(), resolvedCode),
+            "company", buildEnrichedEtenderCompany(savedMapping, comp)
+        ));
+    }
+
+    /**
+     * POST /api/companies/etender/remove/{companyId}
+     * Deactivates / removes a company from E-Tender without deleting it from Billing Register Master.
+     */
+    @PostMapping("/etender/remove/{companyId}")
+    public ResponseEntity<?> removeCompanyFromEtender(@PathVariable Long companyId) {
+        Optional<ETenderCompanyMapping> opt = etenderMappingRepository.findByCompanyId(companyId);
+        if (opt.isEmpty()) {
+            return ResponseEntity.status(404).body(Map.of(
+                "success", false,
+                "message", "Company mapping not found in E-Tender."
+            ));
+        }
+        ETenderCompanyMapping mapping = opt.get();
+        mapping.setIsActive(false);
+        mapping.setUpdatedAt(LocalDateTime.now());
+        etenderMappingRepository.save(mapping);
+
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "message", "Company removed/deactivated from E-Tender (Billing Register Master record preserved)."
+        ));
+    }
+
+    @DeleteMapping("/etender/{companyId}")
+    public ResponseEntity<?> deleteCompanyFromEtender(@PathVariable Long companyId) {
+        return removeCompanyFromEtender(companyId);
+    }
+
+    @PatchMapping("/etender/{companyId}/status")
+    public ResponseEntity<?> toggleEtenderCompanyStatus(@PathVariable Long companyId, @RequestBody Map<String, Object> body) {
+        Optional<ETenderCompanyMapping> opt = etenderMappingRepository.findByCompanyId(companyId);
+        if (opt.isEmpty()) {
+            return ResponseEntity.status(404).body(Map.of("success", false, "message", "Mapping not found"));
+        }
+        ETenderCompanyMapping mapping = opt.get();
+        boolean nextStatus = body.get("isActive") != null ? Boolean.parseBoolean(String.valueOf(body.get("isActive"))) : !Boolean.TRUE.equals(mapping.getIsActive());
+        mapping.setIsActive(nextStatus);
+        mapping.setUpdatedAt(LocalDateTime.now());
+        ETenderCompanyMapping saved = etenderMappingRepository.save(mapping);
+        Company comp = companyRepository.findById(companyId).orElse(null);
+
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "message", nextStatus ? "Company activated in E-Tender" : "Company deactivated in E-Tender",
+            "company", buildEnrichedEtenderCompany(saved, comp)
         ));
     }
 }

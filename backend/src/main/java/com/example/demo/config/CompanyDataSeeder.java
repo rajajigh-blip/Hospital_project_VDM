@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 import jakarta.persistence.EntityManager;
 import jakarta.transaction.Transactional;
 
-import java.util.Arrays;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Component
@@ -20,6 +20,7 @@ public class CompanyDataSeeder implements CommandLineRunner {
     @Autowired
     private EntityManager entityManager;
 
+    @Transactional
     public void migrateData() {
         try {
             // Check if old table 'companies' exists
@@ -29,7 +30,6 @@ public class CompanyDataSeeder implements CommandLineRunner {
             
             if (oldTableExists != null && (Boolean) oldTableExists) {
                 System.out.println("Migrating data from 'companies' to 'company_details'...");
-                // Copy data from companies to company_details
                 entityManager.createNativeQuery(
                     "INSERT INTO company_details (id, name, address, gst_number, phone_number, bank_account_number, ifsc_code) " +
                     "SELECT id, name, address, gst_number, phone_number, bank_account_number, ifsc_code FROM companies " +
@@ -40,12 +40,48 @@ public class CompanyDataSeeder implements CommandLineRunner {
         } catch (Exception e) {
             System.err.println("Migration warning: " + e.getMessage());
         }
+
+        try {
+            // Ensure unique company_code is populated for all existing Company Master records
+            List<Company> companies = companyRepository.findAll();
+            boolean updatedAny = false;
+            for (Company c : companies) {
+                if (c.getId() != null) {
+                    String expectedCode = String.format("COMP-%04d", c.getId());
+                    boolean changed = false;
+                    // Check raw field via getter; if null or not persisted, set it
+                    if (c.getCompanyCode() == null || c.getCompanyCode().isBlank()) {
+                        c.setCompanyCode(expectedCode);
+                        changed = true;
+                    }
+                    if (c.getCreatedAt() == null) {
+                        c.setCreatedAt(LocalDateTime.now());
+                        changed = true;
+                    }
+                    if (c.getUpdatedAt() == null) {
+                        c.setUpdatedAt(LocalDateTime.now());
+                        changed = true;
+                    }
+                    if (changed) {
+                        updatedAny = true;
+                    }
+                }
+            }
+            if (updatedAny) {
+                companyRepository.saveAll(companies);
+            }
+            entityManager.createNativeQuery(
+                "UPDATE company_details SET company_code = 'COMP-' || LPAD(id::text, 4, '0') WHERE company_code IS NULL OR TRIM(company_code) = ''"
+            ).executeUpdate();
+        } catch (Exception e) {
+            System.err.println("Company code backfill notice: " + e.getMessage());
+        }
     }
 
     @Override
+    @Transactional
     public void run(String... args) throws Exception {
         migrateData();
-        // Seeding disabled to maintain a clean and user-controlled Company Master
-        System.out.println("CompanyDataSeeder run complete (auto-seeding disabled).");
+        System.out.println("CompanyDataSeeder run complete (Company codes verified).");
     }
 }

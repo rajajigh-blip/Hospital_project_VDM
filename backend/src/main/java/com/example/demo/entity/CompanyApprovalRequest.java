@@ -1,5 +1,6 @@
 package com.example.demo.entity;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.persistence.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -12,6 +13,10 @@ public class CompanyApprovalRequest {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "company_code")
+    @JsonAlias({"company_code", "code"})
+    private String companyCode;
+
     @Column(nullable = false)
     private String name;
 
@@ -20,6 +25,11 @@ public class CompanyApprovalRequest {
 
     private String gstNumber;
     private String phoneNumber;
+
+    @Column(name = "email_id")
+    @JsonAlias({"email_id", "email", "gmailId", "gmail_id"})
+    private String emailId;
+
     private String bankAccountNumber;
     private String ifscCode;
 
@@ -47,30 +57,6 @@ public class CompanyApprovalRequest {
     @Column(name = "duplicate_level")
     private String duplicateLevel; // STRONG, HIGH, POSSIBLE, NONE
 
-    public String getDuplicateCandidate() {
-        return duplicateCandidate;
-    }
-
-    public void setDuplicateCandidate(String duplicateCandidate) {
-        this.duplicateCandidate = duplicateCandidate;
-    }
-
-    public Integer getMatchPercentage() {
-        return matchPercentage;
-    }
-
-    public void setMatchPercentage(Integer matchPercentage) {
-        this.matchPercentage = matchPercentage;
-    }
-
-    public String getDuplicateLevel() {
-        return duplicateLevel;
-    }
-
-    public void setDuplicateLevel(String duplicateLevel) {
-        this.duplicateLevel = duplicateLevel;
-    }
-
     public CompanyApprovalRequest() {
     }
 
@@ -80,6 +66,14 @@ public class CompanyApprovalRequest {
 
     public void setId(Long id) {
         this.id = id;
+    }
+
+    public String getCompanyCode() {
+        return companyCode;
+    }
+
+    public void setCompanyCode(String companyCode) {
+        this.companyCode = companyCode;
     }
 
     public String getName() {
@@ -112,6 +106,14 @@ public class CompanyApprovalRequest {
 
     public void setPhoneNumber(String phoneNumber) {
         this.phoneNumber = phoneNumber;
+    }
+
+    public String getEmailId() {
+        return emailId;
+    }
+
+    public void setEmailId(String emailId) {
+        this.emailId = emailId;
     }
 
     public String getBankAccountNumber() {
@@ -192,5 +194,29 @@ public class CompanyApprovalRequest {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public String getDuplicateCandidate() {
+        return duplicateCandidate;
+    }
+
+    public void setDuplicateCandidate(String duplicateCandidate) {
+        this.duplicateCandidate = duplicateCandidate;
+    }
+
+    public Integer getMatchPercentage() {
+        return matchPercentage;
+    }
+
+    public void setMatchPercentage(Integer matchPercentage) {
+        this.matchPercentage = matchPercentage;
+    }
+
+    public String getDuplicateLevel() {
+        return duplicateLevel;
+    }
+
+    public void setDuplicateLevel(String duplicateLevel) {
+        this.duplicateLevel = duplicateLevel;
     }
 }

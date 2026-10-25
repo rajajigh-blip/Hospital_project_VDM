@@ -46,6 +46,16 @@ import {
   Calendar,
   X
 } from 'lucide-react';
+import CompanyManagementPage from './CompanyManagementPage';
+import {
+  formatCompanyCode,
+  fetchMasterCompanies,
+  fetchEtenderMappedCompanies,
+  addCompanyToEtender,
+  removeCompanyFromEtender,
+  matchesCompanySearch,
+  isCompanyInEtenderLocal
+} from '../utils/companyMasterIntegration';
 
 // Initial 8 Companies matching Image 2 (with complete Address & City/PIN for official letters)
 const INITIAL_COMPANIES = [
@@ -351,6 +361,93 @@ export default function ETenderSystemPage() {
   const [generatedCompOtp, setGeneratedCompOtp] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [openMenuId, setOpenMenuId] = useState(null);
+
+  // Billing Register Company Master Selective Onboarding State
+  const [billingMasterCompanies, setBillingMasterCompanies] = useState([]);
+  const [masterSearchInput, setMasterSearchInput] = useState('');
+  const [confirmAddMasterComp, setConfirmAddMasterComp] = useState(null);
+  const [showMasterSearchModal, setShowMasterSearchModal] = useState(false);
+
+  const syncEtenderCompaniesWithMaster = async () => {
+    try {
+      const [masterList, mappedList] = await Promise.all([
+        fetchMasterCompanies(''),
+        fetchEtenderMappedCompanies('')
+      ]);
+      setBillingMasterCompanies(Array.isArray(masterList) ? masterList : []);
+
+      if (Array.isArray(mappedList)) {
+        const activeMasterIds = new Set(mappedList.map((mc) => Number(mc.id)));
+        setCompanies((prev) => {
+          // Keep non-master default companies + still-active master companies
+          const kept = prev.filter((c) => !c.fromMaster || activeMasterIds.has(Number(c.masterId)));
+          const existingMasterIds = new Set(kept.filter((c) => c.fromMaster).map((c) => Number(c.masterId)));
+
+          const newlyMapped = mappedList
+            .filter((mc) => mc && mc.id != null && !existingMasterIds.has(Number(mc.id)))
+            .map((mc) => {
+              const code = mc.companyCode || formatCompanyCode(mc.id);
+              const fallbackEmail = mc.emailId || `${(mc.name || 'vendor').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`;
+              return {
+                id: `master-${mc.id}`,
+                masterId: mc.id,
+                code,
+                companyCode: code,
+                name: mc.name,
+                address: mc.address || '',
+                cityStatePin: '',
+                email: fallbackEmail,
+                gstin: mc.gstNumber || '',
+                phone: mc.phoneNumber || '',
+                username: fallbackEmail,
+                password: '123456',
+                status: 'Active',
+                fromMaster: true,
+              };
+            });
+
+          // Also refresh updated fields (email, gst, phone, address, code) on existing master-linked companies
+          const updatedKept = kept.map((c) => {
+            if (!c.fromMaster) return c;
+            const latest = mappedList.find((mc) => Number(mc.id) === Number(c.masterId));
+            if (!latest) return c;
+            const code = latest.companyCode || formatCompanyCode(latest.id);
+            return {
+              ...c,
+              code,
+              companyCode: code,
+              name: latest.name || c.name,
+              address: latest.address || c.address,
+              email: latest.emailId || c.email,
+              gstin: latest.gstNumber || c.gstin,
+              phone: latest.phoneNumber || c.phone,
+            };
+          });
+
+          return [...updatedKept, ...newlyMapped];
+        });
+      }
+    } catch (e) {
+      console.error('Error syncing E-Tender companies with Master:', e);
+    }
+  };
+
+  useEffect(() => {
+    syncEtenderCompaniesWithMaster();
+    try {
+      const channel = new BroadcastChannel('hospital_company_sync');
+      channel.onmessage = (event) => {
+        if (
+          event.data?.type === 'COMPANIES_UPDATED' ||
+          event.data?.type === 'ETENDER_COMPANIES_UPDATED' ||
+          event.data?.type === 'COMPANY_APPROVED'
+        ) {
+          syncEtenderCompaniesWithMaster();
+        }
+      };
+      return () => channel.close();
+    } catch (e) {}
+  }, []);
 
   // Portal Login / Staff Registration State
   const [loginEmail, setLoginEmail] = useState('Admin');
@@ -838,20 +935,43 @@ export default function ETenderSystemPage() {
     setGeneratedCompOtp('');
   };
 
-  const handleDeleteCompany = (id) => {
+  const handleDeleteCompany = async (id) => {
+    const target = companies.find((c) => c.id === id);
+    if (target && target.fromMaster && target.masterId != null) {
+      await removeCompanyFromEtender(target.masterId);
+    }
     setCompanies(companies.filter((c) => c.id !== id));
     setOpenMenuId(null);
-    showToast('Company removed from registry.');
+    showToast('Company removed / deactivated from E-Tender registry (Billing Master record preserved).');
   };
+
+  const handleConfirmSelectiveAddFromMaster = async () => {
+    if (!confirmAddMasterComp) return;
+    const comp = confirmAddMasterComp;
+    const result = await addCompanyToEtender(comp, 'E-Tender System');
+    if (result.alreadyAdded) {
+      showToast(`⚠️ "${comp.name}" is already added to E-Tender!`);
+    } else if (result.success) {
+      await syncEtenderCompaniesWithMaster();
+      showToast(`✅ "${comp.name}" (${comp.companyCode || formatCompanyCode(comp.id)}) selectively added to E-Tender!`);
+    }
+    setConfirmAddMasterComp(null);
+  };
+
+  const filteredMasterSearchResults = billingMasterCompanies.filter((c) =>
+    matchesCompanySearch(c, masterSearchInput)
+  );
 
   const filteredCompanies = companies.filter((c) => {
     const q = searchQuery.toLowerCase().trim();
     if (!q) return true;
     return (
-      c.name.toLowerCase().includes(q) ||
-      c.email.toLowerCase().includes(q) ||
-      c.gstin.toLowerCase().includes(q) ||
-      c.phone.toLowerCase().includes(q)
+      (c.name || '').toLowerCase().includes(q) ||
+      (c.code || '').toLowerCase().includes(q) ||
+      (c.companyCode || '').toLowerCase().includes(q) ||
+      (c.email || '').toLowerCase().includes(q) ||
+      (c.gstin || '').toLowerCase().includes(q) ||
+      (c.phone || '').toLowerCase().includes(q)
     );
   });
 
@@ -2329,6 +2449,65 @@ export default function ETenderSystemPage() {
                   </button>
                 </div>
               </div>
+
+              {/* Card 4: Dedicated Company Management Card (Centralized Master & Selective E-Tender Onboarding) */}
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, #f0fdfa 0%, #ccfbf1 100%)',
+                  border: '1.5px solid #5eead4',
+                  borderRadius: '14px',
+                  padding: '1.1rem 1.35rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '1.1rem',
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
+                }}
+              >
+                <div
+                  style={{
+                    width: '68px',
+                    height: '68px',
+                    borderRadius: '50%',
+                    backgroundColor: '#0d9488',
+                    color: '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    boxShadow: '0 4px 10px rgba(13,148,136,0.3)',
+                  }}
+                >
+                  <Building2 size={34} />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#0f172a' }}>
+                    Company Management
+                  </h2>
+                  <p style={{ margin: '0.2rem 0 0.65rem', fontSize: '0.82rem', color: '#334155', lineHeight: 1.35 }}>
+                    Search Billing Master (`COMP-XXXX`),<br />Selective E-Tender Onboarding & Edit
+                  </p>
+                  <button
+                    onClick={() => setActiveView('COMPANY_MANAGEMENT')}
+                    style={{
+                      backgroundColor: '#0f766e',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '0.48rem 1.4rem',
+                      fontSize: '0.85rem',
+                      fontWeight: '700',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      width: '100%',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    Open Company Management <ArrowRight size={15} />
+                  </button>
+                </div>
+              </div>
             </div>
 
             {/* ── ROW 2: 6 OFFICIAL ROLE CARDS (EXACT MATCH TO IMAGE 2) ── */}
@@ -2544,26 +2723,211 @@ export default function ETenderSystemPage() {
                   </div>
                 </div>
 
-                <button
-                  onClick={() => companyNameInputRef.current?.focus()}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowMasterSearchModal(!showMasterSearchModal)}
+                    style={{
+                      backgroundColor: '#0f766e',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '10px',
+                      padding: '0.6rem 1.15rem',
+                      fontSize: '0.86rem',
+                      fontWeight: '800',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 3px 8px rgba(15,118,110,0.25)',
+                    }}
+                  >
+                    <Search size={17} /> {showMasterSearchModal ? 'Hide Master Search' : 'Search & Add from Billing Master'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('COMPANY_MANAGEMENT')}
+                    style={{
+                      backgroundColor: '#4f46e5',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '10px',
+                      padding: '0.6rem 1.15rem',
+                      fontSize: '0.86rem',
+                      fontWeight: '800',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 3px 8px rgba(79,70,229,0.25)',
+                    }}
+                  >
+                    <Building2 size={17} /> Company Management Page
+                  </button>
+
+                  <button
+                    onClick={() => companyNameInputRef.current?.focus()}
+                    style={{
+                      backgroundColor: '#1d4ed8',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '10px',
+                      padding: '0.6rem 1.35rem',
+                      fontSize: '0.9rem',
+                      fontWeight: '800',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 3px 8px rgba(29,78,216,0.25)',
+                    }}
+                  >
+                    <Plus size={18} /> Add Company
+                  </button>
+                </div>
+              </div>
+
+              {/* Selective Company Onboarding Panel from Billing Register Company Master */}
+              {showMasterSearchModal && (
+                <div
                   style={{
-                    backgroundColor: '#1d4ed8',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '10px',
-                    padding: '0.6rem 1.35rem',
-                    fontSize: '0.9rem',
-                    fontWeight: '800',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                    boxShadow: '0 3px 8px rgba(29,78,216,0.25)',
+                    backgroundColor: '#f0fdfa',
+                    border: '2px solid #5eead4',
+                    borderRadius: '12px',
+                    padding: '1.15rem',
+                    marginBottom: '1.25rem',
                   }}
                 >
-                  <Plus size={18} /> Add Company
-                </button>
-              </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.85rem' }}>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '800', color: '#0f172a' }}>
+                        🔍 Selective Onboarding from Billing Register Company Master ({billingMasterCompanies.length} Master Records)
+                      </h3>
+                      <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: '#0f766e', fontWeight: '600' }}>
+                        Billing Register companies are not automatically synced. Search by Name, Company Code (`COMP-XXXX`), GST, Gmail ID, or Phone and confirm to add to E-Tender.
+                      </p>
+                    </div>
+                    <div style={{ position: 'relative', minWidth: '320px', flex: 1, maxWidth: '460px' }}>
+                      <Search size={16} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#0f766e' }} />
+                      <input
+                        type="text"
+                        value={masterSearchInput}
+                        onChange={(e) => setMasterSearchInput(e.target.value)}
+                        placeholder="Search Master by Name, Code (COMP-0001), GST, Gmail ID, or Phone..."
+                        style={{
+                          width: '100%',
+                          padding: '0.55rem 0.75rem 0.55rem 2.1rem',
+                          borderRadius: '8px',
+                          border: '1.5px solid #14b8a6',
+                          fontSize: '0.84rem',
+                          backgroundColor: '#ffffff',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ maxHeight: '260px', overflowY: 'auto', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', textAlign: 'left' }}>
+                      <thead style={{ position: 'sticky', top: 0, backgroundColor: '#f8fafc', borderBottom: '1px solid #cbd5e1' }}>
+                        <tr>
+                          <th style={{ padding: '0.6rem 0.85rem' }}>Code</th>
+                          <th style={{ padding: '0.6rem 0.85rem' }}>Company Name</th>
+                          <th style={{ padding: '0.6rem 0.85rem' }}>Gmail ID / Email</th>
+                          <th style={{ padding: '0.6rem 0.85rem' }}>GST / Phone</th>
+                          <th style={{ padding: '0.6rem 0.85rem' }}>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredMasterSearchResults.slice(0, 50).map((mc) => {
+                          const alreadyInEtender =
+                            Boolean(mc.isEtenderActive) ||
+                            isCompanyInEtenderLocal(mc.id) ||
+                            companies.some((ec) => Number(ec.masterId) === Number(mc.id));
+                          return (
+                            <tr key={mc.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '800', color: '#4f46e5' }}>
+                                {mc.companyCode || formatCompanyCode(mc.id)}
+                              </td>
+                              <td style={{ padding: '0.55rem 0.85rem', fontWeight: '700', color: '#0f172a' }}>
+                                {mc.name}
+                                {mc.address && <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '400' }}>{mc.address}</div>}
+                              </td>
+                              <td style={{ padding: '0.55rem 0.85rem', color: '#2563eb' }}>{mc.emailId || '—'}</td>
+                              <td style={{ padding: '0.55rem 0.85rem' }}>
+                                <div>{mc.gstNumber || '—'}</div>
+                                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>{mc.phoneNumber || '—'}</div>
+                              </td>
+                              <td style={{ padding: '0.55rem 0.85rem' }}>
+                                {alreadyInEtender ? (
+                                  <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '0.22rem 0.6rem', borderRadius: '999px', fontWeight: '800', fontSize: '0.74rem' }}>
+                                    ✓ Already Added
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmAddMasterComp(mc)}
+                                    style={{ backgroundColor: '#2563eb', color: 'white', border: 'none', padding: '0.3rem 0.75rem', borderRadius: '6px', fontWeight: '700', fontSize: '0.76rem', cursor: 'pointer' }}
+                                  >
+                                    + Add to E-Tender
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {filteredMasterSearchResults.length === 0 && (
+                          <tr>
+                            <td colSpan="5" style={{ padding: '1.5rem', textAlign: 'center', color: '#94a3b8' }}>
+                              No matching companies in Billing Register Master.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Confirmation Prompt Modal before adding Master Company to E-Tender */}
+              {confirmAddMasterComp && (
+                <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15,23,42,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+                  <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', maxWidth: '500px', width: '100%', overflow: 'hidden', boxShadow: '0 20px 40px rgba(0,0,0,0.25)' }}>
+                    <div style={{ padding: '1rem 1.35rem', background: 'linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%)', color: 'white', fontWeight: '800', fontSize: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>Confirm Add Company to E-Tender</span>
+                      <button onClick={() => setConfirmAddMasterComp(null)} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', fontSize: '1.1rem' }}>✕</button>
+                    </div>
+                    <div style={{ padding: '1.25rem 1.35rem', fontSize: '0.88rem', color: '#334155' }}>
+                      <p style={{ marginTop: 0 }}>Are you sure you want to selectively add this company to the <strong>E-Tender System</strong>?</p>
+                      <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.85rem', display: 'grid', gap: '0.35rem' }}>
+                        <div><strong>Company Code:</strong> <span style={{ color: '#4f46e5', fontWeight: '800' }}>{confirmAddMasterComp.companyCode || formatCompanyCode(confirmAddMasterComp.id)}</span></div>
+                        <div><strong>Company Name:</strong> <span style={{ fontWeight: '700' }}>{confirmAddMasterComp.name}</span></div>
+                        <div><strong>Gmail ID:</strong> {confirmAddMasterComp.emailId || '—'}</div>
+                        <div><strong>GST Number:</strong> {confirmAddMasterComp.gstNumber || '—'}</div>
+                        <div><strong>Phone Number:</strong> {confirmAddMasterComp.phoneNumber || '—'}</div>
+                        <div><strong>Address:</strong> {confirmAddMasterComp.address || '—'}</div>
+                      </div>
+                    </div>
+                    <div style={{ padding: '0.85rem 1.35rem', backgroundColor: '#f1f5f9', display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmAddMasterComp(null)}
+                        style={{ padding: '0.5rem 1.1rem', backgroundColor: 'white', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: '700', cursor: 'pointer' }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleConfirmSelectiveAddFromMaster}
+                        style={{ padding: '0.5rem 1.25rem', backgroundColor: '#16a34a', color: 'white', border: 'none', borderRadius: '6px', fontWeight: '700', cursor: 'pointer' }}
+                      >
+                        ✓ Confirm Add
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* 2-Column Layout: Left = Add New Company Form | Right = Registered Companies Grid */}
               <div
@@ -2884,7 +3248,7 @@ export default function ETenderSystemPage() {
                         />
                         <input
                           type="text"
-                          placeholder="Search company name, GST, Gmail or mobile..."
+                          placeholder="Search name, code (COMP-XXXX), GST, Gmail or mobile..."
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
                           style={{
@@ -2965,10 +3329,17 @@ export default function ETenderSystemPage() {
                         </div>
 
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: '800', color: '#1e3a8a' }}>
-                              {c.name}
-                            </h4>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                            <div>
+                              <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: '800', color: '#1e3a8a' }}>
+                                {c.name}
+                              </h4>
+                              {(c.companyCode || c.code) && (
+                                <span style={{ display: 'inline-block', marginTop: '2px', backgroundColor: '#eef2ff', color: '#4f46e5', fontSize: '0.66rem', fontWeight: '800', padding: '1px 6px', borderRadius: '4px', border: '1px solid #c7d2fe' }}>
+                                  {c.companyCode || c.code}
+                                </span>
+                              )}
+                            </div>
                             <button
                               type="button"
                               onClick={(e) => {
@@ -3256,9 +3627,14 @@ export default function ETenderSystemPage() {
                   {activeView === 'VENDOR_PORTAL' && `05. Company Vendor Portal – ${selectedCompanyForPortal?.name || 'Company 1'}`}
                   {activeView === 'SUPERINTENDENT' && '07. Hospital Superintendent Dashboard – Comparative Statement Review'}
                   {activeView === 'JAO' && '08–10. JAO Final Approval, Purchase/Repair Order & Closure'}
+                  {activeView === 'COMPANY_MANAGEMENT' && '🏢 Centralized Company Management & Selective E-Tender Onboarding'}
                 </h2>
               </div>
             </div>
+
+            {activeView === 'COMPANY_MANAGEMENT' && (
+              <CompanyManagementPage embedded={true} onBack={() => setActiveView('HUB')} />
+            )}
 
             {/* 1. PORTAL LOGIN & TENDER REGISTRATION VIEW */}
             {activeView === 'PORTAL_LOGIN' && (

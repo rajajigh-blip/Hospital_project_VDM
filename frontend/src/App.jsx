@@ -30,6 +30,7 @@ import RecordRoomDashboard from './pages/RecordRoomDashboard';
 import TenderLoginPage from './pages/TenderLoginPage';
 import TenderDashboard from './pages/TenderDashboard';
 import ETenderSystemPage from './pages/ETenderSystemPage';
+import CompanyManagementPage from './pages/CompanyManagementPage';
 import BillSectionLoginPage from './pages/BillSectionLoginPage';
 import BillSectionRegisterPage from './pages/BillSectionRegisterPage';
 import BillSectionOfficerDashboard from './pages/BillSectionOfficerDashboard';
@@ -527,6 +528,9 @@ function AppLayout() {
 
           {/* Tender & Quotation Management */}
           <Route path="/e-tender" element={<ETenderSystemPage />} />
+          <Route path="/e-tender-system" element={<ETenderSystemPage />} />
+          <Route path="/company-management" element={<CompanyManagementPage />} />
+          <Route path="/bill-entry" element={<Navigate to="/bill-dashboard" replace />} />
           <Route path="/tender-login" element={
             <PublicRoute tokenKey="tenderToken" loginRedirect="/tender-dashboard">
               <TenderLoginPage />
