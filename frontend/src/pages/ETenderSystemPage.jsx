@@ -2156,6 +2156,7 @@ export default function ETenderSystemPage() {
             <h1
               style={{
                 margin: 0,
+                color: '#ffffff',
                 fontSize: 'clamp(1.35rem, 2.5vw, 2.1rem)',
                 fontWeight: '900',
                 letterSpacing: '0.03em',
@@ -2264,11 +2265,11 @@ export default function ETenderSystemPage() {
       <div style={{ maxWidth: '1440px', margin: '1rem auto', padding: '0 1rem' }}>
         {activeView === 'HUB' ? (
           <>
-            {/* ── ROW 1: 3 TOP PORTAL CARDS (EXACT MATCH TO IMAGE 2) ── */}
+            {/* ── ROW 1: 4 TOP PORTAL CARDS ── */}
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
                 gap: '1rem',
                 marginBottom: '1rem',
               }}
@@ -2657,7 +2658,9 @@ export default function ETenderSystemPage() {
               })}
             </div>
 
-            {/* ── SECTION 3: COMPANY / VENDOR MANAGEMENT (EXACT MATCH TO IMAGE 2) ── */}
+            {false && (
+              <>
+                {/* ── SECTION 3: COMPANY / VENDOR MANAGEMENT ── */}
             <div
               style={{
                 backgroundColor: '#ffffff',
@@ -3591,6 +3594,8 @@ export default function ETenderSystemPage() {
                 })}
               </div>
             </div>
+              </>
+            )}
           </>
         ) : (
           /* ── SUB-VIEWS WHEN ANY CARD BUTTON IS CLICKED ── */

@@ -20,8 +20,7 @@ import {
   Receipt,
   Bed,
   Activity,
-  UtensilsCrossed,
-  Building2
+  UtensilsCrossed
 } from 'lucide-react';
 import './DepartmentsPage.css';
 
@@ -112,9 +111,9 @@ const DepartmentsPage = () => {
               </div>
             </div>
 
-            <div className="dept-section dept-flex-2">
-              <h2 className="dept-section-title">2. BILLING ENTRY & COMPANY MASTER</h2>
-              <div className="dept-grid dept-grid-2">
+            <div className="dept-section dept-flex-1">
+              <h2 className="dept-section-title">2. BILLING ENTRY</h2>
+              <div className="dept-grid dept-grid-1">
                 <div className="dept-item-card" onClick={() => navigate('/bill-login')}>
                   <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef3c7', color: '#d97706' }}>
                     <FileSpreadsheet size={22} />
@@ -122,17 +121,6 @@ const DepartmentsPage = () => {
                   <div className="dept-item-info">
                     <h3 className="dept-item-title">Billing Entry</h3>
                     <p className="dept-item-subtitle">Billing Entry Section</p>
-                  </div>
-                  <div className="dept-item-arrow"><ChevronRight size={16} /></div>
-                </div>
-
-                <div className="dept-item-card" onClick={() => navigate('/company-management')}>
-                  <div className="dept-item-icon-wrap" style={{ backgroundColor: '#ccfbf1', color: '#0f766e' }}>
-                    <Building2 size={22} />
-                  </div>
-                  <div className="dept-item-info">
-                    <h3 className="dept-item-title">Company Management</h3>
-                    <p className="dept-item-subtitle">Master & E-Tender Link</p>
                   </div>
                   <div className="dept-item-arrow"><ChevronRight size={16} /></div>
                 </div>
@@ -304,7 +292,7 @@ const DepartmentsPage = () => {
             </div>
           </div>
 
-          {/* Bottom Action Buttons: Paid Bills (old), DISCHARGE, Patient summary, Diet, E-Tender, Company Management */}
+          {/* Bottom Action Buttons: Paid Bills (old), DISCHARGE, Patient summary, Diet, E-Tender */}
           <div style={{ marginTop: '1.75rem', display: 'flex', alignItems: 'center', gap: '1.25rem', justifyContent: 'flex-start', flexWrap: 'wrap' }}>
             <button 
               onClick={() => navigate('/paid-bill-login')} 
@@ -473,39 +461,6 @@ const DepartmentsPage = () => {
               <FileSpreadsheet size={22} color="#dc2626" />
               <span>E-Tender</span>
               <ChevronRight size={18} color="#dc2626" />
-            </button>
-
-            {/* DEDICATED COMPANY MANAGEMENT CARD / BUTTON */}
-            <button 
-              onClick={() => navigate('/company-management')} 
-              style={{
-                backgroundColor: '#0d9488',
-                color: '#ffffff',
-                border: '2px solid #0f766e',
-                borderRadius: '8px',
-                padding: '0.8rem 2rem',
-                fontSize: '1.05rem',
-                fontWeight: '800',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.65rem',
-                boxShadow: '0 4px 12px rgba(13, 148, 136, 0.35)',
-                transition: 'all 0.2s ease',
-                letterSpacing: '0.03em'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = '#0f766e';
-                e.currentTarget.style.transform = 'translateY(-2px)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = '#0d9488';
-                e.currentTarget.style.transform = 'none';
-              }}
-            >
-              <Building2 size={22} color="#ffffff" />
-              <span>Company Management</span>
-              <ChevronRight size={18} color="#ffffff" />
             </button>
           </div>
         </div>
