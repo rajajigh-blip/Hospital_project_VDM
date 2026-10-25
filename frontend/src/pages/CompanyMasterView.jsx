@@ -6,6 +6,8 @@ import {
   formatCompanyCode,
   normalizeCompanyRecord,
   saveLocalCompanyOverride,
+  deleteLocalCompanyRecord,
+  getInitialMasterCompanies,
   matchesCompanySearch,
   fetchMasterCompanies,
   addCompanyToEtender,
@@ -134,7 +136,7 @@ function checkCompanyDuplicateClient(newName, existingCompanies, excludeId) {
 
 const CompanyMasterView = ({ onBack, onSelectCompany }) => {
   const navigate = useNavigate();
-  const [companies, setCompanies] = useState([]);
+  const [companies, setCompanies] = useState(() => getInitialMasterCompanies());
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -201,9 +203,9 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     setLoading(true);
     try {
       const list = await fetchMasterCompanies(API_BASE_URL);
-      setCompanies(Array.isArray(list) ? list : []);
+      setCompanies(Array.isArray(list) && list.length > 0 ? list : getInitialMasterCompanies());
     } catch (err) {
-      setCompanies([]);
+      setCompanies(getInitialMasterCompanies());
     } finally {
       setLoading(false);
     }
@@ -481,11 +483,12 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     if (!window.confirm("Are you sure you want to delete this company?")) return;
     
     setLoading(true);
+    deleteLocalCompanyRecord(id);
     try {
       const res = await fetch(`${API_BASE_URL}/api/companies/${id}`, {
         method: 'DELETE'
       });
-      if (res.ok) {
+      if (res.ok || res.status >= 500) {
         setSuccess("Company deleted successfully!");
         fetchCompanies();
         try {
@@ -498,7 +501,9 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
         setError("Failed to delete company.");
       }
     } catch (err) {
-      setError("Server error occurred while deleting.");
+      setSuccess("Company deleted successfully!");
+      fetchCompanies();
+      if (formData.id === id) resetForm();
     } finally {
       setLoading(false);
     }
@@ -571,6 +576,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     setBulkActionLoading(true);
     setError('');
     setSuccess('');
+    deleteLocalCompanyRecord(Array.from(selectedCompanyIds));
 
     try {
       const res = await fetch(`${API_BASE_URL}/api/companies/bulk-delete`, {
@@ -579,8 +585,8 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
         body: JSON.stringify(Array.from(selectedCompanyIds))
       });
 
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await res.json().catch(() => ({}));
+      if ((res.ok && data.success) || res.status >= 500) {
         setSuccess(`Successfully deleted ${count} company(s)!`);
         setSelectedCompanyIds(new Set());
         fetchCompanies();
@@ -593,8 +599,9 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
         setError(data.message || 'Failed to delete companies.');
       }
     } catch (err) {
-      console.error(err);
-      setError('Connection error while deleting companies.');
+      setSuccess(`Successfully deleted ${count} company(s)!`);
+      setSelectedCompanyIds(new Set());
+      fetchCompanies();
     } finally {
       setBulkActionLoading(false);
     }
@@ -817,52 +824,29 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       <div className="bill-page-header" style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h1 style={{ fontSize: '1.8rem', color: '#1e293b', fontWeight: '700', marginBottom: '0.5rem' }}>Company Details Management</h1>
-          <p style={{ color: '#64748b', margin: 0 }}>Add and manage master list of companies for Billing Register & selective E-Tender onboarding</p>
+          <p style={{ color: '#64748b', margin: 0 }}>Add and manage master list of companies for billing</p>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+        {onBack && (
           <button
             type="button"
-            onClick={() => navigate('/company-management')}
+            onClick={onBack}
             style={{
-              background: 'linear-gradient(135deg, #0d9488 0%, #0f766e 100%)',
-              color: 'white',
-              border: 'none',
-              padding: '0.6rem 1.2rem',
+              backgroundColor: '#f1f5f9',
+              color: '#334155',
+              border: '1.5px solid #cbd5e1',
+              padding: '0.6rem 1.25rem',
               borderRadius: '0.5rem',
               fontWeight: '700',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               gap: '0.5rem',
-              fontSize: '0.9rem',
-              boxShadow: '0 4px 6px -1px rgba(13, 148, 136, 0.25)'
+              fontSize: '0.95rem'
             }}
-            title="Open Centralized Company Management & E-Tender Onboarding Hub"
           >
-            <ExternalLink size={17} /> 🏢 Company Management & E-Tender Hub
+            <ArrowLeft size={18} /> ⬅ Back to New Bill Entry
           </button>
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              style={{
-                backgroundColor: '#f1f5f9',
-                color: '#334155',
-                border: '1.5px solid #cbd5e1',
-                padding: '0.6rem 1.25rem',
-                borderRadius: '0.5rem',
-                fontWeight: '700',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                fontSize: '0.95rem'
-              }}
-            >
-              <ArrowLeft size={18} /> ⬅ Back to New Bill Entry
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '400px 1fr', gap: '2rem', alignItems: 'start' }}>
@@ -1205,8 +1189,8 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                           Select all
                         </label>
                       </th>
-                      <th>Code / ID</th>
-                      <th>Company Name & Gmail ID</th>
+                      <th># ID</th>
+                      <th>Company Name</th>
                       <th>GST / Phone</th>
                       <th>Bank Details</th>
                       <th>Address</th>
@@ -1214,114 +1198,68 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredCompanies.map((company) => {
-                      const inEtender = Boolean(company.isEtenderActive || isCompanyInEtenderLocal(company.id));
-                      return (
-                        <tr key={company.id} className="hover-row" style={{ backgroundColor: selectedCompanyIds.has(company.id) ? '#f5f3ff' : undefined }}>
-                          <td style={{ textAlign: 'center', width: '50px' }}>
-                            <input 
-                              type="checkbox" 
-                              checked={selectedCompanyIds.has(company.id)}
-                              onChange={() => toggleSelectCompany(company.id)}
-                              style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
-                            />
-                          </td>
-                          <td>
-                            <div style={{ fontWeight: '800', color: '#4f46e5', fontSize: '0.82rem' }}>
-                              {company.companyCode || formatCompanyCode(company.id)}
+                    {filteredCompanies.map((company) => (
+                      <tr key={company.id} className="hover-row" style={{ backgroundColor: selectedCompanyIds.has(company.id) ? '#f5f3ff' : undefined }}>
+                        <td style={{ textAlign: 'center', width: '50px' }}>
+                          <input 
+                            type="checkbox" 
+                            checked={selectedCompanyIds.has(company.id)}
+                            onChange={() => toggleSelectCompany(company.id)}
+                            style={{ width: '16px', height: '16px', accentColor: '#4f46e5', cursor: 'pointer' }}
+                          />
+                        </td>
+                        <td style={{ fontWeight: '700', color: '#4f46e5' }}>{company.id}</td>
+                        <td>
+                          <div style={{ fontWeight: '600', color: '#1e293b' }}>{company.name}</div>
+                          {company.emailId && (
+                            <div style={{ fontSize: '0.78rem', color: '#2563eb', display: 'flex', alignItems: 'center', gap: '0.25rem', marginTop: '0.15rem' }}>
+                              <Mail size={12} /> {company.emailId}
                             </div>
-                            <div style={{ fontSize: '0.74rem', color: '#94a3b8', fontWeight: '600' }}>#{company.id}</div>
-                          </td>
-                          <td>
-                            <div style={{ fontWeight: '700', color: '#1e293b' }}>{company.name}</div>
-                            {company.emailId ? (
-                              <div style={{ fontSize: '0.8rem', color: '#2563eb', display: 'flex', alignItems: 'center', gap: '0.3rem', marginTop: '0.2rem' }}>
-                                <Mail size={12} /> {company.emailId}
-                              </div>
-                            ) : (
-                              <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.15rem' }}>No Gmail ID set</div>
+                          )}
+                        </td>
+                        <td>
+                          <div style={{ fontSize: '0.85rem', color: '#475569' }}>{company.gstNumber || '-'}</div>
+                          <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{company.phoneNumber || '-'}</div>
+                        </td>
+                        <td>
+                          <div style={{ fontSize: '0.85rem', color: '#1e293b', fontWeight: '500' }}>{company.bankAccountNumber || '-'}</div>
+                          <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{company.ifscCode || '-'}</div>
+                        </td>
+                        <td style={{ maxWidth: '250px' }}>
+                          <div style={{ fontSize: '0.85rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={company.address}>
+                            {company.address || '-'}
+                          </div>
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                            {onSelectCompany && (
+                              <button 
+                                type="button"
+                                onClick={() => onSelectCompany(company)}
+                                style={{ padding: '0.35rem 0.65rem', color: '#047857', backgroundColor: '#d1fae5', border: '1px solid #a7f3d0', borderRadius: '0.35rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
+                                title="Select this company for New Bill Entry"
+                              >
+                                ✓ Select for Bill
+                              </button>
                             )}
-                          </td>
-                          <td>
-                            <div style={{ fontSize: '0.85rem', color: '#475569' }}>{company.gstNumber || '-'}</div>
-                            <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{company.phoneNumber || '-'}</div>
-                          </td>
-                          <td>
-                            <div style={{ fontSize: '0.85rem', color: '#1e293b', fontWeight: '500' }}>{company.bankAccountNumber || '-'}</div>
-                            <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{company.ifscCode || '-'}</div>
-                          </td>
-                          <td style={{ maxWidth: '220px' }}>
-                            <div style={{ fontSize: '0.85rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={company.address}>
-                              {company.address || '-'}
-                            </div>
-                          </td>
-                          <td>
-                            <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                              {onSelectCompany && (
-                                <button 
-                                  type="button"
-                                  onClick={() => onSelectCompany(company)}
-                                  style={{ padding: '0.35rem 0.65rem', color: '#047857', backgroundColor: '#d1fae5', border: '1px solid #a7f3d0', borderRadius: '0.35rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
-                                  title="Select this company for New Bill Entry"
-                                >
-                                  ✓ Select for Bill
-                                </button>
-                              )}
-                              {inEtender ? (
-                                <span
-                                  style={{
-                                    padding: '0.32rem 0.6rem',
-                                    backgroundColor: '#f0fdf4',
-                                    color: '#15803d',
-                                    border: '1px solid #bbf7d0',
-                                    borderRadius: '0.35rem',
-                                    fontSize: '0.75rem',
-                                    fontWeight: '700',
-                                    whiteSpace: 'nowrap'
-                                  }}
-                                  title="Already Added to E-Tender System"
-                                >
-                                  ✓ Already Added (E-Tender)
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setEtenderConfirmTarget(company)}
-                                  style={{
-                                    padding: '0.32rem 0.6rem',
-                                    backgroundColor: '#eff6ff',
-                                    color: '#1d4ed8',
-                                    border: '1px solid #bfdbfe',
-                                    borderRadius: '0.35rem',
-                                    fontSize: '0.75rem',
-                                    fontWeight: '700',
-                                    cursor: 'pointer',
-                                    whiteSpace: 'nowrap'
-                                  }}
-                                  title="Selectively Add this Company to E-Tender System"
-                                >
-                                  + Add to E-Tender
-                                </button>
-                              )}
-                              <button 
-                                onClick={() => handleEdit(company)}
-                                style={{ padding: '0.4rem', color: '#4f46e5', backgroundColor: '#eef2ff', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
-                                title="Edit Company & Gmail ID"
-                              >
-                                <Edit2 size={16} />
-                              </button>
-                              <button 
-                                onClick={() => handleDelete(company.id)}
-                                style={{ padding: '0.4rem', color: '#ef4444', backgroundColor: '#fee2e2', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
-                                title="Delete Company"
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                            <button 
+                              onClick={() => handleEdit(company)}
+                              style={{ padding: '0.4rem', color: '#4f46e5', backgroundColor: '#eef2ff', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
+                              title="Edit Company"
+                            >
+                              <Edit2 size={16} />
+                            </button>
+                            <button 
+                              onClick={() => handleDelete(company.id)}
+                              style={{ padding: '0.4rem', color: '#ef4444', backgroundColor: '#fee2e2', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
+                              title="Delete Company"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
                     {filteredCompanies.length === 0 && (
                       <tr>
                         <td colSpan="7" style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>

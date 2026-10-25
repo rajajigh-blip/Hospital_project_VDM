@@ -5,6 +5,7 @@ import MasterBillsView from './MasterBillsView';
 import CompanyMasterView from './CompanyMasterView';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { LiveReportModal } from '../components/LiveReportModal';
+import { fetchMasterCompanies, getInitialMasterCompanies } from '../utils/companyMasterIntegration';
 import './BillDashboard.css';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
@@ -1225,17 +1226,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   const fetchCompanies = async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/companies`);
-      if (res.ok) {
-        const data = await res.json();
-        const allCompaniesList = Array.isArray(data) ? data : (data && Array.isArray(data.content) ? data.content : []);
-        const sorted = allCompaniesList.filter(Boolean).sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
-        setDbCompanyList(sorted);
-      } else {
-        setDbCompanyList([]);
-      }
+      const list = await fetchMasterCompanies(API_BASE_URL);
+      const sorted = (Array.isArray(list) && list.length > 0 ? list : getInitialMasterCompanies())
+        .filter(Boolean)
+        .sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+      setDbCompanyList(sorted);
     } catch (err) {
       console.error("Failed to fetch companies", err);
+      setDbCompanyList(getInitialMasterCompanies());
     }
   };
 

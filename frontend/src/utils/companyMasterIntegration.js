@@ -1,8 +1,39 @@
+import { DEFAULT_MASTER_COMPANIES } from './defaultMasterCompanies';
+
 const DEFAULT_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 const EMAIL_OVERRIDES_KEY = 'ghvdm_company_email_overrides_v1';
 const LOCAL_MASTER_CACHE_KEY = 'ghvdm_company_master_cache_v1';
+const LOCAL_DELETED_IDS_KEY = 'ghvdm_company_deleted_ids_v1';
 const ETENDER_MAPPING_STORAGE_KEY = 'ghvdm_etender_company_mappings_v1';
 const LEGACY_ETENDER_COMPANIES_KEY = 'ghvdm_etender_companies';
+
+export const getDeletedCompanyIds = () => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LOCAL_DELETED_IDS_KEY) || '[]');
+    return new Set(Array.isArray(raw) ? raw.map(String) : []);
+  } catch {
+    return new Set();
+  }
+};
+
+export const deleteLocalCompanyRecord = (idOrIds) => {
+  try {
+    const ids = Array.isArray(idOrIds) ? idOrIds : [idOrIds];
+    const deletedSet = getDeletedCompanyIds();
+    ids.forEach((id) => {
+      if (id != null) deletedSet.add(String(id));
+    });
+    localStorage.setItem(LOCAL_DELETED_IDS_KEY, JSON.stringify(Array.from(deletedSet)));
+
+    const cachedRaw = JSON.parse(localStorage.getItem(LOCAL_MASTER_CACHE_KEY) || '[]');
+    if (Array.isArray(cachedRaw)) {
+      const next = cachedRaw.filter((c) => !deletedSet.has(String(c?.id ?? c?.companyId)));
+      localStorage.setItem(LOCAL_MASTER_CACHE_KEY, JSON.stringify(next));
+    }
+  } catch (e) {
+    console.warn('Failed to delete local company record:', e);
+  }
+};
 
 export const formatCompanyCode = (companyOrId) => {
   if (companyOrId === undefined || companyOrId === null || companyOrId === '') return 'COMP-0000';
@@ -203,28 +234,77 @@ const resolveApiBaseUrl = (arg) => {
   return DEFAULT_API_BASE_URL;
 };
 
+export const getInitialMasterCompanies = () => {
+  const deletedSet = getDeletedCompanyIds();
+  const byId = new Map();
+
+  // 1. Seed with all 122 default registered companies from PostgreSQL company_details
+  if (Array.isArray(DEFAULT_MASTER_COMPANIES)) {
+    DEFAULT_MASTER_COMPANIES.forEach((c) => {
+      if (!c || c.id == null) return;
+      const idStr = String(c.id);
+      if (deletedSet.has(idStr)) return;
+      byId.set(idStr, normalizeMasterCompany(c));
+    });
+  }
+
+  // 2. Overlay any cached companies from localStorage
+  try {
+    const cached = JSON.parse(localStorage.getItem(LOCAL_MASTER_CACHE_KEY) || '[]');
+    if (Array.isArray(cached)) {
+      cached.forEach((c) => {
+        if (!c) return;
+        const norm = normalizeMasterCompany(c);
+        const idStr = String(norm.id ?? norm.companyId ?? norm.name);
+        if (deletedSet.has(idStr)) return;
+        const prev = byId.get(idStr) || {};
+        byId.set(idStr, normalizeMasterCompany({ ...prev, ...norm }));
+      });
+    }
+  } catch (e) {}
+
+  return Array.from(byId.values())
+    .filter(Boolean)
+    .sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+};
+
 export const fetchMasterCompanies = async (arg = '') => {
   const apiBaseUrl = resolveApiBaseUrl(arg);
+  const deletedSet = getDeletedCompanyIds();
   try {
     const res = await fetch(`${apiBaseUrl}/api/companies`);
     if (res.ok) {
       const data = await res.json();
       const rawList = Array.isArray(data) ? data : (data && Array.isArray(data.content) ? data.content : []);
-      const normalized = rawList.filter(Boolean).map(normalizeMasterCompany);
-      try {
-        localStorage.setItem(LOCAL_MASTER_CACHE_KEY, JSON.stringify(normalized));
-      } catch (e) {}
-      return normalized;
+      if (rawList.length > 0) {
+        const byId = new Map();
+        // Start with local cached & default companies so nothing is ever lost
+        getInitialMasterCompanies().forEach((c) => {
+          if (c && c.id != null) byId.set(String(c.id), c);
+        });
+        rawList.forEach((raw) => {
+          if (!raw) return;
+          const norm = normalizeMasterCompany(raw);
+          const idStr = String(norm.id ?? norm.companyId);
+          if (!deletedSet.has(idStr)) {
+            byId.set(idStr, norm);
+          }
+        });
+        const merged = Array.from(byId.values()).sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+        try {
+          localStorage.setItem(LOCAL_MASTER_CACHE_KEY, JSON.stringify(merged));
+        } catch (e) {}
+        return merged;
+      }
     }
   } catch (e) {
-    console.warn('Falling back to cached master companies:', e);
+    console.warn('Falling back to default & cached master companies:', e);
   }
+  const fallbackList = getInitialMasterCompanies();
   try {
-    const cached = JSON.parse(localStorage.getItem(LOCAL_MASTER_CACHE_KEY) || '[]');
-    return Array.isArray(cached) ? cached.map(normalizeMasterCompany) : [];
-  } catch {
-    return [];
-  }
+    localStorage.setItem(LOCAL_MASTER_CACHE_KEY, JSON.stringify(fallbackList));
+  } catch (e) {}
+  return fallbackList;
 };
 
 export const buildEtenderVendorObject = (masterComp, mapping = {}) => {
