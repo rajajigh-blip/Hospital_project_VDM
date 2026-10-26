@@ -1329,18 +1329,11 @@ export default function ETenderSystemPage() {
     return null;
   };
 
-  const validateTenderDates = (fromStr, toStr, openStr) => {
-    const dFrom = parseDashboardDate(fromStr);
-    const dTo = parseDashboardDate(toStr);
+  // Tender Period From/To fields were removed (Quarter selection is used instead); only Opening Date is validated.
+  const validateTenderDates = (_fromStr, _toStr, openStr) => {
     const dOpen = parseDashboardDate(openStr);
-    if (!dFrom || !dTo || !dOpen) {
-      return { valid: false, error: 'Please enter valid dates (DD/MM/YYYY) for Tender Period From, Tender Period To, and Tender Opening Date.' };
-    }
-    if (dTo < dFrom) {
-      return { valid: false, error: 'Validation Error: Tender Period To cannot be earlier than Tender Period From.' };
-    }
-    if (dOpen < dFrom) {
-      return { valid: false, error: 'Validation Error: Tender Opening Date cannot be earlier than Tender Period From.' };
+    if (!dOpen) {
+      return { valid: false, error: 'Please enter a valid Tender Opening Date (DD/MM/YYYY).' };
     }
     return { valid: true, error: '' };
   };
@@ -5785,96 +5778,6 @@ export default function ETenderSystemPage() {
                         </select>
                       </div>
 
-                      {/* 2. Tender Period From (DD/MM/YYYY) */}
-                      <div>
-                        <label style={{ fontSize: '0.78rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '4px' }}>
-                          2. Tender Period From <span style={{ color: '#64748b', fontWeight: '600' }}>(DD/MM/YYYY)</span>
-                        </label>
-                        <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                          <input
-                            type="text"
-                            disabled={activeTender.isLocked}
-                            placeholder="DD/MM/YYYY"
-                            value={activeTender.tenderPeriodFrom || ''}
-                            onChange={(e) => updateActiveTender({ tenderPeriodFrom: e.target.value })}
-                            style={{
-                              flex: 1,
-                              padding: '0.52rem 0.65rem',
-                              borderRadius: '8px',
-                              border: '1px solid #cbd5e1',
-                              fontWeight: '700',
-                              fontSize: '0.84rem',
-                              backgroundColor: activeTender.isLocked ? '#f1f5f9' : '#ffffff',
-                            }}
-                          />
-                          <input
-                            type="date"
-                            disabled={activeTender.isLocked}
-                            value={toIsoDateFormat(activeTender.tenderPeriodFrom)}
-                            onChange={(e) => {
-                              if (e.target.value) {
-                                updateActiveTender({ tenderPeriodFrom: toSlashFormat(e.target.value) });
-                              }
-                            }}
-                            title="Pick date from calendar"
-                            style={{
-                              width: '38px',
-                              height: '36px',
-                              padding: '2px',
-                              borderRadius: '8px',
-                              border: '1px solid #cbd5e1',
-                              cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
-                              backgroundColor: '#ffffff',
-                            }}
-                          />
-                        </div>
-                      </div>
-
-                      {/* 3. Tender Period To (DD/MM/YYYY) */}
-                      <div>
-                        <label style={{ fontSize: '0.78rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '4px' }}>
-                          3. Tender Period To <span style={{ color: '#64748b', fontWeight: '600' }}>(DD/MM/YYYY)</span>
-                        </label>
-                        <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                          <input
-                            type="text"
-                            disabled={activeTender.isLocked}
-                            placeholder="DD/MM/YYYY"
-                            value={activeTender.tenderPeriodTo || ''}
-                            onChange={(e) => updateActiveTender({ tenderPeriodTo: e.target.value })}
-                            style={{
-                              flex: 1,
-                              padding: '0.52rem 0.65rem',
-                              borderRadius: '8px',
-                              border: '1px solid #cbd5e1',
-                              fontWeight: '700',
-                              fontSize: '0.84rem',
-                              backgroundColor: activeTender.isLocked ? '#f1f5f9' : '#ffffff',
-                            }}
-                          />
-                          <input
-                            type="date"
-                            disabled={activeTender.isLocked}
-                            value={toIsoDateFormat(activeTender.tenderPeriodTo)}
-                            onChange={(e) => {
-                              if (e.target.value) {
-                                updateActiveTender({ tenderPeriodTo: toSlashFormat(e.target.value) });
-                              }
-                            }}
-                            title="Pick date from calendar"
-                            style={{
-                              width: '38px',
-                              height: '36px',
-                              padding: '2px',
-                              borderRadius: '8px',
-                              border: '1px solid #cbd5e1',
-                              cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
-                              backgroundColor: '#ffffff',
-                            }}
-                          />
-                        </div>
-                      </div>
-
                       {/* 4. Tender Opening Date (DD/MM/YYYY) */}
                       <div>
                         <label style={{ fontSize: '0.78rem', fontWeight: '800', color: '#b91c1c', display: 'block', marginBottom: '4px' }}>
@@ -6298,7 +6201,7 @@ export default function ETenderSystemPage() {
                           Selected Items: {selectedItems.length} / {activeTender.items.length}
                         </span>
                         <span>
-                          Period: {activeTender.tenderPeriodFrom} – {activeTender.tenderPeriodTo}
+                          Period: {getQuarterDisplayName(activeTender.quarterPeriod || '')}
                         </span>
                         <span style={{ color: '#fde047' }}>
                           Opening Date: {activeTender.tenderOpeningDate} ({activeTender.tenderOpeningStatus || 'Not Opened'})
@@ -7401,7 +7304,7 @@ export default function ETenderSystemPage() {
                             <p style={{ margin: '4px 0 0', fontSize: '0.79rem', color: '#475569' }}>
                               Tender Ref: <strong>{activeTender.tenderFileNo}</strong> ({getOfficialRefNo(activeTender)}) | Period:{' '}
                               <strong>
-                                {activeTender.tenderPeriodFrom} – {activeTender.tenderPeriodTo}
+                                {getQuarterDisplayName(activeTender.quarterPeriod || '')}
                               </strong>{' '}
                               | Scheduled Opening Date: <strong>{activeTender.tenderOpeningDate}</strong>
                             </p>
