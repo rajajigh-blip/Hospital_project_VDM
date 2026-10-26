@@ -50,6 +50,7 @@ import DietLoginPage from './pages/DietLoginPage';
 import DietRegisterPage from './pages/DietRegisterPage';
 import DietDashboard from './pages/DietDashboard';
 import DietItemsReceivedPage from './pages/DietItemsReceivedPage';
+import ExceptGhLoginPage from './pages/ExceptGhLoginPage';
 
 
 import { useAutoLogout } from './hooks/useAutoLogout';
@@ -351,7 +352,8 @@ const HIDE_HEADER_PATHS = [
   '/accounts-map', '/plan-map',
   '/bill-section-login', '/bill-section-register',
   '/discharge-login', '/discharge-register', '/discharge-module',
-  '/departments', '/discharge', '/admin', '/stock-dashboard', '/bill-section-dashboard'
+  '/departments', '/discharge', '/admin', '/stock-dashboard', '/bill-section-dashboard',
+  '/except-gh-login'
 ];
 
 
@@ -374,7 +376,9 @@ function AppLayout() {
         <Routes>
           {/* Main Landing Page at root (/) and /home */}
           <Route path="/" element={<LandingPage />} />
+          <Route path="/" element={<LandingPage />} />
           <Route path="/home" element={<LandingPage />} />
+          <Route path="/except-gh-login" element={<ExceptGhLoginPage />} />
           <Route path="/unified-login" element={
             <PublicRoute>
               <UnifiedLoginPage />
