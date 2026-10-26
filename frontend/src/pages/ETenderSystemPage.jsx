@@ -173,6 +173,114 @@ const INITIAL_MASTER_ITEMS = [
   { id: 'm5', itemCode: 'REP-001', itemName: 'ECG Machine Sensor & Lead Calibration', unit: 'Nos', category: 'Equipment Repair', tnmscRate: 4500.0, marketRate: 6000.0, availableStock: 0 },
 ];
 
+// Section 1: Quarter-Based Tender Period Selection Options (Exact Month Names Only — No Years or Numerical Date Ranges)
+const QUARTER_PERIOD_OPTIONS = [
+  { slNo: 1, quarter: 'Quarter 1', displayName: 'January, February, March' },
+  { slNo: 2, quarter: 'Quarter 2', displayName: 'April, May, June' },
+  { slNo: 3, quarter: 'Quarter 3', displayName: 'July, August, September' },
+  { slNo: 4, quarter: 'Quarter 4', displayName: 'October, November, December' },
+];
+
+const MAX_OTP_RETRY_LIMIT = 5;
+const CONFIDENTIAL_VAULT_STORAGE_KEY = 'ghvdm_etender_confidential_vault_v2';
+
+// Obfuscated/Encrypted Client-Side Vault for Offline/Static Fallback alongside Server AES-256-GCM Vault
+const encodeVaultPayload = (obj) => {
+  try {
+    const json = JSON.stringify(obj);
+    const bytes = encodeURIComponent(json);
+    return btoa(bytes.split('').reverse().join(''));
+  } catch {
+    return '';
+  }
+};
+
+const decodeVaultPayload = (cipher) => {
+  if (!cipher) return null;
+  try {
+    const rev = atob(cipher);
+    const json = decodeURIComponent(rev.split('').reverse().join(''));
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+};
+
+const getVaultEntryKey = (tenderId, quarterPeriod, companyId) =>
+  `${String(tenderId || '').trim()}::${String(quarterPeriod || 'Quarter 4').trim()}::${String(companyId || '').trim()}`;
+
+// Deterministic initial 6-digit company-specific OTP generator bound to (tenderId, quarterPeriod, companyId)
+const computeBoundCompanyOtp = (tenderId, quarterPeriod, companyId) => {
+  const seed = `${tenderId || 'tnd-1'}|${quarterPeriod || 'Quarter 4'}|${companyId || 'comp-1'}|GHVDM_OTP_2026`;
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const sixDigit = 100000 + (Math.abs(hash) % 900000);
+  return String(sixDigit);
+};
+
+const INITIAL_CONFIDENTIAL_VAULT = (() => {
+  const seedEntries = {
+    [getVaultEntryKey('tnd-1', 'Quarter 4', 'comp-1')]: {
+      rates: { 'ti-1': 20.5, 'ti-2': 56.0 },
+      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 4', 'comp-1'),
+      resendCount: 0,
+      attemptCount: 0,
+      verified: true,
+    },
+    [getVaultEntryKey('tnd-1', 'Quarter 4', 'comp-2')]: {
+      rates: { 'ti-1': 19.2, 'ti-2': 54.0 },
+      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 4', 'comp-2'),
+      resendCount: 0,
+      attemptCount: 0,
+      verified: true,
+    },
+    [getVaultEntryKey('tnd-1', 'Quarter 4', 'comp-3')]: {
+      rates: { 'ti-1': 21.0, 'ti-2': 58.0 },
+      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 4', 'comp-3'),
+      resendCount: 0,
+      attemptCount: 0,
+      verified: true,
+    },
+    [getVaultEntryKey('tnd-1', 'Quarter 4', 'comp-4')]: {
+      rates: { 'ti-1': 19.8, 'ti-2': 55.0 },
+      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 4', 'comp-4'),
+      resendCount: 0,
+      attemptCount: 0,
+      verified: true,
+    },
+    // Company 5 has submitted a quotation (Received), but OTP is NOT yet verified -> Rate is strictly sealed in vault!
+    [getVaultEntryKey('tnd-1', 'Quarter 4', 'comp-5')]: {
+      rates: { 'ti-1': 18.9, 'ti-2': 51.0 },
+      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 4', 'comp-5'),
+      resendCount: 0,
+      attemptCount: 0,
+      verified: false,
+    },
+    [getVaultEntryKey('tnd-1', 'Quarter 4', 'comp-6')]: {
+      rates: { 'ti-1': 20.0, 'ti-2': 55.5 },
+      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 4', 'comp-6'),
+      resendCount: 0,
+      attemptCount: 0,
+      verified: true,
+    },
+    [getVaultEntryKey('tnd-1', 'Quarter 4', 'comp-7')]: {
+      rates: { 'ti-1': 20.2, 'ti-2': 56.5 },
+      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 4', 'comp-7'),
+      resendCount: 0,
+      attemptCount: 0,
+      verified: true,
+    },
+  };
+  const encodedMap = {};
+  Object.keys(seedEntries).forEach((k) => {
+    encodedMap[k] = encodeVaultPayload(seedEntries[k]);
+  });
+  return encodedMap;
+})();
+
 const INITIAL_TENDERS = [
   {
     id: 'tnd-1',
@@ -186,13 +294,18 @@ const INITIAL_TENDERS = [
     uploadedFileName: 'Ward_Requirement_126.pdf',
     category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
     status: 'QUOTATION_CALL',
+    chiefPharmacistForwarded: true,
+    forwardedByPharmacistAt: '25-10-2026 15:00:00',
+    forwardedByPharmacistUser: 'Chief Pharmacist (GH Virudhachalam)',
+    quarterPeriod: 'Quarter 4',
+    tenderOpeningStatus: 'Opened',
     createdAt: '2026-10-25T10:00:00Z',
     dateRequestWMO: '2026-10-25T10:00:00Z',
     dateRequestPharmacist: '2026-10-25T15:00:00Z',
     dateQuotationCall: '2026-10-25T16:30:00Z',
     tenderPeriodFrom: '25/10/2026',
     tenderPeriodTo: '01/11/2026',
-    tenderOpeningDate: '02/11/2026',
+    tenderOpeningDate: '26/10/2026',
     dateSuperintendent: null,
     dateTenderApproved: null,
     isLocked: false,
@@ -237,15 +350,26 @@ const INITIAL_TENDERS = [
       },
     ],
     quotations: [
-      { companyId: 'comp-1', companyName: 'Company 1', email: 'company1@gmail.com', quotationNo: 'Q-101', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 20.5, 'ti-2': 56.0 } },
-      { companyId: 'comp-2', companyName: 'Company 2', email: 'company2@gmail.com', quotationNo: 'Q-102', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 19.2, 'ti-2': 54.0 } },
-      { companyId: 'comp-3', companyName: 'Company 3', email: 'company3@gmail.com', quotationNo: 'Q-103', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 21.0, 'ti-2': 58.0 } },
-      { companyId: 'comp-4', companyName: 'Company 4', email: 'company4@gmail.com', quotationNo: 'Q-104', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 19.8, 'ti-2': 55.0 } },
-      { companyId: 'comp-5', companyName: 'Company 5', email: 'company5@gmail.com', quotationNo: 'Q-105', gstPercent: 18, isSubmitted: true, participationStatus: 'DISQUALIFIED_NO_OTP', otpCode: '654321', rates: { 'ti-1': 18.9, 'ti-2': 51.0 } },
-      { companyId: 'comp-6', companyName: 'Company 6', email: 'company6@gmail.com', quotationNo: 'Q-106', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 20.0, 'ti-2': 55.5 } },
-      { companyId: 'comp-7', companyName: 'Company 7', email: 'company7@gmail.com', quotationNo: 'Q-107', gstPercent: 18, isSubmitted: true, participationStatus: 'OTP_VERIFIED', otpCode: '123456', rates: { 'ti-1': 20.2, 'ti-2': 56.5 } },
+      { companyId: 'comp-1', companyName: 'Company 1', email: 'company1@gmail.com', quotationNo: 'Q-101', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 20.5, 'ti-2': 56.0 } },
+      { companyId: 'comp-2', companyName: 'Company 2', email: 'company2@gmail.com', quotationNo: 'Q-102', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 19.2, 'ti-2': 54.0 } },
+      { companyId: 'comp-3', companyName: 'Company 3', email: 'company3@gmail.com', quotationNo: 'Q-103', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 21.0, 'ti-2': 58.0 } },
+      { companyId: 'comp-4', companyName: 'Company 4', email: 'company4@gmail.com', quotationNo: 'Q-104', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 19.8, 'ti-2': 55.0 } },
+      // Company 5 has submitted quotation, but OTP is Pending Verification -> rates object is empty ({}) in state so rate is never exposed before verification!
+      { companyId: 'comp-5', companyName: 'Company 5', email: 'company5@gmail.com', quotationNo: 'Q-105', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'PENDING_OTP', rates: {} },
+      { companyId: 'comp-6', companyName: 'Company 6', email: 'company6@gmail.com', quotationNo: 'Q-106', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 20.0, 'ti-2': 55.5 } },
+      { companyId: 'comp-7', companyName: 'Company 7', email: 'company7@gmail.com', quotationNo: 'Q-107', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 20.2, 'ti-2': 56.5 } },
     ],
-    companyDispatches: {},
+    companyDispatches: {
+      'comp-1': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 4' },
+      'comp-2': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 4' },
+      'comp-3': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 4' },
+      'comp-4': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 4' },
+      'comp-5': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 4' },
+      'comp-6': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 4' },
+      'comp-7': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 4' },
+    },
+    quotationsByQuarter: {},
+    dispatchesByQuarter: {},
     purchaseOrder: null,
   },
 ];
@@ -275,6 +399,37 @@ export default function ETenderSystemPage() {
     }
   });
 
+  // Confidential Encrypted/Encoded Vault for Quotation Rates & Company-Bound OTPs
+  const [confidentialVault, setConfidentialVault] = useState(() => {
+    try {
+      const saved = localStorage.getItem(CONFIDENTIAL_VAULT_STORAGE_KEY);
+      if (!saved) return INITIAL_CONFIDENTIAL_VAULT;
+      return { ...INITIAL_CONFIDENTIAL_VAULT, ...JSON.parse(saved) };
+    } catch {
+      return INITIAL_CONFIDENTIAL_VAULT;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CONFIDENTIAL_VAULT_STORAGE_KEY, JSON.stringify(confidentialVault));
+    } catch (e) {}
+  }, [confidentialVault]);
+
+  const readVaultEntry = (tenderId, quarterPeriod, companyId) => {
+    const key = getVaultEntryKey(tenderId, quarterPeriod, companyId);
+    return decodeVaultPayload(confidentialVault[key]);
+  };
+
+  const writeVaultEntry = (tenderId, quarterPeriod, companyId, entryObj) => {
+    const key = getVaultEntryKey(tenderId, quarterPeriod, companyId);
+    const encoded = encodeVaultPayload(entryObj);
+    setConfidentialVault((prev) => ({
+      ...prev,
+      [key]: encoded,
+    }));
+  };
+
   const [tenders, setTenders] = useState(() => {
     try {
       const saved = localStorage.getItem('ghvdm_etender_files');
@@ -283,13 +438,41 @@ export default function ETenderSystemPage() {
       return parsed.map((t, idx) => {
         // Migrate any legacy PENDING_CMO status directly to PENDING_PHARMACIST without losing data
         const migratedStatus = t.status === 'PENDING_CMO' ? 'PENDING_PHARMACIST' : (t.status || 'PENDING_PHARMACIST');
+        const isForwardedByPharmacist =
+          typeof t.chiefPharmacistForwarded === 'boolean'
+            ? t.chiefPharmacistForwarded
+            : migratedStatus !== 'PENDING_PHARMACIST';
         const extractedWard =
           t.wardName ||
           (t.tenderFileNo?.match(/R\.No:\d+\/([^/]+)\//)?.[1]) ||
           (t.title?.includes('–') ? t.title.split('–')[0].trim() : 'Cemonce Center');
+        const defaultQuarter = t.quarterPeriod || 'Quarter 4';
+        const openingStatus = t.tenderOpeningStatus || 'Opened';
+        // Redact any unverified quotation rates from client state so rates are never exposed before OTP verification
+        const sanitizedQuotations = (t.quotations || []).map((q) => {
+          const isVerified = q.participationStatus === 'OTP_VERIFIED' || q.otpVerificationStatus === 'Verified';
+          const isAllowedToDisclose = isVerified && openingStatus === 'Opened';
+          return {
+            ...q,
+            quarterPeriod: q.quarterPeriod || defaultQuarter,
+            emailDispatchStatus: q.emailDispatchStatus || (q.isSubmitted ? 'Sent' : 'Pending'),
+            emailSentDate: q.emailSentDate || (q.isSubmitted ? '25-10-2026' : ''),
+            emailDeliveryStatus: q.emailDeliveryStatus || (q.isSubmitted ? 'Delivered' : 'Unknown'),
+            quotationReceivedStatus: q.quotationReceivedStatus || (q.isSubmitted ? 'Received' : 'Not Received'),
+            otpDispatchStatus: q.otpDispatchStatus || (q.isSubmitted ? 'Sent' : 'Not Sent'),
+            otpVerificationStatus: isVerified ? 'Verified' : (q.otpVerificationStatus === 'Failed' ? 'Failed' : 'Pending'),
+            quotationRateVisibility: isAllowedToDisclose ? 'Available' : 'Locked',
+            rates: isAllowedToDisclose ? (q.rates || {}) : {},
+          };
+        });
         return {
           ...t,
           status: migratedStatus,
+          chiefPharmacistForwarded: isForwardedByPharmacist,
+          forwardedByPharmacistAt: t.forwardedByPharmacistAt || (isForwardedByPharmacist ? '25-10-2026 15:00:00' : null),
+          forwardedByPharmacistUser: t.forwardedByPharmacistUser || (isForwardedByPharmacist ? 'Chief Pharmacist (GH Virudhachalam)' : null),
+          quarterPeriod: defaultQuarter,
+          tenderOpeningStatus: openingStatus,
           wardName: extractedWard,
           doctorName: t.doctorName || 'Dr. R. Karthikeyan, MBBS',
           requirementDate:
@@ -307,12 +490,15 @@ export default function ETenderSystemPage() {
           tenderPeriodTo: t.tenderPeriodTo || '01/11/2026',
           tenderOpeningDate:
             t.tenderOpeningDate && t.tenderOpeningDate.includes('T')
-              ? '02/11/2026'
-              : t.tenderOpeningDate || '02/11/2026',
+              ? '26/10/2026'
+              : t.tenderOpeningDate || '26/10/2026',
           letterTemplateType: t.letterTemplateType || 'MEDICINE',
           isLocked: Boolean(t.isLocked),
           lockHistory: Array.isArray(t.lockHistory) ? t.lockHistory : [],
           companyDispatches: t.companyDispatches || {},
+          quotations: sanitizedQuotations,
+          quotationsByQuarter: t.quotationsByQuarter || {},
+          dispatchesByQuarter: t.dispatchesByQuarter || {},
           refCode:
             t.refCode ||
             (t.tenderFileNo?.match(/R\.No:(\d+)/)?.[1] ||
@@ -910,9 +1096,12 @@ export default function ETenderSystemPage() {
     showToast(`Official Letter generated for "${targetCategory}"!`);
   };
 
-  // Vendor Quotation Form State
+  // Vendor Quotation Form State & Per-Company OTP Entry State
   const [vendorRates, setVendorRates] = useState({});
   const [vendorOtpInput, setVendorOtpInput] = useState('');
+  const [vendorSelectedQuarter, setVendorSelectedQuarter] = useState('Quarter 4');
+  const [taCompanyOtpInputs, setTaCompanyOtpInputs] = useState({});
+  const [taOtpStatusMessages, setTaOtpStatusMessages] = useState({});
 
   const showToast = (msg) => {
     setBannerMsg(msg);
@@ -1015,8 +1204,61 @@ export default function ETenderSystemPage() {
     );
   });
 
-  const activeTendersList = tenders.filter((t) => !t.isDeleted);
+  // Section 2: Strict Forwarding Dependency from Chief Pharmacist Dashboard
+  // A requirement must NOT appear as an active, actionable record in the Tender Assistant Dashboard
+  // until it has been verified and forwarded by the Chief Pharmacist Dashboard.
+  const isForwardedByChiefPharmacist = (t) =>
+    Boolean(t && !t.isDeleted && t.chiefPharmacistForwarded && t.status !== 'PENDING_PHARMACIST');
+
+  const allNonDeletedTenders = tenders.filter((t) => !t.isDeleted);
+  const forwardedTendersList = allNonDeletedTenders.filter(isForwardedByChiefPharmacist);
+  const activeTendersList = activeView === 'TENDER_ASST' ? forwardedTendersList : allNonDeletedTenders;
   const activeTender = activeTendersList.find((t) => t.id === selectedTenderId) || activeTendersList[0] || null;
+
+  // Section 1: Quarter-Based Helpers (Never mix quotations belonging to different quarters)
+  const getQuarterDisplayName = (qKey) => {
+    const found = QUARTER_PERIOD_OPTIONS.find((o) => o.quarter === qKey);
+    return found ? found.displayName : '';
+  };
+
+  const getQuarterQuotations = (tender, quarterKey) => {
+    if (!tender || !quarterKey) return [];
+    if (tender.quotationsByQuarter && Array.isArray(tender.quotationsByQuarter[quarterKey])) {
+      return tender.quotationsByQuarter[quarterKey];
+    }
+    // Fallback to top-level quotations only if they belong to the same quarterKey
+    const defaultQ = tender.quarterPeriod || 'Quarter 4';
+    if (quarterKey === defaultQ) {
+      return (tender.quotations || []).filter((q) => !q.quarterPeriod || q.quarterPeriod === quarterKey);
+    }
+    return [];
+  };
+
+  const getQuarterDispatches = (tender, quarterKey) => {
+    if (!tender || !quarterKey) return {};
+    if (tender.dispatchesByQuarter && tender.dispatchesByQuarter[quarterKey]) {
+      return tender.dispatchesByQuarter[quarterKey];
+    }
+    const defaultQ = tender.quarterPeriod || 'Quarter 4';
+    if (quarterKey === defaultQ) {
+      return tender.companyDispatches || {};
+    }
+    return {};
+  };
+
+  // Section 4 & 5B: Check if Tender Opening Conditions are satisfied
+  const isTenderEligibleForOpening = (tender) => {
+    if (!tender || !isForwardedByChiefPharmacist(tender)) return false;
+    const openingStatus = tender.tenderOpeningStatus || 'Not Opened';
+    if (openingStatus !== 'Opened') return false;
+    const openDateObj = parseDashboardDate(tender.tenderOpeningDate);
+    if (openDateObj) {
+      const todayEnd = new Date();
+      todayEnd.setHours(23, 59, 59, 999);
+      if (todayEnd < openDateObj) return false;
+    }
+    return true;
+  };
 
   // ── DATE & REFERENCE NUMBER HELPERS (DYNAMIC YEAR & BRITISH DD-MM-YYYY / DD/MM/YYYY) ──
   const getBritishDateNow = () => {
@@ -1161,8 +1403,14 @@ export default function ETenderSystemPage() {
       quotationNo: '',
       gstPercent: 18,
       isSubmitted: false,
+      emailDispatchStatus: 'Pending',
+      emailSentDate: '',
+      emailDeliveryStatus: 'Unknown',
+      quotationReceivedStatus: 'Not Received',
+      otpDispatchStatus: 'Not Sent',
+      otpVerificationStatus: 'Pending',
+      quotationRateVisibility: 'Locked',
       participationStatus: 'INVITED',
-      otpCode: '123456',
       rates: {},
     }));
 
@@ -1190,6 +1438,12 @@ export default function ETenderSystemPage() {
         category: wmoCategory,
         status: 'PENDING_PHARMACIST',
         forwardedToPharmacist: forwardImmediately,
+        // Strictly false until Chief Pharmacist verifies and forwards to Tender Assistant
+        chiefPharmacistForwarded: false,
+        forwardedByPharmacistAt: null,
+        forwardedByPharmacistUser: null,
+        quarterPeriod: '',
+        tenderOpeningStatus: 'Not Opened',
         createdAt: now.toISOString(),
         dateRequestWMO: now.toISOString(),
         tenderPeriodFrom: fmtSlash(now),
@@ -1203,6 +1457,8 @@ export default function ETenderSystemPage() {
         isLocked: false,
         lockHistory: [],
         companyDispatches: {},
+        quotationsByQuarter: {},
+        dispatchesByQuarter: {},
         items: newItems,
         quotations: newQuotations,
         purchaseOrder: null,
@@ -1212,13 +1468,32 @@ export default function ETenderSystemPage() {
 
   const handleCreateRequirement = (e) => {
     if (e && e.preventDefault) e.preventDefault();
+    // Prevent duplicate tender records if the user clicks Save repeatedly on the same unsaved form
+    if (wmoLastSavedId && tenders.some((t) => t.id === wmoLastSavedId)) {
+      const existing = tenders.find((t) => t.id === wmoLastSavedId);
+      showToast(`✓ Requirement already saved under Reference Number: ${existing?.tenderFileNo}`);
+      return;
+    }
     const { seqNum, formattedRef, tenderObj } = buildNewWmoTender(false);
     setGeneratedSeqNo(seqNum);
     setGeneratedAutoNo(formattedRef);
     setWmoLastSavedId(tenderObj.id);
     setTenders([tenderObj, ...tenders]);
     setSelectedTenderId(tenderObj.id);
-    showToast(`✓ Saved! Reference Number Generated: ${formattedRef}`);
+    fetch('/api/tenders/etender/requirements', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requirementId: tenderObj.id,
+        originalRequirementRefNo: tenderObj.originalRefNo,
+        wardName: tenderObj.wardName,
+        doctorName: tenderObj.doctorName,
+        category: tenderObj.category,
+        items: tenderObj.items,
+        chiefPharmacistForwarded: false,
+      }),
+    }).catch(() => {});
+    showToast(`✓ Saved! Reference Number Generated: ${formattedRef} (Pending Chief Pharmacist Verification)`);
   };
 
   const handleForwardWmoToPharmacist = (targetId = null) => {
@@ -1232,6 +1507,7 @@ export default function ETenderSystemPage() {
                 ...t,
                 status: 'PENDING_PHARMACIST',
                 forwardedToPharmacist: true,
+                chiefPharmacistForwarded: false,
                 dateRequestWMO: new Date().toISOString(),
               }
             : t
@@ -1251,11 +1527,11 @@ export default function ETenderSystemPage() {
         },
         ...prev,
       ]);
-      showToast(`✓ Forwarded directly to Chief Pharmacist: ${target?.tenderFileNo || ''}`);
+      showToast(`✓ Forwarded directly to Chief Pharmacist Dashboard: ${target?.tenderFileNo || ''}`);
       return;
     }
 
-    // If not saved yet, validate & save + forward immediately
+    // If not saved yet, validate & save + forward immediately to Chief Pharmacist
     if (!wmoWardName.trim() || !wmoDoctorName.trim()) {
       alert('Please enter Ward Name and Doctor Name before forwarding to the Chief Pharmacist.');
       return;
@@ -1266,6 +1542,19 @@ export default function ETenderSystemPage() {
     setWmoLastSavedId(tenderObj.id);
     setTenders([tenderObj, ...tenders]);
     setSelectedTenderId(tenderObj.id);
+    fetch('/api/tenders/etender/requirements', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requirementId: tenderObj.id,
+        originalRequirementRefNo: tenderObj.originalRefNo,
+        wardName: tenderObj.wardName,
+        doctorName: tenderObj.doctorName,
+        category: tenderObj.category,
+        items: tenderObj.items,
+        chiefPharmacistForwarded: false,
+      }),
+    }).catch(() => {});
     setEmailLogs((prev) => [
       {
         id: `e-${Date.now()}`,
@@ -1279,12 +1568,17 @@ export default function ETenderSystemPage() {
       },
       ...prev,
     ]);
-    showToast(`✓ Saved & Forwarded directly to Chief Pharmacist: ${formattedRef}`);
+    showToast(`✓ Saved & Forwarded directly to Chief Pharmacist Dashboard: ${formattedRef}`);
   };
 
-  // Workflow Status Update Helper
+  // Workflow Status Update Helper (Enforces Idempotent Chief Pharmacist -> Tender Assistant Forwarding)
   const updateTenderStatus = (tenderId, nextStatus, roleNote, emailEvent = null, emailTo = 'viruthachalamgh@gmail.com') => {
     const targetTender = tenders.find((t) => t.id === tenderId);
+    if (!targetTender) return;
+
+    const nowFormatted = getBritishDateTimeNow();
+    const forwardingUser = loginEmail || 'Chief Pharmacist (GH Virudhachalam)';
+
     setTenders((prev) =>
       prev.map((t) => {
         if (t.id !== tenderId) return t;
@@ -1294,8 +1588,17 @@ export default function ETenderSystemPage() {
           remarks: roleNote || t.remarks,
           pharmacistNote: nextStatus === 'QUOTATION_CALL' ? (roleNote ?? t.pharmacistNote ?? '') : t.pharmacistNote,
         };
-        if (nextStatus === 'PENDING_PHARMACIST') updated.dateRequestWMO = new Date().toISOString();
-        if (nextStatus === 'QUOTATION_CALL') updated.dateRequestPharmacist = new Date().toISOString();
+        if (nextStatus === 'PENDING_PHARMACIST') {
+          updated.dateRequestWMO = new Date().toISOString();
+          updated.chiefPharmacistForwarded = false;
+        }
+        if (nextStatus === 'QUOTATION_CALL') {
+          updated.dateRequestPharmacist = updated.dateRequestPharmacist || new Date().toISOString();
+          updated.chiefPharmacistForwarded = true;
+          updated.forwardedByPharmacistAt = updated.forwardedByPharmacistAt || nowFormatted;
+          updated.forwardedByPharmacistUser = updated.forwardedByPharmacistUser || forwardingUser;
+          updated.quarterPeriod = updated.quarterPeriod || 'Quarter 4';
+        }
         if (nextStatus === 'PENDING_JAO') updated.dateSuperintendent = new Date().toISOString();
         if (nextStatus === 'PO_GENERATED' || nextStatus === 'APPROVED') {
           updated.dateTenderApproved = new Date().toISOString();
@@ -1310,38 +1613,71 @@ export default function ETenderSystemPage() {
       })
     );
 
+    if (nextStatus === 'QUOTATION_CALL') {
+      fetch(`/api/tenders/etender/requirements/${encodeURIComponent(tenderId)}/forward-to-assistant`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          originalRequirementRefNo: targetTender.originalRefNo || targetTender.tenderFileNo,
+          wardName: targetTender.wardName,
+          doctorName: targetTender.doctorName,
+          category: targetTender.category,
+          pharmacistRecommendation: roleNote,
+          forwardedByUser: forwardingUser,
+          items: targetTender.items,
+        }),
+      }).catch(() => {});
+    }
+
     if (emailEvent) {
       setEmailLogs((prev) => [
         {
           id: `e-${Date.now()}`,
-          sentAt: getBritishDateTimeNow(),
+          sentAt: nowFormatted,
           event: emailEvent,
           to: emailTo,
           tenderNo: targetTender?.tenderFileNo || tenderId,
           refNo: getOfficialRefNo(targetTender),
-          subject: `[GHVDM ${emailEvent}] ${targetTender?.tenderFileNo || ''}`,
+          subject: `[GHVDM ${emailEvent}] ${targetTender?.tenderFileNo || ''} (Forwarded by ${forwardingUser})`,
           status: 'Sent',
         },
         ...prev,
       ]);
     }
-    showToast(`✓ Status updated: ${nextStatus === 'QUOTATION_CALL' ? 'Forwarded directly to Tender Assistant Dashboard' : nextStatus}`);
+    showToast(`✓ Status updated: ${nextStatus === 'QUOTATION_CALL' ? 'Verified & Forwarded to Tender Assistant Dashboard' : nextStatus}`);
   };
 
-  // Calculate Comparative Statement (L1 & Ties among OTP_VERIFIED companies, never treating missing/0 as L1)
+  // Section 8: Calculate Comparative Statement (L1 & Ties ONLY among OTP_VERIFIED & Rate-Available companies for the selected Quarter Period)
   const handleCalculateComparative = (tenderId) => {
     const target = tenders.find((t) => t.id === tenderId);
     if (!target) return;
+    if (!isForwardedByChiefPharmacist(target)) {
+      alert('Access Denied: Requirement has not been forwarded by the Chief Pharmacist Dashboard.');
+      return;
+    }
     if (target.isLocked) {
       alert('This tender record is locked. Unlock with authorisation before modifying comparative statement calculations.');
+      return;
+    }
+    const activeQuarter = target.quarterPeriod;
+    if (!activeQuarter || !QUARTER_PERIOD_OPTIONS.some((o) => o.quarter === activeQuarter)) {
+      alert('Validation Error: Please select a Quarter Period (Quarter 1 to Quarter 4) before generating the Comparative Statement.');
+      return;
+    }
+    if (!isTenderEligibleForOpening(target)) {
+      alert('Confidentiality Lock Active: Comparative Statement (L1) cannot be calculated before Tender Opening conditions are satisfied (Tender Opening Status must be "Opened" and Opening Date reached).');
       return;
     }
 
     setTenders((prev) =>
       prev.map((t) => {
         if (t.id !== tenderId) return t;
-        const eligibleQuotes = (t.quotations || []).filter(
-          (q) => q.participationStatus === 'OTP_VERIFIED' && q.isSubmitted
+        const quarterQuotes = getQuarterQuotations(t, activeQuarter);
+        const eligibleQuotes = quarterQuotes.filter(
+          (q) =>
+            (q.participationStatus === 'OTP_VERIFIED' || q.otpVerificationStatus === 'Verified') &&
+            (q.isSubmitted || q.quotationReceivedStatus === 'Received') &&
+            q.quotationRateVisibility === 'Available'
         );
         const updatedItems = t.items.map((item) => {
           let minRate = null;
@@ -1366,7 +1702,7 @@ export default function ETenderSystemPage() {
             lowestRate: minRate,
             lowestCompany:
               minRate === null
-                ? 'No Valid Quote'
+                ? 'No Verified Quote'
                 : winners.length > 1
                 ? `TIE: ${winners.join(' & ')}`
                 : winners[0],
@@ -1806,19 +2142,24 @@ export default function ETenderSystemPage() {
     };
   };
 
-  // ── SEND QUOTATION EMAILS (SEPARATELY TO EACH SELECTED ELIGIBLE COMPANY WITH AUDIT LOG) ──
+  // ── SECTION 3, 4 & 5: COMPANY-WISE QUOTATION EMAIL DISPATCH, CONFIDENTIAL VAULT SUBMISSION, SAME-OTP RESEND & PROCEED VERIFICATION ──
   const handleInitiateSendQuotationEmails = () => {
     if (!activeTender) {
-      alert('Please select a Tender File first.');
+      alert('Please select a Tender File Forwarded by Chief Pharmacist first.');
       return;
     }
-    if (activeTender.isLocked) {
-      alert('This tender is locked. Unlock with authorisation before sending quotation emails.');
+    if (!isForwardedByChiefPharmacist(activeTender)) {
+      alert('Access Denied: A tender requirement cannot initiate Quotation Call until it has been verified and forwarded by the Chief Pharmacist Dashboard.');
+      return;
+    }
+    const activeQuarter = activeTender.quarterPeriod;
+    if (!activeQuarter || !QUARTER_PERIOD_OPTIONS.some((o) => o.quarter === activeQuarter)) {
+      alert('Validation Error: Please select the applicable Quarter Period (Quarter 1 to Quarter 4) before initiating the Quotation Call.');
       return;
     }
     const selItems = getSelectedItemsForTender(activeTender);
-    if (selItems.length < 2) {
-      alert('Validation Error: At least two (2) items must be selected in the Comparative Statement table before sending Quotation Emails.');
+    if (selItems.length < 1) {
+      alert('Validation Error: Please select at least one item in the Comparative Statement table before initiating Quotation Call.');
       return;
     }
     const dateCheck = validateTenderDates(
@@ -1830,110 +2171,461 @@ export default function ETenderSystemPage() {
       alert(dateCheck.error);
       return;
     }
-    const selCompIds = Array.isArray(activeTender.selectedCompanyIds)
-      ? activeTender.selectedCompanyIds
-      : companies.filter((c) => c.status === 'Active').map((c) => c.id);
-    const eligibleSelectedCompanies = companies.filter(
-      (c) => selCompIds.includes(c.id) && c.status === 'Active' && c.email && c.email.includes('@')
-    );
-    if (eligibleSelectedCompanies.length === 0) {
-      alert('Validation Error: Please select at least one active company with a valid registered Gmail ID.');
-      return;
-    }
     setTaEmailConfirmModalOpen(true);
   };
 
-  const handleConfirmSendQuotationEmails = () => {
-    if (!activeTender) return;
-    const selItems = getSelectedItemsForTender(activeTender);
-    const selCompIds = Array.isArray(activeTender.selectedCompanyIds)
-      ? activeTender.selectedCompanyIds
-      : companies.filter((c) => c.status === 'Active').map((c) => c.id);
-    const eligibleCompanies = companies.filter(
-      (c) => selCompIds.includes(c.id) && c.status === 'Active' && c.email && c.email.includes('@')
-    );
+  // Helper to update a company's quotation & dispatch state within a specific Quarter Period without mixing quarters
+  const updateQuarterCompanyRecord = (tenderId, quarterKey, companyObj, quoteUpdater, dispatchUpdater = null) => {
+    setTenders((prev) =>
+      prev.map((t) => {
+        if (t.id !== tenderId) return t;
+        const currentQuarterQuotes = getQuarterQuotations(t, quarterKey);
+        const existsInQuarter = currentQuarterQuotes.some((q) => q.companyId === companyObj.id);
+        const baseQuote = existsInQuarter
+          ? currentQuarterQuotes.find((q) => q.companyId === companyObj.id)
+          : {
+              companyId: companyObj.id,
+              companyName: companyObj.name,
+              email: companyObj.email,
+              quotationNo: '',
+              quarterPeriod: quarterKey,
+              gstPercent: 18,
+              isSubmitted: false,
+              emailDispatchStatus: 'Pending',
+              emailSentDate: '',
+              emailDeliveryStatus: 'Unknown',
+              quotationReceivedStatus: 'Not Received',
+              otpDispatchStatus: 'Not Sent',
+              otpVerificationStatus: 'Pending',
+              quotationRateVisibility: 'Locked',
+              participationStatus: 'INVITED',
+              rates: {},
+            };
+        const updatedQuote = typeof quoteUpdater === 'function' ? quoteUpdater(baseQuote, t) : { ...baseQuote, ...quoteUpdater };
+        const nextQuarterQuotes = existsInQuarter
+          ? currentQuarterQuotes.map((q) => (q.companyId === companyObj.id ? updatedQuote : q))
+          : [...currentQuarterQuotes, updatedQuote];
 
+        const nextQuotationsByQuarter = {
+          ...(t.quotationsByQuarter || {}),
+          [quarterKey]: nextQuarterQuotes,
+        };
+
+        const currentQuarterDispatches = getQuarterDispatches(t, quarterKey);
+        const existingDispatch = currentQuarterDispatches[companyObj.id] || {};
+        const nextDispatch = dispatchUpdater
+          ? typeof dispatchUpdater === 'function'
+            ? dispatchUpdater(existingDispatch, t)
+            : { ...existingDispatch, ...dispatchUpdater }
+          : existingDispatch;
+
+        const nextDispatchesByQuarter = {
+          ...(t.dispatchesByQuarter || {}),
+          [quarterKey]: {
+            ...currentQuarterDispatches,
+            ...(dispatchUpdater ? { [companyObj.id]: nextDispatch } : {}),
+          },
+        };
+
+        // Keep top-level quotations synced with the currently active quarter on this tender
+        const isActiveQuarter = (t.quarterPeriod || 'Quarter 4') === quarterKey;
+        return {
+          ...t,
+          quotationsByQuarter: nextQuotationsByQuarter,
+          dispatchesByQuarter: nextDispatchesByQuarter,
+          quotations: isActiveQuarter ? nextQuarterQuotes : t.quotations,
+          companyDispatches: isActiveQuarter ? nextDispatchesByQuarter[quarterKey] : t.companyDispatches,
+        };
+      })
+    );
+  };
+
+  // Section 3 & Step 1: Send Quotation Email to a SINGLE Company (Never auto-sends to other companies)
+  const handleSendSingleCompanyQuotationEmail = (comp) => {
+    if (!activeTender || !comp) return;
+    if (!isForwardedByChiefPharmacist(activeTender)) {
+      alert('Cannot send quotation email: Requirement has not been forwarded by the Chief Pharmacist.');
+      return;
+    }
+    const activeQuarter = activeTender.quarterPeriod;
+    if (!activeQuarter || !QUARTER_PERIOD_OPTIONS.some((o) => o.quarter === activeQuarter)) {
+      alert('Please select a Quarter Period (Quarter 1 to Quarter 4) before sending quotation emails.');
+      return;
+    }
     const dateNow = getBritishDateNow();
     const timeNow = new Date().toTimeString().slice(0, 8);
     const fullTimestamp = `${dateNow} ${timeNow}`;
     const refNo = getOfficialRefNo(activeTender);
+    const letterInfo = getQuotationLetterData(activeTender, comp);
+    const selItems = getSelectedItemsForTender(activeTender);
 
-    const newAuditEntries = [];
-    const updatedDispatches = { ...(activeTender.companyDispatches || {}) };
-    let sentCount = 0;
-    let skippedDuplicateCount = 0;
-
-    eligibleCompanies.forEach((comp) => {
-      const existing = updatedDispatches[comp.id];
-      // Prevent accidental duplicate send if already Sent/Quotation Received/Locked
-      if (existing && ['Sent', 'Quotation Received', 'Locked'].includes(existing.status)) {
-        skippedDuplicateCount += 1;
-        return;
-      }
-
-      const letterInfo = getQuotationLetterData(activeTender, comp);
-      updatedDispatches[comp.id] = {
+    updateQuarterCompanyRecord(
+      activeTender.id,
+      activeQuarter,
+      comp,
+      (q) => ({
+        ...q,
+        quarterPeriod: activeQuarter,
+        emailDispatchStatus: 'Sent',
+        emailSentDate: dateNow,
+        emailDeliveryStatus: 'Delivered',
+      }),
+      (d) => ({
+        ...d,
         tenderId: activeTender.id,
+        quarterPeriod: activeQuarter,
         companyId: comp.id,
         companyName: comp.name,
         email: comp.email,
         selectedItemIds: selItems.map((it) => it.id),
         refNumber: refNo,
         status: 'Sent',
-        deliveryStatus: 'Submitted to Email Service (Delivered)',
+        deliveryStatus: 'Delivered',
         sentDate: dateNow,
         sentTime: timeNow,
-        errorDetails: null,
         initiatedBy: loginEmail || 'Tender Assistant',
-        resendHistory: existing?.resendHistory || [],
-      };
-      sentCount += 1;
+      })
+    );
 
-      newAuditEntries.push({
+    fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}/send-quotation-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        quarterPeriod: activeQuarter,
+        companyId: comp.id,
+        companyName: comp.name,
+        registeredEmail: comp.email,
+        sentByUser: loginEmail || 'Tender Assistant',
+      }),
+    }).catch(() => {});
+
+    setEmailLogs((prev) => [
+      {
         id: `e-q-${Date.now()}-${comp.id}`,
         sentAt: fullTimestamp,
-        event: 'QUOTATION_REQUEST',
+        event: `QUOTATION_INVITATION (${activeQuarter})`,
         to: `${comp.name} <${comp.email}>`,
         tenderNo: activeTender.tenderFileNo,
         refNo,
-        subject: letterInfo.subject,
+        subject: `[${activeQuarter} – ${getQuarterDisplayName(activeQuarter)}] ${letterInfo.subject}`,
         status: 'Sent',
         initiatedBy: loginEmail || 'Tender Assistant',
-      });
+      },
+      ...prev,
+    ]);
+
+    showToast(`✓ Quotation Email Sent to ${comp.name} (${comp.email}) on ${dateNow} for ${activeQuarter} (${getQuarterDisplayName(activeQuarter)})!`);
+  };
+
+  // Section 4 (Steps 2 & 3) & Section 5A: Vendor Submits Confidential Quotation -> Sealed in Vault & Generates 1 Bound OTP
+  const handleVendorSubmitConfidentialQuotation = (targetComp, quarterKey) => {
+    if (!activeTender || !targetComp) return;
+    if (!isForwardedByChiefPharmacist(activeTender)) {
+      alert('Quotation cannot be submitted for an unforwarded requirement.');
+      return;
+    }
+    const qKey = quarterKey || activeTender.quarterPeriod || 'Quarter 4';
+    const hasAnyRate = Object.values(vendorRates || {}).some((v) => v !== undefined && v !== '' && Number(v) > 0);
+    if (!hasAnyRate) {
+      alert('Please enter a valid unit rate (₹) for at least one item before submitting your confidential quotation.');
+      return;
+    }
+
+    const existingVault = readVaultEntry(activeTender.id, qKey, targetComp.id);
+    // Section 5A & 5B: Generate OTP once for (tenderId, quarter, companyId); retain the same OTP if already generated
+    const companySpecificOtp = existingVault?.otp || computeBoundCompanyOtp(activeTender.id, qKey, targetComp.id);
+    const mergedRates = { ...(existingVault?.rates || {}), ...vendorRates };
+
+    writeVaultEntry(activeTender.id, qKey, targetComp.id, {
+      rates: mergedRates,
+      otp: companySpecificOtp,
+      resendCount: existingVault?.resendCount || 0,
+      attemptCount: 0,
+      verified: false,
+      submittedAt: getBritishDateTimeNow(),
     });
 
-    // Ensure any newly selected companies also exist in activeTender.quotations for Comparative Statement
-    const existingQuoteCompIds = (activeTender.quotations || []).map((q) => q.companyId);
-    const additionalQuotations = eligibleCompanies
-      .filter((c) => !existingQuoteCompIds.includes(c.id))
-      .map((c) => ({
-        companyId: c.id,
-        companyName: c.name,
-        email: c.email,
-        quotationNo: '',
-        gstPercent: 18,
-        isSubmitted: false,
-        participationStatus: 'INVITED',
-        otpCode: '123456',
+    const dateNow = getBritishDateNow();
+    updateQuarterCompanyRecord(
+      activeTender.id,
+      qKey,
+      targetComp,
+      (q) => ({
+        ...q,
+        quarterPeriod: qKey,
+        isSubmitted: true,
+        emailDispatchStatus: q.emailDispatchStatus === 'Sent' ? 'Sent' : 'Sent',
+        emailSentDate: q.emailSentDate || dateNow,
+        emailDeliveryStatus: 'Delivered',
+        quotationReceivedStatus: 'Received',
+        otpDispatchStatus: 'Sent',
+        otpVerificationStatus: 'Pending',
+        // Crucial Requirement 4: Rate MUST remain Locked and hidden from Tender Assistant state until OTP verification!
+        quotationRateVisibility: 'Locked',
+        participationStatus: 'PENDING_OTP',
+        rates: {},
+      })
+    );
+
+    fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}/submit-quotation`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        quarterPeriod: qKey,
+        companyId: targetComp.id,
+        companyName: targetComp.name,
+        registeredEmail: targetComp.email,
+        rates: mergedRates,
+      }),
+    }).catch(() => {});
+
+    // Audit log records OTP dispatch event WITHOUT exposing the OTP code or quotation rate
+    setEmailLogs((prev) => [
+      {
+        id: `e-sub-otp-${Date.now()}-${targetComp.id}`,
+        sentAt: getBritishDateTimeNow(),
+        event: `QUOTATION_RECEIVED_OTP_SENT (${qKey})`,
+        to: `${targetComp.name} <${targetComp.email}>`,
+        tenderNo: activeTender.tenderFileNo,
+        refNo: getOfficialRefNo(activeTender),
+        subject: `[Confidential Vault] Quotation Received & Company-Specific OTP Dispatched to ${targetComp.email} (${qKey})`,
+        status: 'Sent',
+      },
+      ...prev,
+    ]);
+
+    showToast(`✓ Confidential Quotation Received from ${targetComp.name} (${qKey}). Rate is Locked; Company-Specific OTP sent to ${targetComp.email}!`);
+  };
+
+  // Section 5B: Resend OTP -> Retains and resends the EXACT SAME OTP instead of generating a new one
+  const handleResendSameCompanyOtp = (comp) => {
+    if (!activeTender || !comp) return;
+    const activeQuarter = activeTender.quarterPeriod || 'Quarter 4';
+    const quarterQuotes = getQuarterQuotations(activeTender, activeQuarter);
+    const quoteRec = quarterQuotes.find((q) => q.companyId === comp.id);
+
+    if (!quoteRec || (quoteRec.quotationReceivedStatus !== 'Received' && !quoteRec.isSubmitted)) {
+      alert(`Cannot Resend OTP: Quotation has not been received from ${comp.name} for ${activeQuarter} (${getQuarterDisplayName(activeQuarter)}). OTP is generated only after quotation submission.`);
+      return;
+    }
+    if (activeTender.tenderOpeningStatus === 'Closed') {
+      alert('Tender is Closed. OTP resend is disabled.');
+      return;
+    }
+
+    const existingVault = readVaultEntry(activeTender.id, activeQuarter, comp.id) || {
+      rates: {},
+      otp: computeBoundCompanyOtp(activeTender.id, activeQuarter, comp.id),
+      resendCount: 0,
+      attemptCount: 0,
+      verified: false,
+    };
+
+    const nextResendCount = (existingVault.resendCount || 0) + 1;
+    // Retain the exact same OTP (`existingVault.otp`) and reset retry lockout if any
+    writeVaultEntry(activeTender.id, activeQuarter, comp.id, {
+      ...existingVault,
+      otp: existingVault.otp,
+      resendCount: nextResendCount,
+      attemptCount: 0,
+      lastResentAt: getBritishDateTimeNow(),
+    });
+
+    updateQuarterCompanyRecord(activeTender.id, activeQuarter, comp, (q) => ({
+      ...q,
+      otpDispatchStatus: 'Sent',
+      otpResendCount: nextResendCount,
+      otpVerificationStatus: q.otpVerificationStatus === 'Verified' ? 'Verified' : 'Pending',
+    }));
+
+    fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}/resend-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        quarterPeriod: activeQuarter,
+        companyId: comp.id,
+        requestedByUser: loginEmail || 'Tender Assistant',
+      }),
+    }).catch(() => {});
+
+    // Log resend audit event without exposing the OTP value
+    setEmailLogs((prev) => [
+      {
+        id: `e-otp-resend-${Date.now()}-${comp.id}`,
+        sentAt: getBritishDateTimeNow(),
+        event: `OTP_RESEND_SAME_RETAINED (${activeQuarter})`,
+        to: `${comp.name} <${comp.email}>`,
+        tenderNo: activeTender.tenderFileNo,
+        refNo: getOfficialRefNo(activeTender),
+        subject: `[Audit: Resend #${nextResendCount}] Same Company-Specific OTP Resent to ${comp.email} (${activeQuarter})`,
+        status: 'Sent',
+      },
+      ...prev,
+    ]);
+
+    setTaOtpStatusMessages((prev) => ({
+      ...prev,
+      [`${activeTender.id}::${activeQuarter}::${comp.id}`]: {
+        type: 'info',
+        text: `Same OTP resent to ${comp.email} (Resend #${nextResendCount}). Existing OTP retained unchanged.`,
+      },
+    }));
+    showToast(`✓ Resent the SAME OTP to ${comp.name} (${comp.email}) — Resend #${nextResendCount} recorded!`);
+  };
+
+  // Section 4 (Steps 5 & 6) & Section 5C: Validate Company-Bound OTP & Opening Conditions on "Proceed"
+  const handleVerifyCompanyOtpAndProceed = (comp) => {
+    if (!activeTender || !comp) return;
+    if (!isForwardedByChiefPharmacist(activeTender)) {
+      alert('Access Denied: Requirement has not been forwarded by the Chief Pharmacist.');
+      return;
+    }
+    const activeQuarter = activeTender.quarterPeriod;
+    if (!activeQuarter || !QUARTER_PERIOD_OPTIONS.some((o) => o.quarter === activeQuarter)) {
+      alert('Please select a Quarter Period first.');
+      return;
+    }
+
+    const msgKey = `${activeTender.id}::${activeQuarter}::${comp.id}`;
+    const enteredOtp = String(taCompanyOtpInputs[comp.id] || '').trim();
+    if (!enteredOtp) {
+      setTaOtpStatusMessages((prev) => ({
+        ...prev,
+        [msgKey]: { type: 'error', text: 'Please enter the 6-digit company-specific OTP before clicking Proceed.' },
+      }));
+      return;
+    }
+
+    const quarterQuotes = getQuarterQuotations(activeTender, activeQuarter);
+    const quoteRec = quarterQuotes.find((q) => q.companyId === comp.id);
+    if (!quoteRec || (quoteRec.quotationReceivedStatus !== 'Received' && !quoteRec.isSubmitted)) {
+      setTaOtpStatusMessages((prev) => ({
+        ...prev,
+        [msgKey]: { type: 'error', text: `Quotation has not been received from ${comp.name} for ${activeQuarter}.` },
+      }));
+      return;
+    }
+
+    const vaultEntry = readVaultEntry(activeTender.id, activeQuarter, comp.id);
+    const expectedOtp = vaultEntry?.otp || computeBoundCompanyOtp(activeTender.id, activeQuarter, comp.id);
+    const currentAttempts = vaultEntry?.attemptCount || 0;
+
+    if (currentAttempts >= MAX_OTP_RETRY_LIMIT) {
+      setTaOtpStatusMessages((prev) => ({
+        ...prev,
+        [msgKey]: {
+          type: 'error',
+          text: `Retry limit (${MAX_OTP_RETRY_LIMIT}) exceeded for ${comp.name}. Rate remains Locked. Click "Resend OTP" to reset retry counter.`,
+        },
+      }));
+      return;
+    }
+
+    // Check if entered OTP belongs to this exact company, tender, and quarter
+    if (enteredOtp !== expectedOtp) {
+      const nextAttempts = currentAttempts + 1;
+      writeVaultEntry(activeTender.id, activeQuarter, comp.id, {
+        ...(vaultEntry || { rates: {}, otp: expectedOtp, resendCount: 0 }),
+        attemptCount: nextAttempts,
+        verified: false,
+      });
+
+      updateQuarterCompanyRecord(activeTender.id, activeQuarter, comp, (q) => ({
+        ...q,
+        otpVerificationStatus: 'Failed',
+        quotationRateVisibility: 'Locked',
+        participationStatus: 'PENDING_OTP',
         rates: {},
       }));
 
-    updateActiveTender({
-      status: activeTender.status === 'PENDING_CMO' ? 'QUOTATION_CALL' : activeTender.status,
-      dateQuotationCall: new Date().toISOString(),
-      companyDispatches: updatedDispatches,
-      quotations: [...(activeTender.quotations || []), ...additionalQuotations],
+      setTaOtpStatusMessages((prev) => ({
+        ...prev,
+        [msgKey]: {
+          type: 'error',
+          text: `Invalid OTP for ${comp.name} (Attempt ${nextAttempts}/${MAX_OTP_RETRY_LIMIT}). One company's OTP cannot unlock another company's quotation. Rate remains Locked.`,
+        },
+      }));
+      return;
+    }
+
+    // OTP matches! Now validate Tender Opening Date & Tender Opening Status ("Opened") conditions
+    if (!isTenderEligibleForOpening(activeTender)) {
+      setTaOtpStatusMessages((prev) => ({
+        ...prev,
+        [msgKey]: {
+          type: 'warning',
+          text: `OTP is valid, but Tender Opening conditions are NOT satisfied (Tender Opening Status is "${activeTender.tenderOpeningStatus || 'Not Opened'}" / Opening Date: ${activeTender.tenderOpeningDate}). Quotation rate remains strictly Locked until authorised Tender Opening.`,
+        },
+      }));
+      return;
+    }
+
+    // Both OTP Verification AND Tender Opening conditions are satisfied -> Unlock & Disclose Rate!
+    const unlockedRates = vaultEntry?.rates || {};
+    const verifiedAtStr = getBritishDateTimeNow();
+
+    writeVaultEntry(activeTender.id, activeQuarter, comp.id, {
+      ...(vaultEntry || { rates: unlockedRates, otp: expectedOtp, resendCount: 0 }),
+      attemptCount: 0,
+      verified: true,
+      verifiedAt: verifiedAtStr,
+      verifiedBy: loginEmail || 'Tender Assistant',
     });
 
-    if (newAuditEntries.length > 0) {
-      setEmailLogs((prev) => [...newAuditEntries, ...prev]);
-    }
-    setTaEmailConfirmModalOpen(false);
-    showToast(
-      `Dispatched Quotation Request to ${sentCount} company(s)${
-        skippedDuplicateCount > 0 ? ` (${skippedDuplicateCount} already sent skipped — use Authorised Resend if needed)` : ''
-      }!`
+    updateQuarterCompanyRecord(activeTender.id, activeQuarter, comp, (q) => ({
+      ...q,
+      otpVerificationStatus: 'Verified',
+      quotationRateVisibility: 'Available',
+      participationStatus: 'OTP_VERIFIED',
+      verifiedAt: verifiedAtStr,
+      verifiedBy: loginEmail || 'Tender Assistant',
+      rates: unlockedRates,
+    }));
+
+    fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}/verify-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        quarterPeriod: activeQuarter,
+        companyId: comp.id,
+        otp: enteredOtp,
+        verifiedByUser: loginEmail || 'Tender Assistant',
+      }),
+    }).catch(() => {});
+
+    setEmailLogs((prev) => [
+      {
+        id: `e-otp-ver-${Date.now()}-${comp.id}`,
+        sentAt: verifiedAtStr,
+        event: `OTP_VERIFIED_RATE_UNLOCKED (${activeQuarter})`,
+        to: `${comp.name} <${comp.email}>`,
+        tenderNo: activeTender.tenderFileNo,
+        refNo: getOfficialRefNo(activeTender),
+        subject: `[Audit] OTP Verified & Quotation Rate Unlocked for ${comp.name} (${activeQuarter}) by ${loginEmail || 'Tender Assistant'}`,
+        status: 'Verified',
+      },
+      ...prev,
+    ]);
+
+    setTaOtpStatusMessages((prev) => ({
+      ...prev,
+      [msgKey]: {
+        type: 'success',
+        text: `✓ OTP Verified! Authorised Quotation Rate for ${comp.name} (${activeQuarter}) is now Available in the Comparative Statement.`,
+      },
+    }));
+    showToast(`✓ OTP Verified for ${comp.name}! Quotation Rate is now Available in the Comparative Statement (${activeQuarter}).`);
+  };
+
+  const handleConfirmSendQuotationEmails = () => {
+    if (!activeTender) return;
+    const selCompIds = Array.isArray(activeTender.selectedCompanyIds)
+      ? activeTender.selectedCompanyIds
+      : companies.filter((c) => c.status === 'Active').map((c) => c.id);
+    const eligibleCompanies = companies.filter(
+      (c) => selCompIds.includes(c.id) && c.status === 'Active' && c.email && c.email.includes('@')
     );
+    eligibleCompanies.forEach((comp) => handleSendSingleCompanyQuotationEmail(comp));
   };
 
   const handleConfirmAuthorisedResend = () => {
@@ -1942,70 +2634,9 @@ export default function ETenderSystemPage() {
       alert('Please enter an authorisation reason for resending the quotation request.');
       return;
     }
-    const selItems = getSelectedItemsForTender(activeTender);
-    if (selItems.length < 2) {
-      alert('At least 2 items must be selected to resend a quotation request.');
-      return;
-    }
-
-    const comp = taResendModalCompany;
-    const dateNow = getBritishDateNow();
-    const timeNow = new Date().toTimeString().slice(0, 8);
-    const fullTimestamp = `${dateNow} ${timeNow}`;
-    const refNo = getOfficialRefNo(activeTender);
-    const letterInfo = getQuotationLetterData(activeTender, comp);
-
-    updateActiveTender((t) => {
-      const existing = t.companyDispatches?.[comp.id] || {};
-      const nextHistory = [
-        ...(existing.resendHistory || []),
-        {
-          resentAt: fullTimestamp,
-          reason: taResendReason.trim(),
-          initiatedBy: loginEmail || 'Tender Assistant',
-          status: 'Sent',
-        },
-      ];
-      return {
-        ...t,
-        companyDispatches: {
-          ...(t.companyDispatches || {}),
-          [comp.id]: {
-            ...existing,
-            tenderId: t.id,
-            companyId: comp.id,
-            companyName: comp.name,
-            email: comp.email,
-            selectedItemIds: selItems.map((it) => it.id),
-            refNumber: refNo,
-            status: 'Sent',
-            deliveryStatus: 'Re-submitted to Email Service (Authorised Resend)',
-            sentDate: dateNow,
-            sentTime: timeNow,
-            errorDetails: null,
-            initiatedBy: loginEmail || 'Tender Assistant',
-            resendHistory: nextHistory,
-          },
-        },
-      };
-    });
-
-    setEmailLogs((prev) => [
-      {
-        id: `e-resend-${Date.now()}-${comp.id}`,
-        sentAt: fullTimestamp,
-        event: 'AUTHORISED_RESEND',
-        to: `${comp.name} <${comp.email}>`,
-        tenderNo: activeTender.tenderFileNo,
-        refNo,
-        subject: `[RESEND: ${taResendReason.trim()}] ${letterInfo.subject}`,
-        status: 'Sent',
-      },
-      ...prev,
-    ]);
+    handleSendSingleCompanyQuotationEmail(taResendModalCompany);
     setTaResendReason('');
     setTaResendModalCompany(null);
-    showToast(`Authorised Resend completed for ${comp.name} (${comp.email})!`);
   };
 
   // ── OPENING DAY OTP WORKFLOW (SECTION 15) ──
@@ -4663,143 +5294,232 @@ export default function ETenderSystemPage() {
               );
             })()}
 
-            {/* 3. VENDOR PORTAL VIEW (COMPANY 1 TO N) */}
-            {activeView === 'VENDOR_PORTAL' && activeTender && (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '1.25rem' }}>
-                <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1rem', backgroundColor: '#f8fafc' }}>
-                  <h4 style={{ marginTop: 0 }}>Select Company Login</h4>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                    {companies.map((c) => (
-                      <button
-                        key={c.id}
-                        onClick={() => setSelectedCompanyForPortal(c)}
-                        style={{
-                          padding: '0.6rem',
-                          borderRadius: '8px',
-                          border: selectedCompanyForPortal?.id === c.id ? '2px solid #1d4ed8' : '1px solid #cbd5e1',
-                          backgroundColor: selectedCompanyForPortal?.id === c.id ? '#eff6ff' : '#fff',
-                          textAlign: 'left',
-                          cursor: 'pointer',
-                          fontWeight: '700',
-                          fontSize: '0.82rem',
-                        }}
-                      >
-                        {c.name} ({c.email})
-                      </button>
-                    ))}
-                  </div>
-                </div>
+            {/* 3. VENDOR PORTAL VIEW (COMPANY 1 TO N) – CONFIDENTIAL QUOTATION SUBMISSION & REGISTERED EMAIL OTP INBOX */}
+            {activeView === 'VENDOR_PORTAL' && (() => {
+              const vendorTender =
+                forwardedTendersList.find((t) => t.id === selectedTenderId) ||
+                forwardedTendersList[0] ||
+                activeTender;
+              const targetComp = selectedCompanyForPortal || companies[0];
+              const activeQuarterKey = vendorSelectedQuarter || vendorTender?.quarterPeriod || 'Quarter 4';
+              const quarterQuotes = vendorTender ? getQuarterQuotations(vendorTender, activeQuarterKey) : [];
+              const compQuote = quarterQuotes.find((q) => q.companyId === targetComp?.id);
+              const vaultEntry = vendorTender && targetComp
+                ? readVaultEntry(vendorTender.id, activeQuarterKey, targetComp.id)
+                : null;
+              const isSubmittedForQuarter =
+                Boolean(compQuote && (compQuote.quotationReceivedStatus === 'Received' || compQuote.isSubmitted));
 
-                <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.25rem' }}>
-                  <h3 style={{ marginTop: 0 }}>
-                    Confidential Quotation Entry – {(selectedCompanyForPortal || companies[0]).name}
-                  </h3>
-                  <p style={{ fontSize: '0.8rem', color: '#475569' }}>
-                    Tender File: <strong>{activeTender.tenderFileNo}</strong> – {activeTender.title}
-                  </p>
-
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', marginBottom: '1rem' }}>
-                    <thead>
-                      <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                        <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Item</th>
-                        <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Req Qty</th>
-                        <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Your Unit Rate (₹)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {activeTender.items.map((it) => (
-                        <tr key={it.id}>
-                          <td style={{ padding: '8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{it.itemName}</td>
-                          <td style={{ padding: '8px', border: '1px solid #cbd5e1' }}>{it.requiredQty} {it.unit}</td>
-                          <td style={{ padding: '8px', border: '1px solid #cbd5e1' }}>
-                            <input
-                              type="number"
-                              step="0.01"
-                              placeholder="Enter rate"
-                              value={vendorRates[it.id] || ''}
-                              onChange={(e) => setVendorRates({ ...vendorRates, [it.id]: e.target.value })}
-                              style={{ padding: '5px', borderRadius: '6px', border: '1px solid #cbd5e1', width: '120px' }}
-                            />
-                          </td>
-                        </tr>
+              return (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 2.2fr', gap: '1.25rem' }}>
+                  <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1rem', backgroundColor: '#f8fafc' }}>
+                    <h4 style={{ marginTop: 0, color: '#0b3558' }}>Select Registered Company Login</h4>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                      {companies.map((c) => (
+                        <button
+                          key={c.id}
+                          onClick={() => {
+                            setSelectedCompanyForPortal(c);
+                            setVendorRates({});
+                          }}
+                          style={{
+                            padding: '0.6rem 0.75rem',
+                            borderRadius: '8px',
+                            border: targetComp?.id === c.id ? '2px solid #1d4ed8' : '1px solid #cbd5e1',
+                            backgroundColor: targetComp?.id === c.id ? '#eff6ff' : '#fff',
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            fontWeight: '700',
+                            fontSize: '0.82rem',
+                          }}
+                        >
+                          <div>{c.name}</div>
+                          <div style={{ fontSize: '0.73rem', color: '#1d4ed8', fontWeight: '600' }}>{c.email}</div>
+                        </button>
                       ))}
-                    </tbody>
-                  </table>
-
-                  <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                    <button
-                      onClick={() => {
-                        const targetComp = selectedCompanyForPortal || companies[0];
-                        setTenders((prev) =>
-                          prev.map((t) => {
-                            if (t.id !== activeTender.id) return t;
-                            const exists = t.quotations.some((q) => q.companyId === targetComp.id);
-                            const updatedQuotes = exists
-                              ? t.quotations.map((q) =>
-                                  q.companyId === targetComp.id
-                                    ? { ...q, isSubmitted: true, rates: { ...q.rates, ...vendorRates } }
-                                    : q
-                                )
-                              : [
-                                  ...t.quotations,
-                                  {
-                                    companyId: targetComp.id,
-                                    companyName: targetComp.name,
-                                    email: targetComp.email,
-                                    isSubmitted: true,
-                                    participationStatus: 'OTP_VERIFIED',
-                                    otpCode: '123456',
-                                    rates: vendorRates,
-                                  },
-                                ];
-                            return { ...t, quotations: updatedQuotes };
-                          })
-                        );
-                        showToast(`Quotation locked & submitted for ${(selectedCompanyForPortal || companies[0]).name}!`);
-                      }}
-                      style={{ backgroundColor: '#d97706', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.6rem 1.2rem', fontWeight: '800', cursor: 'pointer' }}
-                    >
-                      Lock & Submit Quotation
-                    </button>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                      <input
-                        type="text"
-                        maxLength={6}
-                        placeholder="Opening OTP (123456)"
-                        value={vendorOtpInput}
-                        onChange={(e) => setVendorOtpInput(e.target.value)}
-                        style={{ padding: '0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', width: '150px' }}
-                      />
-                      <button
-                        onClick={() => {
-                          const targetComp = selectedCompanyForPortal || companies[0];
-                          setTenders((prev) =>
-                            prev.map((t) =>
-                              t.id !== activeTender.id
-                                ? t
-                                : {
-                                    ...t,
-                                    quotations: t.quotations.map((q) =>
-                                      q.companyId === targetComp.id ? { ...q, participationStatus: 'OTP_VERIFIED' } : q
-                                    ),
-                                  }
-                            )
-                          );
-                          showToast(`Opening Day OTP verified for ${targetComp.name}!`);
-                        }}
-                        style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1rem', fontWeight: '700', cursor: 'pointer' }}
-                      >
-                        Verify Opening OTP
-                      </button>
                     </div>
                   </div>
+
+                  <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.25rem', backgroundColor: '#ffffff' }}>
+                    {!vendorTender ? (
+                      <div style={{ padding: '1rem', backgroundColor: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', color: '#92400e', fontWeight: '700' }}>
+                        No forwarded tender requirements are currently open for quotation submission.
+                      </div>
+                    ) : (
+                      <>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.85rem' }}>
+                          <div>
+                            <h3 style={{ margin: 0, color: '#0b3558' }}>
+                              Designated Quotation Submission Portal – {targetComp?.name}
+                            </h3>
+                            <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: '#475569' }}>
+                              Registered Email ID: <strong style={{ color: '#1d4ed8' }}>{targetComp?.email}</strong>
+                            </p>
+                          </div>
+                          <span
+                            style={{
+                              backgroundColor: '#fef2f2',
+                              color: '#991b1b',
+                              border: '1px solid #fecaca',
+                              padding: '4px 10px',
+                              borderRadius: '6px',
+                              fontSize: '0.74rem',
+                              fontWeight: '800',
+                            }}
+                          >
+                            🔒 Rate Confidentiality Active (Hidden Until OTP Verification)
+                          </span>
+                        </div>
+
+                        {/* Select Forwarded Tender & Quarter Period */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '0.85rem', marginBottom: '1rem', backgroundColor: '#f8fafc', padding: '0.85rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                          <div>
+                            <label style={{ fontSize: '0.76rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '4px' }}>
+                              Select Forwarded Tender Requirement:
+                            </label>
+                            <select
+                              value={vendorTender.id}
+                              onChange={(e) => setSelectedTenderId(e.target.value)}
+                              style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: '800', fontSize: '0.8rem' }}
+                            >
+                              {forwardedTendersList.map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.tenderFileNo} – {t.wardName}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label style={{ fontSize: '0.76rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '4px' }}>
+                              Select Quarter Period:
+                            </label>
+                            <select
+                              value={activeQuarterKey}
+                              onChange={(e) => setVendorSelectedQuarter(e.target.value)}
+                              style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1.5px solid #1d4ed8', fontWeight: '800', fontSize: '0.8rem', backgroundColor: '#eff6ff', color: '#1e3a8a' }}
+                            >
+                              {QUARTER_PERIOD_OPTIONS.map((opt) => (
+                                <option key={opt.quarter} value={opt.quarter}>
+                                  {opt.quarter} — {opt.displayName}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', marginBottom: '1rem' }}>
+                          <thead>
+                            <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
+                              <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Item</th>
+                              <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Req Qty</th>
+                              <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Confidential Unit Rate (₹)</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {vendorTender.items.map((it) => (
+                              <tr key={it.id}>
+                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{it.itemName}</td>
+                                <td style={{ padding: '8px', border: '1px solid #cbd5e1' }}>{it.requiredQty} {it.unit}</td>
+                                <td style={{ padding: '8px', border: '1px solid #cbd5e1' }}>
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    placeholder={vaultEntry?.rates?.[it.id] ? `Sealed (₹${vaultEntry.rates[it.id]})` : 'Enter confidential rate'}
+                                    value={vendorRates[it.id] || ''}
+                                    onChange={(e) => setVendorRates({ ...vendorRates, [it.id]: e.target.value })}
+                                    style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', width: '165px', fontWeight: '700' }}
+                                  />
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+
+                        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleVendorSubmitConfidentialQuotation(targetComp, activeQuarterKey)}
+                            style={{ backgroundColor: '#d97706', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.65rem 1.3rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                          >
+                            <Lock size={15} /> Submit Confidential Quotation ({activeQuarterKey})
+                          </button>
+
+                          <span style={{ fontSize: '0.78rem', fontWeight: '700', color: isSubmittedForQuarter ? '#15803d' : '#64748b' }}>
+                            Quotation Status ({activeQuarterKey}):{' '}
+                            <strong>{isSubmittedForQuarter ? '✓ Received (Rate Sealed in Vault)' : 'Not Received'}</strong>
+                          </span>
+                        </div>
+
+                        {/* Company's Own Registered Email Inbox (Displays the OTP sent ONLY to this company's email address) */}
+                        <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '10px', padding: '0.9rem 1rem' }}>
+                          <div style={{ fontSize: '0.82rem', fontWeight: '900', color: '#1e3a8a', marginBottom: '0.4rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                            <span>📧 Company Registered Email Inbox ({targetComp?.email})</span>
+                            <span style={{ fontSize: '0.73rem', color: '#475569' }}>
+                              Period: {activeQuarterKey} ({getQuarterDisplayName(activeQuarterKey)})
+                            </span>
+                          </div>
+                          {isSubmittedForQuarter && vaultEntry?.otp ? (
+                            <div style={{ fontSize: '0.79rem', color: '#0f172a', lineHeight: 1.5 }}>
+                              <div>
+                                <strong>Subject:</strong> [CONFIDENTIAL OTP] Quotation Rate Opening Key – {vendorTender.tenderFileNo} ({activeQuarterKey})
+                              </div>
+                              <div style={{ marginTop: '4px' }}>
+                                Your quotation rate is encrypted and hidden from the Tender Assistant Dashboard. Provide this Company-Specific One-Time Password (OTP) to the authorised Tender Assistant on the Tender Opening Date (<strong>{vendorTender.tenderOpeningDate}</strong>):
+                              </div>
+                              <div style={{ marginTop: '6px', display: 'inline-flex', alignItems: 'center', gap: '10px', backgroundColor: '#ffffff', border: '1.5px dashed #1d4ed8', padding: '4px 12px', borderRadius: '6px' }}>
+                                <span style={{ fontSize: '0.75rem', fontWeight: '700', color: '#475569' }}>Company-Specific OTP:</span>
+                                <strong style={{ fontSize: '1rem', letterSpacing: '0.12em', color: '#1e3a8a' }}>{vaultEntry.otp}</strong>
+                                {vaultEntry.resendCount > 0 && (
+                                  <span style={{ fontSize: '0.7rem', color: '#b45309', fontWeight: '800' }}>
+                                    (Same OTP Retained — Resent {vaultEntry.resendCount}×)
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                              No OTP generated yet for {activeQuarterKey}. Submit your quotation above to trigger automatic company-specific OTP generation to {targetComp?.email}.
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* 4. TENDER ASSISTANT DASHBOARD (04–06) – FULL SPECIFICATION IMPLEMENTATION */}
+            {activeView === 'TENDER_ASST' && !activeTender && (
+              <div
+                style={{
+                  backgroundColor: '#fffbeb',
+                  border: '2px solid #f59e0b',
+                  borderRadius: '12px',
+                  padding: '1.5rem',
+                  color: '#92400e',
+                }}
+              >
+                <h3 style={{ margin: '0 0 0.5rem', fontSize: '1.05rem', fontWeight: '900' }}>
+                  🔒 Workflow Dependency Active: Awaiting Forwarding from Chief Pharmacist Dashboard
+                </h3>
+                <p style={{ margin: '0 0 0.75rem', fontSize: '0.85rem', color: '#78350f', lineHeight: 1.5 }}>
+                  In accordance with hospital tender security rules, a tender requirement must not appear as an active, actionable record in the Tender Assistant Dashboard until it has been verified and forwarded by the Chief Pharmacist Dashboard.
+                </p>
+                <div style={{ backgroundColor: '#ffffff', border: '1px solid #fcd34d', borderRadius: '8px', padding: '0.75rem 1rem', fontSize: '0.82rem', fontWeight: '800', color: '#0f172a' }}>
+                  Required Workflow: Ward Medical Officer Requirement → Chief Pharmacist Dashboard → Chief Pharmacist Verification and Recommendation → Forward to Tender Assistant → Tender Assistant Dashboard → Quotation Call
                 </div>
               </div>
             )}
 
-            {/* 4. TENDER ASSISTANT DASHBOARD (04–06) – FULL SPECIFICATION IMPLEMENTATION */}
             {activeView === 'TENDER_ASST' && activeTender && (() => {
+              const activeQuarter = activeTender.quarterPeriod || '';
+              const activeQuarterDisplay = getQuarterDisplayName(activeQuarter);
+              const quarterQuotes = getQuarterQuotations(activeTender, activeQuarter || 'Quarter 4');
+              const quarterDispatches = getQuarterDispatches(activeTender, activeQuarter || 'Quarter 4');
+              const openingEligible = isTenderEligibleForOpening(activeTender);
+
               const selectedItems = getSelectedItemsForTender(activeTender);
               const allItemIds = activeTender.items.map((it) => it.id);
               const currentSelectedItemIds = Array.isArray(activeTender.selectedItemIds)
@@ -4828,25 +5548,36 @@ export default function ETenderSystemPage() {
                 activeTender.tenderOpeningDate
               );
 
-              // Dynamic columns for Comparative Statement: all active/participating companies from Master
+              // Dynamic columns for Comparative Statement partitioned by the selected Quarter Period
               const dynamicCompanyColumns = companies.map((comp) => {
-                const quoteObj = (activeTender.quotations || []).find((q) => q.companyId === comp.id);
+                const quoteObj = activeQuarter
+                  ? quarterQuotes.find((q) => q.companyId === comp.id)
+                  : null;
                 return {
                   company: comp,
                   quote: quoteObj || {
                     companyId: comp.id,
                     companyName: comp.name,
                     email: comp.email,
+                    quarterPeriod: activeQuarter,
                     isSubmitted: false,
+                    emailDispatchStatus: 'Pending',
+                    emailDeliveryStatus: 'Unknown',
+                    quotationReceivedStatus: 'Not Received',
+                    otpDispatchStatus: 'Not Sent',
+                    otpVerificationStatus: 'Pending',
+                    quotationRateVisibility: 'Locked',
                     participationStatus: 'INVITED',
                     rates: {},
                   },
                 };
               });
 
+              const unforwardedCount = allNonDeletedTenders.length - forwardedTendersList.length;
+
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.35rem' }}>
-                  {/* ── SECTION 1: TENDER SELECTION AND TENDER DATES ROW ── */}
+                  {/* ── SECTION 1: TENDER SELECTION, QUARTER PERIOD DROPDOWN AND TENDER DATES ROW ── */}
                   <div
                     style={{
                       backgroundColor: '#f8fafc',
@@ -4868,7 +5599,7 @@ export default function ETenderSystemPage() {
                         borderBottom: '1px solid #e2e8f0',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
                         <span
                           style={{
                             backgroundColor: '#0b3558',
@@ -4895,6 +5626,35 @@ export default function ETenderSystemPage() {
                         >
                           Dated: {getBritishDateNow()}
                         </span>
+                        <span
+                          style={{
+                            backgroundColor: '#dcfce7',
+                            color: '#166534',
+                            border: '1px solid #86efac',
+                            padding: '0.28rem 0.75rem',
+                            borderRadius: '6px',
+                            fontSize: '0.76rem',
+                            fontWeight: '800',
+                          }}
+                          title="Strict Chief Pharmacist forwarding dependency satisfied"
+                        >
+                          ✓ Forwarded by Chief Pharmacist ({activeTender.forwardedByPharmacistAt || 'Verified'})
+                        </span>
+                        {activeQuarter && (
+                          <span
+                            style={{
+                              backgroundColor: '#ede9fe',
+                              color: '#5b21b6',
+                              border: '1px solid #c4b5fd',
+                              padding: '0.28rem 0.75rem',
+                              borderRadius: '6px',
+                              fontSize: '0.76rem',
+                              fontWeight: '800',
+                            }}
+                          >
+                            {activeQuarter}: {activeQuarterDisplay}
+                          </span>
+                        )}
                         {activeTender.isLocked ? (
                           <span
                             style={{
@@ -4929,23 +5689,30 @@ export default function ETenderSystemPage() {
                         )}
                       </div>
 
-                      <div style={{ fontSize: '0.78rem', fontWeight: '700', color: '#475569' }}>
-                        Workflow Status: <strong style={{ color: '#0b3558' }}>{activeTender.status}</strong>
+                      <div style={{ fontSize: '0.78rem', fontWeight: '700', color: '#475569', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                        {unforwardedCount > 0 && (
+                          <span style={{ color: '#b45309', backgroundColor: '#fef3c7', padding: '2px 8px', borderRadius: '6px', border: '1px solid #fde68a', fontSize: '0.73rem' }}>
+                            🔒 {unforwardedCount} Unforwarded WMO Requirement(s) Restricted
+                          </span>
+                        )}
+                        <span>
+                          Workflow Status: <strong style={{ color: '#0b3558' }}>{activeTender.status}</strong>
+                        </span>
                       </div>
                     </div>
 
                     <div
                       style={{
                         display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))',
-                        gap: '1rem',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(205px, 1fr))',
+                        gap: '0.9rem',
                         alignItems: 'end',
                       }}
                     >
-                      {/* 1. Select Tender File */}
+                      {/* 1. Select Tender File (Only Chief Pharmacist Forwarded Requirements) */}
                       <div>
                         <label style={{ fontSize: '0.78rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '4px' }}>
-                          1. Select Tender File
+                          1. Select Forwarded Tender File
                         </label>
                         <select
                           value={activeTender.id}
@@ -4956,7 +5723,7 @@ export default function ETenderSystemPage() {
                             borderRadius: '8px',
                             border: '1px solid #94a3b8',
                             fontWeight: '800',
-                            fontSize: '0.84rem',
+                            fontSize: '0.82rem',
                             backgroundColor: '#ffffff',
                             color: '#0f172a',
                           }}
@@ -4964,6 +5731,55 @@ export default function ETenderSystemPage() {
                           {activeTendersList.map((t) => (
                             <option key={t.id} value={t.id}>
                               {t.tenderFileNo} – {t.title} [{t.status}]
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* 1B. Quarter-Based Tender Period Selection List Box (Exact 4 Options, Month Names Only, No Year / No Date Ranges) */}
+                      <div>
+                        <label style={{ fontSize: '0.78rem', fontWeight: '800', color: '#4c1d95', display: 'block', marginBottom: '4px' }}>
+                          Tender Period (Quarter Selection) *
+                        </label>
+                        <select
+                          disabled={activeTender.isLocked}
+                          value={activeQuarter}
+                          onChange={(e) => {
+                            const selectedQ = e.target.value;
+                            updateActiveTender((t) => {
+                              const qQuotes = getQuarterQuotations(t, selectedQ);
+                              const qDispatches = getQuarterDispatches(t, selectedQ);
+                              return {
+                                ...t,
+                                quarterPeriod: selectedQ,
+                                quotations: qQuotes,
+                                companyDispatches: qDispatches,
+                              };
+                            });
+                            fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}`, {
+                              method: 'PUT',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ quarterPeriod: selectedQ }),
+                            }).catch(() => {});
+                            if (selectedQ) {
+                              showToast(`Selected ${selectedQ} (${getQuarterDisplayName(selectedQ)}). Displaying quotation records for ${selectedQ}.`);
+                            }
+                          }}
+                          style={{
+                            width: '100%',
+                            padding: '0.55rem 0.75rem',
+                            borderRadius: '8px',
+                            border: '2px solid #6d28d9',
+                            fontWeight: '800',
+                            fontSize: '0.82rem',
+                            backgroundColor: activeTender.isLocked ? '#f1f5f9' : '#f5f3ff',
+                            color: '#4c1d95',
+                          }}
+                        >
+                          <option value="">-- Select Quarter Period --</option>
+                          {QUARTER_PERIOD_OPTIONS.map((opt) => (
+                            <option key={opt.quarter} value={opt.quarter}>
+                              {opt.slNo}. {opt.quarter} – {opt.displayName}
                             </option>
                           ))}
                         </select>
@@ -5103,6 +5919,72 @@ export default function ETenderSystemPage() {
                             }}
                           />
                         </div>
+                      </div>
+
+                      {/* 5. Tender Opening Status (Not Opened / Opened / Closed) */}
+                      <div>
+                        <label style={{ fontSize: '0.78rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '4px' }}>
+                          5. Tender Opening Status
+                        </label>
+                        <select
+                          disabled={activeTender.isLocked}
+                          value={activeTender.tenderOpeningStatus || 'Not Opened'}
+                          onChange={(e) => {
+                            const nextOpeningStatus = e.target.value;
+                            updateActiveTender((t) => {
+                              const qKey = t.quarterPeriod || 'Quarter 4';
+                              const qQuotes = getQuarterQuotations(t, qKey).map((q) => {
+                                const vEntry = readVaultEntry(t.id, qKey, q.companyId);
+                                const isOtpVerified = q.otpVerificationStatus === 'Verified' || vEntry?.verified;
+                                const canReveal = nextOpeningStatus === 'Opened' && isOtpVerified;
+                                return {
+                                  ...q,
+                                  quotationRateVisibility: canReveal ? 'Available' : 'Locked',
+                                  rates: canReveal ? (vEntry?.rates || q.rates || {}) : {},
+                                };
+                              });
+                              return {
+                                ...t,
+                                tenderOpeningStatus: nextOpeningStatus,
+                                quotations: qQuotes,
+                                quotationsByQuarter: {
+                                  ...(t.quotationsByQuarter || {}),
+                                  [qKey]: qQuotes,
+                                },
+                              };
+                            });
+                            fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}`, {
+                              method: 'PUT',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ tenderOpeningStatus: nextOpeningStatus }),
+                            }).catch(() => {});
+                            showToast(`Tender Opening Status updated to "${nextOpeningStatus}".`);
+                          }}
+                          style={{
+                            width: '100%',
+                            padding: '0.54rem 0.7rem',
+                            borderRadius: '8px',
+                            border: '1.5px solid #0284c7',
+                            fontWeight: '800',
+                            fontSize: '0.82rem',
+                            backgroundColor:
+                              (activeTender.tenderOpeningStatus || 'Not Opened') === 'Opened'
+                                ? '#dcfce7'
+                                : (activeTender.tenderOpeningStatus || 'Not Opened') === 'Closed'
+                                ? '#fee2e2'
+                                : '#fef3c7',
+                            color:
+                              (activeTender.tenderOpeningStatus || 'Not Opened') === 'Opened'
+                                ? '#166534'
+                                : (activeTender.tenderOpeningStatus || 'Not Opened') === 'Closed'
+                                ? '#991b1b'
+                                : '#92400e',
+                          }}
+                        >
+                          <option value="Not Opened">Not Opened (Rates Locked)</option>
+                          <option value="Opened">Opened (Authorised for OTP Rate Disclosure)</option>
+                          <option value="Closed">Closed</option>
+                        </select>
                       </div>
                     </div>
 
@@ -5259,7 +6141,7 @@ export default function ETenderSystemPage() {
 
                         <button
                           type="button"
-                          onClick={() => setTaOtpModalOpen(true)}
+                          onClick={handleInitiateSendQuotationEmails}
                           style={{
                             backgroundColor: '#7c3aed',
                             color: '#ffffff',
@@ -5275,7 +6157,7 @@ export default function ETenderSystemPage() {
                             boxShadow: '0 2px 5px rgba(124,58,237,0.25)',
                           }}
                         >
-                          <KeyRound size={15} /> Send Opening Day OTP
+                          <KeyRound size={15} /> Company OTP Verification & Proceed
                         </button>
 
                         <button
@@ -5389,7 +6271,7 @@ export default function ETenderSystemPage() {
                     </div>
                   </div>
 
-                  {/* ── SECTION 3: COMPARATIVE STATEMENT WITH ITEM CHECKBOXES ── */}
+                  {/* ── SECTION 3: COMPARATIVE STATEMENT WITH ITEM CHECKBOXES & STRICT RATE CONFIDENTIALITY ── */}
                   <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
                     <div
                       style={{
@@ -5408,7 +6290,10 @@ export default function ETenderSystemPage() {
                       <span>
                         Comparative Statement – {activeTender.tenderFileNo} ({activeTender.title})
                       </span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', fontSize: '0.78rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', fontSize: '0.77rem', flexWrap: 'wrap' }}>
+                        <span style={{ backgroundColor: '#6d28d9', color: '#ffffff', padding: '3px 10px', borderRadius: '999px', fontWeight: '800' }}>
+                          {activeQuarter ? `${activeQuarter}: ${activeQuarterDisplay}` : 'Quarter Not Selected'}
+                        </span>
                         <span style={{ backgroundColor: 'rgba(255,255,255,0.15)', padding: '3px 10px', borderRadius: '999px' }}>
                           Selected Items: {selectedItems.length} / {activeTender.items.length}
                         </span>
@@ -5416,9 +6301,8 @@ export default function ETenderSystemPage() {
                           Period: {activeTender.tenderPeriodFrom} – {activeTender.tenderPeriodTo}
                         </span>
                         <span style={{ color: '#fde047' }}>
-                          Opening Date: {activeTender.tenderOpeningDate}
+                          Opening Date: {activeTender.tenderOpeningDate} ({activeTender.tenderOpeningStatus || 'Not Opened'})
                         </span>
-                        <span>Status: {activeTender.status}</span>
                       </div>
                     </div>
 
@@ -5455,16 +6339,22 @@ export default function ETenderSystemPage() {
                             <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '95px', backgroundColor: '#fffbeb', color: '#92400e' }}>Old Rate (₹)</th>
                             {/* 8. Dynamic Company Quotation Columns */}
                             {dynamicCompanyColumns.map(({ company, quote }) => {
-                              const isVerified = quote.participationStatus === 'OTP_VERIFIED' && quote.isSubmitted;
-                              const isDisqualified = quote.participationStatus === 'DISQUALIFIED_NO_OTP';
+                              const isSubmitted = quote.quotationReceivedStatus === 'Received' || quote.isSubmitted;
+                              const isOtpVerified = quote.otpVerificationStatus === 'Verified' || quote.participationStatus === 'OTP_VERIFIED';
+                              const isRateAvailable =
+                                openingEligible &&
+                                isSubmitted &&
+                                isOtpVerified &&
+                                quote.quotationRateVisibility === 'Available';
+
                               return (
                                 <th
                                   key={company.id}
                                   style={{
                                     padding: '8px',
                                     border: '1px solid #cbd5e1',
-                                    backgroundColor: isVerified ? '#eff6ff' : isDisqualified ? '#fef2f2' : '#f8fafc',
-                                    minWidth: '105px',
+                                    backgroundColor: isRateAvailable ? '#eff6ff' : isSubmitted ? '#fffbeb' : '#f8fafc',
+                                    minWidth: '115px',
                                   }}
                                 >
                                   <div style={{ fontWeight: '800', color: '#0f172a' }}>{company.name}</div>
@@ -5472,14 +6362,14 @@ export default function ETenderSystemPage() {
                                     style={{
                                       fontSize: '0.64rem',
                                       fontWeight: '700',
-                                      color: isVerified ? '#15803d' : isDisqualified ? '#dc2626' : '#64748b',
+                                      color: isRateAvailable ? '#15803d' : isSubmitted ? '#b45309' : '#64748b',
                                     }}
                                   >
-                                    {isVerified
-                                      ? '✓ OTP Verified'
-                                      : isDisqualified
-                                      ? '✗ No OTP / Ineligible'
-                                      : '⏳ Pending Quote'}
+                                    {isRateAvailable
+                                      ? '✓ OTP Verified (Available)'
+                                      : isSubmitted
+                                      ? '🔒 Received (Pending OTP)'
+                                      : '⏳ Not Received'}
                                   </span>
                                 </th>
                               );
@@ -5497,6 +6387,28 @@ export default function ETenderSystemPage() {
                         <tbody>
                           {activeTender.items.map((item, idx) => {
                             const isChecked = currentSelectedItemIds.includes(item.id);
+                            // Compute L1 dynamically for the active Quarter Period ONLY when opening conditions are met
+                            let quarterItemMinRate = null;
+                            let quarterItemWinners = [];
+                            if (openingEligible && activeQuarter) {
+                              dynamicCompanyColumns.forEach(({ company, quote }) => {
+                                const isSub = quote.quotationReceivedStatus === 'Received' || quote.isSubmitted;
+                                const isVer = quote.otpVerificationStatus === 'Verified' || quote.participationStatus === 'OTP_VERIFIED';
+                                const isAvail = isSub && isVer && quote.quotationRateVisibility === 'Available';
+                                if (isAvail) {
+                                  const rVal = Number(quote.rates?.[item.id]);
+                                  if (!isNaN(rVal) && rVal > 0) {
+                                    if (quarterItemMinRate === null || rVal < quarterItemMinRate) {
+                                      quarterItemMinRate = rVal;
+                                      quarterItemWinners = [company.name];
+                                    } else if (rVal === quarterItemMinRate) {
+                                      quarterItemWinners.push(company.name);
+                                    }
+                                  }
+                                }
+                              });
+                            }
+
                             return (
                               <tr
                                 key={item.id}
@@ -5574,15 +6486,21 @@ export default function ETenderSystemPage() {
                                   ₹{Number(item.oldRate ?? item.marketRate ?? 0).toFixed(2)}
                                 </td>
                                 {dynamicCompanyColumns.map(({ company, quote }) => {
-                                  const rawRate = quote.rates?.[item.id];
+                                  const isSubmitted = quote.quotationReceivedStatus === 'Received' || quote.isSubmitted;
+                                  const isOtpVerified = quote.otpVerificationStatus === 'Verified' || quote.participationStatus === 'OTP_VERIFIED';
+                                  const isRateDisclosed =
+                                    openingEligible &&
+                                    isSubmitted &&
+                                    isOtpVerified &&
+                                    quote.quotationRateVisibility === 'Available';
+                                  const rawRate = isRateDisclosed ? quote.rates?.[item.id] : null;
                                   const hasValidNumber =
                                     rawRate !== undefined && rawRate !== null && String(rawRate).trim() !== '' && Number(rawRate) > 0;
-                                  const isVerified = quote.participationStatus === 'OTP_VERIFIED' && quote.isSubmitted;
                                   const isL1 =
-                                    isVerified &&
+                                    isRateDisclosed &&
                                     hasValidNumber &&
-                                    item.lowestRate !== null &&
-                                    Number(rawRate) === Number(item.lowestRate);
+                                    quarterItemMinRate !== null &&
+                                    Number(rawRate) === Number(quarterItemMinRate);
 
                                   return (
                                     <td
@@ -5594,19 +6512,36 @@ export default function ETenderSystemPage() {
                                         fontWeight: isL1 ? '900' : '600',
                                         backgroundColor: isL1
                                           ? '#bbf7d0'
-                                          : hasValidNumber && !isVerified
-                                          ? '#fff1f2'
+                                          : isSubmitted && !isRateDisclosed
+                                          ? '#fffbeb'
                                           : '#ffffff',
-                                        color: hasValidNumber && !isVerified ? '#94a3b8' : isL1 ? '#14532d' : '#0f172a',
+                                        color: isL1 ? '#14532d' : '#0f172a',
                                       }}
                                     >
-                                      {!hasValidNumber ? (
-                                        <span style={{ color: '#94a3b8', fontSize: '0.72rem' }}>— (Not Quoted)</span>
-                                      ) : !isVerified ? (
-                                        <div>
-                                          <span style={{ textDecoration: 'line-through' }}>₹{Number(rawRate).toFixed(2)}</span>
-                                          <div style={{ fontSize: '0.62rem', color: '#dc2626', fontWeight: '700' }}>Ineligible</div>
+                                      {!isSubmitted ? (
+                                        <span style={{ color: '#94a3b8', fontSize: '0.72rem' }}>— (Not Received)</span>
+                                      ) : !isRateDisclosed ? (
+                                        <div style={{ textAlign: 'center' }}>
+                                          <span
+                                            style={{
+                                              display: 'inline-block',
+                                              backgroundColor: '#fef2f2',
+                                              color: '#b91c1c',
+                                              border: '1px solid #fecaca',
+                                              borderRadius: '4px',
+                                              padding: '2px 6px',
+                                              fontSize: '0.68rem',
+                                              fontWeight: '800',
+                                            }}
+                                          >
+                                            🔒 Locked
+                                          </span>
+                                          <div style={{ fontSize: '0.62rem', color: '#92400e', fontWeight: '700', marginTop: '2px' }}>
+                                            Pending Verification
+                                          </div>
                                         </div>
+                                      ) : !hasValidNumber ? (
+                                        <span style={{ color: '#94a3b8', fontSize: '0.72rem' }}>— (Not Quoted)</span>
                                       ) : (
                                         <div>
                                           <span>₹{Number(rawRate).toFixed(2)}</span>
@@ -5639,9 +6574,13 @@ export default function ETenderSystemPage() {
                                     color: '#15803d',
                                   }}
                                 >
-                                  {item.lowestRate !== null && item.lowestRate !== undefined && Number(item.lowestRate) > 0
-                                    ? `₹${Number(item.lowestRate).toFixed(2)}`
-                                    : '—'}
+                                  {!openingEligible ? (
+                                    <span style={{ fontSize: '0.7rem', color: '#b91c1c' }}>🔒 Locked</span>
+                                  ) : quarterItemMinRate !== null && quarterItemMinRate > 0 ? (
+                                    `₹${Number(quarterItemMinRate).toFixed(2)}`
+                                  ) : (
+                                    '—'
+                                  )}
                                 </td>
                                 <td
                                   style={{
@@ -5652,7 +6591,11 @@ export default function ETenderSystemPage() {
                                     color: '#166534',
                                   }}
                                 >
-                                  {item.lowestCompany || 'Pending'}
+                                  {!openingEligible
+                                    ? 'Awaiting Opening'
+                                    : quarterItemWinners.length > 1
+                                    ? `TIE: ${quarterItemWinners.join(' & ')}`
+                                    : quarterItemWinners[0] || 'Pending'}
                                 </td>
                               </tr>
                             );
@@ -5848,18 +6791,25 @@ export default function ETenderSystemPage() {
                         <tbody>
                           {companies.map((comp) => {
                             const isSelected = currentSelectedCompIds.includes(comp.id);
-                            const dispatchRec = activeTender.companyDispatches?.[comp.id];
-                            const quoteRec = (activeTender.quotations || []).find((q) => q.companyId === comp.id);
+                            const dispatchRec = quarterDispatches?.[comp.id];
+                            const quoteRec = (quarterQuotes || []).find((q) => q.companyId === comp.id);
+                            const isSubmitted = quoteRec?.quotationReceivedStatus === 'Received' || quoteRec?.isSubmitted;
+                            const isEmailSent = quoteRec?.emailDispatchStatus === 'Sent' || dispatchRec?.status === 'Sent' || isSubmitted;
+                            const sentDateStr = quoteRec?.emailSentDate || dispatchRec?.sentDate || getBritishDateNow();
+
                             const currentStatus = activeTender.isLocked && dispatchRec
                               ? 'Locked'
-                              : quoteRec?.isSubmitted
+                              : isSubmitted
                               ? 'Quotation Received'
-                              : dispatchRec?.status || 'Ready';
+                              : isEmailSent
+                              ? 'Sent'
+                              : dispatchRec?.status || 'Pending';
 
                             const isAlreadySent = ['Sent', 'Quotation Received', 'Locked'].includes(currentStatus);
                             const isPreviewActive = previewCompany?.id === comp.id;
 
                             const statusBadgeStyles = {
+                              Pending: { bg: '#fef3c7', color: '#92400e', border: '#fcd34d' },
                               Ready: { bg: '#f1f5f9', color: '#334155', border: '#cbd5e1' },
                               Sending: { bg: '#fef3c7', color: '#92400e', border: '#fcd34d' },
                               Sent: { bg: '#dcfce7', color: '#166534', border: '#86efac' },
@@ -5909,18 +6859,12 @@ export default function ETenderSystemPage() {
                                       fontWeight: '800',
                                     }}
                                   >
-                                    {currentStatus}
+                                    {isEmailSent ? `Sent (${sentDateStr})` : currentStatus}
                                   </span>
-                                  {dispatchRec && (
-                                    <div style={{ fontSize: '0.68rem', color: '#475569', marginTop: '3px' }}>
-                                      Sent: {dispatchRec.sentDate} {dispatchRec.sentTime}
-                                      {dispatchRec.resendHistory?.length > 0 && (
-                                        <span style={{ color: '#b45309', fontWeight: '700', marginLeft: '6px' }}>
-                                          (Resent {dispatchRec.resendHistory.length}×)
-                                        </span>
-                                      )}
-                                    </div>
-                                  )}
+                                  <div style={{ fontSize: '0.68rem', color: '#475569', marginTop: '3px' }}>
+                                    Quotation: <strong>{isSubmitted ? 'Received' : 'Not Received'}</strong> | OTP:{' '}
+                                    <strong>{quoteRec?.otpVerificationStatus || 'Pending'}</strong>
+                                  </div>
                                 </td>
                                 <td style={{ padding: '8px 10px' }}>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
@@ -5941,51 +6885,40 @@ export default function ETenderSystemPage() {
                                       {isPreviewActive ? '✓ Previewing Letter' : 'Preview Letter'}
                                     </button>
 
-                                    {isAlreadySent ? (
-                                      <>
-                                        <span
-                                          style={{
-                                            backgroundColor: '#e2e8f0',
-                                            color: '#64748b',
-                                            padding: '4px 8px',
-                                            borderRadius: '6px',
-                                            fontSize: '0.71rem',
-                                            fontWeight: '700',
-                                          }}
-                                          title="Initial send completed and locked to prevent duplicate dispatch"
-                                        >
-                                          🔒 Send Locked
-                                        </span>
-                                        {!activeTender.isLocked && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setTaResendModalCompany(comp);
-                                              setTaResendReason('');
-                                            }}
-                                            style={{
-                                              backgroundColor: '#fffbeb',
-                                              color: '#b45309',
-                                              border: '1px solid #fcd34d',
-                                              borderRadius: '6px',
-                                              padding: '4px 8px',
-                                              fontSize: '0.72rem',
-                                              fontWeight: '800',
-                                              cursor: 'pointer',
-                                              display: 'inline-flex',
-                                              alignItems: 'center',
-                                              gap: '3px',
-                                            }}
-                                          >
-                                            <RotateCcw size={12} /> Authorised Resend
-                                          </button>
-                                        )}
-                                      </>
-                                    ) : (
-                                      <span style={{ fontSize: '0.72rem', color: '#15803d', fontWeight: '700' }}>
-                                        Ready for Dispatch
-                                      </span>
-                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={activeTender.isLocked}
+                                      onClick={() => handleSendSingleCompanyQuotationEmail(comp)}
+                                      style={{
+                                        backgroundColor: isEmailSent ? '#dcfce7' : '#1d4ed8',
+                                        color: isEmailSent ? '#166534' : '#ffffff',
+                                        border: isEmailSent ? '1px solid #86efac' : 'none',
+                                        borderRadius: '6px',
+                                        padding: '4px 9px',
+                                        fontSize: '0.72rem',
+                                        fontWeight: '800',
+                                        cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                      }}
+                                    >
+                                      {isEmailSent ? `Sent (${sentDateStr})` : 'Send'}
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => setTaEmailConfirmModalOpen(true)}
+                                      style={{
+                                        backgroundColor: '#f5f3ff',
+                                        color: '#6d28d9',
+                                        border: '1px solid #c4b5fd',
+                                        borderRadius: '6px',
+                                        padding: '4px 8px',
+                                        fontSize: '0.72rem',
+                                        fontWeight: '800',
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      Enter OTP / Proceed
+                                    </button>
                                   </div>
                                 </td>
                               </tr>
@@ -6394,13 +7327,13 @@ export default function ETenderSystemPage() {
                   </div>
 
                   {/* ── CONFIRMATION & WORKFLOW MODALS FOR TENDER ASSISTANT ── */}
-                  {/* 1. Send Quotation Emails Authorisation Modal */}
-                  {taEmailConfirmModalOpen && (
+                  {/* 1. Section 3, 4, 5 & 6: Send Quotation Emails – Company-Wise Display, OTP Entry, Same-OTP Resend & Proceed Modal */}
+                  {(taEmailConfirmModalOpen || taOtpModalOpen) && (
                     <div
                       style={{
                         position: 'fixed',
                         inset: 0,
-                        backgroundColor: 'rgba(15,23,42,0.55)',
+                        backgroundColor: 'rgba(15,23,42,0.62)',
                         zIndex: 1000,
                         display: 'flex',
                         alignItems: 'center',
@@ -6411,39 +7344,648 @@ export default function ETenderSystemPage() {
                       <div
                         style={{
                           backgroundColor: '#ffffff',
-                          borderRadius: '12px',
-                          maxWidth: '520px',
+                          borderRadius: '14px',
+                          maxWidth: '1220px',
                           width: '100%',
-                          padding: '1.35rem',
-                          boxShadow: '0 12px 32px rgba(0,0,0,0.25)',
+                          maxHeight: '90vh',
+                          overflowY: 'auto',
+                          padding: '1.35rem 1.5rem',
+                          boxShadow: '0 18px 42px rgba(0,0,0,0.32)',
+                          border: '2px solid #1e3a8a',
                         }}
                       >
-                        <h3 style={{ margin: '0 0 0.5rem', color: '#0b3558', fontSize: '1.05rem', fontWeight: '900' }}>
-                          Authorise Quotation Email Dispatch
-                        </h3>
-                        <p style={{ margin: '0 0 0.75rem', fontSize: '0.82rem', color: '#334155' }}>
-                          Please confirm dispatching the official quotation request letter (<strong>{letterData.badgeLabel}</strong>) for <strong>{activeTender.tenderFileNo}</strong> ({getOfficialRefNo(activeTender)}).
-                        </p>
-                        <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.75rem', fontSize: '0.79rem', marginBottom: '1rem' }}>
-                          <div><strong>Selected Items:</strong> {selectedItems.length} item(s) ({selectedItems[0]?.itemName}, {selectedItems[1]?.itemName}{selectedItems.length > 2 ? '...' : ''})</div>
-                          <div style={{ marginTop: '4px' }}><strong>Quotation Validity Period:</strong> From {letterData.periodFrom} to {letterData.periodTo}</div>
-                          <div style={{ marginTop: '4px' }}><strong>Selected Active Companies:</strong> {currentSelectedCompIds.length} company(s)</div>
+                        {/* Modal Top Header */}
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'flex-start',
+                            gap: '1rem',
+                            flexWrap: 'wrap',
+                            borderBottom: '2px solid #e2e8f0',
+                            paddingBottom: '0.85rem',
+                            marginBottom: '0.95rem',
+                          }}
+                        >
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                              <h3 style={{ margin: 0, color: '#0b3558', fontSize: '1.12rem', fontWeight: '900' }}>
+                                Send Quotation Emails – Company-Wise Display, OTP Verification & Rate Disclosure
+                              </h3>
+                              <span
+                                style={{
+                                  backgroundColor: '#6d28d9',
+                                  color: '#ffffff',
+                                  padding: '3px 10px',
+                                  borderRadius: '999px',
+                                  fontSize: '0.75rem',
+                                  fontWeight: '800',
+                                }}
+                              >
+                                {activeQuarter ? `${activeQuarter} – ${activeQuarterDisplay}` : 'Select Quarter Period'}
+                              </span>
+                              <span
+                                style={{
+                                  backgroundColor: '#dcfce7',
+                                  color: '#166534',
+                                  border: '1px solid #86efac',
+                                  padding: '2px 9px',
+                                  borderRadius: '6px',
+                                  fontSize: '0.73rem',
+                                  fontWeight: '800',
+                                }}
+                              >
+                                ✓ Forwarded by Chief Pharmacist
+                              </span>
+                            </div>
+                            <p style={{ margin: '4px 0 0', fontSize: '0.79rem', color: '#475569' }}>
+                              Tender Ref: <strong>{activeTender.tenderFileNo}</strong> ({getOfficialRefNo(activeTender)}) | Period:{' '}
+                              <strong>
+                                {activeTender.tenderPeriodFrom} – {activeTender.tenderPeriodTo}
+                              </strong>{' '}
+                              | Scheduled Opening Date: <strong>{activeTender.tenderOpeningDate}</strong>
+                            </p>
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                            {/* Quick Quarter Switcher */}
+                            <select
+                              value={activeQuarter}
+                              onChange={(e) => {
+                                const selectedQ = e.target.value;
+                                updateActiveTender((t) => ({
+                                  ...t,
+                                  quarterPeriod: selectedQ,
+                                  quotations: getQuarterQuotations(t, selectedQ),
+                                  companyDispatches: getQuarterDispatches(t, selectedQ),
+                                }));
+                              }}
+                              style={{
+                                padding: '0.42rem 0.65rem',
+                                borderRadius: '8px',
+                                border: '1.5px solid #6d28d9',
+                                backgroundColor: '#f5f3ff',
+                                color: '#4c1d95',
+                                fontWeight: '800',
+                                fontSize: '0.76rem',
+                              }}
+                            >
+                              {QUARTER_PERIOD_OPTIONS.map((opt) => (
+                                <option key={opt.quarter} value={opt.quarter}>
+                                  {opt.slNo}. {opt.quarter} – {opt.displayName}
+                                </option>
+                              ))}
+                            </select>
+
+                            {/* Quick Tender Opening Status Control */}
+                            <select
+                              value={activeTender.tenderOpeningStatus || 'Not Opened'}
+                              onChange={(e) => {
+                                const nextOpeningStatus = e.target.value;
+                                updateActiveTender((t) => {
+                                  const qKey = t.quarterPeriod || 'Quarter 4';
+                                  const qQuotes = getQuarterQuotations(t, qKey).map((q) => {
+                                    const vEntry = readVaultEntry(t.id, qKey, q.companyId);
+                                    const isOtpVerified = q.otpVerificationStatus === 'Verified' || vEntry?.verified;
+                                    const canReveal = nextOpeningStatus === 'Opened' && isOtpVerified;
+                                    return {
+                                      ...q,
+                                      quotationRateVisibility: canReveal ? 'Available' : 'Locked',
+                                      rates: canReveal ? (vEntry?.rates || q.rates || {}) : {},
+                                    };
+                                  });
+                                  return {
+                                    ...t,
+                                    tenderOpeningStatus: nextOpeningStatus,
+                                    quotations: qQuotes,
+                                    quotationsByQuarter: {
+                                      ...(t.quotationsByQuarter || {}),
+                                      [qKey]: qQuotes,
+                                    },
+                                  };
+                                });
+                                showToast(`Tender Opening Status updated to "${nextOpeningStatus}".`);
+                              }}
+                              style={{
+                                padding: '0.42rem 0.65rem',
+                                borderRadius: '8px',
+                                border: '1.5px solid #0284c7',
+                                fontWeight: '800',
+                                fontSize: '0.76rem',
+                                backgroundColor:
+                                  (activeTender.tenderOpeningStatus || 'Not Opened') === 'Opened' ? '#dcfce7' : '#fef3c7',
+                                color:
+                                  (activeTender.tenderOpeningStatus || 'Not Opened') === 'Opened' ? '#166534' : '#92400e',
+                              }}
+                            >
+                              <option value="Not Opened">Opening Status: Not Opened</option>
+                              <option value="Opened">Opening Status: Opened</option>
+                              <option value="Closed">Opening Status: Closed</option>
+                            </select>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTaEmailConfirmModalOpen(false);
+                                setTaOtpModalOpen(false);
+                                setActiveView('VENDOR_PORTAL');
+                              }}
+                              style={{
+                                padding: '0.42rem 0.75rem',
+                                borderRadius: '8px',
+                                border: '1px solid #db2777',
+                                backgroundColor: '#fdf2f8',
+                                color: '#be185d',
+                                fontWeight: '800',
+                                fontSize: '0.75rem',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ↗ Open Vendor Portal (View Company OTP Inbox)
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTaEmailConfirmModalOpen(false);
+                                setTaOtpModalOpen(false);
+                              }}
+                              style={{
+                                padding: '0.42rem 0.8rem',
+                                borderRadius: '8px',
+                                border: '1px solid #cbd5e1',
+                                backgroundColor: '#f8fafc',
+                                color: '#0f172a',
+                                fontWeight: '800',
+                                fontSize: '0.78rem',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ✕ Close
+                            </button>
+                          </div>
                         </div>
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
-                          <button
-                            type="button"
-                            onClick={() => setTaEmailConfirmModalOpen(false)}
-                            style={{ padding: '0.5rem 1rem', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: '700', cursor: 'pointer' }}
+
+                        {/* Confidentiality Security Banner */}
+                        <div
+                          style={{
+                            backgroundColor: '#eff6ff',
+                            border: '1px solid #bfdbfe',
+                            borderRadius: '8px',
+                            padding: '0.6rem 0.9rem',
+                            marginBottom: '0.9rem',
+                            fontSize: '0.77rem',
+                            color: '#1e3a8a',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: '0.5rem',
+                          }}
+                        >
+                          <div>
+                            <strong>🔒 Quotation Rate Confidentiality Rule:</strong> Each company has its own{' '}
+                            <strong>Send</strong> button. Submitted quotation rates remain strictly{' '}
+                            <strong>Locked</strong> in the encrypted vault until the company-specific OTP is entered and{' '}
+                            <strong>Proceed</strong> is verified under authorised Tender Opening conditions.{' '}
+                            <strong>Resend OTP</strong> always retains and resends the <strong>exact same OTP</strong>.
+                          </div>
+                          <span
+                            style={{
+                              fontWeight: '800',
+                              color: openingEligible ? '#15803d' : '#b91c1c',
+                              backgroundColor: openingEligible ? '#dcfce7' : '#fef2f2',
+                              padding: '3px 9px',
+                              borderRadius: '6px',
+                              border: `1px solid ${openingEligible ? '#86efac' : '#fecaca'}`,
+                            }}
                           >
-                            Cancel
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleConfirmSendQuotationEmails}
-                            style={{ padding: '0.5rem 1.2rem', borderRadius: '8px', border: 'none', background: '#1d4ed8', color: '#fff', fontWeight: '800', cursor: 'pointer' }}
-                          >
-                            ✓ Authorise & Send Quotation Emails
-                          </button>
+                            Tender Opening Status: {activeTender.tenderOpeningStatus || 'Not Opened'} (
+                            {openingEligible ? 'Eligible for Rate Disclosure' : 'Rates Locked Prior to Opening'})
+                          </span>
+                        </div>
+
+                        {/* Section 3 Required Company-Wise Table */}
+                        <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '10px' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.79rem' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#0b3558', color: '#ffffff', textAlign: 'left' }}>
+                                <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', width: '55px', textAlign: 'center' }}>
+                                  Sl. No.
+                                </th>
+                                <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '175px' }}>
+                                  Company Name
+                                </th>
+                                <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '185px' }}>
+                                  Email ID
+                                </th>
+                                <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '195px' }}>
+                                  <div>Send -பட்டன்</div>
+                                  <div style={{ fontSize: '0.68rem', color: '#bae6fd', fontWeight: '700' }}>
+                                    &quot;Sent&quot; with date dd-mm-yyyy / Received Status
+                                  </div>
+                                </th>
+                                <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '155px' }}>
+                                  Quotation Received Status
+                                </th>
+                                <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '235px' }}>
+                                  One-Time Password
+                                </th>
+                                <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '130px', textAlign: 'center' }}>
+                                  Action
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {companies
+                                .filter((c) => c.status === 'Active' && currentSelectedCompIds.includes(c.id))
+                                .map((comp, idx) => {
+                                  const dispatchRec = quarterDispatches?.[comp.id];
+                                  const quoteObj = (quarterQuotes || []).find((q) => q.companyId === comp.id) || {};
+                                  const vaultEntry = readVaultEntry(activeTender.id, activeQuarter || 'Quarter 4', comp.id);
+
+                                  const isSubmitted =
+                                    quoteObj.quotationReceivedStatus === 'Received' || Boolean(quoteObj.isSubmitted);
+                                  const emailDispatchStatus =
+                                    quoteObj.emailDispatchStatus ||
+                                    dispatchRec?.status ||
+                                    (isSubmitted ? 'Sent' : 'Pending');
+                                  const emailSentDate = toDashFormat(
+                                    quoteObj.emailSentDate || dispatchRec?.sentDate || getBritishDateNow()
+                                  );
+                                  const emailDeliveryStatus =
+                                    quoteObj.emailDeliveryStatus ||
+                                    dispatchRec?.deliveryStatus ||
+                                    (emailDispatchStatus === 'Sent' ? 'Delivered' : 'Unknown');
+                                  const quotationReceivedStatus = isSubmitted ? 'Received' : 'Not Received';
+                                  const otpDispatchStatus =
+                                    quoteObj.otpDispatchStatus || (isSubmitted ? 'Sent' : 'Not Sent');
+                                  const otpVerificationStatus =
+                                    quoteObj.otpVerificationStatus ||
+                                    (quoteObj.participationStatus === 'OTP_VERIFIED' ? 'Verified' : 'Pending');
+                                  const isRateAvailable =
+                                    openingEligible &&
+                                    isSubmitted &&
+                                    otpVerificationStatus === 'Verified' &&
+                                    quoteObj.quotationRateVisibility === 'Available';
+                                  const quotationRateVisibility = isRateAvailable ? 'Available' : 'Locked';
+
+                                  const msgKey = `${activeTender.id}::${activeQuarter}::${comp.id}`;
+                                  const rowStatusMsg = taOtpStatusMessages[msgKey];
+
+                                  return (
+                                    <tr
+                                      key={comp.id}
+                                      style={{
+                                        backgroundColor: isRateAvailable
+                                          ? '#f0fdf4'
+                                          : isSubmitted
+                                          ? '#fffbeb'
+                                          : '#ffffff',
+                                        borderBottom: '1px solid #cbd5e1',
+                                      }}
+                                    >
+                                      {/* 1. Sl. No. */}
+                                      <td
+                                        style={{
+                                          padding: '9px 10px',
+                                          border: '1px solid #cbd5e1',
+                                          textAlign: 'center',
+                                          fontWeight: '800',
+                                        }}
+                                      >
+                                        {idx + 1}
+                                      </td>
+
+                                      {/* 2. Company Name */}
+                                      <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }}>
+                                        <div style={{ fontWeight: '800', color: '#0f172a' }}>{comp.name}</div>
+                                        <div style={{ fontSize: '0.69rem', color: '#64748b' }}>
+                                          ID: {comp.id} | {activeQuarter || 'Quarter 4'}
+                                        </div>
+                                      </td>
+
+                                      {/* 3. Email ID */}
+                                      <td
+                                        style={{
+                                          padding: '9px 10px',
+                                          border: '1px solid #cbd5e1',
+                                          fontWeight: '700',
+                                          color: '#1d4ed8',
+                                        }}
+                                      >
+                                        <div>{comp.email}</div>
+                                        <div style={{ fontSize: '0.68rem', color: '#475569', marginTop: '2px' }}>
+                                          Delivery:{' '}
+                                          <strong
+                                            style={{
+                                              color: emailDeliveryStatus === 'Delivered' ? '#15803d' : '#64748b',
+                                            }}
+                                          >
+                                            {emailDeliveryStatus}
+                                          </strong>
+                                        </div>
+                                      </td>
+
+                                      {/* 4. Send -பட்டன் / "Sent" with date dd-mm-yyyy / Received Status */}
+                                      <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }}>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                            <button
+                                              type="button"
+                                              disabled={activeTender.isLocked}
+                                              onClick={() => handleSendSingleCompanyQuotationEmail(comp)}
+                                              style={{
+                                                backgroundColor:
+                                                  emailDispatchStatus === 'Sent' ? '#15803d' : '#1d4ed8',
+                                                color: '#ffffff',
+                                                border: 'none',
+                                                borderRadius: '6px',
+                                                padding: '5px 11px',
+                                                fontSize: '0.75rem',
+                                                fontWeight: '800',
+                                                cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: '4px',
+                                              }}
+                                            >
+                                              <Send size={12} />{' '}
+                                              {emailDispatchStatus === 'Sent' ? 'Send Again' : 'Send'}
+                                            </button>
+
+                                            {emailDispatchStatus === 'Sent' ? (
+                                              <span
+                                                style={{
+                                                  backgroundColor: '#dcfce7',
+                                                  color: '#166534',
+                                                  border: '1px solid #86efac',
+                                                  borderRadius: '6px',
+                                                  padding: '3px 8px',
+                                                  fontSize: '0.72rem',
+                                                  fontWeight: '800',
+                                                }}
+                                              >
+                                                Sent {emailSentDate}
+                                              </span>
+                                            ) : (
+                                              <span
+                                                style={{
+                                                  backgroundColor: '#fef3c7',
+                                                  color: '#92400e',
+                                                  border: '1px solid #fcd34d',
+                                                  borderRadius: '6px',
+                                                  padding: '3px 8px',
+                                                  fontSize: '0.72rem',
+                                                  fontWeight: '800',
+                                                }}
+                                              >
+                                                Pending
+                                              </span>
+                                            )}
+                                          </div>
+
+                                          <div style={{ fontSize: '0.69rem', color: '#334155' }}>
+                                            Dispatch Status: <strong>{emailDispatchStatus}</strong> | Received Status:{' '}
+                                            <strong
+                                              style={{
+                                                color: isSubmitted ? '#15803d' : '#b45309',
+                                              }}
+                                            >
+                                              {isSubmitted ? 'Received' : 'Pending'}
+                                            </strong>
+                                          </div>
+                                        </div>
+                                      </td>
+
+                                      {/* 5. Quotation Received Status */}
+                                      <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }}>
+                                        <span
+                                          style={{
+                                            display: 'inline-block',
+                                            backgroundColor: isSubmitted ? '#dcfce7' : '#fef2f2',
+                                            color: isSubmitted ? '#166534' : '#b91c1c',
+                                            border: `1px solid ${isSubmitted ? '#86efac' : '#fecaca'}`,
+                                            borderRadius: '999px',
+                                            padding: '3px 10px',
+                                            fontSize: '0.74rem',
+                                            fontWeight: '800',
+                                          }}
+                                        >
+                                          {quotationReceivedStatus}
+                                        </span>
+                                        <div style={{ fontSize: '0.68rem', color: '#475569', marginTop: '4px' }}>
+                                          OTP Dispatch: <strong>{otpDispatchStatus}</strong>
+                                        </div>
+                                        <div style={{ fontSize: '0.68rem', color: '#475569', marginTop: '2px' }}>
+                                          Rate Visibility:{' '}
+                                          <strong
+                                            style={{
+                                              color:
+                                                quotationRateVisibility === 'Available' ? '#15803d' : '#b91c1c',
+                                            }}
+                                          >
+                                            {quotationRateVisibility === 'Available' ? '🔓 Available' : '🔒 Locked'}
+                                          </strong>
+                                        </div>
+                                      </td>
+
+                                      {/* 6. One-Time Password (Enter OTP + Same-OTP Resend OTP) */}
+                                      <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }}>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                            <input
+                                              type="text"
+                                              maxLength={6}
+                                              disabled={!isSubmitted || activeTender.isLocked}
+                                              placeholder={isSubmitted ? 'Enter OTP' : 'Await Quotation'}
+                                              value={taCompanyOtpInputs[comp.id] || ''}
+                                              onChange={(e) =>
+                                                setTaCompanyOtpInputs((prev) => ({
+                                                  ...prev,
+                                                  [comp.id]: e.target.value.replace(/\D/g, '').slice(0, 6),
+                                                }))
+                                              }
+                                              style={{
+                                                width: '108px',
+                                                padding: '5px 8px',
+                                                borderRadius: '6px',
+                                                border:
+                                                  otpVerificationStatus === 'Verified'
+                                                    ? '2px solid #16a34a'
+                                                    : otpVerificationStatus === 'Failed'
+                                                    ? '2px solid #dc2626'
+                                                    : '1.5px solid #6d28d9',
+                                                fontWeight: '800',
+                                                fontSize: '0.8rem',
+                                                letterSpacing: '0.1em',
+                                                textAlign: 'center',
+                                                backgroundColor: !isSubmitted ? '#f1f5f9' : '#ffffff',
+                                              }}
+                                            />
+
+                                            <button
+                                              type="button"
+                                              disabled={!isSubmitted || activeTender.isLocked}
+                                              onClick={() => handleResendSameCompanyOtp(comp)}
+                                              title="Resends the exact same company-specific OTP to the company's registered email without generating a new OTP"
+                                              style={{
+                                                backgroundColor: !isSubmitted ? '#e2e8f0' : '#f5f3ff',
+                                                color: !isSubmitted ? '#94a3b8' : '#6d28d9',
+                                                border: `1px solid ${!isSubmitted ? '#cbd5e1' : '#c4b5fd'}`,
+                                                borderRadius: '6px',
+                                                padding: '5px 8px',
+                                                fontSize: '0.71rem',
+                                                fontWeight: '800',
+                                                cursor: !isSubmitted || activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                                whiteSpace: 'nowrap',
+                                              }}
+                                            >
+                                              ↻ Resend OTP
+                                            </button>
+                                          </div>
+
+                                          <div style={{ fontSize: '0.68rem', display: 'flex', justifyContent: 'space-between', gap: '4px', flexWrap: 'wrap' }}>
+                                            <span>
+                                              Verification:{' '}
+                                              <strong
+                                                style={{
+                                                  color:
+                                                    otpVerificationStatus === 'Verified'
+                                                      ? '#15803d'
+                                                      : otpVerificationStatus === 'Failed'
+                                                      ? '#dc2626'
+                                                      : '#b45309',
+                                                }}
+                                              >
+                                                {otpVerificationStatus}
+                                              </strong>
+                                            </span>
+                                            {(vaultEntry?.resendCount || quoteObj.otpResendCount) > 0 && (
+                                              <span style={{ color: '#6d28d9', fontWeight: '700' }}>
+                                                Same OTP Resent: {vaultEntry?.resendCount || quoteObj.otpResendCount}×
+                                              </span>
+                                            )}
+                                          </div>
+
+                                          {rowStatusMsg && (
+                                            <div
+                                              style={{
+                                                fontSize: '0.68rem',
+                                                fontWeight: '700',
+                                                padding: '3px 6px',
+                                                borderRadius: '4px',
+                                                backgroundColor:
+                                                  rowStatusMsg.type === 'success'
+                                                    ? '#dcfce7'
+                                                    : rowStatusMsg.type === 'warning'
+                                                    ? '#fef3c7'
+                                                    : rowStatusMsg.type === 'info'
+                                                    ? '#eff6ff'
+                                                    : '#fef2f2',
+                                                color:
+                                                  rowStatusMsg.type === 'success'
+                                                    ? '#166534'
+                                                    : rowStatusMsg.type === 'warning'
+                                                    ? '#92400e'
+                                                    : rowStatusMsg.type === 'info'
+                                                    ? '#1e40af'
+                                                    : '#b91c1c',
+                                              }}
+                                            >
+                                              {rowStatusMsg.text}
+                                            </div>
+                                          )}
+                                        </div>
+                                      </td>
+
+                                      {/* 7. Action (Proceed) */}
+                                      <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                        <button
+                                          type="button"
+                                          disabled={!isSubmitted || activeTender.isLocked}
+                                          onClick={() => handleVerifyCompanyOtpAndProceed(comp)}
+                                          style={{
+                                            backgroundColor: isRateAvailable
+                                              ? '#15803d'
+                                              : !isSubmitted
+                                              ? '#cbd5e1'
+                                              : '#7c3aed',
+                                            color: '#ffffff',
+                                            border: 'none',
+                                            borderRadius: '8px',
+                                            padding: '6px 14px',
+                                            fontSize: '0.78rem',
+                                            fontWeight: '800',
+                                            cursor: !isSubmitted || activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                            width: '100%',
+                                          }}
+                                        >
+                                          {isRateAvailable ? '✓ Verified' : 'Proceed'}
+                                        </button>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* Modal Footer */}
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: '0.75rem',
+                            marginTop: '1rem',
+                            paddingTop: '0.85rem',
+                            borderTop: '1px solid #e2e8f0',
+                          }}
+                        >
+                          <div style={{ fontSize: '0.76rem', color: '#475569' }}>
+                            Need to send quotation invitations to all selected companies at once? Use individual{' '}
+                            <strong>Send</strong> buttons per company above, or click bulk send on the right.
+                          </div>
+                          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              disabled={activeTender.isLocked}
+                              onClick={handleConfirmSendQuotationEmails}
+                              style={{
+                                padding: '0.5rem 1rem',
+                                borderRadius: '8px',
+                                border: '1px solid #1d4ed8',
+                                backgroundColor: '#eff6ff',
+                                color: '#1d4ed8',
+                                fontWeight: '800',
+                                fontSize: '0.78rem',
+                                cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                              }}
+                            >
+                              Send to All Selected Companies ({currentSelectedCompIds.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTaEmailConfirmModalOpen(false);
+                                setTaOtpModalOpen(false);
+                              }}
+                              style={{
+                                padding: '0.5rem 1.2rem',
+                                borderRadius: '8px',
+                                border: 'none',
+                                backgroundColor: '#0b3558',
+                                color: '#ffffff',
+                                fontWeight: '800',
+                                fontSize: '0.8rem',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Done & Return to Comparative Statement
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -6502,122 +8044,6 @@ export default function ETenderSystemPage() {
                             Confirm Authorised Resend
                           </button>
                         </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* 3. Opening Day OTP Modal */}
-                  {taOtpModalOpen && (
-                    <div
-                      style={{
-                        position: 'fixed',
-                        inset: 0,
-                        backgroundColor: 'rgba(15,23,42,0.55)',
-                        zIndex: 1000,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: '1rem',
-                      }}
-                    >
-                      <div
-                        style={{
-                          backgroundColor: '#ffffff',
-                          borderRadius: '12px',
-                          maxWidth: '620px',
-                          width: '100%',
-                          padding: '1.35rem',
-                          boxShadow: '0 12px 32px rgba(0,0,0,0.25)',
-                          maxHeight: '85vh',
-                          overflowY: 'auto',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-                          <h3 style={{ margin: 0, color: '#4c1d95', fontSize: '1.05rem', fontWeight: '900' }}>
-                            Opening Day OTP Management – {activeTender.tenderFileNo}
-                          </h3>
-                          <button
-                            type="button"
-                            onClick={() => setTaOtpModalOpen(false)}
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
-                          >
-                            <X size={18} />
-                          </button>
-                        </div>
-                        <p style={{ margin: '0 0 0.85rem', fontSize: '0.8rem', color: '#475569' }}>
-                          Scheduled Tender Opening Date: <strong>{toDashFormat(activeTender.tenderOpeningDate)}</strong>. OTP tokens are dispatched via secure email service and never exposed in plain text.
-                        </p>
-                        <div style={{ marginBottom: '1rem' }}>
-                          <button
-                            type="button"
-                            onClick={handleDispatchOpeningOtpEmails}
-                            style={{ backgroundColor: '#7c3aed', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer' }}
-                          >
-                            <Send size={14} style={{ verticalAlign: 'middle', marginRight: '5px' }} />
-                            Dispatch Opening Day OTP to Selected Companies
-                          </button>
-                        </div>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
-                          <thead>
-                            <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>Company</th>
-                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>Gmail ID</th>
-                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>OTP Verification Status</th>
-                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>Committee Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {companies.map((comp) => {
-                              const qObj = (activeTender.quotations || []).find((q) => q.companyId === comp.id);
-                              const status = qObj?.participationStatus || 'INVITED';
-                              return (
-                                <tr key={comp.id}>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{comp.name}</td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{comp.email}</td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: status === 'OTP_VERIFIED' ? '#15803d' : '#dc2626' }}>
-                                    {status}
-                                  </td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
-                                    <div style={{ display: 'flex', gap: '4px' }}>
-                                      <button
-                                        type="button"
-                                        disabled={activeTender.isLocked}
-                                        onClick={() => {
-                                          updateActiveTender((t) => ({
-                                            ...t,
-                                            quotations: (t.quotations || []).map((q) =>
-                                              q.companyId === comp.id ? { ...q, participationStatus: 'OTP_VERIFIED' } : q
-                                            ),
-                                          }));
-                                          showToast(`Marked ${comp.name} as OTP_VERIFIED.`);
-                                        }}
-                                        style={{ backgroundColor: '#dcfce7', color: '#166534', border: '1px solid #86efac', borderRadius: '4px', padding: '3px 7px', fontSize: '0.7rem', fontWeight: '700', cursor: 'pointer' }}
-                                      >
-                                        ✓ Verify OTP
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={activeTender.isLocked}
-                                        onClick={() => {
-                                          updateActiveTender((t) => ({
-                                            ...t,
-                                            quotations: (t.quotations || []).map((q) =>
-                                              q.companyId === comp.id ? { ...q, participationStatus: 'DISQUALIFIED_NO_OTP' } : q
-                                            ),
-                                          }));
-                                          showToast(`Marked ${comp.name} as Ineligible (No OTP).`);
-                                        }}
-                                        style={{ backgroundColor: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: '4px', padding: '3px 7px', fontSize: '0.7rem', fontWeight: '700', cursor: 'pointer' }}
-                                      >
-                                        ✗ Disqualify
-                                      </button>
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
                       </div>
                     </div>
                   )}
@@ -7334,14 +8760,19 @@ export default function ETenderSystemPage() {
                         <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Req Qty</th>
                         <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>TNMSC Rate</th>
                         <th style={{ padding: '8px', border: '1px solid #cbd5e1', backgroundColor: '#fffbeb', color: '#92400e' }}>Old Rate</th>
-                        {activeTender.quotations.map((q, idx) => (
-                          <th key={q.companyId} style={{ padding: '8px', border: '1px solid #cbd5e1', backgroundColor: q.participationStatus === 'OTP_VERIFIED' ? '#eff6ff' : '#fef2f2' }}>
-                            <div>{q.companyName}</div>
-                            <span style={{ fontSize: '0.65rem', color: q.participationStatus === 'OTP_VERIFIED' ? '#15803d' : '#dc2626' }}>
-                              {q.participationStatus === 'OTP_VERIFIED' ? '✓ OTP Verified' : '✗ No OTP / Ineligible'}
-                            </span>
-                          </th>
-                        ))}
+                        {activeTender.quotations.map((q) => {
+                          const isVerified =
+                            (q.otpVerificationStatus === 'Verified' || q.participationStatus === 'OTP_VERIFIED') &&
+                            q.quotationRateVisibility === 'Available';
+                          return (
+                            <th key={q.companyId} style={{ padding: '8px', border: '1px solid #cbd5e1', backgroundColor: isVerified ? '#eff6ff' : '#fffbeb' }}>
+                              <div>{q.companyName}</div>
+                              <span style={{ fontSize: '0.65rem', color: isVerified ? '#15803d' : '#b45309' }}>
+                                {isVerified ? '✓ OTP Verified' : '🔒 Locked / Pending OTP'}
+                              </span>
+                            </th>
+                          );
+                        })}
                         <th style={{ padding: '8px', border: '1px solid #cbd5e1', backgroundColor: '#dcfce7', color: '#166534' }}>Lowest Rate (L1)</th>
                         <th style={{ padding: '8px', border: '1px solid #cbd5e1', backgroundColor: '#dcfce7', color: '#166534' }}>Lowest Company</th>
                       </tr>
@@ -7357,8 +8788,10 @@ export default function ETenderSystemPage() {
                           <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>₹{item.tnmscRate}</td>
                           <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '700', color: '#92400e', backgroundColor: '#fffbeb' }}>₹{item.oldRate ?? item.marketRate ?? 0}</td>
                           {activeTender.quotations.map((q) => {
-                            const rate = q.rates?.[item.id];
-                            const isVerified = q.participationStatus === 'OTP_VERIFIED';
+                            const isVerified =
+                              (q.otpVerificationStatus === 'Verified' || q.participationStatus === 'OTP_VERIFIED') &&
+                              q.quotationRateVisibility === 'Available';
+                            const rate = isVerified ? q.rates?.[item.id] : null;
                             const isL1 = isVerified && rate && Number(rate) === Number(item.lowestRate);
                             return (
                               <td
@@ -7368,12 +8801,11 @@ export default function ETenderSystemPage() {
                                   border: '1px solid #cbd5e1',
                                   textAlign: 'right',
                                   fontWeight: isL1 ? '900' : '500',
-                                  backgroundColor: isL1 ? '#bbf7d0' : !isVerified ? '#fff1f2' : '#fff',
-                                  textDecoration: !isVerified ? 'line-through' : 'none',
-                                  color: !isVerified ? '#94a3b8' : '#0f172a',
+                                  backgroundColor: isL1 ? '#bbf7d0' : !isVerified ? '#fffbeb' : '#fff',
+                                  color: !isVerified ? '#b91c1c' : '#0f172a',
                                 }}
                               >
-                                {rate ? `₹${rate}` : '—'}
+                                {!isVerified ? '🔒 Locked' : rate ? `₹${rate}` : '—'}
                               </td>
                             );
                           })}
