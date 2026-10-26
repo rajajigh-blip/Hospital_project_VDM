@@ -159,7 +159,8 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
       gstNumber: norm.gstNumber || '',
       phoneNumber: norm.phoneNumber || '',
       bankAccountNumber: norm.bankAccountNumber || '',
-      ifscCode: norm.ifscCode || ''
+      ifscCode: norm.ifscCode || '',
+      password: norm.password || '123456'
     });
     setIsEditing(true);
     setActiveTab('REGISTER_EDIT');
@@ -175,7 +176,8 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
       gstNumber: '',
       phoneNumber: '',
       bankAccountNumber: '',
-      ifscCode: ''
+      ifscCode: '',
+      password: '123456'
     });
     setIsEditing(false);
     setActiveTab('REGISTER_EDIT');
@@ -215,7 +217,8 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
         gstNumber: (formData.gstNumber || '').trim().toUpperCase(),
         phoneNumber: (formData.phoneNumber || '').trim(),
         bankAccountNumber: (formData.bankAccountNumber || '').trim(),
-        ifscCode: (formData.ifscCode || '').trim().toUpperCase()
+        ifscCode: (formData.ifscCode || '').trim().toUpperCase(),
+        password: (formData.password || '123456').trim()
       };
 
       saveLocalCompanyOverride(payload);
@@ -399,6 +402,26 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
               }}
             >
               📑 E-Tender System
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/except-gh-login')}
+              style={{
+                backgroundColor: '#d8b4fe',
+                color: '#b91c1c',
+                border: '2px solid #c084fc',
+                padding: '0.55rem 1rem',
+                borderRadius: '0.5rem',
+                fontWeight: '800',
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                boxShadow: '0 4px 6px rgba(168, 85, 247, 0.25)'
+              }}
+            >
+              🔐 Except GH Login (Rate Table)
             </button>
             {(onBack || !embedded) && (
               <button
@@ -753,6 +776,14 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                             >
                               <Edit2 size={14} /> Edit
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/except-gh-login?email=${encodeURIComponent(c.emailId || `${String(c.name || 'vendor').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`)}`)}
+                              style={{ padding: '0.38rem 0.55rem', backgroundColor: '#f3e8ff', color: '#7e22ce', border: '1px solid #d8b4fe', borderRadius: '0.35rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.78rem', fontWeight: '700' }}
+                              title="Open in Except GHVDM Login Page"
+                            >
+                              🔐 Rate Login
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -845,6 +876,14 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                             </button>
                             <button
                               type="button"
+                              onClick={() => navigate(`/except-gh-login?email=${encodeURIComponent(c.emailId || `${String(c.name || 'vendor').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`)}`)}
+                              style={{ padding: '0.35rem 0.55rem', backgroundColor: '#f3e8ff', color: '#7e22ce', border: '1px solid #d8b4fe', borderRadius: '0.35rem', cursor: 'pointer', fontSize: '0.78rem', fontWeight: '700' }}
+                              title="Open in Except GHVDM Login Page"
+                            >
+                              🔐 Rate Login
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => setConfirmRemoveCompany(c)}
                               style={{ padding: '0.35rem 0.65rem', backgroundColor: '#fee2e2', color: '#dc2626', border: '1px solid #fca5a5', borderRadius: '0.35rem', cursor: 'pointer', fontSize: '0.78rem', fontWeight: '700' }}
                             >
@@ -930,8 +969,20 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                     value={formData.emailId}
                     onChange={(e) => setFormData({ ...formData, emailId: e.target.value.trim().toLowerCase() })}
                     placeholder="e.g. vendorname@gmail.com"
-                    style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1.5px solid #60a5fa', fontSize: '0.95rem', backgroundColor: 'white' }}
+                    style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1.5px solid #60a5fa', fontSize: '0.95rem', backgroundColor: 'white', marginBottom: '0.75rem' }}
                   />
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '700', color: '#1e3a8a', marginBottom: '0.35rem' }}>
+                      🔑 Login Password (for Except GHVDM Login Page)
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.password || '123456'}
+                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                      placeholder="Default: 123456"
+                      style={{ width: '100%', padding: '0.7rem', borderRadius: '0.5rem', border: '1.5px solid #93c5fd', fontSize: '0.92rem', backgroundColor: 'white' }}
+                    />
+                  </div>
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>

@@ -89,6 +89,7 @@ export const saveLocalCompanyOverride = (company) => {
       phoneNumber: (company.phoneNumber || company.phone || '').trim(),
       bankAccountNumber: (company.bankAccountNumber || '').trim(),
       ifscCode: (company.ifscCode || '').trim().toUpperCase(),
+      password: (company.password || '123456').trim(),
       updatedAt: new Date().toISOString()
     };
     if (idKey) overrides[idKey] = { ...(overrides[idKey] || {}), ...entry };
@@ -170,6 +171,7 @@ export const normalizeMasterCompany = (raw) => {
   const address = (raw.address || raw.fullAddress || ov.address || '').trim();
   const bankAccountNumber = (raw.bankAccountNumber || ov.bankAccountNumber || '').trim();
   const ifscCode = (raw.ifscCode || ov.ifscCode || '').trim().toUpperCase();
+  const password = (raw.password || ov.password || '123456').trim();
   const inEtender = Boolean(raw.isEtenderActive || isCompanyInEtenderLocal(idVal));
 
   return {
@@ -188,6 +190,7 @@ export const normalizeMasterCompany = (raw) => {
     email: emailId,
     bankAccountNumber,
     ifscCode,
+    password,
     isEtenderActive: inEtender,
     createdAt: raw.createdAt || null,
     updatedAt: raw.updatedAt || ov.updatedAt || null

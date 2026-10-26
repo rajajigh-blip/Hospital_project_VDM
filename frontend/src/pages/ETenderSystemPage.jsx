@@ -3054,6 +3054,26 @@ export default function ETenderSystemPage() {
                   </button>
 
                   <button
+                    onClick={() => navigate('/except-gh-login')}
+                    style={{
+                      backgroundColor: '#d8b4fe',
+                      color: '#b91c1c',
+                      border: '2px solid #c084fc',
+                      borderRadius: '10px',
+                      padding: '0.6rem 1.15rem',
+                      fontSize: '0.86rem',
+                      fontWeight: '800',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 3px 8px rgba(168,85,247,0.25)',
+                    }}
+                  >
+                    <Lock size={16} /> Except GHVDM Login Page
+                  </button>
+
+                  <button
                     onClick={() => companyNameInputRef.current?.focus()}
                     style={{
                       backgroundColor: '#1d4ed8',
