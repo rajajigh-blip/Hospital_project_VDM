@@ -320,6 +320,12 @@ public class DischargeAccessController {
             String targetPatientId = !activeIds.isEmpty() ? activeIds.get(0) : cleanPId;
 
             try {
+                String docDate = payload.get("documentCompletedDate");
+                String docTime = payload.get("documentCompletedTime");
+                String docPreparedBy = payload.get("documentPreparedBy");
+                if (docPreparedBy == null || docPreparedBy.trim().isEmpty()) {
+                    docPreparedBy = officerName != null && !officerName.trim().isEmpty() ? officerName : "Discharge Officer";
+                }
                 // Execute discharge via PatientService
                 destinationId = patientService.dischargePatient(
                     targetPatientId,
@@ -330,7 +336,10 @@ public class DischargeAccessController {
                         : java.time.LocalDateTime.now().toString(),
                     destTable,
                     caseType != null ? caseType : "NON MLC",
-                    ""
+                    "",
+                    docDate,
+                    docTime,
+                    docPreparedBy
                 );
             } catch (Exception ex) {
                 // Fallback update master admission status to DISCHARGED

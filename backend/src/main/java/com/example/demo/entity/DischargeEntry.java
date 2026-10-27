@@ -218,5 +218,29 @@ public class DischargeEntry {
 
     public String getPlaceOfBirth() { return placeOfBirth; }
     public void setPlaceOfBirth(String placeOfBirth) { this.placeOfBirth = placeOfBirth; }
+
+    @Column(name = "document_completed_date")
+    private LocalDate documentCompletedDate;
+
+    @Column(name = "document_completed_time")
+    private LocalTime documentCompletedTime;
+
+    @Column(name = "document_prepared_by")
+    private String documentPreparedBy;
+
+    @Column(name = "daily_work_serial_no")
+    private Integer dailyWorkSerialNo;
+
+    public LocalDate getDocumentCompletedDate() { return documentCompletedDate; }
+    public void setDocumentCompletedDate(LocalDate documentCompletedDate) { this.documentCompletedDate = documentCompletedDate; }
+
+    public LocalTime getDocumentCompletedTime() { return documentCompletedTime; }
+    public void setDocumentCompletedTime(LocalTime documentCompletedTime) { this.documentCompletedTime = documentCompletedTime; }
+
+    public String getDocumentPreparedBy() { return documentPreparedBy; }
+    public void setDocumentPreparedBy(String documentPreparedBy) { this.documentPreparedBy = documentPreparedBy; }
+
+    public Integer getDailyWorkSerialNo() { return dailyWorkSerialNo; }
+    public void setDailyWorkSerialNo(Integer dailyWorkSerialNo) { this.dailyWorkSerialNo = dailyWorkSerialNo; }
 }
 

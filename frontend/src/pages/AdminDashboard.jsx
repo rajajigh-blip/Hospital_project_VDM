@@ -41,6 +41,14 @@ import AdmissionDbBackupView from '../components/admission/AdmissionDbBackupView
 import DietReport from '../components/reports/DietReport';
 import AllWardsReportHub from '../components/reports/AllWardsReportHub';
 import { mapToCanonicalWard, WARD_MASTER_14 } from '../utils/activePatientsHelper';
+import {
+  computeDailyAdmissionSerialMap,
+  getTodayAdmissionSerialNo,
+  computeDailyDischargeSerialMap,
+  getTodayDischargeSerialNo,
+  getDischargeEffectiveDate,
+  getLocalTodayDateStr
+} from '../utils/dailySerialHelper';
 
 
 const OCCUPATION_OPTIONS = {
@@ -60,9 +68,9 @@ const OCCUPATION_OPTIONS = {
 
 const FILTER_COLUMNS = {
   'RECORDS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address', 'Status'],
-  'ACTIVE_PATIENTS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address'],
-  'TEMPORARY_ACTIVE_PATIENTS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address'],
-  'DISCHARGE_RECORDS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address', 'Discharge Type', 'Discharge Ward', 'Summary'],
+  'ACTIVE_PATIENTS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Time', 'Today Admission Serial No.', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address'],
+  'TEMPORARY_ACTIVE_PATIENTS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Time', 'Today Admission Serial No.', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address'],
+  'DISCHARGE_RECORDS': ['Today Discharge Serial No.', 'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address', 'Discharge Type', 'Discharge Ward', 'Summary'],
   'DESTINATION_RECORDS': ['Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No', 'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time', 'Discharge Number', 'Discharge Date', 'Discharge Time', 'Occupation', 'Income', 'Relation Name', "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth', 'Birth Weight', 'Length', 'Head Circumference', 'Delivery Type', 'Place of Birth', 'Address']
 };
 
@@ -1237,7 +1245,7 @@ const AdminDashboard = ({ initialTab }) => {
       // Define the headers
       const headers = [
         'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No',
-        'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Admission Time',
+        'Aadhar No', 'Mobile', 'Ward', 'Admission Date', 'Time', 'Today Admission Serial No.',
         'Occupation', 'Income', 'Relation Name', 'Address',
         "Mother's Admission IP No", 'Baby Gender', 'Date of Birth', 'Time of Birth',
         'Birth Weight (Kg)', 'Length (cm)', 'Head Circumference (cm)', 'Delivery Type', 'Place of Birth'
@@ -1255,7 +1263,8 @@ const AdminDashboard = ({ initialTab }) => {
         p.mobileNo || '',
         p.wardName || '',
         formatDateDDMMYYYY(p.admissionDate) || p.admissionDate || '',
-        formatTime12Hour(p.admissionTime),
+        formatTime12Hour(p.admissionTime || p.time) || '',
+        getTodayAdmissionSerialNo(p, admissionDailySerialMap),
         p.occupation || '',
         p.income || '',
         p.motherName || '',
@@ -1287,7 +1296,7 @@ const AdminDashboard = ({ initialTab }) => {
 
     // Define the headers for discharge records
     const headers = [
-      'Discharge Number', 'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No',
+      'Today Discharge Serial No.', 'Discharge Number', 'Patient ID', 'Name', 'Age', 'Gender', 'Case Type', 'AR No',
       'Aadhar No', 'Mobile', 'Admission Ward', 'Admission Date', 'Admission Time',
       'Discharge Ward', 'Discharge Date', 'Discharge Time', 'Discharge Type',
       'Occupation', 'Income', 'Relation Name', 'Address', 'Summary',
@@ -1297,6 +1306,7 @@ const AdminDashboard = ({ initialTab }) => {
 
     // Map the filtered discharge records to rows
     const rows = sortedFilteredDischargeRecords.map(p => [
+      getTodayDischargeSerialNo(p, dischargeDailySerialMap),
       p.dischargeNumber || 'N/A',
       p.customPatientId || p.patientId || '',
       p.patientName || '',
@@ -2383,7 +2393,7 @@ const AdminDashboard = ({ initialTab }) => {
         const response = await fetch(`${API_BASE_URL}/api/patients/discharge-entries/paginated?page=0&size=2000`);
         if (response.ok) {
           const data = await response.json();
-          let list = (data.content || []).filter(p => isDateMatchingToday(p.dischargeDate, today));
+          let list = (data.content || []).filter(p => isDateMatchingToday(getDischargeEffectiveDate(p), today));
           if (targetWardId) {
             list = list.filter(p => {
               const w = findLiveReportWard(p.dischargeWard || p.wardName || p.ward || p.admissionWard, p.gender || p.sex || p.patient?.gender);
@@ -2501,7 +2511,7 @@ const AdminDashboard = ({ initialTab }) => {
       const res = await fetch(`${API_BASE_URL}/api/patients/discharge-entries/paginated?page=0&size=2000`);
       if (res.ok) {
         const data = await res.json();
-        const list = (data.content || []).filter(p => p.dischargeDate && p.dischargeDate.startsWith(localDateStr));
+        const list = (data.content || []).filter(p => getDischargeEffectiveDate(p) === localDateStr);
         setTodaysDischargesList(list);
       }
     } catch (err) {
@@ -3025,6 +3035,14 @@ const AdminDashboard = ({ initialTab }) => {
     });
   };
 
+  const admissionDailySerialMap = React.useMemo(() => {
+    return computeDailyAdmissionSerialMap([...(patients || []), ...(activePatients || [])]);
+  }, [patients, activePatients]);
+
+  const dischargeDailySerialMap = React.useMemo(() => {
+    return computeDailyDischargeSerialMap(dischargeRecords || []);
+  }, [dischargeRecords]);
+
   const getRecordColumnValue = (patient, col) => {
     if (!patient) return '';
     switch (col) {
@@ -3038,7 +3056,9 @@ const AdminDashboard = ({ initialTab }) => {
       case 'Mobile': return patient.mobileNo || '';
       case 'Ward': return patient.wardName || '';
       case 'Admission Date': return patient.admissionDate || '';
-      case 'Admission Time': return patient.admissionTime || '';
+      case 'Admission Time':
+      case 'Time': return patient.admissionTime || patient.time || '';
+      case 'Today Admission Serial No.': return getTodayAdmissionSerialNo(patient, admissionDailySerialMap);
       case 'Discharge Number': return patient.dischargeNumber || '';
       case 'Discharge Date': return patient.dischargeDate || '';
       case 'Discharge Time': return patient.dischargeTime || '';
@@ -3066,6 +3086,7 @@ const AdminDashboard = ({ initialTab }) => {
   const getDischargeColumnValue = (record, col) => {
     if (!record) return '';
     switch (col) {
+      case 'Today Discharge Serial No.': return getTodayDischargeSerialNo(record, dischargeDailySerialMap);
       case 'Discharge Number': return record.dischargeNumber || '';
       case 'Patient ID': return record.customPatientId || record.patientId || '';
       case 'Name': return record.patientName || '';
@@ -3077,6 +3098,9 @@ const AdminDashboard = ({ initialTab }) => {
       case 'Admission Time': return record.admissionTime || '';
       case 'Discharge Date': return record.dischargeDate || '';
       case 'Discharge Time': return record.dischargeTime || '';
+      case 'Document Completed Date': return record.documentCompletedDate || '';
+      case 'Document Completed Time': return record.documentCompletedTime || '';
+      case 'Document Prepared By': return record.documentPreparedBy || '';
       case 'Discharge Type': return record.dischargeType || '';
       case 'Discharge Ward': return record.dischargeWard || '';
       case 'Mobile': return record.mobileNo || '';
@@ -7953,6 +7977,8 @@ const isPatientActive = (p) => {
                           {renderSortTh('Gender', activePatientsSort, handleSortActivePatients, { padding: '0.4rem 0.55rem', fontSize: '0.82rem' })}
                           {renderSortTh('Case Type', activePatientsSort, handleSortActivePatients, { padding: '0.4rem 0.55rem', fontSize: '0.82rem' })}
                           {renderSortTh('Admission Date', activePatientsSort, handleSortActivePatients, { backgroundColor: '#dcfce7', color: '#166534', fontWeight: '800', padding: '0.4rem 0.55rem', fontSize: '0.82rem' })}
+                          {renderSortTh('Time', activePatientsSort, handleSortActivePatients, { padding: '0.4rem 0.55rem', fontSize: '0.82rem' })}
+                          {renderSortTh('Today Admission Serial No.', activePatientsSort, handleSortActivePatients, { padding: '0.4rem 0.55rem', fontSize: '0.82rem', textAlign: 'center' })}
                           <th style={{ padding: '0.4rem 0.55rem', fontWeight: 'bold', color: '#15803d', textAlign: 'center', fontSize: '0.82rem' }}>Full Details</th>
                           <th style={{ padding: '0.4rem 0.55rem', width: '75px', textAlign: 'center', fontWeight: 'bold', fontSize: '0.82rem' }}>Actions</th>
                         </tr>
@@ -7960,13 +7986,13 @@ const isPatientActive = (p) => {
                       <tbody>
                         {loadingActivePatients ? (
                           <tr>
-                            <td colSpan={26} style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b', fontSize: '0.85rem' }}>
+                            <td colSpan={28} style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b', fontSize: '0.85rem' }}>
                               Loading active patients...
                             </td>
                           </tr>
                         ) : sortedFilteredActivePatients.length === 0 ? (
                           <tr>
-                            <td colSpan={26} style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b', fontSize: '0.85rem' }}>
+                            <td colSpan={28} style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b', fontSize: '0.85rem' }}>
                               No active patients found.
                             </td>
                           </tr>
@@ -7987,6 +8013,8 @@ const isPatientActive = (p) => {
                                   <td style={{ padding: '0.35rem 0.55rem', fontSize: '0.82rem' }}>{patient.gender || 'N/A'}</td>
                                   <td style={{ padding: '0.35rem 0.55rem', fontSize: '0.82rem' }}>{patient.caseType || 'N/A'}</td>
                                   <td style={{ padding: '0.35rem 0.55rem', fontWeight: '800', color: '#166534', backgroundColor: '#f0fdf4', fontSize: '0.82rem' }}>{formatDateDDMMYYYY(patient.admissionDate)}</td>
+                                  <td style={{ padding: '0.35rem 0.55rem', fontSize: '0.82rem' }}>{formatTime12Hour(patient.admissionTime || patient.time) || '—'}</td>
+                                  <td style={{ padding: '0.35rem 0.55rem', fontSize: '0.82rem', textAlign: 'center', fontWeight: '700', color: '#16a34a' }}>{getTodayAdmissionSerialNo(patient, admissionDailySerialMap)}</td>
                                   <td style={{ padding: '0.25rem 0.55rem', textAlign: 'center' }}>
                                     <button
                                       type="button"
@@ -8846,6 +8874,7 @@ const isPatientActive = (p) => {
                               </th>
                               <th style={{ padding: '1rem', width: '70px', textAlign: 'center', fontWeight: 'bold', color: '#1e3a8a' }}>Sl.No</th>
                               <th style={{ padding: '1rem', fontWeight: 'bold', color: '#1e40af', textAlign: 'center' }}>Full Details</th>
+                              {renderSortTh('Today Discharge Serial No.', dischargeSort, handleSortDischarge)}
                               {renderSortTh('Discharge Number', dischargeSort, handleSortDischarge)}
                               <th style={{ padding: '1rem' }}>Record Room Status</th>
                               <th style={{ padding: '1rem' }}>Status / Remark</th>
@@ -8858,6 +8887,8 @@ const isPatientActive = (p) => {
                               {renderSortTh('Admission Date', dischargeSort, handleSortDischarge)}
                               {renderSortTh('Discharge Date', dischargeSort, handleSortDischarge)}
                               {renderSortTh('Discharge Time', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Document Completed Date', dischargeSort, handleSortDischarge)}
+                              {renderSortTh('Document Completed Time', dischargeSort, handleSortDischarge)}
                               {renderSortTh('Discharge Type', dischargeSort, handleSortDischarge)}
                               {renderSortTh('Discharge Ward', dischargeSort, handleSortDischarge)}
                               {renderSortTh('Mobile', dischargeSort, handleSortDischarge)}
@@ -8948,6 +8979,9 @@ const isPatientActive = (p) => {
                                       📄 Full Details
                                     </button>
                                   </td>
+                                  <td style={{ padding: '1rem', fontWeight: '700', color: '#16a34a', textAlign: 'center' }}>
+                                    {getTodayDischargeSerialNo(record, dischargeDailySerialMap)}
+                                  </td>
                                   <td style={{ padding: '1rem', fontWeight: 'bold', color: 'var(--primary-color)' }}>{record.dischargeNumber || 'N/A'}</td>
                                   <td style={{ padding: '1rem' }}>
                                     {statusText ? (
@@ -8983,6 +9017,8 @@ const isPatientActive = (p) => {
                                   <td style={{ padding: '1rem' }}>{record.admissionDate ? `${record.admissionDate} ${formatTime12Hour(record.admissionTime)}` : 'N/A'}</td>
                                   <td style={{ padding: '1rem', color: 'var(--primary)', fontWeight: 'bold' }}>{record.dischargeDate || 'N/A'}</td>
                                   <td style={{ padding: '1rem', color: 'var(--primary)', fontWeight: 'bold' }}>{formatTime12Hour(record.dischargeTime)}</td>
+                                  <td style={{ padding: '1rem', color: '#166534', fontWeight: '600' }}>{formatDateDDMMYYYY(record.documentCompletedDate) || '—'}</td>
+                                  <td style={{ padding: '1rem', color: '#166534' }}>{formatTime12Hour(record.documentCompletedTime) || '—'}</td>
                                   <td style={{ padding: '1rem' }}>
                                     <span style={{ padding: '0.25rem 0.5rem', borderRadius: '0.25rem', fontSize: '0.875rem', fontWeight: 'bold', backgroundColor: record.dischargeType === 'Death' ? '#fee2e2' : '#dcfce3', color: record.dischargeType === 'Death' ? '#ef4444' : '#16a34a' }}>
                                       {record.dischargeType}

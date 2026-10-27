@@ -464,10 +464,25 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
     const timeoutId = setTimeout(() => controller.abort(), 60000);
 
     try {
+      const now = new Date();
+      const localToday = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().split('T')[0];
+      const localTime = now.toTimeString().split(' ')[0];
+      const preparedBy = localStorage.getItem('username') || localStorage.getItem('dischargeUser') || 'Staff';
+
       const response = await fetch(`${API_BASE_URL}/api/patients/${patientId}/discharge`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dischargeType, dischargeWard, dischargeDate: `${dischargeDate}T${dischargeTime}`, destinationTable, caseType, summaryText }),
+        body: JSON.stringify({
+          dischargeType,
+          dischargeWard,
+          dischargeDate: `${dischargeDate}T${dischargeTime}`,
+          destinationTable,
+          caseType,
+          summaryText,
+          documentCompletedDate: localToday,
+          documentCompletedTime: localTime,
+          documentPreparedBy: preparedBy
+        }),
         signal: controller.signal
       });
 

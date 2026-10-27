@@ -125,17 +125,34 @@ export const saveLocalCompanyOverride = (company) => {
   }
 };
 
+export const DEFAULT_INITIAL_ETENDER_MAPPINGS = [
+  { companyId: 936, id: 936, companyCode: 'COMP-0936', name: 'SANJAY MEDICAL AGENCY VRIDHACHALAM', email: 'msnavdmgh@gmail.com', emailId: 'msnavdmgh@gmail.com', address: 'No. 45, Cuddalore Road, Virudhachalam', cityStatePin: 'Virudhachalam – 606001', gstin: '33AAACS1234A1Z1', phone: '9842412345', phoneNumber: '9842412345', isActive: true, isEtenderActive: true },
+  { companyId: 881, id: 881, companyCode: 'COMP-0881', name: 'MEDI SAGAR', email: 'dorghvdm@gmail.com', emailId: 'dorghvdm@gmail.com', address: 'No. 12, Hospital Road, Virudhachalam', cityStatePin: 'Virudhachalam – 606001', gstin: '33AABCM5678B1Z2', phone: '9842454321', phoneNumber: '9842454321', isActive: true, isEtenderActive: true },
+  { companyId: 910, id: 910, companyCode: 'COMP-0910', name: 'SRI RAJAIYAN AGENCIES, TRICHY', email: 'rajaji05022001@gmail.com', emailId: 'rajaji05022001@gmail.com', address: 'No. 88, Cantonment, Trichy', cityStatePin: 'Tiruchirappalli – 620001', gstin: '33AABCS9101C1Z3', phone: '9443210987', phoneNumber: '9443210987', isActive: true, isEtenderActive: true },
+  { companyId: 955, id: 955, companyCode: 'COMP-0955', name: 'RELIANCE INSTRUMENTS CORPORATION', email: 'relianceinstrument@gmail.com', emailId: 'relianceinstrument@gmail.com', address: 'Ambattur Industrial Estate', cityStatePin: 'Chennai – 600058', gstin: '33AAACR4321D1Z4', phone: '9443211111', phoneNumber: '9443211111', isActive: true, isEtenderActive: true },
+  { companyId: 954, id: 954, companyCode: 'COMP-0954', name: 'LAKSHMI AGENCY', email: 'lakshmiagency@gmail.com', emailId: 'lakshmiagency@gmail.com', address: 'Main Bazaar', cityStatePin: 'Ariyalur – 621704', gstin: '33AAACL5678E1Z5', phone: '9443222222', phoneNumber: '9443222222', isActive: true, isEtenderActive: true },
+  { companyId: 953, id: 953, companyCode: 'COMP-0953', name: 'VIBHA HEALTHCARE', email: 'vibhahealthcare@gmail.com', emailId: 'vibhahealthcare@gmail.com', address: 'West Tambaram', cityStatePin: 'Chennai – 600045', gstin: '33AAACV6789F1Z6', phone: '9443233333', phoneNumber: '9443233333', isActive: true, isEtenderActive: true },
+  { companyId: 952, id: 952, companyCode: 'COMP-0952', name: 'SRIRAM PHARMA', email: 'srirampharma@gmail.com', emailId: 'srirampharma@gmail.com', address: 'Kachirapalayam Road', cityStatePin: 'Kallakurichi – 606202', gstin: '33AAACS7890G1Z7', phone: '9443244444', phoneNumber: '9443244444', isActive: true, isEtenderActive: true }
+];
+
 export const getLocalEtenderMappings = () => {
   try {
     const raw = localStorage.getItem(ETENDER_MAPPING_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        // If parsed contains dummy "Company 1", migrate to DEFAULT_INITIAL_ETENDER_MAPPINGS
+        const hasDummy = parsed.some(p => p.name === 'Company 1' || p.code === 'COMPANY_1');
+        if (!hasDummy) return parsed;
+      }
     }
   } catch (e) {
     console.warn('Error reading E-Tender mappings:', e);
   }
-  return [];
+  try {
+    localStorage.setItem(ETENDER_MAPPING_STORAGE_KEY, JSON.stringify(DEFAULT_INITIAL_ETENDER_MAPPINGS));
+  } catch (e) {}
+  return DEFAULT_INITIAL_ETENDER_MAPPINGS;
 };
 
 export const saveLocalEtenderMappings = (mappings) => {
@@ -482,6 +499,18 @@ export const addCompanyToEtender = async (arg1, arg2 = 'Admin', arg3 = 'Admin') 
   }
   saveLocalEtenderMappings(nextMappings);
 
+  try {
+    const rawSaved = localStorage.getItem(LEGACY_ETENDER_COMPANIES_KEY);
+    const list = rawSaved ? JSON.parse(rawSaved) : [];
+    const idx = list.findIndex((c) => String(c.id) === String(mappingEntry.id) || String(c.companyId) === String(compId));
+    if (idx !== -1) {
+      list[idx] = { ...list[idx], ...mappingEntry, status: 'Active' };
+    } else {
+      list.push({ ...mappingEntry, status: 'Active' });
+    }
+    localStorage.setItem(LEGACY_ETENDER_COMPANIES_KEY, JSON.stringify(list));
+  } catch (e) {}
+
   broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { companyId: compId, companyCode: code, action: 'ADDED' });
 
   return {
@@ -516,6 +545,23 @@ export const removeCompanyFromEtender = async (arg1, arg2) => {
     return m;
   });
   saveLocalEtenderMappings(nextMappings);
+
+  try {
+    const rawSaved = localStorage.getItem(LEGACY_ETENDER_COMPANIES_KEY);
+    if (rawSaved) {
+      const list = JSON.parse(rawSaved);
+      if (Array.isArray(list)) {
+        const nextList = list.map((c) => {
+          const cId = String(c.id ?? c.companyId ?? '').replace(/^comp-/, '').replace(/^master-/, '');
+          if (cId === rawStr || String(c.id) === String(companyIdOrVendorId)) {
+            return { ...c, status: 'Inactive', isActive: false, isEtenderActive: false };
+          }
+          return c;
+        });
+        localStorage.setItem(LEGACY_ETENDER_COMPANIES_KEY, JSON.stringify(nextList));
+      }
+    }
+  } catch (e) {}
 
   broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { companyId: rawStr, action: 'REMOVED' });
 

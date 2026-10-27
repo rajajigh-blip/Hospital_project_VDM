@@ -366,29 +366,10 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
             <button
               type="button"
-              onClick={() => navigate('/bill-entry')}
+              onClick={() => onBack ? onBack() : navigate('/departments')}
               style={{
-                backgroundColor: 'rgba(255,255,255,0.14)',
-                color: 'white',
-                border: '1px solid rgba(255,255,255,0.3)',
-                padding: '0.55rem 1rem',
-                borderRadius: '0.5rem',
-                fontWeight: '700',
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem'
-              }}
-            >
-              📄 Billing Register
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/e-tender-system')}
-              style={{
-                backgroundColor: '#10b981',
-                color: 'white',
+                backgroundColor: 'white',
+                color: '#0f172a',
                 border: 'none',
                 padding: '0.55rem 1rem',
                 borderRadius: '0.5rem',
@@ -398,52 +379,11 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.4rem',
-                boxShadow: '0 4px 6px rgba(16, 185, 129, 0.25)'
+                boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
               }}
             >
-              📑 E-Tender System
+              <ArrowLeft size={16} /> Back
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('/except-gh-login')}
-              style={{
-                backgroundColor: '#d8b4fe',
-                color: '#b91c1c',
-                border: '2px solid #c084fc',
-                padding: '0.55rem 1rem',
-                borderRadius: '0.5rem',
-                fontWeight: '800',
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                boxShadow: '0 4px 6px rgba(168, 85, 247, 0.25)'
-              }}
-            >
-              🔐 Except GH Login (Rate Table)
-            </button>
-            {(onBack || !embedded) && (
-              <button
-                type="button"
-                onClick={() => onBack ? onBack() : navigate('/departments')}
-                style={{
-                  backgroundColor: 'white',
-                  color: '#0f172a',
-                  border: 'none',
-                  padding: '0.55rem 1rem',
-                  borderRadius: '0.5rem',
-                  fontWeight: '700',
-                  fontSize: '0.85rem',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.4rem'
-                }}
-              >
-                <ArrowLeft size={16} /> Back
-              </button>
-            )}
           </div>
         </div>
 

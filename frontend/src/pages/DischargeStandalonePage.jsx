@@ -785,6 +785,11 @@ export default function DischargeStandalonePage() {
         targetTable = 'insurance_block_discharge';
       }
 
+      const now = new Date();
+      const localToday = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().split('T')[0];
+      const localTime = now.toTimeString().split(' ')[0];
+      const preparedBy = currentUser?.officerName || localStorage.getItem('username') || localStorage.getItem('dischargeUser') || 'Discharge Officer';
+
       const res = await fetch(`${API_BASE_URL}/api/discharge/confirm`, {
         method: 'POST',
         headers: {
@@ -803,7 +808,10 @@ export default function DischargeStandalonePage() {
           destinationTable: targetTable,
           officerName: currentUser?.officerName || 'Discharge Officer',
           mobileNumber: currentUser?.mobileNumber || '',
-          dischargeId: generatedId
+          dischargeId: generatedId,
+          documentCompletedDate: localToday,
+          documentCompletedTime: localTime,
+          documentPreparedBy: preparedBy
         }),
         signal: controller.signal
       });
@@ -820,10 +828,13 @@ export default function DischargeStandalonePage() {
           body: JSON.stringify({
             dischargeType,
             dischargeWard: patientData.wardName,
-            dischargeDate: new Date().toISOString(),
+            dischargeDate: `${dischargeDate}T${dischargeTime}`,
             destinationTable: targetTable,
             caseType: patientData.caseType,
-            summaryText: ''
+            summaryText: '',
+            documentCompletedDate: localToday,
+            documentCompletedTime: localTime,
+            documentPreparedBy: preparedBy
           })
         }).catch(() => null);
 

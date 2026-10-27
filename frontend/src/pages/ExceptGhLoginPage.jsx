@@ -24,14 +24,13 @@ import {
 } from '../utils/companyMasterIntegration';
 
 const INITIAL_COMPANIES = [
-  { id: 'comp-1', code: 'COMP-0001', name: 'Company 1', address: 'No. 45, Anna Salai, Medical Supplies Complex, Cuddalore', email: 'company1@gmail.com', gstin: '33ABCDE1234F1Z5', phone: '9876543210', password: '123456' },
-  { id: 'comp-2', code: 'COMP-0002', name: 'Company 2', address: 'Plot 12, SIDCO Industrial Estate, Guindy, Chennai', email: 'company2@gmail.com', gstin: '33XYZAB5678G1Z9', phone: '9876543211', password: '123456' },
-  { id: 'comp-3', code: 'COMP-0003', name: 'Company 3', address: 'No. 18, Trichy Main Road, Villupuram', email: 'company3@gmail.com', gstin: '33LMNOP1234H1Z7', phone: '9876543212', password: '123456' },
-  { id: 'comp-4', code: 'COMP-0004', name: 'Company 4', address: 'No. 78, Junction Road, Virudhachalam', email: 'company4@gmail.com', gstin: '33QRST7890A1Z1', phone: '9876543213', password: '123456' },
-  { id: 'comp-5', code: 'COMP-0005', name: 'Company 5', address: 'No. 22, Bharathi Street, Puducherry', email: 'company5@gmail.com', gstin: '33UVWX4567B1Z2', phone: '9876543214', password: '123456' },
-  { id: 'comp-6', code: 'COMP-0006', name: 'Company 6', address: 'No. 104, Mettu Street, Salem', email: 'company6@gmail.com', gstin: '33IJKLM8901C1Z3', phone: '9876543215', password: '123456' },
-  { id: 'comp-7', code: 'COMP-0007', name: 'Company 7', address: 'No. 9, Gandhi Road, Tiruchirappalli', email: 'company7@gmail.com', gstin: '33NOPQR2345D1Z4', phone: '9876543216', password: '123456' },
-  { id: 'comp-8', code: 'COMP-0008', name: 'Company N', address: 'No. 55, Main Bazaar Road, Cuddalore', email: 'companyn@gmail.com', gstin: '33ZZZZ9999Z1Z9', phone: '9876543299', password: '123456' }
+  { id: 'comp-1', code: 'SANJAY_MED', name: 'SANJAY MEDICAL AGENCY VRIDHACHALAM', address: 'No. 45, Cuddalore Main Road, Virudhachalam', email: 'sanjaymedical@gmail.com', gstin: '33ABCDE1234F1Z5', phone: '9876543210', password: '123456' },
+  { id: 'comp-2', code: 'MEDI_SAGAR', name: 'MEDI SAGAR', address: 'Plot 12, Medical Complex, SIDCO, Trichy', email: 'medisagar@gmail.com', gstin: '33XYZAB5678G1Z9', phone: '9876543211', password: '123456' },
+  { id: 'comp-3', code: 'SRI_RAJAIYAN', name: 'SRI RAJAIYAN AGENCIES, TRICHY', address: 'No. 18, Hospital Road, Cantonment, Trichy', email: 'srirajaiyan@gmail.com', gstin: '33LMNOP1234H1Z7', phone: '9876543212', password: '123456' },
+  { id: 'comp-4', code: 'RELIANCE_INST', name: 'RELIANCE INSTRUMENTS CORPORATION', address: 'No. 78, Mount Road, Guindy, Chennai', email: 'relianceinst@gmail.com', gstin: '33QRST7890A1Z1', phone: '9876543213', password: '123456' },
+  { id: 'comp-5', code: 'LAKSHMI_AGENCY', name: 'LAKSHMI AGENCY', address: 'No. 22, Bharathi Street, Puducherry', email: 'lakshmiagency@gmail.com', gstin: '33UVWX4567B1Z2', phone: '9876543214', password: '123456' },
+  { id: 'comp-6', code: 'VIBHA_HEALTHCARE', name: 'VIBHA HEALTHCARE', address: 'No. 104, Junction Main Road, Salem', email: 'vibhahealthcare@gmail.com', gstin: '33IJKLM8901C1Z3', phone: '9876543215', password: '123456' },
+  { id: 'comp-7', code: 'SRIRAM_PHARMA', name: 'SRIRAM PHARMA', address: 'No. 9, Bazaar Street, Villupuram', email: 'srirampharma@gmail.com', gstin: '33NOPQR2345D1Z4', phone: '9876543216', password: '123456' }
 ];
 
 const INITIAL_TENDERS = [
@@ -53,7 +52,7 @@ const INITIAL_TENDERS = [
         tnmscRate: 18.5,
         marketRate: 24.0,
         lowestRate: 19.2,
-        lowestCompany: 'Company 2'
+        lowestCompany: 'MEDI SAGAR'
       },
       {
         id: 'ti-2',
@@ -64,17 +63,17 @@ const INITIAL_TENDERS = [
         tnmscRate: 52.0,
         marketRate: 68.0,
         lowestRate: 54.0,
-        lowestCompany: 'Company 2'
+        lowestCompany: 'MEDI SAGAR'
       }
     ],
     quotations: [
-      { companyId: 'comp-1', companyName: 'Company 1', email: 'company1@gmail.com', rates: { 'ti-1': 20.5, 'ti-2': 56.0 } },
-      { companyId: 'comp-2', companyName: 'Company 2', email: 'company2@gmail.com', rates: { 'ti-1': 19.2, 'ti-2': 54.0 } },
-      { companyId: 'comp-3', companyName: 'Company 3', email: 'company3@gmail.com', rates: { 'ti-1': 21.0, 'ti-2': 58.0 } },
-      { companyId: 'comp-4', companyName: 'Company 4', email: 'company4@gmail.com', rates: { 'ti-1': 19.8, 'ti-2': 55.0 } },
-      { companyId: 'comp-5', companyName: 'Company 5', email: 'company5@gmail.com', rates: { 'ti-1': 18.9, 'ti-2': 51.0 } },
-      { companyId: 'comp-6', companyName: 'Company 6', email: 'company6@gmail.com', rates: { 'ti-1': 20.0, 'ti-2': 55.5 } },
-      { companyId: 'comp-7', companyName: 'Company 7', email: 'company7@gmail.com', rates: { 'ti-1': 20.2, 'ti-2': 56.5 } }
+      { companyId: 'comp-1', companyName: 'SANJAY MEDICAL AGENCY VRIDHACHALAM', email: 'sanjaymedical@gmail.com', rates: { 'ti-1': 20.5, 'ti-2': 56.0 } },
+      { companyId: 'comp-2', companyName: 'MEDI SAGAR', email: 'medisagar@gmail.com', rates: { 'ti-1': 19.2, 'ti-2': 54.0 } },
+      { companyId: 'comp-3', companyName: 'SRI RAJAIYAN AGENCIES, TRICHY', email: 'srirajaiyan@gmail.com', rates: { 'ti-1': 21.0, 'ti-2': 58.0 } },
+      { companyId: 'comp-4', companyName: 'RELIANCE INSTRUMENTS CORPORATION', email: 'relianceinst@gmail.com', rates: { 'ti-1': 19.8, 'ti-2': 55.0 } },
+      { companyId: 'comp-5', companyName: 'LAKSHMI AGENCY', email: 'lakshmiagency@gmail.com', rates: { 'ti-1': 18.9, 'ti-2': 51.0 } },
+      { companyId: 'comp-6', companyName: 'VIBHA HEALTHCARE', email: 'vibhahealthcare@gmail.com', rates: { 'ti-1': 20.0, 'ti-2': 55.5 } },
+      { companyId: 'comp-7', companyName: 'SRIRAM PHARMA', email: 'srirampharma@gmail.com', rates: { 'ti-1': 20.2, 'ti-2': 56.5 } }
     ]
   }
 ];
@@ -165,28 +164,7 @@ const ExceptGhLoginPage = () => {
         });
       });
 
-      // 3. Add Master Companies (from Company Management) so any company Gmail ID in Company Management works
-      (Array.isArray(masterList) ? masterList : []).forEach((mc) => {
-        if (!mc || !mc.name) return;
-        const code = mc.companyCode || formatCompanyCode(mc.id);
-        const autoEmail = `${String(mc.name || 'vendor').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`;
-        const email = (mc.emailId || mc.email || autoEmail).trim().toLowerCase();
-        if (!mergedByKey.has(email)) {
-          mergedByKey.set(email, {
-            id: `master-${mc.id}`,
-            masterId: mc.id,
-            code,
-            name: mc.name,
-            email,
-            gstin: mc.gstNumber || mc.gstin || '',
-            phone: mc.phoneNumber || mc.phone || '',
-            address: mc.address || '',
-            password: mc.password || '123456',
-            isEtenderActive: Boolean(mc.isEtenderActive)
-          });
-        }
-      });
-
+      // Only selectively onboarded E-Tender companies are shown (matching Company Management and E-Tender System)
       const finalCompanies = Array.from(mergedByKey.values());
       setCompanies(finalCompanies);
 

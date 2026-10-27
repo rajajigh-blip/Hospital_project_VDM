@@ -23,8 +23,8 @@ public interface DischargeEntryRepository extends JpaRepository<DischargeEntry, 
     org.springframework.data.domain.Page<DischargeEntry> searchDischarges(@org.springframework.data.repository.query.Param("query") String query, org.springframework.data.domain.Pageable pageable);
 
     @org.springframework.data.jpa.repository.Query("SELECT d FROM DischargeEntry d WHERE " +
-           "(:startDate IS NULL OR d.dischargeDate >= :startDate) AND " +
-           "(:endDate IS NULL OR d.dischargeDate <= :endDate) AND " +
+           "(:startDate IS NULL OR COALESCE(d.documentCompletedDate, d.dischargeDate) >= :startDate) AND " +
+           "(:endDate IS NULL OR COALESCE(d.documentCompletedDate, d.dischargeDate) <= :endDate) AND " +
            "(:dischargeNo IS NULL OR :dischargeNo = '' OR LOWER(d.dischargeNumber) LIKE LOWER(CONCAT('%', :dischargeNo, '%'))) AND " +
            "(:patientId IS NULL OR :patientId = '' OR LOWER(d.customPatientId) LIKE LOWER(CONCAT('%', :patientId, '%'))) AND " +
            "(:name IS NULL OR :name = '' OR LOWER(d.patientName) LIKE LOWER(CONCAT('%', :name, '%')) OR (d.motherName IS NOT NULL AND LOWER(d.motherName) LIKE LOWER(CONCAT('%', :name, '%')))) AND " +
@@ -52,9 +52,9 @@ public interface DischargeEntryRepository extends JpaRepository<DischargeEntry, 
     @org.springframework.data.jpa.repository.Query("SELECT d FROM DischargeEntry d ORDER BY d.id DESC")
     org.springframework.data.domain.Page<DischargeEntry> findAllOrderByIdDesc(org.springframework.data.domain.Pageable pageable);
 
-    @org.springframework.data.jpa.repository.Query("SELECT d FROM DischargeEntry d WHERE d.dischargeDate >= :startDate AND d.dischargeDate <= :endDate ORDER BY d.id DESC")
+    @org.springframework.data.jpa.repository.Query("SELECT d FROM DischargeEntry d WHERE COALESCE(d.documentCompletedDate, d.dischargeDate) >= :startDate AND COALESCE(d.documentCompletedDate, d.dischargeDate) <= :endDate ORDER BY d.id DESC")
     java.util.List<DischargeEntry> findByDischargeDateBetween(@org.springframework.data.repository.query.Param("startDate") java.time.LocalDate startDate, @org.springframework.data.repository.query.Param("endDate") java.time.LocalDate endDate);
 
-    @org.springframework.data.jpa.repository.Query("SELECT d FROM DischargeEntry d WHERE d.admissionDate <= :endDate AND d.dischargeDate >= :startDate ORDER BY d.id DESC")
+    @org.springframework.data.jpa.repository.Query("SELECT d FROM DischargeEntry d WHERE d.admissionDate <= :endDate AND COALESCE(d.documentCompletedDate, d.dischargeDate) >= :startDate ORDER BY d.id DESC")
     java.util.List<DischargeEntry> findDietEligibleDischarges(@org.springframework.data.repository.query.Param("startDate") java.time.LocalDate startDate, @org.springframework.data.repository.query.Param("endDate") java.time.LocalDate endDate);
 }

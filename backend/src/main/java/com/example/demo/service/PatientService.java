@@ -1398,9 +1398,15 @@ public class PatientService {
         return savedPatient;
     }
 
-    @Transactional
     public String dischargePatient(String patientId, String dischargeType, String dischargeWard,
             String dischargeDateStr, String destinationTable, String updatedCaseType, String summaryText) {
+        return dischargePatient(patientId, dischargeType, dischargeWard, dischargeDateStr, destinationTable, updatedCaseType, summaryText, null, null, null);
+    }
+
+    @Transactional
+    public String dischargePatient(String patientId, String dischargeType, String dischargeWard,
+            String dischargeDateStr, String destinationTable, String updatedCaseType, String summaryText,
+            String documentCompletedDateStr, String documentCompletedTimeStr, String documentPreparedBy) {
         String cleanPId = patientId != null ? patientId.trim() : "";
         String numPart = cleanPId.contains("-") ? cleanPId.substring(cleanPId.lastIndexOf("-") + 1).trim() : cleanPId;
 
@@ -1455,6 +1461,38 @@ public class PatientService {
         final java.time.LocalDate finalDischargeDate = parsedDt.toLocalDate();
         final java.time.LocalTime finalDischargeTime = parsedDt.toLocalTime();
 
+        // Parse document completed date and time (tracks staff work date accurately)
+        java.time.LocalDate finalDocCompDate;
+        if (documentCompletedDateStr != null && !documentCompletedDateStr.trim().isEmpty()) {
+            try {
+                String dStr = documentCompletedDateStr.trim();
+                if (dStr.length() > 10) dStr = dStr.substring(0, 10);
+                finalDocCompDate = java.time.LocalDate.parse(dStr);
+            } catch (Exception e) {
+                finalDocCompDate = java.time.LocalDate.now();
+            }
+        } else {
+            finalDocCompDate = java.time.LocalDate.now();
+        }
+
+        java.time.LocalTime finalDocCompTime;
+        if (documentCompletedTimeStr != null && !documentCompletedTimeStr.trim().isEmpty()) {
+            try {
+                String tStr = documentCompletedTimeStr.trim();
+                if (tStr.length() == 5) tStr = tStr + ":00";
+                if (tStr.length() > 8) tStr = tStr.substring(0, 8);
+                finalDocCompTime = java.time.LocalTime.parse(tStr);
+            } catch (Exception e) {
+                finalDocCompTime = java.time.LocalTime.now();
+            }
+        } else {
+            finalDocCompTime = java.time.LocalTime.now();
+        }
+
+        String finalDocPreparedBy = (documentPreparedBy != null && !documentPreparedBy.trim().isEmpty())
+                ? documentPreparedBy.trim()
+                : "Staff";
+
         String finalCaseType = (updatedCaseType != null && !updatedCaseType.trim().isEmpty()) ? updatedCaseType
                 : patient.getCaseType();
 
@@ -1478,7 +1516,9 @@ public class PatientService {
                             "aadhar_no=?, occupation=?, income=?, address=?, admission_ward=?, " +
                             "admission_date=?, admission_time=?, discharge_date=?, discharge_time=?, summary=?, op_no=?, "
                             +
-                            "is_newborn=?, mother_ip_no=?, date_of_birth=?, time_of_birth=?, birth_weight=?, baby_length=?, head_circumference=?, delivery_type=?, place_of_birth=? WHERE id=?",
+                            "is_newborn=?, mother_ip_no=?, date_of_birth=?, time_of_birth=?, birth_weight=?, baby_length=?, head_circumference=?, delivery_type=?, place_of_birth=?, "
+                            +
+                            "document_completed_date=?, document_completed_time=?, document_prepared_by=? WHERE id=?",
                     patient.getPatientId(), dischargeType, dischargeWard,
                     patient.getArNo(), finalCaseType, patient.getPatientName(), patient.getAge(), patient.getGender(),
                     patient.getMotherName(), patient.getMobileNo(), patient.getAadharNo(), patient.getOccupation(),
@@ -1488,6 +1528,7 @@ public class PatientService {
                     patient.getIsNewborn(), patient.getMotherIpNo(), patient.getDateOfBirth(), patient.getTimeOfBirth(),
                     patient.getBirthWeight(), patient.getBabyLength(), patient.getHeadCircumference(),
                     patient.getDeliveryType(), patient.getPlaceOfBirth(),
+                    finalDocCompDate, finalDocCompTime, finalDocPreparedBy,
                     existingEntryId);
         } else {
             jdbcTemplate.update(
@@ -1495,9 +1536,11 @@ public class PatientService {
                             "ar_no, case_type, patient_name, age, gender, mother_name, mobile_no, " +
                             "aadhar_no, occupation, income, address, admission_ward, " +
                             "admission_date, admission_time, discharge_date, discharge_time, summary, op_no, " +
-                            "is_newborn, mother_ip_no, date_of_birth, time_of_birth, birth_weight, baby_length, head_circumference, delivery_type, place_of_birth) "
+                            "is_newborn, mother_ip_no, date_of_birth, time_of_birth, birth_weight, baby_length, head_circumference, delivery_type, place_of_birth, "
                             +
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            "document_completed_date, document_completed_time, document_prepared_by) "
+                            +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     patient.getPatientId(), dischargeType, patient.getId(), dischargeWard,
                     patient.getArNo(), finalCaseType, patient.getPatientName(), patient.getAge(), patient.getGender(),
                     patient.getMotherName(), patient.getMobileNo(), patient.getAadharNo(), patient.getOccupation(),
@@ -1506,7 +1549,8 @@ public class PatientService {
                     summaryText, patient.getOpNo(),
                     patient.getIsNewborn(), patient.getMotherIpNo(), patient.getDateOfBirth(), patient.getTimeOfBirth(),
                     patient.getBirthWeight(), patient.getBabyLength(), patient.getHeadCircumference(),
-                    patient.getDeliveryType(), patient.getPlaceOfBirth());
+                    patient.getDeliveryType(), patient.getPlaceOfBirth(),
+                    finalDocCompDate, finalDocCompTime, finalDocPreparedBy);
         }
 
         // Step 2: Update master_admission status to DISCHARGED
@@ -1712,6 +1756,30 @@ public class PatientService {
                 }
                 try {
                     jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS op_no VARCHAR(255)");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS document_completed_date DATE");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS document_completed_time TIME");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS document_prepared_by VARCHAR(255)");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate.execute("ALTER TABLE discharge_entry ADD COLUMN IF NOT EXISTS daily_work_serial_no INT");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate.execute("UPDATE discharge_entry SET document_completed_date = discharge_date WHERE document_completed_date IS NULL AND discharge_date IS NOT NULL");
+                } catch (Exception e) {
+                }
+                try {
+                    jdbcTemplate.execute("UPDATE discharge_entry SET document_completed_time = discharge_time WHERE document_completed_time IS NULL AND discharge_time IS NOT NULL");
                 } catch (Exception e) {
                 }
 

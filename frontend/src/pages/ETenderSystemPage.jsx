@@ -58,109 +58,96 @@ import {
   isCompanyInEtenderLocal
 } from '../utils/companyMasterIntegration';
 
-// Initial 8 Companies matching Image 2 (with complete Address & City/PIN for official letters)
+// Initial Selective E-Tender Onboarded Companies matching Hospital E-Tender Register
 const INITIAL_COMPANIES = [
   {
     id: 'comp-1',
-    code: 'COMPANY_1',
-    name: 'Company 1',
-    address: 'No. 45, Anna Salai, Medical Supplies Complex',
-    cityStatePin: 'Cuddalore, Tamil Nadu – 607001',
-    email: 'company1@gmail.com',
+    code: 'SANJAY_MED',
+    name: 'SANJAY MEDICAL AGENCY VRIDHACHALAM',
+    address: 'No. 45, Cuddalore Main Road',
+    cityStatePin: 'Virudhachalam, Tamil Nadu – 606001',
+    email: 'sanjaymedical@gmail.com',
     gstin: '33ABCDE1234F1Z5',
     phone: '9876543210',
-    username: 'company1@gmail.com',
+    username: 'sanjaymedical@gmail.com',
     password: '123456',
     status: 'Active',
   },
   {
     id: 'comp-2',
-    code: 'COMPANY_2',
-    name: 'Company 2',
-    address: 'Plot 12, SIDCO Industrial Estate, Guindy',
-    cityStatePin: 'Chennai, Tamil Nadu – 600032',
-    email: 'company2@gmail.com',
+    code: 'MEDI_SAGAR',
+    name: 'MEDI SAGAR',
+    address: 'Plot 12, Medical Complex, SIDCO',
+    cityStatePin: 'Trichy, Tamil Nadu – 620001',
+    email: 'medisagar@gmail.com',
     gstin: '33XYZAB5678G1Z9',
     phone: '9876543211',
-    username: 'company2@gmail.com',
+    username: 'medisagar@gmail.com',
     password: '123456',
     status: 'Active',
   },
   {
     id: 'comp-3',
-    code: 'COMPANY_3',
-    name: 'Company 3',
-    address: 'No. 18, Trichy Main Road, Healthcare Hub',
-    cityStatePin: 'Villupuram, Tamil Nadu – 605602',
-    email: 'company3@gmail.com',
+    code: 'SRI_RAJAIYAN',
+    name: 'SRI RAJAIYAN AGENCIES, TRICHY',
+    address: 'No. 18, Hospital Road, Cantonment',
+    cityStatePin: 'Trichy, Tamil Nadu – 620001',
+    email: 'srirajaiyan@gmail.com',
     gstin: '33LMNOP1234H1Z7',
     phone: '9876543212',
-    username: 'company3@gmail.com',
+    username: 'srirajaiyan@gmail.com',
     password: '123456',
     status: 'Active',
   },
   {
     id: 'comp-4',
-    code: 'COMPANY_4',
-    name: 'Company 4',
-    address: 'No. 78, Junction Road, Pharma Towers',
-    cityStatePin: 'Virudhachalam, Tamil Nadu – 606001',
-    email: 'company4@gmail.com',
+    code: 'RELIANCE_INST',
+    name: 'RELIANCE INSTRUMENTS CORPORATION',
+    address: 'No. 78, Mount Road, Guindy',
+    cityStatePin: 'Chennai, Tamil Nadu – 600032',
+    email: 'relianceinst@gmail.com',
     gstin: '33QRST7890A1Z1',
     phone: '9876543213',
-    username: 'company4@gmail.com',
+    username: 'relianceinst@gmail.com',
     password: '123456',
     status: 'Active',
   },
   {
     id: 'comp-5',
-    code: 'COMPANY_5',
-    name: 'Company 5',
-    address: 'No. 22, Bharathi Street, Surgical Plaza',
+    code: 'LAKSHMI_AGENCY',
+    name: 'LAKSHMI AGENCY',
+    address: 'No. 22, Bharathi Street',
     cityStatePin: 'Puducherry – 605001',
-    email: 'company5@gmail.com',
+    email: 'lakshmiagency@gmail.com',
     gstin: '33UVWX4567B1Z2',
     phone: '9876543214',
-    username: 'company5@gmail.com',
+    username: 'lakshmiagency@gmail.com',
     password: '123456',
     status: 'Active',
   },
   {
     id: 'comp-6',
-    code: 'COMPANY_6',
-    name: 'Company 6',
-    address: 'No. 104, Mettu Street, BioMed Enclave',
-    cityStatePin: 'Salem, Tamil Nadu – 636001',
-    email: 'company6@gmail.com',
+    code: 'VIBHA_HEALTHCARE',
+    name: 'VIBHA HEALTHCARE',
+    address: 'No. 104, Junction Main Road',
+    cityStatePin: 'Salem, Tamil Nadu – 636004',
+    email: 'vibhahealthcare@gmail.com',
     gstin: '33IJKLM8901C1Z3',
     phone: '9876543215',
-    username: 'company6@gmail.com',
+    username: 'vibhahealthcare@gmail.com',
     password: '123456',
     status: 'Active',
   },
   {
     id: 'comp-7',
-    code: 'COMPANY_7',
-    name: 'Company 7',
-    address: 'No. 9, Gandhi Road, MedTech Park',
-    cityStatePin: 'Tiruchirappalli, Tamil Nadu – 620001',
-    email: 'company7@gmail.com',
+    code: 'SRIRAM_PHARMA',
+    name: 'SRIRAM PHARMA',
+    address: 'No. 9, Bazaar Street',
+    cityStatePin: 'Villupuram, Tamil Nadu – 605602',
+    email: 'srirampharma@gmail.com',
     gstin: '33NOPQR2345D1Z4',
     phone: '9876543216',
-    username: 'company7@gmail.com',
-    password: '123456',
-    status: 'Active',
-  },
-  {
-    id: 'comp-8',
-    code: 'COMPANY_N',
-    name: 'Company N',
-    address: 'No. 55, Main Bazaar Road, Medical District',
-    cityStatePin: 'Cuddalore, Tamil Nadu – 607002',
-    email: 'companyn@gmail.com',
-    gstin: '33ZZZZ9999Z1Z9',
-    phone: '9876543299',
-    username: 'companyn@gmail.com',
+    username: 'srirampharma@gmail.com',
     password: '123456',
     status: 'Active',
   },
@@ -331,7 +318,7 @@ const INITIAL_TENDERS = [
         tnmscRate: 18.5,
         marketRate: 24.0,
         lowestRate: 19.2,
-        lowestCompany: 'Company 2',
+        lowestCompany: 'MEDI SAGAR',
         isTie: false,
       },
       {
@@ -346,19 +333,19 @@ const INITIAL_TENDERS = [
         tnmscRate: 52.0,
         marketRate: 68.0,
         lowestRate: 54.0,
-        lowestCompany: 'Company 2',
+        lowestCompany: 'MEDI SAGAR',
         isTie: false,
       },
     ],
     quotations: [
-      { companyId: 'comp-1', companyName: 'Company 1', email: 'company1@gmail.com', quotationNo: 'Q-101', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 20.5, 'ti-2': 56.0 } },
-      { companyId: 'comp-2', companyName: 'Company 2', email: 'company2@gmail.com', quotationNo: 'Q-102', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 19.2, 'ti-2': 54.0 } },
-      { companyId: 'comp-3', companyName: 'Company 3', email: 'company3@gmail.com', quotationNo: 'Q-103', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 21.0, 'ti-2': 58.0 } },
-      { companyId: 'comp-4', companyName: 'Company 4', email: 'company4@gmail.com', quotationNo: 'Q-104', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 19.8, 'ti-2': 55.0 } },
+      { companyId: 'comp-1', companyName: 'SANJAY MEDICAL AGENCY VRIDHACHALAM', email: 'sanjaymedical@gmail.com', quotationNo: 'Q-101', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 20.5, 'ti-2': 56.0 } },
+      { companyId: 'comp-2', companyName: 'MEDI SAGAR', email: 'medisagar@gmail.com', quotationNo: 'Q-102', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 19.2, 'ti-2': 54.0 } },
+      { companyId: 'comp-3', companyName: 'SRI RAJAIYAN AGENCIES, TRICHY', email: 'srirajaiyan@gmail.com', quotationNo: 'Q-103', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 21.0, 'ti-2': 58.0 } },
+      { companyId: 'comp-4', companyName: 'RELIANCE INSTRUMENTS CORPORATION', email: 'relianceinst@gmail.com', quotationNo: 'Q-104', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 19.8, 'ti-2': 55.0 } },
       // Company 5 has submitted quotation, but OTP is Pending Verification -> rates object is empty ({}) in state so rate is never exposed before verification!
-      { companyId: 'comp-5', companyName: 'Company 5', email: 'company5@gmail.com', quotationNo: 'Q-105', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'PENDING_OTP', rates: {} },
-      { companyId: 'comp-6', companyName: 'Company 6', email: 'company6@gmail.com', quotationNo: 'Q-106', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 20.0, 'ti-2': 55.5 } },
-      { companyId: 'comp-7', companyName: 'Company 7', email: 'company7@gmail.com', quotationNo: 'Q-107', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 20.2, 'ti-2': 56.5 } },
+      { companyId: 'comp-5', companyName: 'LAKSHMI AGENCY', email: 'lakshmiagency@gmail.com', quotationNo: 'Q-105', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'PENDING_OTP', rates: {} },
+      { companyId: 'comp-6', companyName: 'VIBHA HEALTHCARE', email: 'vibhahealthcare@gmail.com', quotationNo: 'Q-106', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 20.0, 'ti-2': 55.5 } },
+      { companyId: 'comp-7', companyName: 'SRIRAM PHARMA', email: 'srirampharma@gmail.com', quotationNo: 'Q-107', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 20.2, 'ti-2': 56.5 } },
     ],
     companyDispatches: {
       'comp-1': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 4' },
@@ -387,9 +374,13 @@ export default function ETenderSystemPage() {
       const saved = localStorage.getItem('ghvdm_etender_companies');
       if (!saved) return INITIAL_COMPANIES;
       const parsed = JSON.parse(saved);
-      // Enrich existing default companies with address & cityStatePin if missing
+      // Migrate any legacy "Company 1" or generic placeholder names to real companies
+      const hasDummy = Array.isArray(parsed) && parsed.some((c) => c.name && /^Company\s+\d+/i.test(c.name.trim()));
+      if (hasDummy || !parsed.length) {
+        return INITIAL_COMPANIES;
+      }
       return parsed.map((c) => {
-        const def = INITIAL_COMPANIES.find((ic) => ic.id === c.id || ic.email === c.email);
+        const def = INITIAL_COMPANIES.find((ic) => ic.id === c.id || ic.email === c.email || ic.name === c.name);
         return {
           ...c,
           address: c.address || def?.address || '',
@@ -454,8 +445,18 @@ export default function ETenderSystemPage() {
         const sanitizedQuotations = (t.quotations || []).map((q) => {
           const isVerified = q.participationStatus === 'OTP_VERIFIED' || q.otpVerificationStatus === 'Verified';
           const isAllowedToDisclose = isVerified && openingStatus === 'Opened';
+          const matchedDef = INITIAL_COMPANIES.find((ic) => ic.id === q.companyId || ic.email === q.email);
+          const realName = (q.companyName && /^Company\s+\d+/i.test(q.companyName.trim()) && matchedDef)
+            ? matchedDef.name
+            : (q.companyName || matchedDef?.name || 'Company');
+          const realEmail = (q.email && /^company\d+@/i.test(q.email.trim()) && matchedDef)
+            ? matchedDef.email
+            : (q.email || matchedDef?.email || '');
+
           return {
             ...q,
+            companyName: realName,
+            email: realEmail,
             quarterPeriod: q.quarterPeriod || defaultQuarter,
             emailDispatchStatus: q.emailDispatchStatus || (q.isSubmitted ? 'Sent' : 'Pending'),
             emailSentDate: q.emailSentDate || (q.isSubmitted ? '25-10-2026' : ''),
@@ -469,6 +470,12 @@ export default function ETenderSystemPage() {
         });
         return {
           ...t,
+          items: (t.items || []).map((it) => ({
+            ...it,
+            lowestCompany: (it.lowestCompany && /^Company\s+\d+/i.test(it.lowestCompany.trim()))
+              ? 'MEDI SAGAR'
+              : it.lowestCompany,
+          })),
           status: migratedStatus,
           chiefPharmacistForwarded: isForwardedByPharmacist,
           forwardedByPharmacistAt: t.forwardedByPharmacistAt || (isForwardedByPharmacist ? '25-10-2026 15:00:00' : null),
@@ -4697,8 +4704,8 @@ export default function ETenderSystemPage() {
                   {activeView === 'HIGHER_OFFICIAL' && 'Higher Official (CCSMO) Executive Dashboard – rajaji.gh@gmail.com'}
                   {activeView === 'WARD_MO' && '01. Ward Medical Officer Dashboard – Requirement Entry'}
                   {activeView === 'PHARMACIST' && '02. Chief Pharmacist Dashboard – Requirement Verification, Stock Check & Recommendation'}
-                  {activeView === 'TENDER_ASST' && '03–05. Tender Assistant Dashboard'}
-                  {activeView === 'VENDOR_PORTAL' && `04. Company Vendor Portal – ${selectedCompanyForPortal?.name || 'Company 1'}`}
+                  {activeView === 'TENDER_ASST' && 'Tender Assistant Dashboard'}
+                  {activeView === 'VENDOR_PORTAL' && `Company Vendor Portal – ${selectedCompanyForPortal?.name || 'SANJAY MEDICAL AGENCY VRIDHACHALAM'}`}
                   {activeView === 'SUPERINTENDENT' && '06. Hospital Superintendent Dashboard – Comparative Statement Review'}
                   {activeView === 'JAO' && '07–09. JAO Final Approval, Purchase/Repair Order & Closure'}
                   {activeView === 'COMPANY_MANAGEMENT' && '🏢 Centralized Company Management & Selective E-Tender Onboarding'}

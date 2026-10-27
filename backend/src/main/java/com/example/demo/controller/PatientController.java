@@ -469,7 +469,13 @@ public class PatientController {
             String destinationTable = payload.get("destinationTable");
             String caseType = payload.get("caseType");
             String summaryText = payload.get("summaryText");
-            String destinationId = patientService.dischargePatient(patientId, dischargeType, dischargeWard, dischargeDate, destinationTable, caseType, summaryText);
+            String documentCompletedDate = payload.get("documentCompletedDate");
+            String documentCompletedTime = payload.get("documentCompletedTime");
+            String documentPreparedBy = payload.get("documentPreparedBy");
+            String destinationId = patientService.dischargePatient(
+                patientId, dischargeType, dischargeWard, dischargeDate, destinationTable, caseType, summaryText,
+                documentCompletedDate, documentCompletedTime, documentPreparedBy
+            );
             return ResponseEntity.ok(java.util.Collections.singletonMap("destinationId", destinationId));
         } catch (RuntimeException e) {
             System.err.println("Discharge error for patient " + patientId + ": " + e.getMessage());

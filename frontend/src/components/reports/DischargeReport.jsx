@@ -1,5 +1,6 @@
 import { formatTime12Hour } from '../../utils/timeFormat';
 import { WARD_MASTER_14, mapToCanonicalWard } from '../../utils/activePatientsHelper';
+import { getDischargeEffectiveDate, getDischargeEffectiveTime, compareDischargeAscending, computeDailyDischargeSerialMap, getTodayDischargeSerialNo } from '../../utils/dailySerialHelper';
 import React, { useState, useEffect } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -85,19 +86,25 @@ export default function DischargeReport() {
     return isNaN(num) ? 0 : num;
   }
 
+  const dischargeDailySerialMap = React.useMemo(() => {
+    return computeDailyDischargeSerialMap(admissions || []);
+  }, [admissions]);
+
   const getFilteredData = () => {
-    return admissions.filter(p => {
-      // Must be discharged
-      if (!p.dischargeDate) return false;
+    return (admissions || [])
+      .filter(p => {
+        // Must be discharged (either dischargeDate or documentCompletedDate)
+        if (!p.dischargeDate && !p.documentCompletedDate) return false;
 
-      // Filter by Ward
-      if (selectedWard !== 'All Wards') {
-        let w = mapToCanonicalWard(p.dischargeWard || p.admissionWard || p.wardName || p.ward, p.gender || p.sex) || 'Other';
-        if (w !== selectedWard) return false;
-      }
+        // Filter by Ward
+        if (selectedWard !== 'All Wards') {
+          let w = mapToCanonicalWard(p.dischargeWard || p.admissionWard || p.wardName || p.ward, p.gender || p.sex) || 'Other';
+          if (w !== selectedWard) return false;
+        }
 
-      return true;
-    });
+        return true;
+      })
+      .sort(compareDischargeAscending);
   };
 
   const filteredData = getFilteredData();
@@ -235,7 +242,14 @@ export default function DischargeReport() {
       let w = mapToCanonicalWard(p.dischargeWard || p.admissionWard || p.wardName || p.ward, p.gender || p.sex) || 'Other';
       const los = calculateLOS(p.admissionDate, p.dischargeDate);
       return [
-        i + 1, formatDateToDDMMYYYY(p.admissionDate), formatDateToDDMMYYYY(p.dischargeDate), formatTime12Hour(p.dischargeTime || ''), p.customPatientId || p.patientId || '', p.patientName || '',
+        i + 1,
+        getTodayDischargeSerialNo(p, dischargeDailySerialMap),
+        formatDateToDDMMYYYY(p.admissionDate),
+        formatDateToDDMMYYYY(p.dischargeDate),
+        formatDateToDDMMYYYY(p.documentCompletedDate || p.dischargeDate),
+        formatTime12Hour(p.documentCompletedTime || p.dischargeTime || ''),
+        p.customPatientId || p.patientId || '',
+        p.patientName || '',
         `${p.age || ''} / ${p.gender ? String(p.gender).charAt(0).toUpperCase() : ''}`,
         w, los, p.dischargeType || 'Other'
       ];
@@ -243,10 +257,10 @@ export default function DischargeReport() {
 
     autoTable(doc, {
       startY: 25,
-      head: [['Sl.No', 'Adm Date', 'Disch Date', 'Time', 'IP No.', 'Patient Name', 'Age/Sex', 'Ward Name', 'LOS (Days)', 'Type']],
+      head: [['Sl.No', 'Daily Work No.', 'Adm Date', 'Disch Date', 'Doc Completed', 'Time', 'IP No.', 'Patient Name', 'Age/Sex', 'Ward Name', 'LOS (Days)', 'Type']],
       body: detailsBody,
       theme: 'grid',
-      styles: { fontSize: 8 },
+      styles: { fontSize: 7.5 },
       headStyles: { fillColor: [44, 62, 80], textColor: 255 }
     });
 
@@ -330,12 +344,19 @@ export default function DischargeReport() {
     
     const detailsData = [
       ['PATIENT DISCHARGE DETAILS'],
-      ['Sl.No', 'Admission Date', 'Discharge Date', 'Discharge Time', 'IP No.', 'Patient Name', 'Age / Sex', 'Ward Name', 'Length of Stay (Days)', 'Discharge Type'],
+      ['Sl.No', 'Daily Work Serial No.', 'Admission Date', 'Actual Discharge Date', 'Document Completed Date', 'Completed Time', 'IP No.', 'Patient Name', 'Age / Sex', 'Ward Name', 'Length of Stay (Days)', 'Discharge Type'],
       ...filteredData.map((p, i) => {
         let w = mapToCanonicalWard(p.dischargeWard || p.admissionWard || p.wardName || p.ward, p.gender || p.sex) || 'Other';
         const los = calculateLOS(p.admissionDate, p.dischargeDate);
         return [
-          i + 1, formatDateToDDMMYYYY(p.admissionDate), formatDateToDDMMYYYY(p.dischargeDate), formatTime12Hour(p.dischargeTime || ''), p.customPatientId || p.patientId || '', p.patientName || '',
+          i + 1,
+          getTodayDischargeSerialNo(p, dischargeDailySerialMap),
+          formatDateToDDMMYYYY(p.admissionDate),
+          formatDateToDDMMYYYY(p.dischargeDate),
+          formatDateToDDMMYYYY(p.documentCompletedDate || p.dischargeDate),
+          formatTime12Hour(p.documentCompletedTime || p.dischargeTime || ''),
+          p.customPatientId || p.patientId || '',
+          p.patientName || '',
           `${p.age || ''} / ${p.gender ? String(p.gender).charAt(0).toUpperCase() : ''}`,
           w, los, p.dischargeType || 'Other'
         ];
@@ -511,8 +532,10 @@ export default function DischargeReport() {
               <thead>
                 <tr style={{ backgroundColor: '#f8f9fa' }}>
                   <th style={{ padding: '0.75rem', textAlign: 'left', border: '1px solid #dee2e6' }}>Sl.No</th>
+                  <th style={{ padding: '0.75rem', textAlign: 'center', border: '1px solid #dee2e6', color: '#166534', fontWeight: 'bold' }}>Daily Work No.</th>
                   <th style={{ padding: '0.75rem', textAlign: 'left', border: '1px solid #dee2e6' }}>Adm Date</th>
-                  <th style={{ padding: '0.75rem', textAlign: 'left', border: '1px solid #dee2e6' }}>Discharge Date</th>
+                  <th style={{ padding: '0.75rem', textAlign: 'left', border: '1px solid #dee2e6' }}>Actual Disch Date</th>
+                  <th style={{ padding: '0.75rem', textAlign: 'left', border: '1px solid #dee2e6', color: '#1e40af' }}>Doc Completed Date</th>
                   <th style={{ padding: '0.75rem', textAlign: 'left', border: '1px solid #dee2e6' }}>Time</th>
                   <th style={{ padding: '0.75rem', textAlign: 'left', border: '1px solid #dee2e6' }}>IP No.</th>
                   <th style={{ padding: '0.75rem', textAlign: 'left', border: '1px solid #dee2e6' }}>Patient Name</th>
@@ -531,9 +554,15 @@ export default function DischargeReport() {
                   return (
                     <tr key={p.patientId || p.customPatientId || globalIndex}>
                       <td style={{ padding: '0.75rem', border: '1px solid #dee2e6' }}>{globalIndex + 1}</td>
+                      <td style={{ padding: '0.75rem', border: '1px solid #dee2e6', textAlign: 'center', fontWeight: 'bold', color: '#166534' }}>
+                        {getTodayDischargeSerialNo(p, dischargeDailySerialMap)}
+                      </td>
                       <td style={{ padding: '0.75rem', border: '1px solid #dee2e6' }}>{formatDateToDDMMYYYY(p.admissionDate)}</td>
-                      <td style={{ padding: '0.75rem', border: '1px solid #dee2e6' }}>{formatDateToDDMMYYYY(p.dischargeDate)}</td>
-                      <td style={{ padding: '0.75rem', border: '1px solid #dee2e6' }}>{formatTime12Hour(formatTime12Hour(p.dischargeTime))}</td>
+                      <td style={{ padding: '0.75rem', border: '1px solid #dee2e6', fontWeight: '600' }}>{formatDateToDDMMYYYY(p.dischargeDate)}</td>
+                      <td style={{ padding: '0.75rem', border: '1px solid #dee2e6', color: '#1e40af', fontWeight: '600' }}>
+                        {formatDateToDDMMYYYY(p.documentCompletedDate || p.dischargeDate)}
+                      </td>
+                      <td style={{ padding: '0.75rem', border: '1px solid #dee2e6' }}>{formatTime12Hour(p.documentCompletedTime || p.dischargeTime || '')}</td>
                       <td style={{ padding: '0.75rem', border: '1px solid #dee2e6' }}>{p.customPatientId || p.patientId}</td>
                       <td style={{ padding: '0.75rem', border: '1px solid #dee2e6' }}>{p.patientName}</td>
                       <td style={{ padding: '0.75rem', border: '1px solid #dee2e6' }}>{p.age} / {p.gender ? String(p.gender).charAt(0).toUpperCase() : ''}</td>
@@ -543,7 +572,7 @@ export default function DischargeReport() {
                     </tr>
                   )
                 }) : (
-                  <tr><td colSpan="10" style={{ padding: '1rem', textAlign: 'center', color: '#6c757d', border: '1px solid #dee2e6' }}>No discharged patients found for this period.</td></tr>
+                  <tr><td colSpan="12" style={{ padding: '1rem', textAlign: 'center', color: '#6c757d', border: '1px solid #dee2e6' }}>No discharged patients found for this period.</td></tr>
                 )}
               </tbody>
             </table>
