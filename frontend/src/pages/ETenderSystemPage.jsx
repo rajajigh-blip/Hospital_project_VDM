@@ -44,6 +44,7 @@ import {
   Trophy,
   RotateCcw,
   Calendar,
+  Check,
   X
 } from 'lucide-react';
 import CompanyManagementPage from './CompanyManagementPage';
@@ -714,6 +715,8 @@ export default function ETenderSystemPage() {
   const [taNewItemWorkDetails, setTaNewItemWorkDetails] = useState('');
   const [taDownloadingPdf, setTaDownloadingPdf] = useState(false);
   const [taDownloadingImg, setTaDownloadingImg] = useState(false);
+  // Company Selection Checkbox state for Quotation/OTP modal (null = all currently included are checked)
+  const [taModalSelectedCompIds, setTaModalSelectedCompIds] = useState(null);
 
   // Helper: Format R.No:126/Ward Name/2026 Dated:20.10.2026
   const getFormattedRefLine = (seqNum, wardStr) => {
@@ -2472,17 +2475,17 @@ export default function ETenderSystemPage() {
     showToast(`✓ Resent the SAME OTP to ${comp.name} (${comp.email}) — Resend #${nextResendCount} recorded!`);
   };
 
-  // Section 4 (Steps 5 & 6) & Section 5C: Validate Company-Bound OTP & Opening Conditions on "Proceed"
-  const handleVerifyCompanyOtpAndProceed = (comp) => {
-    if (!activeTender || !comp) return;
+  // Section 4 (Steps 5 & 6) & Section 5C: Validate Company-Bound OTP & Opening Conditions (Verify Only)
+  const handleVerifyCompanyOtpOnly = (comp) => {
+    if (!activeTender || !comp) return false;
     if (!isForwardedByChiefPharmacist(activeTender)) {
       alert('Access Denied: Requirement has not been forwarded by the Chief Pharmacist.');
-      return;
+      return false;
     }
     const activeQuarter = activeTender.quarterPeriod;
     if (!activeQuarter || !QUARTER_PERIOD_OPTIONS.some((o) => o.quarter === activeQuarter)) {
       alert('Please select a Quarter Period first.');
-      return;
+      return false;
     }
 
     const msgKey = `${activeTender.id}::${activeQuarter}::${comp.id}`;
@@ -2490,9 +2493,9 @@ export default function ETenderSystemPage() {
     if (!enteredOtp) {
       setTaOtpStatusMessages((prev) => ({
         ...prev,
-        [msgKey]: { type: 'error', text: 'Please enter the 6-digit company-specific OTP before clicking Proceed.' },
+        [msgKey]: { type: 'error', text: 'Please enter the 6-digit company-specific OTP before clicking Verify OTP.' },
       }));
-      return;
+      return false;
     }
 
     const quarterQuotes = getQuarterQuotations(activeTender, activeQuarter);
@@ -2502,7 +2505,7 @@ export default function ETenderSystemPage() {
         ...prev,
         [msgKey]: { type: 'error', text: `Quotation has not been received from ${comp.name} for ${activeQuarter}.` },
       }));
-      return;
+      return false;
     }
 
     const vaultEntry = readVaultEntry(activeTender.id, activeQuarter, comp.id);
@@ -2517,7 +2520,7 @@ export default function ETenderSystemPage() {
           text: `Retry limit (${MAX_OTP_RETRY_LIMIT}) exceeded for ${comp.name}. Rate remains Locked. Click "Resend OTP" to reset retry counter.`,
         },
       }));
-      return;
+      return false;
     }
 
     // Check if entered OTP belongs to this exact company, tender, and quarter
@@ -2544,7 +2547,7 @@ export default function ETenderSystemPage() {
           text: `Invalid OTP for ${comp.name} (Attempt ${nextAttempts}/${MAX_OTP_RETRY_LIMIT}). One company's OTP cannot unlock another company's quotation. Rate remains Locked.`,
         },
       }));
-      return;
+      return false;
     }
 
     // OTP matches! Now validate Tender Opening Date & Tender Opening Status ("Opened") conditions
@@ -2556,7 +2559,7 @@ export default function ETenderSystemPage() {
           text: `OTP is valid, but Tender Opening conditions are NOT satisfied (Tender Opening Status is "${activeTender.tenderOpeningStatus || 'Not Opened'}" / Opening Date: ${activeTender.tenderOpeningDate}). Quotation rate remains strictly Locked until authorised Tender Opening.`,
         },
       }));
-      return;
+      return false;
     }
 
     // Both OTP Verification AND Tender Opening conditions are satisfied -> Unlock & Disclose Rate!
@@ -2614,16 +2617,98 @@ export default function ETenderSystemPage() {
       },
     }));
     showToast(`✓ OTP Verified for ${comp.name}! Quotation Rate is now Available in the Comparative Statement (${activeQuarter}).`);
+    return true;
+  };
+
+  // Section 4 & 5: Proceed with Company (Action triggered after OTP verification)
+  const handleProceedWithCompany = (comp) => {
+    if (!activeTender) return;
+    setTaEmailConfirmModalOpen(false);
+    setTaOtpModalOpen(false);
+    handleCalculateComparative(activeTender.id);
+    showToast(`✓ Proceeded with ${comp.name}. Comparative Statement updated with verified rates!`);
+  };
+
+  const handleVerifyCompanyOtpAndProceed = (comp) => {
+    const success = handleVerifyCompanyOtpOnly(comp);
+    if (success) {
+      handleProceedWithCompany(comp);
+    }
+  };
+
+  // Modal Table Company Selection & Removal Handlers
+  const handleToggleModalCompanySelect = (compId) => {
+    if (!activeTender) return;
+    const activeComps = companies.filter((c) => c.status === 'Active');
+    const current = Array.isArray(activeTender.selectedCompanyIds)
+      ? activeTender.selectedCompanyIds
+      : activeComps.map((c) => c.id);
+    setTaModalSelectedCompIds((prev) => {
+      const base = prev !== null ? prev : current;
+      if (base.includes(compId)) {
+        return base.filter((id) => id !== compId);
+      } else {
+        return [...base, compId];
+      }
+    });
+  };
+
+  const handleToggleAllModalCompaniesSelect = (allIds) => {
+    if (!activeTender) return;
+    setTaModalSelectedCompIds((prev) => {
+      const base = prev !== null ? prev : allIds;
+      const allSelected = allIds.length > 0 && allIds.every((id) => base.includes(id));
+      return allSelected ? [] : allIds;
+    });
+  };
+
+  const handleRemoveCompanyFromModal = (compId, compName) => {
+    if (!activeTender) return;
+    if (activeTender.isLocked) {
+      alert('This tender is locked and cannot be modified.');
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to remove "${compName}" from this quotation list?`)) {
+      return;
+    }
+    const activeComps = companies.filter((c) => c.status === 'Active');
+    const current = Array.isArray(activeTender.selectedCompanyIds)
+      ? activeTender.selectedCompanyIds
+      : activeComps.map((c) => c.id);
+    const nextSelected = current.filter((id) => id !== compId);
+    updateActiveTender({ selectedCompanyIds: nextSelected });
+    setTaModalSelectedCompIds((prev) => (prev !== null ? prev.filter((id) => id !== compId) : null));
+    showToast(`✓ Removed "${compName}" from quotation list.`);
+  };
+
+  const handleAddCompanyBackToModal = (compId) => {
+    if (!activeTender || activeTender.isLocked) return;
+    const compObj = companies.find((c) => c.id === compId);
+    if (!compObj) return;
+    const activeComps = companies.filter((c) => c.status === 'Active');
+    const current = Array.isArray(activeTender.selectedCompanyIds)
+      ? activeTender.selectedCompanyIds
+      : activeComps.map((c) => c.id);
+    const nextSelected = [...new Set([...current, compId])];
+    updateActiveTender({ selectedCompanyIds: nextSelected });
+    setTaModalSelectedCompIds((prev) => (prev !== null ? [...new Set([...prev, compId])] : null));
+    showToast(`✓ Added "${compObj.name}" back to quotation list.`);
   };
 
   const handleConfirmSendQuotationEmails = () => {
     if (!activeTender) return;
+    const activeComps = companies.filter((c) => c.status === 'Active');
     const selCompIds = Array.isArray(activeTender.selectedCompanyIds)
       ? activeTender.selectedCompanyIds
-      : companies.filter((c) => c.status === 'Active').map((c) => c.id);
+      : activeComps.map((c) => c.id);
+    const targetCompIds = taModalSelectedCompIds !== null ? taModalSelectedCompIds : selCompIds;
     const eligibleCompanies = companies.filter(
-      (c) => selCompIds.includes(c.id) && c.status === 'Active' && c.email && c.email.includes('@')
+      (c) => targetCompIds.includes(c.id) && c.status === 'Active' && c.email && c.email.includes('@')
     );
+    if (eligibleCompanies.length === 0) {
+      alert('Please select at least one active company with a valid email address.');
+      return;
+    }
     eligibleCompanies.forEach((comp) => handleSendSingleCompanyQuotationEmail(comp));
   };
 
@@ -6930,9 +7015,9 @@ export default function ETenderSystemPage() {
                         style={{
                           backgroundColor: '#ffffff',
                           borderRadius: '14px',
-                          maxWidth: '1220px',
-                          width: '100%',
-                          maxHeight: '90vh',
+                          maxWidth: '1380px',
+                          width: '96vw',
+                          maxHeight: '92vh',
                           overflowY: 'auto',
                           padding: '1.35rem 1.5rem',
                           boxShadow: '0 18px 42px rgba(0,0,0,0.32)',
@@ -6940,480 +7025,740 @@ export default function ETenderSystemPage() {
                         }}
                       >
                         {/* Modal Top Header */}
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'flex-start',
-                            gap: '1rem',
-                            flexWrap: 'wrap',
-                            borderBottom: '2px solid #e2e8f0',
-                            paddingBottom: '0.85rem',
-                            marginBottom: '0.95rem',
-                          }}
-                        >
-                          <div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
-                              <h3 style={{ margin: 0, color: '#0b3558', fontSize: '1.12rem', fontWeight: '900' }}>
-                                Send Quotation Emails – Company-Wise Display, OTP Verification & Rate Disclosure
-                              </h3>
-                              <span
+                        {(() => {
+                          const availableToAddCompanies = companies.filter(
+                            (c) => c.status === 'Active' && !currentSelectedCompIds.includes(c.id)
+                          );
+                          const displayedModalCompanies = companies.filter(
+                            (c) => c.status === 'Active' && currentSelectedCompIds.includes(c.id)
+                          );
+                          const modalCheckedIds =
+                            taModalSelectedCompIds !== null ? taModalSelectedCompIds : currentSelectedCompIds;
+                          const isAllModalChecked =
+                            displayedModalCompanies.length > 0 &&
+                            displayedModalCompanies.every((c) => modalCheckedIds.includes(c.id));
+                          const checkedEligibleCount = displayedModalCompanies.filter((c) =>
+                            modalCheckedIds.includes(c.id)
+                          ).length;
+
+                          return (
+                            <>
+                              <div
                                 style={{
-                                  backgroundColor: '#6d28d9',
-                                  color: '#ffffff',
-                                  padding: '3px 10px',
-                                  borderRadius: '999px',
-                                  fontSize: '0.75rem',
-                                  fontWeight: '800',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'flex-start',
+                                  gap: '1rem',
+                                  flexWrap: 'wrap',
+                                  borderBottom: '2px solid #e2e8f0',
+                                  paddingBottom: '0.85rem',
+                                  marginBottom: '0.95rem',
                                 }}
                               >
-                                {activeQuarter ? `${activeQuarter} – ${activeQuarterDisplay}` : 'Select Quarter Period'}
-                              </span>
-                              <span
-                                style={{
-                                  backgroundColor: '#dcfce7',
-                                  color: '#166534',
-                                  border: '1px solid #86efac',
-                                  padding: '2px 9px',
-                                  borderRadius: '6px',
-                                  fontSize: '0.73rem',
-                                  fontWeight: '800',
-                                }}
-                              >
-                                ✓ Forwarded by Chief Pharmacist
-                              </span>
-                            </div>
-                            <p style={{ margin: '4px 0 0', fontSize: '0.79rem', color: '#475569' }}>
-                              Tender Ref: <strong>{activeTender.tenderFileNo}</strong> ({getOfficialRefNo(activeTender)}) | Period:{' '}
-                              <strong>
-                                {getQuarterDisplayName(activeTender.quarterPeriod || '')}
-                              </strong>{' '}
-                              | Scheduled Opening Date: <strong>{activeTender.tenderOpeningDate}</strong>
-                            </p>
-                          </div>
-                        </div>
-                        {/* Section 3 Required Company-Wise Table */}
-                        <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '10px' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.79rem' }}>
-                            <thead>
-                              <tr style={{ backgroundColor: '#0b3558', color: '#ffffff', textAlign: 'left' }}>
-                                <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', width: '55px', textAlign: 'center' }}>
-                                  Sl. No.
-                                </th>
-                                <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '175px' }}>
-                                  Company Name
-                                </th>
-                                <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '185px' }}>
-                                  Email ID
-                                </th>
-                                <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '195px' }}>
-                                  <div>Send -பட்டன்</div>
-                                  <div style={{ fontSize: '0.68rem', color: '#bae6fd', fontWeight: '700' }}>
-                                    &quot;Sent&quot; with date dd-mm-yyyy / Received Status
-                                  </div>
-                                </th>
-                                <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '155px' }}>
-                                  Quotation Received Status
-                                </th>
-                                <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '235px' }}>
-                                  One-Time Password
-                                </th>
-                                <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '130px', textAlign: 'center' }}>
-                                  Action
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {companies
-                                .filter((c) => c.status === 'Active' && currentSelectedCompIds.includes(c.id))
-                                .map((comp, idx) => {
-                                  const dispatchRec = quarterDispatches?.[comp.id];
-                                  const quoteObj = (quarterQuotes || []).find((q) => q.companyId === comp.id) || {};
-                                  const vaultEntry = readVaultEntry(activeTender.id, activeQuarter || 'Quarter 4', comp.id);
-
-                                  const isSubmitted =
-                                    quoteObj.quotationReceivedStatus === 'Received' || Boolean(quoteObj.isSubmitted);
-                                  const emailDispatchStatus =
-                                    quoteObj.emailDispatchStatus ||
-                                    dispatchRec?.status ||
-                                    (isSubmitted ? 'Sent' : 'Pending');
-                                  const emailSentDate = toDashFormat(
-                                    quoteObj.emailSentDate || dispatchRec?.sentDate || getBritishDateNow()
-                                  );
-                                  const emailDeliveryStatus =
-                                    quoteObj.emailDeliveryStatus ||
-                                    dispatchRec?.deliveryStatus ||
-                                    (emailDispatchStatus === 'Sent' ? 'Delivered' : 'Unknown');
-                                  const quotationReceivedStatus = isSubmitted ? 'Received' : 'Not Received';
-                                  const otpDispatchStatus =
-                                    quoteObj.otpDispatchStatus || (isSubmitted ? 'Sent' : 'Not Sent');
-                                  const otpVerificationStatus =
-                                    quoteObj.otpVerificationStatus ||
-                                    (quoteObj.participationStatus === 'OTP_VERIFIED' ? 'Verified' : 'Pending');
-                                  const isRateAvailable =
-                                    openingEligible &&
-                                    isSubmitted &&
-                                    otpVerificationStatus === 'Verified' &&
-                                    quoteObj.quotationRateVisibility === 'Available';
-                                  const quotationRateVisibility = isRateAvailable ? 'Available' : 'Locked';
-
-                                  const msgKey = `${activeTender.id}::${activeQuarter}::${comp.id}`;
-                                  const rowStatusMsg = taOtpStatusMessages[msgKey];
-
-                                  return (
-                                    <tr
-                                      key={comp.id}
+                                <div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                                    <h3 style={{ margin: 0, color: '#0b3558', fontSize: '1.12rem', fontWeight: '900' }}>
+                                      Send Quotation Emails – Company-Wise Display, OTP Verification & Rate Disclosure
+                                    </h3>
+                                    <span
                                       style={{
-                                        backgroundColor: isRateAvailable
-                                          ? '#f0fdf4'
-                                          : isSubmitted
-                                          ? '#fffbeb'
-                                          : '#ffffff',
-                                        borderBottom: '1px solid #cbd5e1',
+                                        backgroundColor: '#6d28d9',
+                                        color: '#ffffff',
+                                        padding: '3px 10px',
+                                        borderRadius: '999px',
+                                        fontSize: '0.75rem',
+                                        fontWeight: '800',
                                       }}
                                     >
-                                      {/* 1. Sl. No. */}
-                                      <td
-                                        style={{
-                                          padding: '9px 10px',
-                                          border: '1px solid #cbd5e1',
-                                          textAlign: 'center',
-                                          fontWeight: '800',
-                                        }}
-                                      >
-                                        {idx + 1}
-                                      </td>
+                                      {activeQuarter ? `${activeQuarter} – ${activeQuarterDisplay}` : 'Select Quarter Period'}
+                                    </span>
+                                    <span
+                                      style={{
+                                        backgroundColor: '#dcfce7',
+                                        color: '#166534',
+                                        border: '1px solid #86efac',
+                                        padding: '2px 9px',
+                                        borderRadius: '6px',
+                                        fontSize: '0.73rem',
+                                        fontWeight: '800',
+                                      }}
+                                    >
+                                      ✓ Forwarded by Chief Pharmacist
+                                    </span>
+                                  </div>
+                                  <p style={{ margin: '4px 0 0', fontSize: '0.79rem', color: '#475569' }}>
+                                    Tender Ref: <strong>{activeTender.tenderFileNo}</strong> ({getOfficialRefNo(activeTender)}) | Period:{' '}
+                                    <strong>
+                                      {getQuarterDisplayName(activeTender.quarterPeriod || '')}
+                                    </strong>{' '}
+                                    | Scheduled Opening Date: <strong>{activeTender.tenderOpeningDate}</strong>
+                                  </p>
+                                </div>
 
-                                      {/* 2. Company Name */}
-                                      <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }}>
-                                        <div style={{ fontWeight: '800', color: '#0f172a' }}>{comp.name}</div>
-                                        <div style={{ fontSize: '0.69rem', color: '#64748b' }}>
-                                          ID: {comp.id} | {activeQuarter || 'Quarter 4'}
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                                  {availableToAddCompanies.length > 0 && (
+                                    <select
+                                      defaultValue=""
+                                      disabled={activeTender.isLocked}
+                                      onChange={(e) => {
+                                        if (e.target.value) {
+                                          handleAddCompanyBackToModal(e.target.value);
+                                          e.target.value = '';
+                                        }
+                                      }}
+                                      style={{
+                                        padding: '5px 10px',
+                                        borderRadius: '7px',
+                                        border: '1.5px dashed #2563eb',
+                                        backgroundColor: '#eff6ff',
+                                        color: '#1d4ed8',
+                                        fontSize: '0.75rem',
+                                        fontWeight: '800',
+                                        cursor: 'pointer',
+                                      }}
+                                      title="Add previously removed company back to this list"
+                                    >
+                                      <option value="" disabled>+ Add Company to List ({availableToAddCompanies.length} available)...</option>
+                                      {availableToAddCompanies.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                          + {c.name} ({c.email})
+                                        </option>
+                                      ))}
+                                    </select>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTaEmailConfirmModalOpen(false);
+                                      setTaOtpModalOpen(false);
+                                    }}
+                                    style={{
+                                      background: '#f1f5f9',
+                                      border: '1px solid #cbd5e1',
+                                      cursor: 'pointer',
+                                      color: '#475569',
+                                      padding: '5px',
+                                      borderRadius: '7px',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                    }}
+                                    title="Close Modal"
+                                  >
+                                    <X size={18} />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Section 3 Required Company-Wise Table with Checkbox, Verified, Proceed & Remove */}
+                              <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '10px' }}>
+                                <table style={{ width: '100%', minWidth: '1460px', borderCollapse: 'collapse', fontSize: '0.79rem' }}>
+                                  <thead>
+                                    <tr style={{ backgroundColor: '#0b3558', color: '#ffffff', textAlign: 'left' }}>
+                                      {/* 1. Selection Checkbox Column */}
+                                      <th style={{ padding: '9px 8px', border: '1px solid #1e3a8a', width: '48px', minWidth: '48px', textAlign: 'center' }}>
+                                        <input
+                                          type="checkbox"
+                                          checked={isAllModalChecked}
+                                          onChange={() =>
+                                            handleToggleAllModalCompaniesSelect(displayedModalCompanies.map((c) => c.id))
+                                          }
+                                          title="Select / Deselect All Companies"
+                                          style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#1d4ed8' }}
+                                        />
+                                      </th>
+                                      {/* 2. Sl. No. */}
+                                      <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', width: '55px', minWidth: '55px', textAlign: 'center' }}>
+                                        Sl. No.
+                                      </th>
+                                      {/* 3. Company Name */}
+                                      <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '175px' }}>
+                                        Company Name
+                                      </th>
+                                      {/* 4. Email ID */}
+                                      <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '185px' }}>
+                                        Email ID
+                                      </th>
+                                      {/* 5. Send -பட்டன் */}
+                                      <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '195px' }}>
+                                        <div>Send -பட்டன்</div>
+                                        <div style={{ fontSize: '0.68rem', color: '#bae6fd', fontWeight: '700' }}>
+                                          &quot;Sent&quot; with date dd-mm-yyyy / Received Status
                                         </div>
-                                      </td>
+                                      </th>
+                                      {/* 6. Quotation Received Status */}
+                                      <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '155px' }}>
+                                        Quotation Received Status
+                                      </th>
+                                      {/* 7. One-Time Password */}
+                                      <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '235px' }}>
+                                        One-Time Password
+                                      </th>
+                                      {/* 8. Verified Button Column */}
+                                      <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '125px', textAlign: 'center' }}>
+                                        Verified
+                                      </th>
+                                      {/* 9. Proceed Button Column */}
+                                      <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '125px', textAlign: 'center' }}>
+                                        Proceed
+                                      </th>
+                                      {/* 10. Remove from this list Column */}
+                                      <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '135px', textAlign: 'center' }}>
+                                        Remove from this list
+                                      </th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {displayedModalCompanies.map((comp, idx) => {
+                                      const dispatchRec = quarterDispatches?.[comp.id];
+                                      const quoteObj = (quarterQuotes || []).find((q) => q.companyId === comp.id) || {};
+                                      const vaultEntry = readVaultEntry(activeTender.id, activeQuarter || 'Quarter 4', comp.id);
 
-                                      {/* 3. Email ID */}
-                                      <td
-                                        style={{
-                                          padding: '9px 10px',
-                                          border: '1px solid #cbd5e1',
-                                          fontWeight: '700',
-                                          color: '#1d4ed8',
-                                        }}
-                                      >
-                                        <div>{comp.email}</div>
-                                        <div style={{ fontSize: '0.68rem', color: '#475569', marginTop: '2px' }}>
-                                          Delivery:{' '}
-                                          <strong
+                                      const isSubmitted =
+                                        quoteObj.quotationReceivedStatus === 'Received' || Boolean(quoteObj.isSubmitted);
+                                      const emailDispatchStatus =
+                                        quoteObj.emailDispatchStatus ||
+                                        dispatchRec?.status ||
+                                        (isSubmitted ? 'Sent' : 'Pending');
+                                      const emailSentDate = toDashFormat(
+                                        quoteObj.emailSentDate || dispatchRec?.sentDate || getBritishDateNow()
+                                      );
+                                      const emailDeliveryStatus =
+                                        quoteObj.emailDeliveryStatus ||
+                                        dispatchRec?.deliveryStatus ||
+                                        (emailDispatchStatus === 'Sent' ? 'Delivered' : 'Unknown');
+                                      const quotationReceivedStatus = isSubmitted ? 'Received' : 'Not Received';
+                                      const otpDispatchStatus =
+                                        quoteObj.otpDispatchStatus || (isSubmitted ? 'Sent' : 'Not Sent');
+                                      const otpVerificationStatus =
+                                        quoteObj.otpVerificationStatus ||
+                                        (quoteObj.participationStatus === 'OTP_VERIFIED' ? 'Verified' : 'Pending');
+                                      const isRateAvailable =
+                                        openingEligible &&
+                                        isSubmitted &&
+                                        otpVerificationStatus === 'Verified' &&
+                                        quoteObj.quotationRateVisibility === 'Available';
+                                      const quotationRateVisibility = isRateAvailable ? 'Available' : 'Locked';
+
+                                      const msgKey = `${activeTender.id}::${activeQuarter}::${comp.id}`;
+                                      const rowStatusMsg = taOtpStatusMessages[msgKey];
+                                      const isCompChecked = modalCheckedIds.includes(comp.id);
+                                      const isOtpVerified = otpVerificationStatus === 'Verified';
+
+                                      return (
+                                        <tr
+                                          key={comp.id}
+                                          style={{
+                                            backgroundColor: isRateAvailable
+                                              ? '#f0fdf4'
+                                              : isSubmitted
+                                              ? '#fffbeb'
+                                              : '#ffffff',
+                                            borderBottom: '1px solid #cbd5e1',
+                                          }}
+                                        >
+                                          {/* 1. Selection Checkbox */}
+                                          <td
                                             style={{
-                                              color: emailDeliveryStatus === 'Delivered' ? '#15803d' : '#64748b',
+                                              padding: '9px 8px',
+                                              border: '1px solid #cbd5e1',
+                                              textAlign: 'center',
+                                              width: '48px',
+                                              minWidth: '48px',
                                             }}
                                           >
-                                            {emailDeliveryStatus}
-                                          </strong>
-                                        </div>
-                                      </td>
+                                            <input
+                                              type="checkbox"
+                                              checked={isCompChecked}
+                                              onChange={() => handleToggleModalCompanySelect(comp.id)}
+                                              title={`Select ${comp.name}`}
+                                              style={{
+                                                width: '16px',
+                                                height: '16px',
+                                                cursor: 'pointer',
+                                                accentColor: '#1d4ed8',
+                                              }}
+                                            />
+                                          </td>
 
-                                      {/* 4. Send -பட்டன் / "Sent" with date dd-mm-yyyy / Received Status */}
-                                      <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }}>
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                          {/* 2. Sl. No. */}
+                                          <td
+                                            style={{
+                                              padding: '9px 10px',
+                                              border: '1px solid #cbd5e1',
+                                              textAlign: 'center',
+                                              fontWeight: '800',
+                                              width: '55px',
+                                              minWidth: '55px',
+                                            }}
+                                          >
+                                            {idx + 1}
+                                          </td>
+
+                                          {/* 3. Company Name */}
+                                          <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }}>
+                                            <div style={{ fontWeight: '800', color: '#0f172a' }}>{comp.name}</div>
+                                            <div style={{ fontSize: '0.69rem', color: '#64748b' }}>
+                                              ID: {comp.id} | {activeQuarter || 'Quarter 4'}
+                                            </div>
+                                          </td>
+
+                                          {/* 4. Email ID */}
+                                          <td
+                                            style={{
+                                              padding: '9px 10px',
+                                              border: '1px solid #cbd5e1',
+                                              fontWeight: '700',
+                                              color: '#1d4ed8',
+                                            }}
+                                          >
+                                            <div>{comp.email}</div>
+                                            <div style={{ fontSize: '0.68rem', color: '#475569', marginTop: '2px' }}>
+                                              Delivery:{' '}
+                                              <strong
+                                                style={{
+                                                  color: emailDeliveryStatus === 'Delivered' ? '#15803d' : '#64748b',
+                                                }}
+                                              >
+                                                {emailDeliveryStatus}
+                                              </strong>
+                                            </div>
+                                          </td>
+
+                                          {/* 5. Send -பட்டன் / "Sent" with date dd-mm-yyyy / Received Status */}
+                                          <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }}>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                                <button
+                                                  type="button"
+                                                  disabled={activeTender.isLocked}
+                                                  onClick={() => handleSendSingleCompanyQuotationEmail(comp)}
+                                                  style={{
+                                                    backgroundColor:
+                                                      emailDispatchStatus === 'Sent' ? '#15803d' : '#1d4ed8',
+                                                    color: '#ffffff',
+                                                    border: 'none',
+                                                    borderRadius: '6px',
+                                                    padding: '5px 11px',
+                                                    fontSize: '0.75rem',
+                                                    fontWeight: '800',
+                                                    cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    gap: '4px',
+                                                  }}
+                                                >
+                                                  <Send size={12} />{' '}
+                                                  {emailDispatchStatus === 'Sent' ? 'Send Again' : 'Send'}
+                                                </button>
+
+                                                {emailDispatchStatus === 'Sent' ? (
+                                                  <span
+                                                    style={{
+                                                      backgroundColor: '#dcfce7',
+                                                      color: '#166534',
+                                                      border: '1px solid #86efac',
+                                                      borderRadius: '6px',
+                                                      padding: '3px 8px',
+                                                      fontSize: '0.72rem',
+                                                      fontWeight: '800',
+                                                    }}
+                                                  >
+                                                    Sent {emailSentDate}
+                                                  </span>
+                                                ) : (
+                                                  <span
+                                                    style={{
+                                                      backgroundColor: '#fef3c7',
+                                                      color: '#92400e',
+                                                      border: '1px solid #fcd34d',
+                                                      borderRadius: '6px',
+                                                      padding: '3px 8px',
+                                                      fontSize: '0.72rem',
+                                                      fontWeight: '800',
+                                                    }}
+                                                  >
+                                                    Pending
+                                                  </span>
+                                                )}
+                                              </div>
+
+                                              <div style={{ fontSize: '0.69rem', color: '#334155' }}>
+                                                Dispatch Status: <strong>{emailDispatchStatus}</strong> | Received Status:{' '}
+                                                <strong
+                                                  style={{
+                                                    color: isSubmitted ? '#15803d' : '#b45309',
+                                                  }}
+                                                >
+                                                  {isSubmitted ? 'Received' : 'Pending'}
+                                                </strong>
+                                              </div>
+                                            </div>
+                                          </td>
+
+                                          {/* 6. Quotation Received Status */}
+                                          <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }}>
+                                            <span
+                                              style={{
+                                                display: 'inline-block',
+                                                backgroundColor: isSubmitted ? '#dcfce7' : '#fef2f2',
+                                                color: isSubmitted ? '#166534' : '#b91c1c',
+                                                border: `1px solid ${isSubmitted ? '#86efac' : '#fecaca'}`,
+                                                borderRadius: '999px',
+                                                padding: '3px 10px',
+                                                fontSize: '0.74rem',
+                                                fontWeight: '800',
+                                              }}
+                                            >
+                                              {quotationReceivedStatus}
+                                            </span>
+                                            <div style={{ fontSize: '0.68rem', color: '#475569', marginTop: '4px' }}>
+                                              OTP Dispatch: <strong>{otpDispatchStatus}</strong>
+                                            </div>
+                                            <div style={{ fontSize: '0.68rem', color: '#475569', marginTop: '2px' }}>
+                                              Rate Visibility:{' '}
+                                              <strong
+                                                style={{
+                                                  color:
+                                                    quotationRateVisibility === 'Available' ? '#15803d' : '#b91c1c',
+                                                }}
+                                              >
+                                                {quotationRateVisibility === 'Available' ? '🔓 Available' : '🔒 Locked'}
+                                              </strong>
+                                            </div>
+                                          </td>
+
+                                          {/* 7. One-Time Password (Enter OTP + Same-OTP Resend OTP) */}
+                                          <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }}>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                              <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                                <input
+                                                  type="text"
+                                                  maxLength={6}
+                                                  disabled={!isSubmitted || activeTender.isLocked}
+                                                  placeholder={isSubmitted ? 'Enter OTP' : 'Await Quotation'}
+                                                  value={taCompanyOtpInputs[comp.id] || ''}
+                                                  onChange={(e) =>
+                                                    setTaCompanyOtpInputs((prev) => ({
+                                                      ...prev,
+                                                      [comp.id]: e.target.value.replace(/\D/g, '').slice(0, 6),
+                                                    }))
+                                                  }
+                                                  style={{
+                                                    width: '108px',
+                                                    padding: '5px 8px',
+                                                    borderRadius: '6px',
+                                                    border:
+                                                      otpVerificationStatus === 'Verified'
+                                                        ? '2px solid #16a34a'
+                                                        : otpVerificationStatus === 'Failed'
+                                                        ? '2px solid #dc2626'
+                                                        : '1.5px solid #6d28d9',
+                                                    fontWeight: '800',
+                                                    fontSize: '0.8rem',
+                                                    letterSpacing: '0.1em',
+                                                    textAlign: 'center',
+                                                    backgroundColor: !isSubmitted ? '#f1f5f9' : '#ffffff',
+                                                  }}
+                                                />
+
+                                                <button
+                                                  type="button"
+                                                  disabled={!isSubmitted || activeTender.isLocked}
+                                                  onClick={() => handleResendSameCompanyOtp(comp)}
+                                                  title="Resends the exact same company-specific OTP to the company's registered email without generating a new OTP"
+                                                  style={{
+                                                    backgroundColor: !isSubmitted ? '#e2e8f0' : '#f5f3ff',
+                                                    color: !isSubmitted ? '#94a3b8' : '#6d28d9',
+                                                    border: `1px solid ${!isSubmitted ? '#cbd5e1' : '#c4b5fd'}`,
+                                                    borderRadius: '6px',
+                                                    padding: '5px 8px',
+                                                    fontSize: '0.71rem',
+                                                    fontWeight: '800',
+                                                    cursor: !isSubmitted || activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                                    whiteSpace: 'nowrap',
+                                                  }}
+                                                >
+                                                  ↻ Resend OTP
+                                                </button>
+                                              </div>
+
+                                              <div style={{ fontSize: '0.68rem', display: 'flex', justifyContent: 'space-between', gap: '4px', flexWrap: 'wrap' }}>
+                                                <span>
+                                                  Verification:{' '}
+                                                  <strong
+                                                    style={{
+                                                      color:
+                                                        otpVerificationStatus === 'Verified'
+                                                          ? '#15803d'
+                                                          : otpVerificationStatus === 'Failed'
+                                                          ? '#dc2626'
+                                                          : '#b45309',
+                                                    }}
+                                                  >
+                                                    {otpVerificationStatus}
+                                                  </strong>
+                                                </span>
+                                                {(vaultEntry?.resendCount || quoteObj.otpResendCount) > 0 && (
+                                                  <span style={{ color: '#6d28d9', fontWeight: '700' }}>
+                                                    Same OTP Resent: {vaultEntry?.resendCount || quoteObj.otpResendCount}×
+                                                  </span>
+                                                )}
+                                              </div>
+
+                                              {rowStatusMsg && (
+                                                <div
+                                                  style={{
+                                                    fontSize: '0.68rem',
+                                                    fontWeight: '700',
+                                                    padding: '3px 6px',
+                                                    borderRadius: '4px',
+                                                    backgroundColor:
+                                                      rowStatusMsg.type === 'success'
+                                                        ? '#dcfce7'
+                                                        : rowStatusMsg.type === 'warning'
+                                                        ? '#fef3c7'
+                                                        : rowStatusMsg.type === 'info'
+                                                        ? '#eff6ff'
+                                                        : '#fef2f2',
+                                                    color:
+                                                      rowStatusMsg.type === 'success'
+                                                        ? '#166534'
+                                                        : rowStatusMsg.type === 'warning'
+                                                        ? '#92400e'
+                                                        : rowStatusMsg.type === 'info'
+                                                        ? '#1e40af'
+                                                        : '#b91c1c',
+                                                  }}
+                                                >
+                                                  {rowStatusMsg.text}
+                                                </div>
+                                              )}
+                                            </div>
+                                          </td>
+
+                                          {/* 8. Verified Button Column (Dedicated column) */}
+                                          <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1', textAlign: 'center', minWidth: '125px' }}>
+                                            {isOtpVerified ? (
+                                              <button
+                                                type="button"
+                                                style={{
+                                                  backgroundColor: '#15803d',
+                                                  color: '#ffffff',
+                                                  border: 'none',
+                                                  borderRadius: '8px',
+                                                  padding: '6px 12px',
+                                                  fontSize: '0.78rem',
+                                                  fontWeight: '800',
+                                                  cursor: 'default',
+                                                  width: '100%',
+                                                  whiteSpace: 'nowrap',
+                                                  display: 'inline-flex',
+                                                  alignItems: 'center',
+                                                  justifyContent: 'center',
+                                                  gap: '4px',
+                                                  boxShadow: '0 2px 4px rgba(21, 128, 61, 0.25)',
+                                                }}
+                                                title="OTP verification successful"
+                                              >
+                                                <Check size={14} /> Verified
+                                              </button>
+                                            ) : (
+                                              <button
+                                                type="button"
+                                                disabled={
+                                                  !isSubmitted ||
+                                                  activeTender.isLocked ||
+                                                  !(taCompanyOtpInputs[comp.id] || '').trim()
+                                                }
+                                                onClick={() => handleVerifyCompanyOtpOnly(comp)}
+                                                title={
+                                                  !isSubmitted
+                                                    ? 'Quotation must be received first'
+                                                    : !(taCompanyOtpInputs[comp.id] || '').trim()
+                                                    ? 'Enter 6-digit OTP first'
+                                                    : 'Click to verify entered OTP'
+                                                }
+                                                style={{
+                                                  backgroundColor:
+                                                    !isSubmitted ||
+                                                    activeTender.isLocked ||
+                                                    !(taCompanyOtpInputs[comp.id] || '').trim()
+                                                      ? '#cbd5e1'
+                                                      : '#2563eb',
+                                                  color:
+                                                    !isSubmitted ||
+                                                    activeTender.isLocked ||
+                                                    !(taCompanyOtpInputs[comp.id] || '').trim()
+                                                      ? '#64748b'
+                                                      : '#ffffff',
+                                                  border: 'none',
+                                                  borderRadius: '8px',
+                                                  padding: '6px 12px',
+                                                  fontSize: '0.78rem',
+                                                  fontWeight: '800',
+                                                  cursor:
+                                                    !isSubmitted ||
+                                                    activeTender.isLocked ||
+                                                    !(taCompanyOtpInputs[comp.id] || '').trim()
+                                                      ? 'not-allowed'
+                                                      : 'pointer',
+                                                  width: '100%',
+                                                  whiteSpace: 'nowrap',
+                                                  transition: 'all 0.15s ease',
+                                                }}
+                                              >
+                                                Verify OTP
+                                              </button>
+                                            )}
+                                          </td>
+
+                                          {/* 9. Proceed Button Column (Dedicated column, enabled only after OTP verification) */}
+                                          <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1', textAlign: 'center', minWidth: '125px' }}>
+                                            <button
+                                              type="button"
+                                              disabled={!isOtpVerified || activeTender.isLocked}
+                                              onClick={() => handleProceedWithCompany(comp)}
+                                              title={
+                                                isOtpVerified
+                                                  ? `Proceed with ${comp.name}'s verified quotation`
+                                                  : 'OTP சரிபார்ப்பு வெற்றிகரமாக முடிந்த பின்னரே Proceed செயல்படுத்தப்படும் (Complete OTP Verification First)'
+                                              }
+                                              style={{
+                                                backgroundColor:
+                                                  isOtpVerified && !activeTender.isLocked ? '#7c3aed' : '#e2e8f0',
+                                                color:
+                                                  isOtpVerified && !activeTender.isLocked ? '#ffffff' : '#94a3b8',
+                                                border:
+                                                  isOtpVerified ? 'none' : '1px solid #cbd5e1',
+                                                borderRadius: '8px',
+                                                padding: '6px 14px',
+                                                fontSize: '0.78rem',
+                                                fontWeight: '800',
+                                                cursor:
+                                                  isOtpVerified && !activeTender.isLocked ? 'pointer' : 'not-allowed',
+                                                width: '100%',
+                                                whiteSpace: 'nowrap',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                gap: '4px',
+                                                boxShadow:
+                                                  isOtpVerified ? '0 2px 5px rgba(124, 58, 237, 0.3)' : 'none',
+                                                transition: 'all 0.15s ease',
+                                              }}
+                                            >
+                                              Proceed
+                                            </button>
+                                          </td>
+
+                                          {/* 10. Remove from this list Column (Dedicated column) */}
+                                          <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1', textAlign: 'center', minWidth: '135px' }}>
                                             <button
                                               type="button"
                                               disabled={activeTender.isLocked}
-                                              onClick={() => handleSendSingleCompanyQuotationEmail(comp)}
+                                              onClick={() => handleRemoveCompanyFromModal(comp.id, comp.name)}
+                                              title={`Remove ${comp.name} from this quotation list`}
                                               style={{
-                                                backgroundColor:
-                                                  emailDispatchStatus === 'Sent' ? '#15803d' : '#1d4ed8',
-                                                color: '#ffffff',
-                                                border: 'none',
-                                                borderRadius: '6px',
-                                                padding: '5px 11px',
-                                                fontSize: '0.75rem',
+                                                backgroundColor: '#ede9fe',
+                                                color: '#7c3aed',
+                                                border: '1px solid #c4b5fd',
+                                                borderRadius: '8px',
+                                                padding: '6px 12px',
+                                                fontSize: '0.78rem',
                                                 fontWeight: '800',
                                                 cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
                                                 display: 'inline-flex',
                                                 alignItems: 'center',
-                                                gap: '4px',
-                                              }}
-                                            >
-                                              <Send size={12} />{' '}
-                                              {emailDispatchStatus === 'Sent' ? 'Send Again' : 'Send'}
-                                            </button>
-
-                                            {emailDispatchStatus === 'Sent' ? (
-                                              <span
-                                                style={{
-                                                  backgroundColor: '#dcfce7',
-                                                  color: '#166534',
-                                                  border: '1px solid #86efac',
-                                                  borderRadius: '6px',
-                                                  padding: '3px 8px',
-                                                  fontSize: '0.72rem',
-                                                  fontWeight: '800',
-                                                }}
-                                              >
-                                                Sent {emailSentDate}
-                                              </span>
-                                            ) : (
-                                              <span
-                                                style={{
-                                                  backgroundColor: '#fef3c7',
-                                                  color: '#92400e',
-                                                  border: '1px solid #fcd34d',
-                                                  borderRadius: '6px',
-                                                  padding: '3px 8px',
-                                                  fontSize: '0.72rem',
-                                                  fontWeight: '800',
-                                                }}
-                                              >
-                                                Pending
-                                              </span>
-                                            )}
-                                          </div>
-
-                                          <div style={{ fontSize: '0.69rem', color: '#334155' }}>
-                                            Dispatch Status: <strong>{emailDispatchStatus}</strong> | Received Status:{' '}
-                                            <strong
-                                              style={{
-                                                color: isSubmitted ? '#15803d' : '#b45309',
-                                              }}
-                                            >
-                                              {isSubmitted ? 'Received' : 'Pending'}
-                                            </strong>
-                                          </div>
-                                        </div>
-                                      </td>
-
-                                      {/* 5. Quotation Received Status */}
-                                      <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }}>
-                                        <span
-                                          style={{
-                                            display: 'inline-block',
-                                            backgroundColor: isSubmitted ? '#dcfce7' : '#fef2f2',
-                                            color: isSubmitted ? '#166534' : '#b91c1c',
-                                            border: `1px solid ${isSubmitted ? '#86efac' : '#fecaca'}`,
-                                            borderRadius: '999px',
-                                            padding: '3px 10px',
-                                            fontSize: '0.74rem',
-                                            fontWeight: '800',
-                                          }}
-                                        >
-                                          {quotationReceivedStatus}
-                                        </span>
-                                        <div style={{ fontSize: '0.68rem', color: '#475569', marginTop: '4px' }}>
-                                          OTP Dispatch: <strong>{otpDispatchStatus}</strong>
-                                        </div>
-                                        <div style={{ fontSize: '0.68rem', color: '#475569', marginTop: '2px' }}>
-                                          Rate Visibility:{' '}
-                                          <strong
-                                            style={{
-                                              color:
-                                                quotationRateVisibility === 'Available' ? '#15803d' : '#b91c1c',
-                                            }}
-                                          >
-                                            {quotationRateVisibility === 'Available' ? '🔓 Available' : '🔒 Locked'}
-                                          </strong>
-                                        </div>
-                                      </td>
-
-                                      {/* 6. One-Time Password (Enter OTP + Same-OTP Resend OTP) */}
-                                      <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }}>
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                                          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                                            <input
-                                              type="text"
-                                              maxLength={6}
-                                              disabled={!isSubmitted || activeTender.isLocked}
-                                              placeholder={isSubmitted ? 'Enter OTP' : 'Await Quotation'}
-                                              value={taCompanyOtpInputs[comp.id] || ''}
-                                              onChange={(e) =>
-                                                setTaCompanyOtpInputs((prev) => ({
-                                                  ...prev,
-                                                  [comp.id]: e.target.value.replace(/\D/g, '').slice(0, 6),
-                                                }))
-                                              }
-                                              style={{
-                                                width: '108px',
-                                                padding: '5px 8px',
-                                                borderRadius: '6px',
-                                                border:
-                                                  otpVerificationStatus === 'Verified'
-                                                    ? '2px solid #16a34a'
-                                                    : otpVerificationStatus === 'Failed'
-                                                    ? '2px solid #dc2626'
-                                                    : '1.5px solid #6d28d9',
-                                                fontWeight: '800',
-                                                fontSize: '0.8rem',
-                                                letterSpacing: '0.1em',
-                                                textAlign: 'center',
-                                                backgroundColor: !isSubmitted ? '#f1f5f9' : '#ffffff',
-                                              }}
-                                            />
-
-                                            <button
-                                              type="button"
-                                              disabled={!isSubmitted || activeTender.isLocked}
-                                              onClick={() => handleResendSameCompanyOtp(comp)}
-                                              title="Resends the exact same company-specific OTP to the company's registered email without generating a new OTP"
-                                              style={{
-                                                backgroundColor: !isSubmitted ? '#e2e8f0' : '#f5f3ff',
-                                                color: !isSubmitted ? '#94a3b8' : '#6d28d9',
-                                                border: `1px solid ${!isSubmitted ? '#cbd5e1' : '#c4b5fd'}`,
-                                                borderRadius: '6px',
-                                                padding: '5px 8px',
-                                                fontSize: '0.71rem',
-                                                fontWeight: '800',
-                                                cursor: !isSubmitted || activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                                justifyContent: 'center',
+                                                gap: '5px',
+                                                width: '100%',
                                                 whiteSpace: 'nowrap',
+                                                transition: 'all 0.15s ease',
+                                              }}
+                                              onMouseEnter={(e) => {
+                                                e.currentTarget.style.backgroundColor = '#fee2e2';
+                                                e.currentTarget.style.color = '#dc2626';
+                                                e.currentTarget.style.borderColor = '#fca5a5';
+                                              }}
+                                              onMouseLeave={(e) => {
+                                                e.currentTarget.style.backgroundColor = '#ede9fe';
+                                                e.currentTarget.style.color = '#7c3aed';
+                                                e.currentTarget.style.borderColor = '#c4b5fd';
                                               }}
                                             >
-                                              ↻ Resend OTP
+                                              <Trash2 size={13} /> Remove
                                             </button>
-                                          </div>
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
 
-                                          <div style={{ fontSize: '0.68rem', display: 'flex', justifyContent: 'space-between', gap: '4px', flexWrap: 'wrap' }}>
-                                            <span>
-                                              Verification:{' '}
-                                              <strong
-                                                style={{
-                                                  color:
-                                                    otpVerificationStatus === 'Verified'
-                                                      ? '#15803d'
-                                                      : otpVerificationStatus === 'Failed'
-                                                      ? '#dc2626'
-                                                      : '#b45309',
-                                                }}
-                                              >
-                                                {otpVerificationStatus}
-                                              </strong>
-                                            </span>
-                                            {(vaultEntry?.resendCount || quoteObj.otpResendCount) > 0 && (
-                                              <span style={{ color: '#6d28d9', fontWeight: '700' }}>
-                                                Same OTP Resent: {vaultEntry?.resendCount || quoteObj.otpResendCount}×
-                                              </span>
-                                            )}
-                                          </div>
-
-                                          {rowStatusMsg && (
-                                            <div
-                                              style={{
-                                                fontSize: '0.68rem',
-                                                fontWeight: '700',
-                                                padding: '3px 6px',
-                                                borderRadius: '4px',
-                                                backgroundColor:
-                                                  rowStatusMsg.type === 'success'
-                                                    ? '#dcfce7'
-                                                    : rowStatusMsg.type === 'warning'
-                                                    ? '#fef3c7'
-                                                    : rowStatusMsg.type === 'info'
-                                                    ? '#eff6ff'
-                                                    : '#fef2f2',
-                                                color:
-                                                  rowStatusMsg.type === 'success'
-                                                    ? '#166534'
-                                                    : rowStatusMsg.type === 'warning'
-                                                    ? '#92400e'
-                                                    : rowStatusMsg.type === 'info'
-                                                    ? '#1e40af'
-                                                    : '#b91c1c',
-                                              }}
-                                            >
-                                              {rowStatusMsg.text}
-                                            </div>
-                                          )}
-                                        </div>
-                                      </td>
-
-                                      {/* 7. Action (Proceed) */}
-                                      <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                        <button
-                                          type="button"
-                                          disabled={!isSubmitted || activeTender.isLocked}
-                                          onClick={() => handleVerifyCompanyOtpAndProceed(comp)}
-                                          style={{
-                                            backgroundColor: isRateAvailable
-                                              ? '#15803d'
-                                              : !isSubmitted
-                                              ? '#cbd5e1'
-                                              : '#7c3aed',
-                                            color: '#ffffff',
-                                            border: 'none',
-                                            borderRadius: '8px',
-                                            padding: '6px 14px',
-                                            fontSize: '0.78rem',
-                                            fontWeight: '800',
-                                            cursor: !isSubmitted || activeTender.isLocked ? 'not-allowed' : 'pointer',
-                                            width: '100%',
-                                          }}
-                                        >
-                                          {isRateAvailable ? '✓ Verified' : 'Proceed'}
-                                        </button>
-                                      </td>
-                                    </tr>
-                                  );
-                                })}
-                            </tbody>
-                          </table>
-                        </div>
-
-                        {/* Modal Footer */}
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            flexWrap: 'wrap',
-                            gap: '0.75rem',
-                            marginTop: '1rem',
-                            paddingTop: '0.85rem',
-                            borderTop: '1px solid #e2e8f0',
-                          }}
-                        >
-                          <div style={{ fontSize: '0.76rem', color: '#475569' }}>
-                            Need to send quotation invitations to all selected companies at once? Use individual{' '}
-                            <strong>Send</strong> buttons per company above, or click bulk send on the right.
-                          </div>
-                          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
-                            <button
-                              type="button"
-                              disabled={activeTender.isLocked}
-                              onClick={handleConfirmSendQuotationEmails}
-                              style={{
-                                padding: '0.5rem 1rem',
-                                borderRadius: '8px',
-                                border: '1px solid #1d4ed8',
-                                backgroundColor: '#eff6ff',
-                                color: '#1d4ed8',
-                                fontWeight: '800',
-                                fontSize: '0.78rem',
-                                cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
-                              }}
-                            >
-                              Send to All Selected Companies ({currentSelectedCompIds.length})
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTaEmailConfirmModalOpen(false);
-                                setTaOtpModalOpen(false);
-                              }}
-                              style={{
-                                padding: '0.5rem 1.2rem',
-                                borderRadius: '8px',
-                                border: 'none',
-                                backgroundColor: '#0b3558',
-                                color: '#ffffff',
-                                fontWeight: '800',
-                                fontSize: '0.8rem',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              Done & Return to Comparative Statement
-                            </button>
-                          </div>
-                        </div>
+                              {/* Modal Footer */}
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  flexWrap: 'wrap',
+                                  gap: '0.75rem',
+                                  marginTop: '1rem',
+                                  paddingTop: '0.85rem',
+                                  borderTop: '1px solid #e2e8f0',
+                                }}
+                              >
+                                <div style={{ fontSize: '0.76rem', color: '#475569' }}>
+                                  Use the <strong>Checkbox</strong> to select companies for bulk quotation dispatch, or use individual{' '}
+                                  <strong>Send</strong>, <strong>Verify OTP</strong>, <strong>Proceed</strong>, or <strong>Remove</strong> buttons per row.
+                                </div>
+                                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                                  <button
+                                    type="button"
+                                    disabled={activeTender.isLocked || checkedEligibleCount === 0}
+                                    onClick={handleConfirmSendQuotationEmails}
+                                    style={{
+                                      padding: '0.5rem 1rem',
+                                      borderRadius: '8px',
+                                      border: '1px solid #1d4ed8',
+                                      backgroundColor: checkedEligibleCount > 0 ? '#eff6ff' : '#f1f5f9',
+                                      color: checkedEligibleCount > 0 ? '#1d4ed8' : '#94a3b8',
+                                      fontWeight: '800',
+                                      fontSize: '0.78rem',
+                                      cursor: activeTender.isLocked || checkedEligibleCount === 0 ? 'not-allowed' : 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '5px',
+                                    }}
+                                  >
+                                    <Send size={13} /> Send Quotation Emails ({checkedEligibleCount} Selected)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTaEmailConfirmModalOpen(false);
+                                      setTaOtpModalOpen(false);
+                                    }}
+                                    style={{
+                                      padding: '0.5rem 1.2rem',
+                                      borderRadius: '8px',
+                                      border: 'none',
+                                      backgroundColor: '#0b3558',
+                                      color: '#ffffff',
+                                      fontWeight: '800',
+                                      fontSize: '0.8rem',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    Done & Return to Comparative Statement
+                                  </button>
+                                </div>
+                              </div>
+                            </>
+                          );
+                        })()}
                       </div>
                     </div>
                   )}
