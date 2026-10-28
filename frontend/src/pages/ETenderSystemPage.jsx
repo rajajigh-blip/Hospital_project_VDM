@@ -5076,7 +5076,7 @@ export default function ETenderSystemPage() {
                         onClick={() => setWmoSubTab('NEW_REQ')}
                         style={{ backgroundColor: wmoSubTab === 'NEW_REQ' ? '#2563eb' : 'rgba(255,255,255,0.12)', color: '#fff', border: wmoSubTab === 'NEW_REQ' ? '2px solid #93c5fd' : '1px solid rgba(255,255,255,0.25)', borderRadius: '8px', padding: '0.45rem 1rem', fontWeight: '800', fontSize: '0.83rem', cursor: 'pointer' }}
                       >
-                        ➕ New Medicine / Equipment Requirement Entry
+                        ➕ Quotation Work
                       </button>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
