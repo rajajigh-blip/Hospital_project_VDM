@@ -672,15 +672,60 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
                     </label>
                   </div>
                   <div style={{ display: 'flex', gap: '0.5rem', height: '48px' }}>
-                    <input
-                      id="dischargeDateInput"
-                      type="date"
-                      value={dischargeDate}
-                      onChange={(e) => { setDischargeDate(e.target.value); setManualDischargeDate(true); }}
-                      onKeyDown={(e) => handleKeyDown(e, 'dischargeTimeInput')}
-                      required
-                      style={{ flex: 1, padding: '0 0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', fontSize: '0.95rem', backgroundColor: 'white' }}
-                    />
+                    <div style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
+                      <input
+                        id="dischargeDateInput"
+                        type="text"
+                        value={(() => {
+                          if (!dischargeDate) return '';
+                          const parts = dischargeDate.split('-');
+                          if (parts.length === 3) return `${parts[2]}-${parts[1]}-${parts[0]}`;
+                          return dischargeDate;
+                        })()}
+                        onChange={(e) => {
+                          const val = e.target.value.trim();
+                          const parts = val.split('-');
+                          if (parts.length === 3 && parts[2].length === 4) {
+                            setDischargeDate(`${parts[2]}-${parts[1]}-${parts[0]}`);
+                          }
+                          setManualDischargeDate(true);
+                        }}
+                        onKeyDown={(e) => handleKeyDown(e, 'dischargeTimeInput')}
+                        placeholder="DD-MM-YYYY"
+                        readOnly={!manualDischargeDate}
+                        required
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          padding: '0 2.25rem 0 0.75rem',
+                          borderRadius: '0.5rem',
+                          border: '1px solid var(--border-color)',
+                          fontSize: '0.95rem',
+                          backgroundColor: manualDischargeDate ? '#ffffff' : '#f8fafc',
+                          fontWeight: '700',
+                          color: '#0f172a'
+                        }}
+                      />
+                      <input
+                        type="date"
+                        value={dischargeDate}
+                        onChange={(e) => { setDischargeDate(e.target.value); setManualDischargeDate(true); }}
+                        disabled={!manualDischargeDate}
+                        style={{
+                          position: 'absolute',
+                          right: '6px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          width: '26px',
+                          height: '26px',
+                          opacity: manualDischargeDate ? 0.8 : 0.25,
+                          cursor: manualDischargeDate ? 'pointer' : 'default',
+                          border: 'none',
+                          background: 'transparent'
+                        }}
+                        title={manualDischargeDate ? 'Click to pick date' : 'Enable Manual Edit to pick date'}
+                      />
+                    </div>
                     <TimeInput12Hour
                       id="dischargeTimeInput"
                       value={dischargeTime}

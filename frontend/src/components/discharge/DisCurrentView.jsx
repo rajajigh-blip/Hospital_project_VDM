@@ -38,8 +38,9 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
   const [selectedYear, setSelectedYear] = useState(todayYear);
   const [selectedMonth, setSelectedMonth] = useState(todayMonth); // 1 to 12
   
-  // Selected Day Filter (null = show all month records; number 1..31 = filter by day)
-  const [selectedDayFilter, setSelectedDayFilter] = useState(null);
+  // Selected Day Filter (Defaults to today's day number so today 28-10-2026 is shown immediately!)
+  const todayDayNum = Number(todayStr.split('-')[2]);
+  const [selectedDayFilter, setSelectedDayFilter] = useState(todayDayNum);
 
   // Sorting state for the table (Default: Date desc, Serial No desc)
   const [sortConfig, setSortConfig] = useState({ key: 'dateSerial', direction: 'desc' });
@@ -79,8 +80,13 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
     const byDate = new Map();
     (discharges || []).forEach(d => {
       if (!d) return;
-      const dateStr = getDischargeEffectiveDate(d);
+      let dateStr = getDischargeEffectiveDate(d);
       if (!dateStr) return;
+
+      // Internet / Today Guard: Clamp any future date to today's real date
+      if (dateStr > todayStr) {
+        dateStr = todayStr;
+      }
 
       if (!byDate.has(dateStr)) {
         byDate.set(dateStr, []);
