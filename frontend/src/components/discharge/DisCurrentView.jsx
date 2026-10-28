@@ -169,6 +169,13 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
           : a._todaySerialNo - b._todaySerialNo;
       }
 
+      if (sortConfig.key === 'patientId') {
+        const pidA = String(a.customPatientId || a.patient?.patientId || a.patientId || '');
+        const pidB = String(b.customPatientId || b.patient?.patientId || b.patientId || '');
+        const cmp = pidA.localeCompare(pidB, undefined, { numeric: true });
+        return sortConfig.direction === 'desc' ? -cmp : cmp;
+      }
+
       if (sortConfig.key === 'dischargeNo') {
         const strA = String(a.dischargeNumber || '');
         const strB = String(b.dischargeNumber || '');
@@ -243,9 +250,9 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
     const headers = [
       'Today Serial No.',
       'Document Completed Date & Time',
+      'IP Number',
       'Discharge No',
       'நோயாளி பெயர் (Patient Name)',
-      'Patient ID',
       'Age',
       'Gender',
       'Case Type',
@@ -256,9 +263,9 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
     const rows = filteredRecords.map(r => [
       r._todaySerialNo,
       formatDateTimeDisplay(r),
+      r.customPatientId || r.patient?.patientId || r.patientId || '',
       r.dischargeNumber || 'N/A',
       r.patientName || r.patient?.patientName || '',
-      r.customPatientId || r.patientId || '',
       r.age || '',
       r.gender || '',
       r.caseType || '',
@@ -454,12 +461,26 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
         userSelect: 'none'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.65rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <span style={{ fontSize: '1.05rem', fontWeight: 800, color: '#dc2626' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '1.05rem', fontWeight: 800, color: '#16a34a' }}>
               Current Month:
             </span>
             <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
-              (மொத்த பதிவுகள்: <strong style={{ color: '#0f172a' }}>{currentMonthRecords.length}</strong>)
+              (மொத்த பதிவுகள்: <strong style={{ color: '#16a34a', fontSize: '0.95rem' }}>{currentMonthRecords.length}</strong>)
+            </span>
+            <span style={{ 
+              fontSize: '0.8rem', 
+              color: '#15803d', 
+              backgroundColor: '#dcfce7', 
+              border: '1px solid #86efac',
+              padding: '0.2rem 0.65rem', 
+              borderRadius: '999px', 
+              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem'
+            }}>
+              🟢 பச்சை நிற எண் = டிஸ்சார்ஜ் எண்ணிக்கை (Green = Discharge Count)
             </span>
           </div>
 
@@ -471,12 +492,12 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '0.35rem',
-                backgroundColor: '#fee2e2',
-                color: '#dc2626',
-                border: '1px solid #fca5a5',
+                backgroundColor: '#f0fdf4',
+                color: '#16a34a',
+                border: '1px solid #86efac',
                 borderRadius: '6px',
-                padding: '0.25rem 0.65rem',
-                fontSize: '0.8rem',
+                padding: '0.3rem 0.75rem',
+                fontSize: '0.82rem',
                 fontWeight: 700,
                 cursor: 'pointer'
               }}
@@ -486,7 +507,7 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
           )}
         </div>
 
-        {/* Days Ribbon matching user's image exactly */}
+        {/* Days Ribbon matching user's image exactly with GREEN font for all discharge counts */}
         <div style={{ 
           display: 'flex', 
           flexWrap: 'wrap', 
@@ -499,31 +520,25 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
             const isToday = (selectedYear === todayYear && selectedMonth === todayMonth && day === Number(todayStr.split('-')[2]));
             const isSelected = selectedDayFilter === day;
 
-            // In user's image:
-            // 1-, 2-, 3- ... are in RED
-            // 28-3 is in RED
-            // 29-2 (today / latest) is in GREEN!
-            let textColor = '#dc2626'; // Default red
-            let bgColor = 'transparent';
-            let borderColor = 'transparent';
-            let fontWeight = count > 0 ? 800 : 600;
+            // Green colors for all discharge counts as requested:
+            // "Live report 1-Green,2-Green,3-Green(Green = discharge count), 1,2,3=Date, font clour need Green"
+            let textColor = count > 0 ? '#15803d' : '#94a3b8';
+            let bgColor = count > 0 ? '#ecfdf5' : '#f8fafc';
+            let borderColor = count > 0 ? '#86efac' : '#e2e8f0';
+            let fontWeight = count > 0 ? 800 : 500;
 
             if (isToday) {
-              textColor = '#16a34a'; // Vibrant green for today
-              fontWeight = 900;
               if (count > 0) {
                 bgColor = '#dcfce7';
-                borderColor = '#86efac';
+                borderColor = '#16a34a';
+                textColor = '#15803d';
               }
-            } else if (count > 0) {
-              bgColor = '#fee2e2';
-              borderColor = '#fca5a5';
             }
 
             if (isSelected) {
-              bgColor = '#2563eb';
+              bgColor = '#16a34a';
               textColor = '#ffffff';
-              borderColor = '#1d4ed8';
+              borderColor = '#15803d';
             }
 
             return (
@@ -533,21 +548,29 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
                 onClick={() => setSelectedDayFilter(isSelected ? null : day)}
                 title={`Day ${day}: ${count} Discharges. Click to filter.`}
                 style={{
-                  border: isSelected || count > 0 ? `1px solid ${borderColor}` : '1px solid transparent',
+                  border: `1px solid ${borderColor}`,
                   backgroundColor: bgColor,
                   color: textColor,
                   fontWeight: fontWeight,
                   fontSize: '0.96rem',
-                  padding: count > 0 ? '0.15rem 0.45rem' : '0.1rem 0.25rem',
+                  padding: count > 0 ? '0.18rem 0.55rem' : '0.12rem 0.35rem',
                   borderRadius: '6px',
                   cursor: 'pointer',
                   transition: 'all 0.15s ease',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  fontFamily: 'monospace, sans-serif'
+                  fontFamily: 'monospace, sans-serif',
+                  boxShadow: isSelected ? '0 2px 4px rgba(22,163,74,0.3)' : (isToday && count > 0 ? '0 0 0 2px rgba(22,163,74,0.2)' : 'none')
                 }}
               >
-                {count > 0 ? `${day}-${count}` : `${day}-`}
+                {count > 0 ? (
+                  <span>
+                    <span style={{ color: isSelected ? '#ffffff' : '#1e293b', fontWeight: 700 }}>{day}-</span>
+                    <span style={{ color: isSelected ? '#ffffff' : '#16a34a', fontWeight: 900 }}>{count}</span>
+                  </span>
+                ) : (
+                  <span style={{ color: '#94a3b8', fontWeight: 500 }}>{day}-</span>
+                )}
               </button>
             );
           })}
@@ -672,6 +695,27 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
                   userSelect: 'none'
                 }}
                 onClick={() => setSortConfig({
+                  key: 'patientId',
+                  direction: sortConfig.key === 'patientId' && sortConfig.direction === 'desc' ? 'asc' : 'desc'
+                })}
+                title="Click to sort by IP Number (Patient ID)"
+              >
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                  IP Number
+                  <ArrowUpDown size={14} style={{ opacity: 0.7 }} />
+                </div>
+              </th>
+
+              <th 
+                style={{ 
+                  padding: '1rem 1.25rem', 
+                  fontSize: '0.98rem', 
+                  fontWeight: 800, 
+                  letterSpacing: '0.02em',
+                  cursor: 'pointer',
+                  userSelect: 'none'
+                }}
+                onClick={() => setSortConfig({
                   key: 'dischargeNo',
                   direction: sortConfig.key === 'dischargeNo' && sortConfig.direction === 'desc' ? 'asc' : 'desc'
                 })}
@@ -714,14 +758,14 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={onOpenPatientDetails ? 5 : 4} style={{ textAlign: 'center', padding: '3.5rem', color: '#64748b' }}>
+                <td colSpan={onOpenPatientDetails ? 6 : 5} style={{ textAlign: 'center', padding: '3.5rem', color: '#64748b' }}>
                   <RefreshCw size={28} className="animate-spin" style={{ margin: '0 auto 0.75rem', display: 'block', color: '#2563eb' }} />
                   <div style={{ fontWeight: 600, fontSize: '1rem' }}>பதிவுகள் ஏற்றப்படுகின்றன... (Loading records...)</div>
                 </td>
               </tr>
             ) : filteredRecords.length === 0 ? (
               <tr>
-                <td colSpan={onOpenPatientDetails ? 5 : 4} style={{ textAlign: 'center', padding: '3.5rem', color: '#64748b' }}>
+                <td colSpan={onOpenPatientDetails ? 6 : 5} style={{ textAlign: 'center', padding: '3.5rem', color: '#64748b' }}>
                   <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#334155', marginBottom: '0.35rem' }}>
                     பதிவுகள் ஏதும் இல்லை (No discharge records found)
                   </div>
@@ -771,7 +815,17 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
                       {formatDateTimeDisplay(record)}
                     </td>
 
-                    {/* 3. Discharge No */}
+                    {/* 3. IP Number (Patient ID) */}
+                    <td style={{ 
+                      padding: '1.1rem 1.25rem', 
+                      fontSize: '1.05rem', 
+                      fontWeight: 800,
+                      color: '#38bdf8' // Vibrant sky blue
+                    }}>
+                      {record.customPatientId || record.patient?.patientId || record.patientId || '—'}
+                    </td>
+
+                    {/* 4. Discharge No */}
                     <td style={{ 
                       padding: '1.1rem 1.25rem', 
                       fontSize: '1.02rem', 
@@ -781,7 +835,7 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
                       {record.dischargeNumber || 'N/A'}
                     </td>
 
-                    {/* 4. நோயாளி பெயர் */}
+                    {/* 5. நோயாளி பெயர் */}
                     <td style={{ 
                       padding: '1.1rem 1.25rem', 
                       fontSize: '1.08rem', 

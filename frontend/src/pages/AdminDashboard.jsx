@@ -8898,6 +8898,7 @@ const isPatientActive = (p) => {
                               </th>
                               <th style={{ padding: '1rem', width: '70px', textAlign: 'center', fontWeight: 'bold', color: '#1e3a8a' }}>Sl.No</th>
                               <th style={{ padding: '1rem', fontWeight: 'bold', color: '#1e40af', textAlign: 'center' }}>Full Details</th>
+                              {renderSortTh('Today Discharge Serial No.', dischargeSort, handleSortDischarge)}
                               {renderSortTh('Discharge Number', dischargeSort, handleSortDischarge)}
                               <th style={{ padding: '1rem' }}>Record Room Status</th>
                               <th style={{ padding: '1rem' }}>Status / Remark</th>
@@ -9001,6 +9002,9 @@ const isPatientActive = (p) => {
                                     >
                                       📄 Full Details
                                     </button>
+                                  </td>
+                                  <td style={{ padding: '1rem', fontWeight: '700', color: '#16a34a', textAlign: 'center' }}>
+                                    {getTodayDischargeSerialNo(record, dischargeDailySerialMap)}
                                   </td>
                                   <td style={{ padding: '1rem', fontWeight: 'bold', color: 'var(--primary-color)' }}>{record.dischargeNumber || 'N/A'}</td>
                                   <td style={{ padding: '1rem' }}>
@@ -10724,7 +10728,12 @@ const isPatientActive = (p) => {
                             </div>
                           </div>
                         </div>
-                        <div className="stat-box red" onClick={() => openStatsModal("TODAY_DISCHARGES", "Today's Discharges")} title="Click to view Today's Discharge Report">
+                        <div 
+                          className="stat-box red" 
+                          onClick={() => setActiveTab('DIS_CURRENT')} 
+                          title="Click to view Today's Discharges in Dis-Current Table"
+                          style={{ cursor: 'pointer' }}
+                        >
                           <div className="stat-icon">🔴</div>
                           <div className="stat-text">
                             <div className="stat-label">TODAY'S DISCHARGES</div>
