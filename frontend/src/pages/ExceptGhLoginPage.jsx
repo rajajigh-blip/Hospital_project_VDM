@@ -1045,7 +1045,7 @@ const ExceptGhLoginPage = () => {
             marginBottom: '1.5rem'
           }}
         >
-          {/* ROW 0: Period From _______ To _______ -> Reference Number List Box */}
+          {/* ROW 0: Reference Number List Box Only */}
           <div
             style={{
               backgroundColor: '#f8fafc',
@@ -1060,75 +1060,43 @@ const ExceptGhLoginPage = () => {
               gap: '1rem'
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-              <span style={{ fontWeight: 800, color: '#1e3a8a', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                <Calendar size={18} color="#2563eb" /> Period From
-              </span>
-              <input
-                type="text"
-                value={periodFrom}
-                onChange={(e) => setPeriodFrom(e.target.value)}
-                placeholder="DD/MM/YYYY"
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flex: 1, width: '100%' }}>
+              <span
                 style={{
-                  width: '125px',
-                  padding: '0.5rem 0.65rem',
-                  borderRadius: '8px',
-                  border: '1.5px solid #60a5fa',
-                  fontWeight: 700,
-                  color: '#0f172a',
-                  backgroundColor: '#fff',
-                  textAlign: 'center',
-                  fontSize: '0.9rem'
+                  fontWeight: 800,
+                  color: '#1e3a8a',
+                  fontSize: '0.98rem',
+                  whiteSpace: 'nowrap',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem'
                 }}
-              />
-              <span style={{ fontWeight: 800, color: '#1e3a8a', fontSize: '0.95rem' }}>To</span>
-              <input
-                type="text"
-                value={periodTo}
-                onChange={(e) => setPeriodTo(e.target.value)}
-                placeholder="DD/MM/YYYY"
-                style={{
-                  width: '125px',
-                  padding: '0.5rem 0.65rem',
-                  borderRadius: '8px',
-                  border: '1.5px solid #60a5fa',
-                  fontWeight: 700,
-                  color: '#0f172a',
-                  backgroundColor: '#fff',
-                  textAlign: 'center',
-                  fontSize: '0.9rem'
-                }}
-              />
-            </div>
-
-            {/* -> Reference Number List Box */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flex: 1, minWidth: '300px', justifyContent: 'flex-end' }}>
-              <span style={{ fontWeight: 800, color: '#dc2626', fontSize: '0.9rem', whiteSpace: 'nowrap' }}>
-                → Reference Number List Box :
+              >
+                <FileSpreadsheet size={18} color="#2563eb" /> Reference Number List Box :
               </span>
               <select
                 value={selectedTenderId}
                 onChange={(e) => setSelectedTenderId(e.target.value)}
                 style={{
                   flex: 1,
-                  maxWidth: '490px',
-                  padding: '0.55rem 0.85rem',
+                  padding: '0.6rem 0.9rem',
                   borderRadius: '8px',
                   border: '2px solid #2563eb',
                   backgroundColor: '#eff6ff',
                   color: '#1e3a8a',
                   fontWeight: 800,
-                  fontSize: '0.86rem',
+                  fontSize: '0.92rem',
                   cursor: 'pointer'
                 }}
               >
                 {tenders.map((t, idx) => {
-                  const refLabel = t.originalRefNo || t.tenderFileNo || `R.No:${String(idx + 1).padStart(3, '0')}/M1/2026 Dated:28-10-2026`;
-                  const pFrom = t.tenderPeriodFrom || '25/10/2026';
-                  const pTo = t.tenderPeriodTo || '01/11/2026';
+                  const refLabel =
+                    t.originalRefNo ||
+                    t.tenderFileNo ||
+                    `R.No:${String(idx + 1).padStart(3, '0')}/M1/2026    Dated:28-10-2026`;
                   return (
                     <option key={t.id || idx} value={t.id}>
-                      {`${refLabel} — (Period: From ${pFrom} To ${pTo})`}
+                      {refLabel}
                     </option>
                   );
                 })}
@@ -1625,8 +1593,7 @@ const ExceptGhLoginPage = () => {
                     </span>
                   </div>
                   <div style={{ fontSize: '0.8rem', color: '#dbeafe', marginTop: '3px' }}>
-                    Period From: <strong>{periodFrom}</strong> To: <strong>{periodTo}</strong> &nbsp;|&nbsp; Ref:{' '}
-                    <strong>{activeTender?.originalRefNo || activeTender?.tenderFileNo || 'E-Tender'}</strong>
+                    Reference Number: <strong>{activeTender?.originalRefNo || activeTender?.tenderFileNo || 'E-Tender'}</strong>
                   </div>
                 </div>
 
