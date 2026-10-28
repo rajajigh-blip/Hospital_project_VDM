@@ -283,6 +283,12 @@ const INITIAL_TENDERS = [
     category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
     status: 'QUOTATION_CALL',
     chiefPharmacistForwarded: true,
+    taForwardedToSuperintendent: false,
+    supForwardedToJAO: false,
+    jaoApproved: false,
+    jaoApprovedDate: null,
+    jaoApprovedBy: null,
+    jaoApprovedRates: [],
     forwardedByPharmacistAt: '25-10-2026 15:00:00',
     forwardedByPharmacistUser: 'Chief Pharmacist (GH Virudhachalam)',
     quarterPeriod: 'Quarter 4',
@@ -504,6 +510,12 @@ export default function ETenderSystemPage() {
           letterTemplateType: t.letterTemplateType || 'MEDICINE',
           isLocked: Boolean(t.isLocked),
           lockHistory: Array.isArray(t.lockHistory) ? t.lockHistory : [],
+          taForwardedToSuperintendent: t.taForwardedToSuperintendent !== undefined ? Boolean(t.taForwardedToSuperintendent) : ['PENDING_SUPERINTENDENT', 'PENDING_JAO', 'PO_GENERATED', 'APPROVED', 'COMPLETED'].includes(migratedStatus),
+          supForwardedToJAO: t.supForwardedToJAO !== undefined ? Boolean(t.supForwardedToJAO) : ['PENDING_JAO', 'PO_GENERATED', 'APPROVED', 'COMPLETED'].includes(migratedStatus),
+          jaoApproved: t.jaoApproved !== undefined ? Boolean(t.jaoApproved) : ['PO_GENERATED', 'APPROVED', 'COMPLETED'].includes(migratedStatus),
+          jaoApprovedDate: t.jaoApprovedDate || null,
+          jaoApprovedBy: t.jaoApprovedBy || null,
+          jaoApprovedRates: Array.isArray(t.jaoApprovedRates) ? t.jaoApprovedRates : [],
           companyDispatches: t.companyDispatches || {},
           quotations: sanitizedQuotations,
           quotationsByQuarter: t.quotationsByQuarter || {},
@@ -1231,7 +1243,20 @@ export default function ETenderSystemPage() {
 
   const allNonDeletedTenders = tenders.filter((t) => !t.isDeleted);
   const forwardedTendersList = allNonDeletedTenders.filter(isForwardedByChiefPharmacist);
-  const activeTendersList = activeView === 'TENDER_ASST' ? forwardedTendersList : allNonDeletedTenders;
+  const superintendentTendersList = forwardedTendersList.filter(
+    (t) => Boolean(t.taForwardedToSuperintendent) || ['PENDING_SUPERINTENDENT', 'PENDING_JAO', 'PO_GENERATED', 'APPROVED', 'COMPLETED'].includes(t.status)
+  );
+  const jaoTendersList = superintendentTendersList.filter(
+    (t) => Boolean(t.supForwardedToJAO) || ['PENDING_JAO', 'PO_GENERATED', 'APPROVED', 'COMPLETED'].includes(t.status)
+  );
+  const activeTendersList =
+    activeView === 'TENDER_ASST'
+      ? forwardedTendersList
+      : activeView === 'SUPERINTENDENT'
+      ? superintendentTendersList
+      : activeView === 'JAO'
+      ? jaoTendersList
+      : allNonDeletedTenders;
   const activeTender = activeTendersList.find((t) => t.id === selectedTenderId) || activeTendersList[0] || null;
 
   // Section 1: Quarter-Based Helpers (Never mix quotations belonging to different quarters)
@@ -1611,8 +1636,30 @@ export default function ETenderSystemPage() {
           updated.forwardedByPharmacistUser = updated.forwardedByPharmacistUser || forwardingUser;
           updated.quarterPeriod = updated.quarterPeriod || 'Quarter 4';
         }
-        if (nextStatus === 'PENDING_JAO') updated.dateSuperintendent = new Date().toISOString();
+        if (nextStatus === 'PENDING_SUPERINTENDENT') {
+          updated.taForwardedToSuperintendent = true;
+          updated.taForwardedAt = nowFormatted;
+        }
+        if (nextStatus === 'PENDING_JAO') {
+          updated.dateSuperintendent = new Date().toISOString();
+          updated.taForwardedToSuperintendent = true;
+          updated.supForwardedToJAO = true;
+          updated.supForwardedAt = nowFormatted;
+        }
         if (nextStatus === 'PO_GENERATED' || nextStatus === 'APPROVED') {
+          updated.taForwardedToSuperintendent = true;
+          updated.supForwardedToJAO = true;
+          updated.jaoApproved = true;
+          updated.jaoApprovedDate = getBritishDateNow();
+          updated.jaoApprovedBy = loginEmail || 'JAO (GH Virudhachalam)';
+          updated.jaoApprovedRates = (t.items || []).map((it) => ({
+            itemId: it.id,
+            batchNo: it.batchNo,
+            itemName: it.itemName,
+            lowestCompany: it.lowestCompany || 'MEDI SAGAR',
+            lowestRate: it.lowestRate ?? '',
+            approvedRate: it.lowestRate ?? '',
+          }));
           updated.dateTenderApproved = new Date().toISOString();
           updated.purchaseOrder = {
             poNumber: `GHVDM/PO/${new Date().getFullYear()}/${String(prev.length).padStart(3, '0')}`,
@@ -1721,7 +1768,7 @@ export default function ETenderSystemPage() {
             isTie: winners.length > 1,
           };
         });
-        return { ...t, items: updatedItems, status: 'PENDING_SUPERINTENDENT' };
+        return { ...t, items: updatedItems };
       })
     );
 
@@ -4461,7 +4508,7 @@ export default function ETenderSystemPage() {
                   {activeView === 'TENDER_ASST' && 'Tender Assistant Dashboard'}
                   {activeView === 'VENDOR_PORTAL' && `Company Vendor Portal – ${selectedCompanyForPortal?.name || 'SANJAY MEDICAL AGENCY VRIDHACHALAM'}`}
                   {activeView === 'SUPERINTENDENT' && '06. Hospital Superintendent Dashboard – Comparative Statement Review'}
-                  {activeView === 'JAO' && '07–09. JAO Final Approval, Purchase/Repair Order & Closure'}
+                  {activeView === 'JAO' && 'JAO Final Approval'}
                   {activeView === 'COMPANY_MANAGEMENT' && '🏢 Centralized Company Management & Selective E-Tender Onboarding'}
                 </h2>
               </div>
@@ -5613,6 +5660,46 @@ export default function ETenderSystemPage() {
                       <BarChart3 size={15} /> Generate Comparative Statement
                     </button>
 
+                    {/* 5. Forward to Superintendent Dashboard */}
+                    <button
+                      type="button"
+                      disabled={activeTender.isLocked}
+                      onClick={() => {
+                        updateTenderStatus(
+                          activeTender.id,
+                          'PENDING_SUPERINTENDENT',
+                          'Comparative Statement prepared and forwarded by Tender Assistant to Hospital Superintendent',
+                          'TA_FORWARD_SUPERINTENDENT'
+                        );
+                        showToast('✓ Forwarded to Hospital Superintendent Dashboard!');
+                      }}
+                      style={{
+                        width: '100%',
+                        backgroundColor: activeTender.isLocked
+                          ? '#94a3b8'
+                          : activeTender.taForwardedToSuperintendent || ['PENDING_SUPERINTENDENT', 'PENDING_JAO', 'PO_GENERATED', 'APPROVED', 'COMPLETED'].includes(activeTender.status)
+                          ? '#15803d'
+                          : '#d97706',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '8px',
+                        padding: '0.65rem 0.75rem',
+                        fontSize: '0.82rem',
+                        fontWeight: '800',
+                        cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.45rem',
+                        boxShadow: '0 2px 6px rgba(217,119,6,0.3)',
+                      }}
+                    >
+                      <ArrowRight size={16} />{' '}
+                      {activeTender.taForwardedToSuperintendent || ['PENDING_SUPERINTENDENT', 'PENDING_JAO', 'PO_GENERATED', 'APPROVED', 'COMPLETED'].includes(activeTender.status)
+                        ? '✓ Forwarded to Superintendent'
+                        : 'Forward to Superintendent →'}
+                    </button>
+
                     {/* 6. Letter Type (List Box): Requirement Letter + Quotation Letters, with matching action buttons */}
                     <div style={{ border: '1px solid #cbd5e1', borderRadius: '8px', backgroundColor: '#ffffff', padding: '0.6rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
                       <label style={{ fontSize: '0.76rem', fontWeight: '800', color: '#0b3558' }}>
@@ -5874,6 +5961,42 @@ export default function ETenderSystemPage() {
                       <span style={{ backgroundColor: '#dcfce7', color: '#166534', border: '1px solid #86efac', padding: '2px 8px', borderRadius: '6px', fontSize: '0.76rem', fontWeight: '800' }}>
                         Original Ref No: {activeTender.originalRefNo || activeTender.tenderFileNo}
                       </span>
+                      <button
+                        type="button"
+                        disabled={activeTender.isLocked}
+                        onClick={() => {
+                          updateTenderStatus(
+                            activeTender.id,
+                            'PENDING_SUPERINTENDENT',
+                            'Comparative Statement prepared and forwarded by Tender Assistant to Hospital Superintendent',
+                            'TA_FORWARD_SUPERINTENDENT'
+                          );
+                          showToast('✓ Forwarded to Hospital Superintendent Dashboard!');
+                        }}
+                        style={{
+                          backgroundColor:
+                            activeTender.taForwardedToSuperintendent || ['PENDING_SUPERINTENDENT', 'PENDING_JAO', 'PO_GENERATED', 'APPROVED', 'COMPLETED'].includes(activeTender.status)
+                              ? '#15803d'
+                              : '#d97706',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '0.42rem 1rem',
+                          fontSize: '0.8rem',
+                          fontWeight: '800',
+                          cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.4rem',
+                          marginLeft: 'auto',
+                          boxShadow: '0 2px 5px rgba(217,119,6,0.28)',
+                        }}
+                      >
+                        <ArrowRight size={15} />{' '}
+                        {activeTender.taForwardedToSuperintendent || ['PENDING_SUPERINTENDENT', 'PENDING_JAO', 'PO_GENERATED', 'APPROVED', 'COMPLETED'].includes(activeTender.status)
+                          ? '✓ Forwarded to Superintendent'
+                          : 'Forward to Superintendent →'}
+                      </button>
                     </div>
 
                   </div>
@@ -8222,8 +8345,46 @@ export default function ETenderSystemPage() {
             })()}
 
             {/* 5. SHARED TENDER WORKFLOW & COMPARATIVE STATEMENT TABLE FOR SUPERINTENDENT, JAO & HIGHER OFFICIAL */}
+            {['SUPERINTENDENT', 'JAO', 'HIGHER_OFFICIAL'].includes(activeView) && !activeTender && (
+              <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '2rem', textAlign: 'center' }}>
+                {(activeView === 'JAO' || activeView === 'HIGHER_OFFICIAL') && (
+                  <div style={{ display: 'flex', justifyContent: 'flex-start', marginBottom: '1rem' }}>
+                    <button
+                      type="button"
+                      onClick={() => setShowApprovedItemModal(true)}
+                      style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.15rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
+                    >
+                      ✓ Approved Item List
+                    </button>
+                  </div>
+                )}
+                <h3 style={{ margin: '0 0 0.5rem', color: '#0b3558', fontWeight: '800' }}>
+                  {activeView === 'SUPERINTENDENT'
+                    ? 'Tender Assistant-ஆல் இன்னும் எந்தப் பதிவும் Superintendent Dashboard-க்கு Forward செய்யப்படவில்லை.'
+                    : 'Superintendent-ஆல் சரிபார்க்கப்பட்டு (Verification) இன்னும் எந்தப் பதிவும் JAO Dashboard-க்கு Forward செய்யப்படவில்லை.'}
+                </h3>
+                <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>
+                  {activeView === 'SUPERINTENDENT'
+                    ? 'Tender Assistant Dashboard-ல் Forward பட்டனை அழுத்திய பிறகு மட்டுமே இங்கு பதிவுகள் காண்பிக்கப்படும்.'
+                    : 'Superintendent Dashboard-ல் Verification முடித்து Forward செய்த பிறகு மட்டுமே இங்கு பதிவுகள் காண்பிக்கப்படும்.'}
+                </p>
+              </div>
+            )}
             {['SUPERINTENDENT', 'JAO', 'HIGHER_OFFICIAL'].includes(activeView) && activeTender && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                {/* Top-Left Approved Item List Button for JAO */}
+                {(activeView === 'JAO' || activeView === 'HIGHER_OFFICIAL') && (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+                    <button
+                      type="button"
+                      onClick={() => setShowApprovedItemModal(true)}
+                      style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.2rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.86rem', boxShadow: '0 2px 6px rgba(21,128,61,0.25)' }}
+                    >
+                      ✓ Approved Item List
+                    </button>
+                  </div>
+                )}
+
                 {/* Tender Selector & Action Bar */}
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '12px', border: '1px solid #cbd5e1' }}>
                   <div>
@@ -8242,42 +8403,54 @@ export default function ETenderSystemPage() {
                   </div>
 
                   {/* Role-Specific Action Buttons */}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
                     {activeView === 'SUPERINTENDENT' && (
                       <button
-                        onClick={() => updateTenderStatus(activeTender.id, 'PENDING_JAO', 'Comparative statement verified by Superintendent')}
-                        style={{ backgroundColor: '#be123c', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.1rem', fontWeight: '800', cursor: 'pointer' }}
+                        type="button"
+                        onClick={() => {
+                          updateTenderStatus(activeTender.id, 'PENDING_JAO', 'Comparative statement verified by Superintendent and forwarded to JAO');
+                          showToast('✓ Verified & Forwarded to JAO Dashboard!');
+                        }}
+                        style={{
+                          backgroundColor: activeTender.supForwardedToJAO ? '#15803d' : '#be123c',
+                          color: '#fff',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '0.55rem 1.15rem',
+                          fontWeight: '800',
+                          cursor: 'pointer',
+                        }}
                       >
-                        ✓ Verify Comparative Statement & Forward to JAO
+                        {activeTender.supForwardedToJAO
+                          ? '✓ Verified & Forwarded to JAO'
+                          : '✓ Verify Comparative Statement & Forward to JAO'}
                       </button>
                     )}
 
                     {(activeView === 'JAO' || activeView === 'HIGHER_OFFICIAL') && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setShowApprovedItemModal(true)}
-                          style={{ backgroundColor: '#7c3aed', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.1rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.83rem' }}
-                        >
-                          🏆 Approved Item List
-                        </button>
-                        <button
-                          onClick={() => updateTenderStatus(activeTender.id, 'PO_GENERATED', 'Final Approval & Purchase Order Issued by JAO', 'TENDER_APPROVED')}
-                          style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.1rem', fontWeight: '800', cursor: 'pointer', fontSize: '0.83rem' }}
-                        >
-                          ✅ Grant Final Approval & Generate Purchase Order
-                        </button>
-                        <button
-                          onClick={() => updateTenderStatus(activeTender.id, 'COMPLETED', 'Goods received and Tender Closed')}
-                          style={{ backgroundColor: '#0d9488', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.5rem 1rem', fontWeight: '800', cursor: 'pointer', fontSize: '0.83rem' }}
-                        >
-                          ✅ Complete & Close File
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateTenderStatus(activeTender.id, 'PO_GENERATED', 'Rate Approved by JAO', 'TENDER_APPROVED');
+                          showToast('✓ Rate Approved! Added to Approved Item List.');
+                        }}
+                        style={{
+                          backgroundColor: activeTender.jaoApproved ? '#0d9488' : '#1d4ed8',
+                          color: '#fff',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '0.55rem 1.15rem',
+                          fontWeight: '800',
+                          cursor: 'pointer',
+                          fontSize: '0.84rem',
+                        }}
+                      >
+                        {activeTender.jaoApproved ? '✓ Rate Approved' : '✓ Rate Approve'}
+                      </button>
                     )}
-
                   </div>
                 </div>
+
                 {/* Comparative Statement Table (7 Companies + Lowest L1 Auto-calculation) */}
                 <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '12px' }}>
                   <div style={{ backgroundColor: '#0b3558', color: '#fff', padding: '0.65rem 1rem', fontWeight: '800', fontSize: '0.9rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -8379,17 +8552,7 @@ export default function ETenderSystemPage() {
                   </table>
                 </div>
 
-                {/* Purchase Order Preview if Generated */}
-                {activeTender.purchaseOrder && (
-                  <div style={{ border: '2px solid #15803d', borderRadius: '12px', padding: '1.25rem', backgroundColor: '#f0fdf4' }}>
-                    <h3 style={{ margin: '0 0 0.5rem', color: '#166534' }}>
-                      ✓ Official {activeTender.purchaseOrder.orderType}: {activeTender.purchaseOrder.poNumber}
-                    </h3>
-                    <p style={{ margin: 0, fontSize: '0.85rem', color: '#1e293b' }}>
-                      Awarded L1 Supplier: <strong>{activeTender.purchaseOrder.awardedCompany}</strong> | Issue Date: {activeTender.purchaseOrder.issuedAt}
-                    </p>
-                  </div>
-                )}
+
               </div>
             )}
 
