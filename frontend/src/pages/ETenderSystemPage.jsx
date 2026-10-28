@@ -562,6 +562,9 @@ export default function ETenderSystemPage() {
 
   // Active Sub-View ('HUB' = Image 2 Main Screen, or specific dashboard/portal)
   const [activeView, setActiveView] = useState('HUB');
+  const [showApprovedItemModal, setShowApprovedItemModal] = useState(false);
+  const [approvedItemSearch, setApprovedItemSearch] = useState('');
+  const [showApprovedRateTable, setShowApprovedRateTable] = useState(false);
   const [selectedCompanyForPortal, setSelectedCompanyForPortal] = useState(null);
   const [bannerMsg, setBannerMsg] = useState('');
 
@@ -3142,255 +3145,6 @@ export default function ETenderSystemPage() {
 
       {/* ── MAIN BODY CONTAINER ── */}
       <div style={{ maxWidth: '1440px', margin: '1rem auto', padding: '0 1rem' }}>
-        {activeView !== 'TENDER_ASST' && (<>
-        {/* ── CLICK-TO-OPEN UTILITY OPTIONS BAR: STATUS | MASTER DATA | AUDIT HISTORY | BACKUP DATA ── */}
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '0.65rem',
-            backgroundColor: '#ffffff',
-            border: '1px solid #cbd5e1',
-            borderRadius: '12px',
-            padding: '0.65rem 1rem',
-            marginBottom: '1rem',
-            boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-          }}
-        >
-          <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0b3558' }}>
-            Quick Options (Click to Open / Close):
-          </span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
-            {[
-              { id: 'STATUS', label: '📊 Tender Status', bg: '#eff6ff', border: '#93c5fd', activeBg: '#1d4ed8', color: '#1e3a8a' },
-              { id: 'MASTER', label: '📋 Master Data', bg: '#f0fdf4', border: '#86efac', activeBg: '#15803d', color: '#166534' },
-              { id: 'AUDIT', label: '🕒 Audit History', bg: '#fffbeb', border: '#fde68a', activeBg: '#d97706', color: '#92400e' },
-              { id: 'BACKUP', label: '💾 Backup Data', bg: '#f5f3ff', border: '#c4b5fd', activeBg: '#6d28d9', color: '#4c1d95' },
-            ].map((opt) => {
-              const isOpen = activeUtilityPanel === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setActiveUtilityPanel(isOpen ? null : opt.id)}
-                  style={{
-                    backgroundColor: isOpen ? opt.activeBg : opt.bg,
-                    color: isOpen ? '#ffffff' : opt.color,
-                    border: `1.5px solid ${isOpen ? opt.activeBg : opt.border}`,
-                    borderRadius: '8px',
-                    padding: '0.45rem 0.95rem',
-                    fontSize: '0.8rem',
-                    fontWeight: '800',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.35rem',
-                  }}
-                >
-                  {opt.label} {isOpen ? '▲' : '▼'}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* ── EXPANDABLE UTILITY PANELS (OPEN ONLY WHEN CLICKED) ── */}
-        {activeUtilityPanel === 'STATUS' && (
-          <div style={{ backgroundColor: '#ffffff', border: '2px solid #1d4ed8', borderRadius: '12px', padding: '1rem 1.25rem', marginBottom: '1rem', boxShadow: '0 4px 12px rgba(29,78,216,0.1)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-              <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: '900', color: '#1e3a8a' }}>
-                📊 Overall Tender Status & Workflow Tracker ({activeTendersList.length} Records)
-              </h3>
-              <button
-                type="button"
-                onClick={() => setActiveUtilityPanel(null)}
-                style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 10px', fontSize: '0.76rem', fontWeight: '800', cursor: 'pointer' }}
-              >
-                ✕ Close Status
-              </button>
-            </div>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
-                <thead>
-                  <tr style={{ backgroundColor: '#eff6ff', textAlign: 'left', color: '#1e3a8a' }}>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Reference Number</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Date</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Ward & Doctor</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Category</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Items</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Current Workflow Status</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {activeTendersList.map((t) => (
-                    <tr key={t.id}>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#166534' }}>
-                        {t.originalRefNo || t.tenderFileNo}
-                      </td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
-                        {t.requirementDate || toSlashFormat(t.dateRequestWMO)}
-                      </td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
-                        <strong>{t.wardName || 'General Ward'}</strong> ({t.doctorName || 'MO'})
-                      </td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{t.category}</td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{t.items?.length || 0}</td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#1d4ed8' }}>{t.status}</td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedTenderId(t.id);
-                            setActiveView(t.status === 'PENDING_PHARMACIST' ? 'PHARMACIST' : 'TENDER_ASST');
-                            setActiveUtilityPanel(null);
-                          }}
-                          style={{ backgroundColor: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer' }}
-                        >
-                          Open Stage →
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {activeUtilityPanel === 'MASTER' && (
-          <div style={{ backgroundColor: '#ffffff', border: '2px solid #15803d', borderRadius: '12px', padding: '1rem 1.25rem', marginBottom: '1rem', boxShadow: '0 4px 12px rgba(21,128,61,0.1)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-              <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: '900', color: '#166534' }}>
-                📋 Medicine & Equipment Rate Master Data ({masterItems.length} Items)
-              </h3>
-              <button
-                type="button"
-                onClick={() => setActiveUtilityPanel(null)}
-                style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 10px', fontSize: '0.76rem', fontWeight: '800', cursor: 'pointer' }}
-              >
-                ✕ Close Master Data
-              </button>
-            </div>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
-                <thead>
-                  <tr style={{ backgroundColor: '#f0fdf4', textAlign: 'left', color: '#166534' }}>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Code</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Unit</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Category</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>TNMSC Rate (₹)</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Old Rate (₹)</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Available Stock</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {masterItems.map((m, idx) => (
-                    <tr key={m.id || idx}>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#b91c1c' }}>{m.itemCode}</td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{m.itemName}</td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{m.unit}</td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{m.category}</td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800' }}>₹{m.tnmscRate}</td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', color: '#92400e' }}>₹{m.oldRate ?? m.marketRate ?? 0}</td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>{m.availableStock}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {activeUtilityPanel === 'AUDIT' && (
-          <div style={{ backgroundColor: '#ffffff', border: '2px solid #d97706', borderRadius: '12px', padding: '1rem 1.25rem', marginBottom: '1rem', boxShadow: '0 4px 12px rgba(217,119,6,0.1)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-              <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: '900', color: '#92400e' }}>
-                🕒 Audit History & Automated Dispatch Trail ({emailLogs.length} Entries)
-              </h3>
-              <button
-                type="button"
-                onClick={() => setActiveUtilityPanel(null)}
-                style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 10px', fontSize: '0.76rem', fontWeight: '800', cursor: 'pointer' }}
-              >
-                ✕ Close Audit History
-              </button>
-            </div>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
-                <thead>
-                  <tr style={{ backgroundColor: '#fffbeb', textAlign: 'left', color: '#92400e' }}>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Timestamp</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Event</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Recipients</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Subject / Reference</th>
-                    <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {emailLogs.map((log) => (
-                    <tr key={log.id}>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>{log.sentAt}</td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#1d4ed8' }}>{log.event}</td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{log.to}</td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{log.subject}</td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', color: '#15803d', fontWeight: '800' }}>{log.status}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {activeUtilityPanel === 'BACKUP' && (
-          <div style={{ backgroundColor: '#ffffff', border: '2px solid #6d28d9', borderRadius: '12px', padding: '1rem 1.25rem', marginBottom: '1rem', boxShadow: '0 4px 12px rgba(109,40,217,0.1)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-              <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: '900', color: '#4c1d95' }}>
-                💾 Backup Data & Restore Master Records
-              </h3>
-              <button
-                type="button"
-                onClick={() => setActiveUtilityPanel(null)}
-                style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 10px', fontSize: '0.76rem', fontWeight: '800', cursor: 'pointer' }}
-              >
-                ✕ Close Backup
-              </button>
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.85rem' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  const payload = {
-                    exportedAt: new Date().toISOString(),
-                    tenders,
-                    companies,
-                    masterItems,
-                    emailLogs,
-                  };
-                  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = `GHVDM_ETender_Full_Backup_${getBritishDateNow()}.json`;
-                  a.click();
-                  URL.revokeObjectURL(url);
-                  showToast('✓ Full E-Tender Backup Data downloaded successfully!');
-                }}
-                style={{ backgroundColor: '#6d28d9', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.2rem', fontSize: '0.82rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
-              >
-                <Download size={15} /> Download Full Backup Data (.JSON)
-              </button>
-              <span style={{ fontSize: '0.8rem', color: '#475569', fontWeight: '600' }}>
-                Includes {tenders.length} Tenders, {companies.length} E-Tender Companies, {masterItems.length} Master Items & {emailLogs.length} Audit Logs.
-              </span>
-            </div>
-          </div>
-        )}
-        </>)}
 
         {activeView === 'HUB' ? (
           <>
@@ -8501,34 +8255,58 @@ export default function ETenderSystemPage() {
                     {(activeView === 'JAO' || activeView === 'HIGHER_OFFICIAL') && (
                       <>
                         <button
-                          onClick={() => updateTenderStatus(activeTender.id, 'PO_GENERATED', 'Final Approval & Purchase Order Issued by JAO', 'TENDER_APPROVED')}
-                          style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.1rem', fontWeight: '800', cursor: 'pointer' }}
+                          type="button"
+                          onClick={() => setShowApprovedItemModal(true)}
+                          style={{ backgroundColor: '#7c3aed', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.1rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.83rem' }}
                         >
-                          ✓ Grant Final Approval & Generate Purchase Order
+                          🏆 Approved Item List
+                        </button>
+                        <button
+                          onClick={() => updateTenderStatus(activeTender.id, 'PO_GENERATED', 'Final Approval & Purchase Order Issued by JAO', 'TENDER_APPROVED')}
+                          style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.1rem', fontWeight: '800', cursor: 'pointer', fontSize: '0.83rem' }}
+                        >
+                          ✅ Grant Final Approval & Generate Purchase Order
                         </button>
                         <button
                           onClick={() => updateTenderStatus(activeTender.id, 'COMPLETED', 'Goods received and Tender Closed')}
-                          style={{ backgroundColor: '#0d9488', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1rem', fontWeight: '800', cursor: 'pointer' }}
+                          style={{ backgroundColor: '#0d9488', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.5rem 1rem', fontWeight: '800', cursor: 'pointer', fontSize: '0.83rem' }}
                         >
-                          ✓ Complete & Close File
+                          ✅ Complete & Close File
                         </button>
                       </>
                     )}
 
-                    <button
-                      onClick={() => window.print()}
-                      style={{ backgroundColor: '#0b3558', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1rem', fontWeight: '700', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                    >
-                      <Printer size={15} /> Print PDF
-                    </button>
                   </div>
                 </div>
-
                 {/* Comparative Statement Table (7 Companies + Lowest L1 Auto-calculation) */}
                 <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '12px' }}>
-                  <div style={{ backgroundColor: '#0b3558', color: '#fff', padding: '0.65rem 1rem', fontWeight: '800', fontSize: '0.9rem', display: 'flex', justifyContent: 'space-between' }}>
+                  <div style={{ backgroundColor: '#0b3558', color: '#fff', padding: '0.65rem 1rem', fontWeight: '800', fontSize: '0.9rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span>Comparative Statement – {activeTender.tenderFileNo} ({activeTender.title})</span>
-                    <span>Status: {activeTender.status}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span style={{ fontSize: '0.8rem', fontWeight: '600', opacity: 0.85 }}>Status: {activeTender.status}</span>
+                      {(activeView === 'JAO' || activeView === 'HIGHER_OFFICIAL') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const header = ['Sl', 'Item Name', 'Unit', 'Avail Stock', 'Req Qty', 'TNMSC Rate', 'Old Rate', ...activeTender.quotations.map((q) => q.companyName), 'Lowest Rate (L1)', 'Lowest Company'];
+                            const rows = activeTender.items.map((item, idx) => {
+                              const qRates = activeTender.quotations.map((q) => {
+                                const isV = (q.otpVerificationStatus === 'Verified' || q.participationStatus === 'OTP_VERIFIED') && q.quotationRateVisibility === 'Available';
+                                return isV ? (q.rates && q.rates[item.id] ? q.rates[item.id] : '-') : 'Locked';
+                              });
+                              return [idx+1, item.itemName, item.unit, item.availableStock, item.requiredQty, item.tnmscRate, item.oldRate ?? item.marketRate ?? 0, ...qRates, item.lowestRate || '-', item.lowestCompany || '-'];
+                            });
+                            const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+                            const wb = XLSX.utils.book_new();
+                            XLSX.utils.book_append_sheet(wb, ws, 'Comparative Statement');
+                            XLSX.writeFile(wb, 'Comparative_Statement_' + (activeTender.refCode || 'tender') + '.xlsx');
+                          }}
+                          style={{ backgroundColor: '#166534', color: '#fff', border: 'none', borderRadius: '6px', padding: '0.35rem 0.8rem', fontWeight: '800', cursor: 'pointer', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        >
+                          📥 Download Excel
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
                     <thead>
@@ -8612,6 +8390,114 @@ export default function ETenderSystemPage() {
                     </p>
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* ===== APPROVED ITEM LIST MODAL ===== */}
+            {showApprovedItemModal && (
+              <div style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', backgroundColor: 'rgba(0,0,0,0.55)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+                <div style={{ backgroundColor: '#fff', borderRadius: '14px', width: '100%', maxWidth: '920px', maxHeight: '88vh', display: 'flex', flexDirection: 'column', boxShadow: '0 20px 60px rgba(0,0,0,0.3)', overflow: 'hidden' }}>
+                  {/* Modal Header */}
+                  <div style={{ backgroundColor: '#7c3aed', color: '#fff', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: '900' }}>🏆 Approved Item List</h2>
+                    <button type="button" onClick={() => { setShowApprovedItemModal(false); setApprovedItemSearch(''); }} style={{ backgroundColor: 'transparent', border: '2px solid rgba(255,255,255,0.5)', color: '#fff', borderRadius: '8px', padding: '4px 12px', fontWeight: '800', cursor: 'pointer', fontSize: '0.9rem' }}>✕ Close</button>
+                  </div>
+                  {/* Modal Toolbar */}
+                  <div style={{ padding: '0.75rem 1.25rem', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', backgroundColor: '#f8fafc' }}>
+                    <input
+                      type="text"
+                      placeholder="🔍 Search by Item Name / Ref No / Company..."
+                      value={approvedItemSearch}
+                      onChange={(e) => setApprovedItemSearch(e.target.value)}
+                      style={{ flex: 1, minWidth: '220px', padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.83rem' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const approvedItems = tenders.filter((t) => t.jaoApproved && !t.isDeleted);
+                        const allRows = approvedItems.flatMap((t) =>
+                          (t.jaoApprovedRates && t.jaoApprovedRates.length ? t.jaoApprovedRates : (t.items || [])).map((item) => ({
+                            tenderCode: t.refCode || '',
+                            refNo: t.originalRefNo || t.tenderFileNo || '',
+                            itemName: item.itemName || '',
+                            company: item.lowestCompany || '',
+                            approvedRate: item.lowestRate || item.approvedRate || '',
+                            approvedDate: t.jaoApprovedDate || '',
+                            approvedBy: t.jaoApprovedBy || 'JAO',
+                            status: 'Approved',
+                          }))
+                        );
+                        const header = ['Sl.No', 'Tender Code', 'Ref. No.', 'Item Name', 'Company', 'Approved Rate', 'Approved Date', 'Approved By', 'Status'];
+                        const rows = allRows.map((r, i) => [i + 1, r.tenderCode, r.refNo, r.itemName, r.company, r.approvedRate, r.approvedDate, r.approvedBy, r.status]);
+                        const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+                        const wb = XLSX.utils.book_new();
+                        XLSX.utils.book_append_sheet(wb, ws, 'Approved Item List');
+                        XLSX.writeFile(wb, 'Approved_Item_List.xlsx');
+                      }}
+                      style={{ backgroundColor: '#166534', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.45rem 1rem', fontWeight: '800', cursor: 'pointer', fontSize: '0.82rem', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                    >
+                      📥 Download Excel
+                    </button>
+                  </div>
+                  {/* Modal Body — Table */}
+                  <div style={{ overflowY: 'auto', flex: 1, padding: '1rem 1.25rem' }}>
+                    {(() => {
+                      const approvedItems = tenders.filter((t) => t.jaoApproved && !t.isDeleted);
+                      const allRows = approvedItems.flatMap((t, tIdx) =>
+                        (t.jaoApprovedRates && t.jaoApprovedRates.length ? t.jaoApprovedRates : (t.items || [])).map((item, iIdx) => ({
+                          slNo: tIdx * 100 + iIdx + 1,
+                          tenderCode: t.refCode || '—',
+                          refNo: t.originalRefNo || t.tenderFileNo || '—',
+                          itemName: item.itemName || '—',
+                          company: item.lowestCompany || '—',
+                          approvedRate: item.lowestRate || item.approvedRate || '—',
+                          approvedDate: t.jaoApprovedDate || '—',
+                          approvedBy: t.jaoApprovedBy || 'JAO',
+                          status: 'Approved',
+                        }))
+                      );
+                      const q = approvedItemSearch.toLowerCase();
+                      const filtered = q ? allRows.filter((r) => r.itemName.toLowerCase().includes(q) || r.refNo.toLowerCase().includes(q) || r.company.toLowerCase().includes(q) || r.tenderCode.toLowerCase().includes(q)) : allRows;
+                      if (filtered.length === 0) return (
+                        <p style={{ color: '#6b7280', fontStyle: 'italic', textAlign: 'center', marginTop: '2rem' }}>
+                          {approvedItemSearch ? 'Search result-ல் பதிவு இல்லை.' : 'இன்னும் எந்த Rate-உம் Approved செய்யப்படவில்லை.'}
+                        </p>
+                      );
+                      return (
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                          <thead style={{ position: 'sticky', top: 0 }}>
+                            <tr style={{ backgroundColor: '#ede9fe', color: '#4c1d95' }}>
+                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd', whiteSpace: 'nowrap' }}>Sl.No</th>
+                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd', whiteSpace: 'nowrap' }}>Tender Code</th>
+                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd' }}>Ref. No.</th>
+                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd' }}>Item Name</th>
+                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd' }}>Company</th>
+                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd', textAlign: 'right', whiteSpace: 'nowrap' }}>Approved Rate (₹)</th>
+                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd', whiteSpace: 'nowrap' }}>Approved Date</th>
+                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd', whiteSpace: 'nowrap' }}>Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filtered.map((r, i) => (
+                              <tr key={i} style={{ backgroundColor: i % 2 === 0 ? '#faf5ff' : '#fff' }}>
+                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd', textAlign: 'center', fontWeight: '800' }}>{r.slNo}</td>
+                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd', fontWeight: '800', color: '#b91c1c' }}>{r.tenderCode}</td>
+                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd', fontSize: '0.75rem', color: '#166534', fontWeight: '700' }}>{r.refNo}</td>
+                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd', fontWeight: '700' }}>{r.itemName}</td>
+                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd' }}>{r.company}</td>
+                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd', textAlign: 'right', fontWeight: '900', color: '#15803d' }}>₹{r.approvedRate}</td>
+                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd', whiteSpace: 'nowrap' }}>{r.approvedDate}</td>
+                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd', textAlign: 'center' }}>
+                                  <span style={{ backgroundColor: '#dcfce7', color: '#166534', borderRadius: '6px', padding: '2px 10px', fontWeight: '800', fontSize: '0.75rem' }}>Approved ✅</span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      );
+                    })()}
+                  </div>
+                </div>
               </div>
             )}
           </div>
