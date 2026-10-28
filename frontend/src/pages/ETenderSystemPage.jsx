@@ -48,6 +48,7 @@ import {
   X
 } from 'lucide-react';
 import CompanyManagementPage from './CompanyManagementPage';
+import { WARD_MASTER_14_DETAILS } from '../utils/activePatientsHelper';
 import {
   formatCompanyCode,
   fetchMasterCompanies,
@@ -57,6 +58,31 @@ import {
   matchesCompanySearch,
   isCompanyInEtenderLocal
 } from '../utils/companyMasterIntegration';
+
+// Unified 15+ Hospital Ward Master List (Connected to Admission Module Ward Master List — No Duplicates)
+const HOSPITAL_WARD_MASTER_OPTIONS = (() => {
+  const rawList = [
+    { value: 'Cemonce Center', label: 'Cemonce Center', shortCode: 'Cemonce Center' },
+    { value: 'Male Ward - 1 (M1)', label: 'Male Ward - 1 (M1)', shortCode: 'M1' },
+    { value: 'Male Ward - 2 (M2)', label: 'Male Ward - 2 (M2)', shortCode: 'M2' },
+    { value: 'Female Ward - 1 (F1)', label: 'Female Ward - 1 (F1)', shortCode: 'F1' },
+    { value: 'Female Ward - 2 (F2)', label: 'Female Ward - 2 (F2)', shortCode: 'F2' },
+    { value: 'Children Ward', label: 'Children Ward', shortCode: 'Children Ward' },
+    ...((Array.isArray(WARD_MASTER_14_DETAILS) ? WARD_MASTER_14_DETAILS : []).map((w) => ({
+      value: `${w.wardName} (${w.shortCode})`,
+      label: `${w.wardName} (${w.shortCode})`,
+      shortCode: w.shortCode
+    }))),
+    { value: 'ICU / Emergency Ward (ICU)', label: 'ICU / Emergency Ward (ICU)', shortCode: 'ICU' }
+  ];
+  const seen = new Set();
+  return rawList.filter((item) => {
+    const key = String(item.shortCode || item.value).trim().toUpperCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+})();
 
 // Initial Selective E-Tender Onboarded Companies matching Hospital E-Tender Register
 const INITIAL_COMPANIES = [
@@ -273,14 +299,14 @@ const INITIAL_TENDERS = [
   {
     id: 'tnd-1',
     refCode: '001',
-    tenderFileNo: 'R.No:001/M1/2026    Dated:28-10-2026',
-    originalRefNo: 'R.No:001/M1/2026    Dated:28-10-2026',
-    wardCode: 'M1',
-    requisitionDate: '28-10-2026',
+    tenderFileNo: 'R.No:001/Cemonce Center/2026 Dated:29-10-2026',
+    originalRefNo: 'R.No:001/Cemonce Center/2026 Dated:29-10-2026',
+    wardCode: 'Cemonce Center',
+    requisitionDate: '29-10-2026',
     title: 'Cemonce Center – Medicine Procurement (மருந்துகள் கொள்முதல்)',
     wardName: 'Cemonce Center',
     doctorName: 'Dr. R. Karthikeyan, MBBS, MD',
-    requirementDate: '25/10/2026',
+    requirementDate: '29/10/2026',
     uploadedFileName: 'Ward_Requirement_126.pdf',
     category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
     status: 'QUOTATION_CALL',
@@ -816,8 +842,9 @@ export default function ETenderSystemPage() {
 
   // WMO New Requirement Form State
   const [wmoTitle, setWmoTitle] = useState('');
-  const [wmoWardName, setWmoWardName] = useState('');
+  const [wmoWardName, setWmoWardName] = useState('Cemonce Center');
   const [wmoDoctorName, setWmoDoctorName] = useState('');
+  const [wmoFormLocked, setWmoFormLocked] = useState(false);
   const [wmoCategory, setWmoCategory] = useState('Medicine Procurement (மருந்துகள் கொள்முதல்)');
   const [showCategoryList, setShowCategoryList] = useState(false);
   const [generatedSeqNo, setGeneratedSeqNo] = useState('001');
@@ -865,10 +892,12 @@ export default function ETenderSystemPage() {
   // Company Selection Checkbox state for Quotation/OTP modal (null = all currently included are checked)
   const [taModalSelectedCompIds, setTaModalSelectedCompIds] = useState(null);
 
-  // Extract short Ward Code (e.g. M1, F1, M2, F2, LWD, Cemonce Center)
+  // Extract short Ward Code (e.g. Cemonce Center, M1, F1, M2, F2, Children Ward, LWD)
   const extractWardCode = (wardStr) => {
     const s = String(wardStr || '').trim();
-    if (!s) return 'M1';
+    if (!s) return 'Cemonce Center';
+    if (/^cemonce\s*center$/i.test(s)) return 'Cemonce Center';
+    if (/^children\s*ward$/i.test(s)) return 'Children Ward';
     const parenMatch = s.match(/\(([A-Za-z0-9_-]+)\)/);
     if (parenMatch && parenMatch[1]) return parenMatch[1].toUpperCase();
     if (/^male\s*ward\s*[-–]?\s*1/i.test(s)) return 'M1';
@@ -880,24 +909,28 @@ export default function ETenderSystemPage() {
     return s;
   };
 
-  // Ward-wise & Year-wise Automatic 3-digit Reference Number Generator
-  // Resets to 001 automatically when a new year starts or for each distinct ward
-  const getNextWardSerialNumber = (wardStr, list = tenders) => {
-    const wardCode = extractWardCode(wardStr);
+  // Hospital-Wide Common Auto Serial Number Generator (001, 002, 003, 004...)
+  // NEVER resets to 001 when Ward Name changes! Increments sequentially across the entire hospital.
+  const getNextWardSerialNumber = (_wardStr, list = tenders) => {
     const yyyy = String(new Date().getFullYear());
     let maxSerial = 0;
+    try {
+      const persistedMax = parseInt(localStorage.getItem('ghvdm_etender_global_serial_v1') || '0', 10);
+      if (!isNaN(persistedMax) && persistedMax > 0 && persistedMax < 100) {
+        maxSerial = persistedMax;
+      }
+    } catch {}
     (list || []).forEach((t) => {
-      if (t.isDeleted) return;
+      if (!t) return;
       const ref = String(t.originalRefNo || t.tenderFileNo || '');
-      const m = ref.match(/R\.No\s*[:.]?\s*(\d+)\s*\/\s*([^/\s]+)\s*\/\s*(\d{4})/i);
+      const m = ref.match(/R\.No\s*[:.]?\s*(\d+)\s*\/\s*([^/]+)\s*\/\s*(\d{4})/i);
       if (m) {
         const seqVal = parseInt(m[1], 10);
-        const wCode = m[2].trim().toUpperCase();
         const yr = m[3].trim();
-        if (wCode === wardCode.toUpperCase() && yr === yyyy && !isNaN(seqVal) && seqVal < 100) {
-          if (seqVal > maxSerial) maxSerial = seqVal;
+        if (yr === yyyy && !isNaN(seqVal) && seqVal < 100 && seqVal > maxSerial) {
+          maxSerial = seqVal;
         }
-      } else if (t.wardCode && String(t.wardCode).toUpperCase() === wardCode.toUpperCase()) {
+      } else if (t.refCode) {
         const seqVal = parseInt(t.refCode, 10);
         if (!isNaN(seqVal) && seqVal < 100 && seqVal > maxSerial) {
           maxSerial = seqVal;
@@ -907,18 +940,18 @@ export default function ETenderSystemPage() {
     return String(maxSerial + 1).padStart(3, '0');
   };
 
-  // Helper: Format R.No:001/M1/2026    Dated:28-10-2026
+  // Helper: Format R.No:001/Cemonce Center/2026 Dated:29-10-2026
   const getFormattedRefLine = (seqNum, wardStr) => {
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yyyy = now.getFullYear();
-    const wardCode = extractWardCode(wardStr || indentSelectedWard || 'M1');
+    const wardCode = extractWardCode(wardStr || indentSelectedWard || 'Cemonce Center');
     const rawSeq = seqNum !== undefined && seqNum !== null && String(seqNum) !== '126'
       ? String(seqNum)
       : getNextWardSerialNumber(wardCode, tenders);
     const paddedSeq = String(rawSeq).padStart(3, '0');
-    return `R.No:${paddedSeq}/${wardCode}/${yyyy}    Dated:${dd}-${mm}-${yyyy}`;
+    return `R.No:${paddedSeq}/${wardCode}/${yyyy} Dated:${dd}-${mm}-${yyyy}`;
   };
 
   const CATEGORY_OPTIONS = [
@@ -1715,18 +1748,57 @@ export default function ETenderSystemPage() {
     };
   };
 
+  const handleNewWmoEntry = () => {
+    setWmoFormLocked(false);
+    setWmoLastSavedId(null);
+    setGeneratedAutoNo('');
+    setWmoExpandedRefId(null);
+    const nextSeq = getNextWardSerialNumber(wmoWardName || indentSelectedWard || 'Cemonce Center', tenders);
+    setGeneratedSeqNo(nextSeq);
+    setWmoRows([
+      {
+        batchNo: `B-${nextSeq}-01`,
+        itemName: '',
+        unit: 'Box',
+        availableStock: 0,
+        requiredQty: 100,
+        tnmscRate: 0,
+        marketRate: 0,
+      },
+    ]);
+    showToast(`✓ New Requirement Entry ready (Next Auto Serial Number: ${nextSeq})`);
+  };
+
   const handleCreateRequirement = (e) => {
     if (e && e.preventDefault) e.preventDefault();
-    // Prevent duplicate tender records if the user clicks Save repeatedly on the same unsaved form
+    if (!wmoWardName.trim()) {
+      alert('Please select a Ward Name from the Ward Name List Box.');
+      return;
+    }
+    if (!wmoDoctorName.trim()) {
+      alert('Please enter the Doctor Name before saving.');
+      return;
+    }
+    const validRows = (wmoRows || []).filter((r) => r.itemName && r.itemName.trim() !== '');
+    if (validRows.length === 0) {
+      alert('Please enter at least 1 Item Name and Required Quantity.');
+      return;
+    }
+    // Prevent duplicate tender records if the user clicks Save repeatedly on the same locked form
     if (wmoLastSavedId && tenders.some((t) => t.id === wmoLastSavedId)) {
       const existing = tenders.find((t) => t.id === wmoLastSavedId);
-      showToast(`✓ Requirement already saved under Reference Number: ${existing?.tenderFileNo}`);
+      setWmoFormLocked(true);
+      showToast(`🔒 Requirement already saved & locked under Reference Number: ${existing?.tenderFileNo}`);
       return;
     }
     const { seqNum, formattedRef, tenderObj } = buildNewWmoTender(false);
+    try {
+      localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
+    } catch {}
     setGeneratedSeqNo(seqNum);
     setGeneratedAutoNo(formattedRef);
     setWmoLastSavedId(tenderObj.id);
+    setWmoFormLocked(true);
     setTenders([tenderObj, ...tenders]);
     setSelectedTenderId(tenderObj.id);
     fetch('/api/tenders/etender/requirements', {
@@ -1742,21 +1814,24 @@ export default function ETenderSystemPage() {
         chiefPharmacistForwarded: false,
       }),
     }).catch(() => {});
-    showToast(`✓ Saved! Reference Number Generated: ${formattedRef} (Pending Chief Pharmacist Verification)`);
+    showToast(`🔒 Saved & Form Auto-Locked! Reference Number: ${formattedRef}`);
   };
 
   const handleForwardWmoToPharmacist = (targetId = null) => {
     const idToForward = targetId || wmoLastSavedId;
     if (idToForward && tenders.some((t) => t.id === idToForward)) {
       const target = tenders.find((t) => t.id === idToForward);
+      setWmoFormLocked(true);
       setTenders((prev) =>
         prev.map((t) =>
           t.id === idToForward
             ? {
                 ...t,
                 status: 'PENDING_PHARMACIST',
+                workflowStatus: 'PHARMACIST_PENDING',
                 forwardedToPharmacist: true,
                 chiefPharmacistForwarded: false,
+                isWmoLocked: true,
                 dateRequestWMO: new Date().toISOString(),
               }
             : t
@@ -1776,20 +1851,24 @@ export default function ETenderSystemPage() {
         },
         ...prev,
       ]);
-      showToast(`✓ Forwarded directly to Chief Pharmacist Dashboard: ${target?.tenderFileNo || ''}`);
+      showToast(`🔒 Locked & Forwarded directly to Chief Pharmacist Dashboard: ${target?.tenderFileNo || ''}`);
       return;
     }
 
-    // If not saved yet, validate & save + forward immediately to Chief Pharmacist
+    // If not saved yet, validate & save + lock + forward immediately to Chief Pharmacist
     if (!wmoWardName.trim() || !wmoDoctorName.trim()) {
-      alert('Please enter Ward Name and Doctor Name before forwarding to the Chief Pharmacist.');
+      alert('Please select Ward Name and enter Doctor Name before forwarding to the Chief Pharmacist.');
       return;
     }
     const { seqNum, formattedRef, autoTitle, now, tenderObj } = buildNewWmoTender(true);
+    try {
+      localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
+    } catch {}
     setGeneratedSeqNo(seqNum);
     setGeneratedAutoNo(formattedRef);
     setWmoLastSavedId(tenderObj.id);
-    setTenders([tenderObj, ...tenders]);
+    setWmoFormLocked(true);
+    setTenders([{ ...tenderObj, isWmoLocked: true }, ...tenders]);
     setSelectedTenderId(tenderObj.id);
     fetch('/api/tenders/etender/requirements', {
       method: 'POST',
@@ -1817,7 +1896,7 @@ export default function ETenderSystemPage() {
       },
       ...prev,
     ]);
-    showToast(`✓ Saved & Forwarded directly to Chief Pharmacist Dashboard: ${formattedRef}`);
+    showToast(`🔒 Saved, Locked & Forwarded to Chief Pharmacist Dashboard: ${formattedRef}`);
   };
 
   // Workflow Status Update Helper (Enforces Centralized Workflow Status, Auto-Lock & Atomic JAO Approval)
@@ -5150,19 +5229,17 @@ export default function ETenderSystemPage() {
                       <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '0.3rem 0.75rem', borderRadius: '6px', fontSize: '0.78rem', fontWeight: '900', border: '1px solid #86efac' }}>
                         Next Auto Ref.No: {liveRefLine}
                       </span>
-                      <span style={{ fontSize: '0.8rem', fontWeight: '700' }}>Ward:</span>
+                      <span style={{ fontSize: '0.8rem', fontWeight: '700' }}>Ward Name List Box ({HOSPITAL_WARD_MASTER_OPTIONS.length} Wards):</span>
                       <select
                         value={indentSelectedWard}
                         onChange={(e) => { setIndentSelectedWard(e.target.value); setWmoWardName(e.target.value); }}
                         style={{ padding: '0.35rem 0.65rem', borderRadius: '6px', border: '1px solid #93c5fd', fontWeight: '800', fontSize: '0.8rem', color: '#0b3558' }}
                       >
-                        <option value="Male Ward - 1 (M1)">Male Ward - 1 (M1)</option>
-                        <option value="Female Ward - 1 (F1)">Female Ward - 1 (F1)</option>
-                        <option value="Male Ward - 2 (M2)">Male Ward - 2 (M2)</option>
-                        <option value="Female Ward - 2 (F2)">Female Ward - 2 (F2)</option>
-                        <option value="Cemonce Center">Cemonce Center</option>
-                        <option value="Labour Ward (LWD)">Labour Ward (LWD)</option>
-                        <option value="ICU / Emergency Ward (ICU)">ICU / Emergency Ward (ICU)</option>
+                        {HOSPITAL_WARD_MASTER_OPTIONS.map((wOpt) => (
+                          <option key={wOpt.shortCode} value={wOpt.value}>
+                            {wOpt.label}
+                          </option>
+                        ))}
                       </select>
                     </div>
                   </div>
@@ -5654,20 +5731,29 @@ export default function ETenderSystemPage() {
                       </button>
                     </div>
 
-                    {/* Top 3 Fields: Ward Name, Doctor Name, and Category */}
+                    {/* Top 3 Fields: Ward Name List Box (All 15+ Wards), Doctor Name, and Category */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
                       <div>
                         <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px', color: '#0f172a' }}>
-                          Ward Name / Code * (e.g. M1, F1, M2)
+                          Ward Name * ({HOSPITAL_WARD_MASTER_OPTIONS.length} Hospital Wards)
                         </label>
-                        <input
-                          type="text"
+                        <select
                           required
-                          placeholder="Ward Name (e.g. Male Ward - 1 (M1))"
+                          disabled={wmoFormLocked}
                           value={wmoWardName}
-                          onChange={(e) => setWmoWardName(e.target.value)}
-                          style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box', fontWeight: '600' }}
-                        />
+                          onChange={(e) => {
+                            setWmoWardName(e.target.value);
+                            setIndentSelectedWard(e.target.value);
+                          }}
+                          style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1.5px solid #2563eb', boxSizing: 'border-box', fontWeight: '700', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff', color: '#0f172a' }}
+                        >
+                          <option value="">-- Select Ward Name --</option>
+                          {HOSPITAL_WARD_MASTER_OPTIONS.map((wOpt) => (
+                            <option key={wOpt.shortCode} value={wOpt.value}>
+                              {wOpt.label}
+                            </option>
+                          ))}
+                        </select>
                       </div>
 
                       <div>
@@ -5677,10 +5763,11 @@ export default function ETenderSystemPage() {
                         <input
                           type="text"
                           required
+                          disabled={wmoFormLocked}
                           placeholder="Doctor Name (மருத்துவ அலுவலர் பெயர்)"
                           value={wmoDoctorName}
                           onChange={(e) => setWmoDoctorName(e.target.value)}
-                          style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box', fontWeight: '600' }}
+                          style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box', fontWeight: '600', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
                         />
                       </div>
 
@@ -5802,13 +5889,14 @@ export default function ETenderSystemPage() {
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
                                 <input
                                   type="text"
+                                  disabled={wmoFormLocked}
                                   value={rowBatch}
                                   onChange={(e) => {
                                     const copy = [...wmoRows];
                                     copy[i].batchNo = e.target.value;
                                     setWmoRows(copy);
                                   }}
-                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', fontWeight: '700', color: '#b91c1c', textAlign: 'center' }}
+                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', fontWeight: '700', color: '#b91c1c', textAlign: 'center', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
                                 />
                               </td>
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1', position: 'relative' }}>
@@ -5931,6 +6019,7 @@ export default function ETenderSystemPage() {
                                       <input
                                         type="text"
                                         required
+                                        disabled={wmoFormLocked}
                                         autoComplete="off"
                                         placeholder="Type medicine / item name (e.g. A, Am, Para, S, ORS)..."
                                         value={r.itemName}
@@ -6073,46 +6162,50 @@ export default function ETenderSystemPage() {
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
                                 <input
                                   type="text"
+                                  disabled={wmoFormLocked}
                                   value={r.unit}
                                   onChange={(e) => {
                                     const copy = [...wmoRows];
                                     copy[i].unit = e.target.value;
                                     setWmoRows(copy);
                                   }}
-                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
+                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
                                 />
                               </td>
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
                                 <input
                                   type="number"
+                                  disabled={wmoFormLocked}
                                   value={r.availableStock}
                                   onChange={(e) => {
                                     const copy = [...wmoRows];
                                     copy[i].availableStock = e.target.value;
                                     setWmoRows(copy);
                                   }}
-                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
+                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
                                 />
                               </td>
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
                                 <input
                                   type="number"
                                   required
+                                  disabled={wmoFormLocked}
                                   value={r.requiredQty}
                                   onChange={(e) => {
                                     const copy = [...wmoRows];
                                     copy[i].requiredQty = e.target.value;
                                     setWmoRows(copy);
                                   }}
-                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
+                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
                                 />
                               </td>
                               {wmoRows.length > 1 && (
                                 <td style={{ padding: '6px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
                                   <button
                                     type="button"
+                                    disabled={wmoFormLocked}
                                     onClick={() => setWmoRows(wmoRows.filter((_, idx) => idx !== i))}
-                                    style={{ background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: '4px', padding: '4px 8px', cursor: 'pointer', fontWeight: '800' }}
+                                    style={{ background: wmoFormLocked ? '#e2e8f0' : '#fee2e2', color: wmoFormLocked ? '#94a3b8' : '#dc2626', border: 'none', borderRadius: '4px', padding: '4px 8px', cursor: wmoFormLocked ? 'not-allowed' : 'pointer', fontWeight: '800' }}
                                   >
                                     ✕
                                   </button>
@@ -6127,6 +6220,7 @@ export default function ETenderSystemPage() {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
                       <button
                         type="button"
+                        disabled={wmoFormLocked}
                         onClick={() =>
                           setWmoRows([
                             ...wmoRows,
@@ -6141,12 +6235,12 @@ export default function ETenderSystemPage() {
                             },
                           ])
                         }
-                        style={{ backgroundColor: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc', borderRadius: '8px', padding: '0.5rem 1rem', fontWeight: '700', cursor: 'pointer' }}
+                        style={{ backgroundColor: wmoFormLocked ? '#e2e8f0' : '#e0f2fe', color: wmoFormLocked ? '#64748b' : '#0369a1', border: '1px solid #7dd3fc', borderRadius: '8px', padding: '0.5rem 1rem', fontWeight: '700', cursor: wmoFormLocked ? 'not-allowed' : 'pointer' }}
                       >
                         + Add Item Row
                       </button>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
                         <div
                           onClick={() => {
                             const targetId = wmoLastSavedId || activeTendersList[0]?.id;
@@ -6168,24 +6262,46 @@ export default function ETenderSystemPage() {
                             cursor: 'pointer',
                           }}
                         >
-                          {generatedAutoNo ? `✓ ${generatedAutoNo}` : liveRefLine}
+                          {generatedAutoNo ? `🔒 ${generatedAutoNo}` : liveRefLine}
                         </div>
 
                         <button
-                          type="submit"
+                          type="button"
+                          onClick={handleNewWmoEntry}
                           style={{
-                            backgroundColor: '#15803d',
+                            backgroundColor: '#2563eb',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.6rem 1.25rem',
+                            fontSize: '0.88rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                            boxShadow: '0 2px 6px rgba(37, 99, 235, 0.3)',
+                          }}
+                        >
+                          <Plus size={16} /> New Entry
+                        </button>
+
+                        <button
+                          type="submit"
+                          disabled={wmoFormLocked}
+                          style={{
+                            backgroundColor: wmoFormLocked ? '#94a3b8' : '#15803d',
                             color: '#fff',
                             border: 'none',
                             borderRadius: '8px',
-                            padding: '0.6rem 1.75rem',
+                            padding: '0.6rem 1.6rem',
                             fontSize: '0.9rem',
                             fontWeight: '800',
-                            cursor: 'pointer',
+                            cursor: wmoFormLocked ? 'not-allowed' : 'pointer',
                             boxShadow: '0 2px 6px rgba(21, 128, 61, 0.3)',
                           }}
                         >
-                          Save
+                          {wmoFormLocked ? '🔒 Saved & Locked' : 'Save'}
                         </button>
 
                         <button
@@ -6206,7 +6322,24 @@ export default function ETenderSystemPage() {
                             boxShadow: '0 2px 6px rgba(217, 119, 6, 0.35)',
                           }}
                         >
-                          Forwarded to the Chief Pharmacist <ArrowRight size={16} />
+                          Forward to Chief Pharmacist <ArrowRight size={16} />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleNewWmoEntry}
+                          style={{
+                            backgroundColor: '#0f766e',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.6rem 1.15rem',
+                            fontSize: '0.86rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          + New List
                         </button>
                       </div>
                     </div>
@@ -6228,10 +6361,11 @@ export default function ETenderSystemPage() {
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                         <thead>
                           <tr style={{ backgroundColor: '#0b3558', color: '#ffffff', textAlign: 'left' }}>
-                            <th style={{ padding: '8px 10px', border: '1px solid #334155', width: '60px', textAlign: 'center' }}>Sl.No.</th>
+                            <th style={{ padding: '8px 10px', border: '1px solid #334155', width: '60px', textAlign: 'center' }}>Sl. No.</th>
                             <th style={{ padding: '8px 10px', border: '1px solid #334155' }}>Reference Number</th>
-                            <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Ward</th>
+                            <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Ward Name</th>
                             <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Date</th>
+                            <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>No. of Items</th>
                             <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Status</th>
                             <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center', width: '210px' }}>Action</th>
                           </tr>
@@ -6239,13 +6373,14 @@ export default function ETenderSystemPage() {
                         <tbody>
                           {allNonDeletedTenders.map((tItem, idx) => {
                             const isExpanded = wmoExpandedRefId === tItem.id;
-                            const refText = tItem.originalRefNo || tItem.tenderFileNo;
+                            const refText = (tItem.originalRefNo || tItem.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
                             const itemLetter = getOfficialLetterDetails(tItem.category, tItem.items);
                             const stageRank = getCentralWorkflowStage(tItem);
                             const isCompleted = Boolean(tItem.itemsIssuedCompleted) || tItem.requisitionWorkflowStatus === 'COMPLETED' || tItem.status === 'COMPLETED';
                             const isWmoAutoLocked = stageRank >= 2 || isCompleted;
-                            const wardShort = tItem.wardCode || extractWardCode(tItem.wardName || '');
+                            const wardShort = tItem.wardName || tItem.wardCode || extractWardCode(tItem.wardName || '');
                             const dateFormatted = tItem.requisitionDate || toDashFormat(tItem.requirementDate);
+                            const itemsCountVal = (tItem.items || []).length;
                             const statusBadgeLabel = isCompleted
                               ? 'Completed'
                               : stageRank >= 6
@@ -6266,15 +6401,15 @@ export default function ETenderSystemPage() {
                                   <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
                                   <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#166534' }}>
                                     <span style={{ textDecoration: 'underline', cursor: 'pointer' }}>{refText}</span>
-                                    <span style={{ marginLeft: '8px', fontSize: '0.73rem', color: '#475569', fontWeight: '700' }}>
-                                      ({(tItem.items || []).length} Items)
-                                    </span>
                                   </td>
                                   <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a' }}>
                                     {wardShort}
                                   </td>
                                   <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>
                                     {dateFormatted}
+                                  </td>
+                                  <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a' }}>
+                                    {itemsCountVal}
                                   </td>
                                   <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
                                     <span
@@ -6334,10 +6469,10 @@ export default function ETenderSystemPage() {
 
                                 {isExpanded && (
                                   <tr>
-                                    <td colSpan={6} style={{ padding: '1rem', backgroundColor: isWmoAutoLocked ? '#f8fafc' : '#ffffff', border: '2px solid #16a34a' }}>
+                                    <td colSpan={7} style={{ padding: '1rem', backgroundColor: isWmoAutoLocked ? '#f8fafc' : '#ffffff', border: '2px solid #16a34a' }}>
                                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
                                         <div style={{ fontSize: '0.86rem', fontWeight: '900', color: '#0f172a' }}>
-                                          Requirement Item Details for <span style={{ color: '#166534' }}>{refText}</span> — Ward: <strong>{tItem.wardName || wardShort}</strong>
+                                          Requirement Item Details for <span style={{ color: '#166534' }}>{refText}</span> — Ward: <strong>{tItem.wardName || wardShort}</strong> — Doctor: <strong>{tItem.doctorName || 'Duty Medical Officer'}</strong>
                                         </div>
                                         <button
                                           type="button"
@@ -7122,19 +7257,56 @@ export default function ETenderSystemPage() {
                     </div>
                   )}
 
-                  {/* ── WARD MEDICAL OFFICER REQUIREMENT DETAILS & ATTACHED DOCUMENTS ── */}
+                  {/* ── MANDATORY REFERENCE NUMBER LIST BOX & WARD MEDICAL OFFICER REQUIREMENT DETAILS ── */}
                   <div
                     style={{
                       backgroundColor: '#fffbeb',
-                      border: '1px solid #fde68a',
+                      border: '1.5px solid #f59e0b',
                       borderRadius: '10px',
                       padding: '0.85rem 1rem',
                     }}
                   >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap', marginBottom: '0.65rem' }}>
+                      <label style={{ fontSize: '0.85rem', fontWeight: '900', color: '#1e3a8a', whiteSpace: 'nowrap' }}>
+                        → Reference Number List Box * :
+                      </label>
+                      <select
+                        value={activeTender.id}
+                        onChange={(e) => {
+                          if (!e.target.value) {
+                            alert('Please Select a Requirement Reference Number');
+                            return;
+                          }
+                          setSelectedTenderId(e.target.value);
+                        }}
+                        style={{
+                          flex: 1,
+                          minWidth: '280px',
+                          padding: '0.5rem 0.8rem',
+                          borderRadius: '8px',
+                          border: '2px solid #2563eb',
+                          backgroundColor: '#eff6ff',
+                          color: '#1e3a8a',
+                          fontWeight: '800',
+                          fontSize: '0.84rem',
+                        }}
+                      >
+                        <option value="">-- Select Requirement Reference Number --</option>
+                        {activeTendersList.map((t) => {
+                          const rLabel = (t.originalRefNo || t.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
+                          const dLabel = t.requisitionDate || toDashFormat(t.requirementDate);
+                          return (
+                            <option key={t.id} value={t.id}>
+                              {`${rLabel} — Ward: ${t.wardName || 'Cemonce Center'} | Date: ${dLabel} | Items: ${(t.items || []).length} | Status: ${getCentralWorkflowStatusCode(t)}`}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
                     <div style={{ fontSize: '0.82rem', fontWeight: '900', color: '#92400e', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <span>📋 Ward Medical Officer Requirement &amp; Chief Pharmacist Verification</span>
                       <span style={{ backgroundColor: '#dcfce7', color: '#166534', border: '1px solid #86efac', padding: '2px 8px', borderRadius: '6px', fontSize: '0.76rem', fontWeight: '800' }}>
-                        Original Ref No: {activeTender.originalRefNo || activeTender.tenderFileNo}
+                        Reference No: {(activeTender.originalRefNo || activeTender.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:')} | Ward: {activeTender.wardName} | Doctor: {activeTender.doctorName || 'Duty Medical Officer'}
                       </span>
                       <button
                         type="button"
@@ -9455,28 +9627,39 @@ export default function ETenderSystemPage() {
                     }}
                   >
                     <div style={{ flex: 1, minWidth: '280px' }}>
-                      <label style={{ fontSize: '0.8rem', fontWeight: '800', color: '#92400e', display: 'block', marginBottom: '4px' }}>
-                        Select Requirement Forwarded by Ward Medical Officer:
+                      <label style={{ fontSize: '0.84rem', fontWeight: '900', color: '#1e3a8a', display: 'block', marginBottom: '4px' }}>
+                        → Reference Number List Box * (Select Requirement Forwarded by Ward Medical Officer):
                       </label>
                       <select
                         value={activeTender.id}
-                        onChange={(e) => setSelectedTenderId(e.target.value)}
+                        onChange={(e) => {
+                          if (!e.target.value) {
+                            alert('Please Select a Requirement Reference Number');
+                            return;
+                          }
+                          setSelectedTenderId(e.target.value);
+                        }}
                         style={{
                           width: '100%',
                           padding: '0.55rem 0.85rem',
                           borderRadius: '8px',
-                          border: '1.5px solid #f59e0b',
+                          border: '2px solid #2563eb',
                           fontWeight: '800',
                           fontSize: '0.86rem',
-                          backgroundColor: '#ffffff',
-                          color: '#0f172a',
+                          backgroundColor: '#eff6ff',
+                          color: '#1e3a8a',
                         }}
                       >
-                        {activeTendersList.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.originalRefNo || t.tenderFileNo} – {t.wardName || 'Ward'} ({t.category}) [{t.status}]
-                          </option>
-                        ))}
+                        <option value="">-- Select Requirement Reference Number --</option>
+                        {activeTendersList.map((t) => {
+                          const rLabel = (t.originalRefNo || t.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
+                          const dLabel = t.requisitionDate || toDashFormat(t.requirementDate);
+                          return (
+                            <option key={t.id} value={t.id}>
+                              {`${rLabel} — Ward: ${t.wardName || 'Ward'} | Date: ${dLabel} | Items: ${(t.items || []).length} | Status: ${getCentralWorkflowStatusCode(t)}`}
+                            </option>
+                          );
+                        })}
                       </select>
                     </div>
 
@@ -10122,18 +10305,31 @@ export default function ETenderSystemPage() {
 
                   {/* Tender Selector & Action Bar */}
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '12px', border: '1px solid #cbd5e1' }}>
-                    <div>
-                      <label style={{ fontSize: '0.78rem', fontWeight: '700', color: '#475569', display: 'block' }}>Select Tender File:</label>
+                    <div style={{ flex: 1, minWidth: '300px' }}>
+                      <label style={{ fontSize: '0.84rem', fontWeight: '900', color: '#1e3a8a', display: 'block', marginBottom: '4px' }}>
+                        → Reference Number List Box * :
+                      </label>
                       <select
                         value={activeTender.id}
-                        onChange={(e) => setSelectedTenderId(e.target.value)}
-                        style={{ padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: '800', fontSize: '0.88rem' }}
+                        onChange={(e) => {
+                          if (!e.target.value) {
+                            alert('Please Select a Requirement Reference Number');
+                            return;
+                          }
+                          setSelectedTenderId(e.target.value);
+                        }}
+                        style={{ width: '100%', padding: '0.5rem 0.8rem', borderRadius: '8px', border: '2px solid #2563eb', backgroundColor: '#eff6ff', color: '#1e3a8a', fontWeight: '800', fontSize: '0.86rem' }}
                       >
-                        {activeTendersList.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.tenderFileNo} – {t.title} [{getCentralWorkflowStatusCode(t)}]
-                          </option>
-                        ))}
+                        <option value="">-- Select Requirement Reference Number --</option>
+                        {activeTendersList.map((t) => {
+                          const rLabel = (t.originalRefNo || t.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
+                          const dLabel = t.requisitionDate || toDashFormat(t.requirementDate);
+                          return (
+                            <option key={t.id} value={t.id}>
+                              {`${rLabel} — Ward: ${t.wardName || 'Cemonce Center'} | Date: ${dLabel} | Items: ${(t.items || []).length} | Status: ${getCentralWorkflowStatusCode(t)}`}
+                            </option>
+                          );
+                        })}
                       </select>
                     </div>
 

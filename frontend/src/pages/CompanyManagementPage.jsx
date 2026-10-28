@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Building2, Search, Plus, Edit2, Eye, Trash2, CheckCircle2, AlertCircle,
   Mail, Phone, MapPin, Hash, CreditCard, ShieldCheck, ArrowLeft, RefreshCw,
-  Download, X, ExternalLink, Layers, Check, UserCheck
+  Download, X, ExternalLink, Layers, Check, UserCheck, Lock, Unlock
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
@@ -15,7 +15,13 @@ import {
   fetchEtenderMappedCompanies,
   addCompanyToEtender,
   removeCompanyFromEtender,
-  isCompanyInEtenderLocal
+  isCompanyInEtenderLocal,
+  getRegisteredTendersForRefList,
+  getCompaniesForReferenceNumber,
+  addCompanyToReferenceNumber,
+  removeCompanyFromReferenceNumber,
+  saveAndLockCompaniesToReferenceNumber,
+  unlockCompaniesForReferenceNumber
 } from '../utils/companyMasterIntegration';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -26,6 +32,14 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
   const [masterCompanies, setMasterCompanies] = useState([]);
   const [etenderCompanies, setEtenderCompanies] = useState([]);
   const [loading, setLoading] = useState(false);
+
+  // Registered Ward Requirements for Reference Number List Box
+  const [registeredTenders, setRegisteredTenders] = useState(() => getRegisteredTendersForRefList());
+  const [selectedRefNo, setSelectedRefNo] = useState(() => {
+    const initialList = getRegisteredTendersForRefList();
+    return initialList[0]?.originalRefNo || initialList[0]?.tenderFileNo || '';
+  });
+  const [refRefreshTick, setRefRefreshTick] = useState(0);
 
   // Active View Tab: 'MASTER_SEARCH' | 'ETENDER_ADDED' | 'REGISTER_EDIT'
   const [activeTab, setActiveTab] = useState('MASTER_SEARCH');
@@ -67,6 +81,13 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
       ]);
       setMasterCompanies(Array.isArray(masterList) ? masterList : []);
       setEtenderCompanies(Array.isArray(etenderList) ? etenderList : []);
+      const latestTenders = getRegisteredTendersForRefList();
+      setRegisteredTenders(latestTenders);
+      setSelectedRefNo((prev) => {
+        if (prev && latestTenders.some((t) => (t.originalRefNo || t.tenderFileNo) === prev)) return prev;
+        return latestTenders[0]?.originalRefNo || latestTenders[0]?.tenderFileNo || '';
+      });
+      setRefRefreshTick((t) => t + 1);
     } catch (err) {
       console.error('Error loading company management data:', err);
     } finally {
@@ -91,7 +112,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
     } catch (e) {}
   }, []);
 
-  const activeEtenderCompanies = useMemo(() => {
+  const globalActiveEtenderCompanies = useMemo(() => {
     const byName = new Map();
     (Array.isArray(etenderCompanies) ? etenderCompanies : []).forEach((c) => {
       if (!c || c.isActive === false || c.status === 'Inactive') return;
@@ -103,6 +124,30 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
     });
     return Array.from(byName.values());
   }, [etenderCompanies]);
+
+  const selectedRefInfo = useMemo(() => {
+    return getCompaniesForReferenceNumber(selectedRefNo, globalActiveEtenderCompanies);
+  }, [selectedRefNo, globalActiveEtenderCompanies, refRefreshTick]);
+
+  const selectedTenderObj = useMemo(() => {
+    if (!selectedRefNo) return null;
+    return registeredTenders.find((t) => (t.originalRefNo || t.tenderFileNo) === selectedRefNo) || null;
+  }, [registeredTenders, selectedRefNo]);
+
+  // Active E-Tender Companies strictly scoped to the selected Reference Number
+  const activeEtenderCompanies = useMemo(() => {
+    if (!selectedRefNo) return [];
+    const byName = new Map();
+    (selectedRefInfo.companies || []).forEach((c) => {
+      if (!c || c.isActive === false || c.status === 'Inactive') return;
+      const norm = normalizeCompanyRecord({ ...c, isEtenderActive: true });
+      const key = String(norm.name || norm.id || '').trim().toUpperCase();
+      if (key && !byName.has(key)) {
+        byName.set(key, norm);
+      }
+    });
+    return Array.from(byName.values());
+  }, [selectedRefNo, selectedRefInfo]);
 
   const etenderIdSet = useMemo(() => {
     const set = new Set();
@@ -265,13 +310,101 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
     }
   };
 
-  const handleConfirmAddToEtender = async () => {
-    if (!confirmAddCompany) return;
+  const handleRequestAddCompany = (company) => {
+    if (!selectedRefNo || !String(selectedRefNo).trim()) {
+      alert('Please Select a Requirement Reference Number');
+      setBanner({
+        type: 'error',
+        text: '⚠️ Please Select a Requirement Reference Number before adding a company to E-Tender.'
+      });
+      return;
+    }
+    if (selectedRefInfo.locked) {
+      alert(`🔒 Reference Number "${selectedRefNo}" is LOCKED. Click "Authorised Unlock" if you need to modify its company selection.`);
+      setBanner({
+        type: 'error',
+        text: `🔒 Reference Number "${selectedRefNo}" is LOCKED. Unauthorised changes are prevented.`
+      });
+      return;
+    }
+    setConfirmAddCompany(company);
+  };
+
+  const handleRequestRemoveCompany = (company) => {
+    if (!selectedRefNo || !String(selectedRefNo).trim()) {
+      alert('Please Select a Requirement Reference Number');
+      setBanner({
+        type: 'error',
+        text: '⚠️ Please Select a Requirement Reference Number first.'
+      });
+      return;
+    }
+    if (selectedRefInfo.locked) {
+      alert(`🔒 Reference Number "${selectedRefNo}" is LOCKED. Click "Authorised Unlock" if you need to modify its company selection.`);
+      setBanner({
+        type: 'error',
+        text: `🔒 Reference Number "${selectedRefNo}" is LOCKED. Unauthorised changes are prevented.`
+      });
+      return;
+    }
+    setConfirmRemoveCompany(company);
+  };
+
+  const handleSaveAndLockToRef = async () => {
+    if (!selectedRefNo || !String(selectedRefNo).trim()) {
+      alert('Please Select a Requirement Reference Number');
+      setBanner({
+        type: 'error',
+        text: '⚠️ Please Select a Requirement Reference Number before saving and locking.'
+      });
+      return;
+    }
     setActionLoading(true);
     setBanner(null);
     try {
-      const result = await addCompanyToEtender(confirmAddCompany, 'Company Management Hub');
-      if (result.alreadyAdded) {
+      const result = await saveAndLockCompaniesToReferenceNumber(selectedRefNo, globalActiveEtenderCompanies, 'Company Master Official');
+      if (result.success) {
+        setBanner({
+          type: 'success',
+          text: `✅ ${result.message} — Ready for Quotation Process!`
+        });
+        await loadAllData();
+      } else {
+        alert(result.message);
+        setBanner({ type: 'error', text: `⚠️ ${result.message}` });
+      }
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleUnlockRef = () => {
+    if (!selectedRefNo) return;
+    const reason = window.prompt(
+      `Enter Official Authorisation Reason to unlock Reference Number "${selectedRefNo}":`,
+      'Approved by CCSMO / JAO for company list update'
+    );
+    if (!reason || !reason.trim()) return;
+    const res = unlockCompaniesForReferenceNumber(selectedRefNo, reason.trim());
+    if (res.success) {
+      setBanner({ type: 'info', text: res.message });
+      setRefRefreshTick((t) => t + 1);
+    }
+  };
+
+  const handleConfirmAddToEtender = async () => {
+    if (!confirmAddCompany) return;
+    if (!selectedRefNo || !String(selectedRefNo).trim()) {
+      alert('Please Select a Requirement Reference Number');
+      setBanner({ type: 'error', text: '⚠️ Please Select a Requirement Reference Number.' });
+      setConfirmAddCompany(null);
+      return;
+    }
+    setActionLoading(true);
+    setBanner(null);
+    try {
+      const result = await addCompanyToReferenceNumber(selectedRefNo, confirmAddCompany, globalActiveEtenderCompanies, 'Company Management Hub');
+      if (result.alreadyAdded || result.locked) {
         setBanner({ type: 'error', text: `⚠️ ${result.message}` });
       } else if (result.success) {
         setBanner({ type: 'success', text: `✅ ${result.message}` });
@@ -289,19 +422,26 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
 
   const handleConfirmRemoveFromEtender = async () => {
     if (!confirmRemoveCompany) return;
+    if (!selectedRefNo || !String(selectedRefNo).trim()) {
+      alert('Please Select a Requirement Reference Number');
+      setConfirmRemoveCompany(null);
+      return;
+    }
     setActionLoading(true);
     setBanner(null);
     try {
-      const result = await removeCompanyFromEtender(confirmRemoveCompany.id);
-      if (result.success) {
+      const result = await removeCompanyFromReferenceNumber(selectedRefNo, confirmRemoveCompany, globalActiveEtenderCompanies);
+      if (result.locked) {
+        setBanner({ type: 'error', text: `⚠️ ${result.message}` });
+      } else if (result.success) {
         setBanner({
           type: 'info',
-          text: `ℹ️ "${confirmRemoveCompany.name}" (${confirmRemoveCompany.companyCode || formatCompanyCode(confirmRemoveCompany.id)}) deactivated from E-Tender. Master record in Billing Register remains intact.`
+          text: `ℹ️ "${confirmRemoveCompany.name}" (${confirmRemoveCompany.companyCode || formatCompanyCode(confirmRemoveCompany.id)}) removed from Reference Number ${selectedRefNo}. Master record in Billing Register remains intact.`
         });
         await loadAllData();
       }
     } catch (err) {
-      setBanner({ type: 'error', text: 'Error removing company from E-Tender.' });
+      setBanner({ type: 'error', text: 'Error removing company from Reference Number.' });
     } finally {
       setActionLoading(false);
       setConfirmRemoveCompany(null);
@@ -382,6 +522,168 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
               <ArrowLeft size={16} /> Back
             </button>
           </div>
+        </div>
+
+        {/* MANDATORY REFERENCE NUMBER LIST BOX & SAVE & LOCK TO THIS REFERENCE NUMBER BAR */}
+        <div
+          style={{
+            backgroundColor: '#fefce8',
+            border: '2px solid #dc2626',
+            borderRadius: '0.9rem',
+            padding: '1.1rem 1.4rem',
+            marginBottom: '1.5rem',
+            boxShadow: '0 6px 18px rgba(220, 38, 38, 0.12)'
+          }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flex: 1, minWidth: '320px', flexWrap: 'wrap' }}>
+              <span style={{ color: '#dc2626', fontWeight: '900', fontSize: '0.95rem', whiteSpace: 'nowrap' }}>
+                → Reference Number List Box * :
+              </span>
+              <select
+                value={selectedRefNo}
+                onChange={(e) => {
+                  setSelectedRefNo(e.target.value);
+                  setBanner(null);
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: '300px',
+                  padding: '0.65rem 0.9rem',
+                  borderRadius: '0.55rem',
+                  border: '2px solid #2563eb',
+                  backgroundColor: '#ffffff',
+                  color: '#0f172a',
+                  fontWeight: '800',
+                  fontSize: '0.9rem',
+                  cursor: 'pointer'
+                }}
+              >
+                <option value="">-- Please Select a Requirement Reference Number --</option>
+                {registeredTenders.map((t) => {
+                  const refVal = t.originalRefNo || t.tenderFileNo || '';
+                  const wardVal = t.wardName || 'General Ward';
+                  const dateVal = t.requisitionDate || t.requirementDate || '29-10-2026';
+                  const itemsCount = Array.isArray(t.items) ? t.items.length : 0;
+                  const refStatus = getCompaniesForReferenceNumber(refVal, globalActiveEtenderCompanies);
+                  return (
+                    <option key={t.id || refVal} value={refVal}>
+                      {refVal} — Ward: {wardVal} | Date: {dateVal} | Items: {itemsCount} ({refStatus.locked ? `🔒 Locked: ${refStatus.companies.length} Co.` : `${refStatus.companies.length} Co.`})
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                disabled={actionLoading || Boolean(selectedRefNo && selectedRefInfo.locked)}
+                onClick={handleSaveAndLockToRef}
+                style={{
+                  backgroundColor: selectedRefNo && selectedRefInfo.locked ? '#15803d' : '#facc15',
+                  color: selectedRefNo && selectedRefInfo.locked ? '#ffffff' : '#0f172a',
+                  border: selectedRefNo && selectedRefInfo.locked ? '2px solid #166534' : '2px solid #ca8a04',
+                  borderRadius: '0.55rem',
+                  padding: '0.65rem 1.25rem',
+                  fontWeight: '900',
+                  fontSize: '0.88rem',
+                  cursor: selectedRefNo && selectedRefInfo.locked ? 'default' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  boxShadow: '0 3px 8px rgba(202, 138, 4, 0.28)'
+                }}
+              >
+                <Lock size={16} />
+                {selectedRefNo && selectedRefInfo.locked
+                  ? `✓ Locked to This Reference Number (${activeEtenderCompanies.length})`
+                  : 'Save & Lock to This Reference Number'}
+              </button>
+
+              {selectedRefNo && selectedRefInfo.locked && (
+                <button
+                  type="button"
+                  onClick={handleUnlockRef}
+                  style={{
+                    backgroundColor: '#ffffff',
+                    color: '#4f46e5',
+                    border: '1.5px solid #6366f1',
+                    borderRadius: '0.5rem',
+                    padding: '0.55rem 0.9rem',
+                    fontWeight: '800',
+                    fontSize: '0.8rem',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem'
+                  }}
+                >
+                  <Unlock size={14} /> Authorised Unlock
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Selected Reference Number Requirement Summary Strip */}
+          {selectedTenderObj ? (
+            <div
+              style={{
+                marginTop: '0.8rem',
+                paddingTop: '0.7rem',
+                borderTop: '1px dashed #fca5a5',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.75rem',
+                fontSize: '0.83rem'
+              }}
+            >
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.85rem', alignItems: 'center', color: '#0f172a' }}>
+                <span>
+                  <strong style={{ color: '#b91c1c' }}>Selected Ref.No:</strong>{' '}
+                  <strong>{selectedTenderObj.originalRefNo || selectedTenderObj.tenderFileNo}</strong>
+                </span>
+                <span>
+                  <strong style={{ color: '#1e3a8a' }}>Ward:</strong> <strong>{selectedTenderObj.wardName || '—'}</strong>
+                </span>
+                <span>
+                  <strong style={{ color: '#1e3a8a' }}>Doctor:</strong> <strong>{selectedTenderObj.doctorName || '—'}</strong>
+                </span>
+                <span>
+                  <strong style={{ color: '#1e3a8a' }}>Date:</strong>{' '}
+                  <strong>{selectedTenderObj.requisitionDate || selectedTenderObj.requirementDate || '—'}</strong>
+                </span>
+                <span style={{ backgroundColor: '#dbeafe', color: '#1e3a8a', padding: '2px 8px', borderRadius: '6px', fontWeight: '800' }}>
+                  Items Count: {(selectedTenderObj.items || []).length}
+                </span>
+                <span style={{ color: '#475569', fontWeight: '600' }}>
+                  ({(selectedTenderObj.items || []).map((it) => it.itemName).join(', ')})
+                </span>
+              </div>
+
+              <span
+                style={{
+                  backgroundColor: selectedRefInfo.locked ? '#dcfce7' : '#fef3c7',
+                  color: selectedRefInfo.locked ? '#166534' : '#92400e',
+                  border: `1px solid ${selectedRefInfo.locked ? '#86efac' : '#fcd34d'}`,
+                  padding: '3px 10px',
+                  borderRadius: '999px',
+                  fontWeight: '900',
+                  fontSize: '0.76rem'
+                }}
+              >
+                {selectedRefInfo.locked
+                  ? `🔒 Locked (${activeEtenderCompanies.length} Companies Linked)`
+                  : `🔓 Open (${activeEtenderCompanies.length} Companies Linked — Click "Save & Lock to This Reference Number" when done)`}
+              </span>
+            </div>
+          ) : (
+            <div style={{ marginTop: '0.65rem', color: '#b91c1c', fontWeight: '800', fontSize: '0.84rem' }}>
+              ⚠️ Please Select a Requirement Reference Number above before adding or locking companies for E-Tender.
+            </div>
+          )}
         </div>
 
         {/* KPI Summary Cards */}
@@ -668,7 +970,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                               </span>
                               <button
                                 type="button"
-                                onClick={() => setConfirmRemoveCompany(c)}
+                                onClick={() => handleRequestRemoveCompany(c)}
                                 style={{ backgroundColor: '#fee2e2', color: '#b91c1c', border: '1px solid #fca5a5', padding: '0.28rem 0.55rem', borderRadius: '0.35rem', fontSize: '0.74rem', fontWeight: '700', cursor: 'pointer' }}
                                 title="Remove / Deactivate from E-Tender"
                               >
@@ -678,7 +980,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                           ) : (
                             <button
                               type="button"
-                              onClick={() => setConfirmAddCompany(c)}
+                              onClick={() => handleRequestAddCompany(c)}
                               style={{
                                 backgroundColor: '#2563eb',
                                 color: 'white',
@@ -821,7 +1123,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                             </button>
                             <button
                               type="button"
-                              onClick={() => setConfirmRemoveCompany(c)}
+                              onClick={() => handleRequestRemoveCompany(c)}
                               style={{ padding: '0.35rem 0.65rem', backgroundColor: '#fee2e2', color: '#dc2626', border: '1px solid #fca5a5', borderRadius: '0.35rem', cursor: 'pointer', fontSize: '0.78rem', fontWeight: '700' }}
                             >
                               Remove / Deactivate
@@ -1060,6 +1362,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                 Please confirm adding this company from the <strong>Company Master Database</strong> to the <strong>E-Tender Management System</strong>:
               </p>
               <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.6rem', padding: '1rem', fontSize: '0.88rem', display: 'grid', gap: '0.4rem' }}>
+                <div><strong>Reference Number:</strong> <span style={{ color: '#1d4ed8', fontWeight: '800' }}>{selectedRefNo || 'Global E-Tender'}</span></div>
                 <div><strong>Company Code:</strong> <span style={{ color: '#4f46e5', fontWeight: '800' }}>{confirmAddCompany.companyCode || formatCompanyCode(confirmAddCompany.id)}</span></div>
                 <div><strong>Company Name:</strong> <span style={{ fontWeight: '700' }}>{confirmAddCompany.name}</span></div>
                 <div><strong>Gmail.ID / Email:</strong> <span style={{ color: '#2563eb' }}>{confirmAddCompany.emailId || 'Not set'}</span></div>

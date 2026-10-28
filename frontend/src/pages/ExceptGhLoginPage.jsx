@@ -26,7 +26,8 @@ import {
 import {
   formatCompanyCode,
   fetchMasterCompanies,
-  fetchEtenderMappedCompanies
+  fetchEtenderMappedCompanies,
+  getCompaniesForReferenceNumber
 } from '../utils/companyMasterIntegration';
 
 const VENDOR_DRAFT_STORAGE_KEY = 'ghvdm_etender_vendor_drafts_v1';
@@ -45,16 +46,17 @@ const INITIAL_COMPANIES = [
 const INITIAL_TENDERS = [
   {
     id: 'tnd-1',
-    refCode: '126',
-    tenderFileNo: 'R.No:126/Cemonce Center/2026 Dated:25.10.2026',
-    originalRefNo: 'R.No:126/Cemonce Center/2026 Dated:25.10.2026',
+    refCode: '001',
+    tenderFileNo: 'R.No:001/Cemonce Center/2026 Dated:29-10-2026',
+    originalRefNo: 'R.No:001/Cemonce Center/2026 Dated:29-10-2026',
     title: 'Cemonce Center – Medicine Procurement (மருந்துகள் கொள்முதல்)',
     wardName: 'Cemonce Center',
+    reqDate: '29-10-2026',
     quarterPeriod: 'Quarter 4',
     tenderOpeningStatus: 'Opened',
-    tenderPeriodFrom: '25/10/2026',
-    tenderPeriodTo: '01/11/2026',
-    tenderOpeningDate: '26/10/2026',
+    tenderPeriodFrom: '29/10/2026',
+    tenderPeriodTo: '05/11/2026',
+    tenderOpeningDate: '30/10/2026',
     items: [
       {
         id: 'ti-1',
@@ -193,6 +195,23 @@ const normalizeCompanyNameKey = (name) =>
     .toUpperCase()
     .replace(/\s+/g, ' ');
 
+const normalizeTenderRefRecord = (t, idx = 0) => {
+  if (!t || typeof t !== 'object') return t;
+  const rawRef = String(t.originalRefNo || t.tenderFileNo || '').trim();
+  const isLegacy126 = rawRef.includes('R.No:126/Cemonce Center/2026');
+  const normalizedRef = isLegacy126
+    ? 'R.No:001/Cemonce Center/2026 Dated:29-10-2026'
+    : (rawRef || `R.No:${String(idx + 1).padStart(3, '0')}/${t.wardName || 'Cemonce Center'}/2026 Dated:29-10-2026`).replace(/\s+Dated:/, ' Dated:');
+  return {
+    ...t,
+    refCode: isLegacy126 ? '001' : (t.refCode || String(idx + 1).padStart(3, '0')),
+    originalRefNo: normalizedRef,
+    tenderFileNo: normalizedRef,
+    tenderPeriodFrom: isLegacy126 ? '29/10/2026' : (t.tenderPeriodFrom || '29/10/2026'),
+    tenderPeriodTo: isLegacy126 ? '05/11/2026' : (t.tenderPeriodTo || '05/11/2026')
+  };
+};
+
 const ExceptGhLoginPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -206,7 +225,9 @@ const ExceptGhLoginPage = () => {
       const saved = localStorage.getItem('ghvdm_etender_files');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((t, i) => normalizeTenderRefRecord(t, i));
+        }
       }
     } catch {}
     return INITIAL_TENDERS;
@@ -231,8 +252,8 @@ const ExceptGhLoginPage = () => {
 
   // Period From / To & Reference Number List Box State
   const [selectedTenderId, setSelectedTenderId] = useState(() => tenders[0]?.id || 'tnd-1');
-  const [periodFrom, setPeriodFrom] = useState(() => tenders[0]?.tenderPeriodFrom || '25/10/2026');
-  const [periodTo, setPeriodTo] = useState(() => tenders[0]?.tenderPeriodTo || '01/11/2026');
+  const [periodFrom, setPeriodFrom] = useState(() => tenders[0]?.tenderPeriodFrom || '29/10/2026');
+  const [periodTo, setPeriodTo] = useState(() => tenders[0]?.tenderPeriodTo || '05/11/2026');
 
   // 1. Gmail ID & Showed Company Name State
   const [gmailInput, setGmailInput] = useState('');
@@ -330,7 +351,7 @@ const ExceptGhLoginPage = () => {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setTenders(parsed);
+          setTenders(parsed.map((t, i) => normalizeTenderRefRecord(t, i)));
         }
       }
     } catch {}
@@ -350,23 +371,40 @@ const ExceptGhLoginPage = () => {
     } catch {}
   }, [location.search]);
 
-  // Currently selected tender from Reference Number List Box
+  // Currently selected tender from Reference Number List Box (strictly null if none selected)
   const activeTender = useMemo(() => {
-    return tenders.find((t) => String(t.id) === String(selectedTenderId)) || tenders[0] || INITIAL_TENDERS[0];
+    if (!selectedTenderId) return null;
+    return tenders.find((t) => String(t.id) === String(selectedTenderId)) || null;
   }, [tenders, selectedTenderId]);
 
   useEffect(() => {
     if (activeTender) {
-      setPeriodFrom(activeTender.tenderPeriodFrom || '25/10/2026');
-      setPeriodTo(activeTender.tenderPeriodTo || '01/11/2026');
+      setPeriodFrom(activeTender.tenderPeriodFrom || '29/10/2026');
+      setPeriodTo(activeTender.tenderPeriodTo || '05/11/2026');
     }
   }, [activeTender]);
+
+  // Per-Reference-Number eligible companies (if locked/customized for this Reference Number, use that isolated list; otherwise active E-Tender list)
+  const companiesForActiveRef = useMemo(() => {
+    if (!activeTender) return companies;
+    const refNo = activeTender.originalRefNo || activeTender.tenderFileNo || '';
+    if (!refNo) return companies;
+    const refInfo = getCompaniesForReferenceNumber(refNo, null);
+    if (refInfo.hasCustomList && Array.isArray(refInfo.companies) && refInfo.companies.length > 0) {
+      const allowedNames = new Set(
+        refInfo.companies.map((rc) => normalizeCompanyNameKey(rc.name || rc.companyName || ''))
+      );
+      const filteredByRef = companies.filter((c) => allowedNames.has(normalizeCompanyNameKey(c.name)));
+      if (filteredByRef.length > 0) return filteredByRef;
+    }
+    return companies;
+  }, [companies, activeTender]);
 
   // Filtered Companies for Company List Filter
   const filteredCompanies = useMemo(() => {
     const q = (companyFilterQuery || '').trim().toLowerCase();
-    if (!q) return companies;
-    return companies.filter(
+    if (!q) return companiesForActiveRef;
+    return companiesForActiveRef.filter(
       (c) =>
         (c.name || '').toLowerCase().includes(q) ||
         (c.code || '').toLowerCase().includes(q) ||
@@ -374,7 +412,7 @@ const ExceptGhLoginPage = () => {
         (c.aliasEmails || []).some((em) => em.toLowerCase().includes(q)) ||
         (c.gstin || '').toLowerCase().includes(q)
     );
-  }, [companies, companyFilterQuery]);
+  }, [companiesForActiveRef, companyFilterQuery]);
 
   // 1. Match Company from Gmail ID (or Alias Email / Company Code / Name)
   const matchedCompany = useMemo(() => {
@@ -447,10 +485,10 @@ const ExceptGhLoginPage = () => {
     return 'DRAFT (NOT SUBMITTED)';
   }, [isRateTableLocked, currentDraftRecord, currentCompanyQuote]);
 
-  // Automatically check if password matches when typing or submitting
+  // Automatically check if password matches when typing or submitting (requires valid Reference Number selection!)
   useEffect(() => {
     setAuthError('');
-    if (!matchedCompany) {
+    if (!selectedTenderId || !activeTender || !matchedCompany) {
       setIsUnlocked(false);
       return;
     }
@@ -461,15 +499,18 @@ const ExceptGhLoginPage = () => {
     } else {
       setIsUnlocked(false);
     }
-  }, [matchedCompany, passwordInput]);
+  }, [selectedTenderId, activeTender, matchedCompany, passwordInput]);
 
-  // Initialize editable prices when activeTender or matchedCompany changes
+  // Initialize editable prices strictly for the selected Reference Number (activeTender) so requirements never mix
   useEffect(() => {
-    if (!activeTender || !Array.isArray(activeTender.items)) return;
+    if (!activeTender || !Array.isArray(activeTender.items)) {
+      setEditedPrices({});
+      return;
+    }
     const nextPrices = {};
 
     activeTender.items.forEach((it) => {
-      // Calculate lowest price across OTP-VERIFIED quotations only (Section 4 & 5)
+      // Calculate lowest price across OTP-VERIFIED quotations only for THIS Reference Number (Section 4 & 5)
       const allVerifiedRates = (activeTender.quotations || [])
         .filter(
           (q) =>
@@ -501,6 +542,11 @@ const ExceptGhLoginPage = () => {
   const handleLoginSubmit = (e) => {
     e.preventDefault();
     setAuthError('');
+    if (!selectedTenderId || !activeTender) {
+      setIsUnlocked(false);
+      setAuthError('Please Select a Requirement Reference Number from the Reference Number List Box.');
+      return;
+    }
     if (!gmailInput.trim()) {
       setAuthError('1. Please enter or select a valid Company Gmail ID.');
       return;
@@ -1045,58 +1091,122 @@ const ExceptGhLoginPage = () => {
             marginBottom: '1.5rem'
           }}
         >
-          {/* ROW 0: Reference Number List Box Only */}
+          {/* ROW 0: Period From / To AND Reference Number List Box on the exact same row (ONLY ONE Reference Number List Box on the page) */}
           <div
             style={{
               backgroundColor: '#f8fafc',
               border: '1.5px solid #93c5fd',
               borderRadius: '12px',
-              padding: '1rem 1.25rem',
-              marginBottom: '1.5rem',
+              padding: '0.85rem 1.15rem',
+              marginBottom: '1.25rem',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               flexWrap: 'wrap',
-              gap: '1rem'
+              gap: '0.85rem'
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flex: 1, width: '100%' }}>
+            {/* Left: Period From / To */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
               <span
                 style={{
                   fontWeight: 800,
                   color: '#1e3a8a',
-                  fontSize: '0.98rem',
-                  whiteSpace: 'nowrap',
+                  fontSize: '0.92rem',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '0.4rem'
+                  gap: '0.35rem',
+                  whiteSpace: 'nowrap'
                 }}
               >
-                <FileSpreadsheet size={18} color="#2563eb" /> Reference Number List Box :
+                <Calendar size={17} color="#2563eb" /> Period From
+              </span>
+              <input
+                type="text"
+                value={periodFrom}
+                onChange={(e) => setPeriodFrom(e.target.value)}
+                placeholder="DD/MM/YYYY"
+                style={{
+                  width: '115px',
+                  padding: '0.45rem 0.65rem',
+                  borderRadius: '8px',
+                  border: '1.5px solid #60a5fa',
+                  backgroundColor: '#ffffff',
+                  color: '#0f172a',
+                  fontWeight: 800,
+                  fontSize: '0.9rem',
+                  textAlign: 'center'
+                }}
+              />
+              <span style={{ fontWeight: 800, color: '#1e3a8a', fontSize: '0.92rem' }}>To</span>
+              <input
+                type="text"
+                value={periodTo}
+                onChange={(e) => setPeriodTo(e.target.value)}
+                placeholder="DD/MM/YYYY"
+                style={{
+                  width: '115px',
+                  padding: '0.45rem 0.65rem',
+                  borderRadius: '8px',
+                  border: '1.5px solid #60a5fa',
+                  backgroundColor: '#ffffff',
+                  color: '#0f172a',
+                  fontWeight: 800,
+                  fontSize: '0.9rem',
+                  textAlign: 'center'
+                }}
+              />
+            </div>
+
+            {/* Right (Same Row): Single Mandatory Reference Number List Box with Ward Name, Date & Items Count */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flex: 1, minWidth: '320px' }}>
+              <span
+                style={{
+                  fontWeight: 800,
+                  color: '#dc2626',
+                  fontSize: '0.9rem',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                → Reference Number List Box :
               </span>
               <select
                 value={selectedTenderId}
-                onChange={(e) => setSelectedTenderId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSelectedTenderId(nextId);
+                  setSaveMessage('');
+                  setAuthError('');
+                  if (!nextId) {
+                    setIsUnlocked(false);
+                  }
+                }}
                 style={{
                   flex: 1,
-                  padding: '0.6rem 0.9rem',
+                  padding: '0.5rem 0.8rem',
                   borderRadius: '8px',
                   border: '2px solid #2563eb',
                   backgroundColor: '#eff6ff',
                   color: '#1e3a8a',
                   fontWeight: 800,
-                  fontSize: '0.92rem',
+                  fontSize: '0.86rem',
                   cursor: 'pointer'
                 }}
               >
+                <option value="">-- Select Reference Number (Mandatory) --</option>
                 {tenders.map((t, idx) => {
-                  const refLabel =
+                  const refLabel = (
                     t.originalRefNo ||
                     t.tenderFileNo ||
-                    `R.No:${String(idx + 1).padStart(3, '0')}/M1/2026    Dated:28-10-2026`;
+                    `R.No:${String(idx + 1).padStart(3, '0')}/${t.wardName || 'Cemonce Center'}/2026 Dated:29-10-2026`
+                  ).replace(/\s+Dated:/, ' Dated:');
+                  const wardLabel = t.wardName || 'Cemonce Center';
+                  const dateMatch = refLabel.match(/Dated\s*:\s*([0-9./-]+)/i);
+                  const dateLabel = t.reqDate || (dateMatch ? dateMatch[1] : (t.tenderPeriodFrom || '29-10-2026'));
+                  const itemsCount = Array.isArray(t.items) ? t.items.length : 0;
                   return (
                     <option key={t.id || idx} value={t.id}>
-                      {refLabel}
+                      {`${refLabel} — Ward: ${wardLabel} | Date: ${dateLabel} | Items: ${itemsCount}`}
                     </option>
                   );
                 })}
@@ -1593,7 +1703,7 @@ const ExceptGhLoginPage = () => {
                     </span>
                   </div>
                   <div style={{ fontSize: '0.8rem', color: '#dbeafe', marginTop: '3px' }}>
-                    Reference Number: <strong>{activeTender?.originalRefNo || activeTender?.tenderFileNo || 'E-Tender'}</strong>
+                    Period From: <strong>{periodFrom}</strong> To: <strong>{periodTo}</strong> &nbsp;|&nbsp; Ref: <strong>{activeTender?.originalRefNo || activeTender?.tenderFileNo || 'E-Tender'}</strong> &nbsp;|&nbsp; Ward: <strong>{activeTender?.wardName || 'Cemonce Center'}</strong> &nbsp;|&nbsp; Items: <strong>{Array.isArray(activeTender?.items) ? activeTender.items.length : 0}</strong>
                   </div>
                 </div>
 

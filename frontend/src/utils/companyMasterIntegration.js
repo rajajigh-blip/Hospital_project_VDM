@@ -6,6 +6,7 @@ const LOCAL_MASTER_CACHE_KEY = 'ghvdm_company_master_cache_v1';
 const LOCAL_DELETED_IDS_KEY = 'ghvdm_company_deleted_ids_v1';
 const ETENDER_MAPPING_STORAGE_KEY = 'ghvdm_etender_company_mappings_v1';
 const LEGACY_ETENDER_COMPANIES_KEY = 'ghvdm_etender_companies';
+export const REF_COMPANY_LINKS_STORAGE_KEY = 'ghvdm_ref_company_links_v1';
 
 export const getDeletedCompanyIds = () => {
   try {
@@ -577,3 +578,352 @@ export const removeCompanyFromEtender = async (arg1, arg2) => {
     message: 'Company removed/deactivated from E-Tender (Billing Register Master record preserved).'
   };
 };
+
+// ─────────────────────────────────────────────────────────────────────────────
+// REFERENCE NUMBER BASED COMPANY SELECTION, ISOLATION & LOCKING HELPERS
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const getRefCompanyLinksMap = () => {
+  try {
+    const raw = localStorage.getItem(REF_COMPANY_LINKS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+export const saveRefCompanyLinksMap = (mapObj) => {
+  try {
+    localStorage.setItem(REF_COMPANY_LINKS_STORAGE_KEY, JSON.stringify(mapObj || {}));
+  } catch (e) {
+    console.warn('Error saving Reference Number company links:', e);
+  }
+};
+
+export const getRegisteredTendersForRefList = () => {
+  try {
+    const raw = localStorage.getItem('ghvdm_etender_files');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.filter((t) => t && !t.isDeleted);
+      }
+    }
+  } catch (e) {}
+  return [
+    {
+      id: 'tnd-1',
+      refCode: '001',
+      tenderFileNo: 'R.No:001/Cemonce Center/2026 Dated:29-10-2026',
+      originalRefNo: 'R.No:001/Cemonce Center/2026 Dated:29-10-2026',
+      wardName: 'Cemonce Center',
+      requisitionDate: '29-10-2026',
+      requirementDate: '29/10/2026',
+      doctorName: 'DR. SIVAPRIYA',
+      category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
+      status: 'QUOTATION_CALL',
+      items: [
+        { id: 'ti-1', itemName: 'Paracetamol Tablets IP 500mg (10×10)', unit: 'Box', requiredQty: 200 },
+        { id: 'ti-2', itemName: 'Amoxicillin Capsules IP 500mg (10×10)', unit: 'Box', requiredQty: 100 }
+      ]
+    }
+  ];
+};
+
+const syncRequirementCompaniesInTendersStorage = (refNo, linkedCompanies = [], isLocked = false) => {
+  if (!refNo) return;
+  try {
+    const raw = localStorage.getItem('ghvdm_etender_files');
+    if (!raw) return;
+    const tenders = JSON.parse(raw);
+    if (!Array.isArray(tenders)) return;
+
+    const normRef = String(refNo).trim();
+    const updated = tenders.map((t) => {
+      const tRef = String(t.originalRefNo || t.tenderFileNo || '').trim();
+      if (tRef !== normRef && String(t.id) !== normRef) return t;
+
+      const selectedCompanyIds = linkedCompanies.map((c) => c.vendorId || `comp-${c.id}` || String(c.id));
+      const existingQuotes = Array.isArray(t.quotations) ? t.quotations : [];
+
+      const nextQuotations = linkedCompanies.map((c, idx) => {
+        const cNameNorm = String(c.name || '').trim().toUpperCase();
+        const cEmailNorm = String(c.emailId || c.email || '').trim().toLowerCase();
+        const found = existingQuotes.find(
+          (q) =>
+            String(q.companyId) === String(c.id) ||
+            String(q.companyId) === String(c.vendorId) ||
+            String(q.companyName || '').trim().toUpperCase() === cNameNorm ||
+            (q.email && cEmailNorm && String(q.email).toLowerCase() === cEmailNorm)
+        );
+        if (found) return found;
+        return {
+          companyId: c.vendorId || `comp-${c.id}`,
+          masterId: c.id,
+          companyCode: c.companyCode || formatCompanyCode(c),
+          companyName: c.name,
+          email: c.emailId || c.email || '',
+          quotationNo: `Q-${101 + idx}`,
+          quarterPeriod: t.quarterPeriod || 'Quarter 4',
+          gstPercent: 18,
+          isSubmitted: false,
+          emailDispatchStatus: 'Pending',
+          emailSentDate: '',
+          emailDeliveryStatus: 'Unknown',
+          quotationReceivedStatus: 'Not Received',
+          otpDispatchStatus: 'Not Sent',
+          otpVerificationStatus: 'Pending',
+          quotationRateVisibility: 'Locked',
+          participationStatus: 'INVITED',
+          rates: {}
+        };
+      });
+
+      return {
+        ...t,
+        selectedCompanyIds,
+        refLinkedCompanies: linkedCompanies,
+        companySelectionLocked: Boolean(isLocked),
+        companySelectionLockedAt: isLocked ? new Date().toISOString() : t.companySelectionLockedAt || null,
+        quotations: nextQuotations
+      };
+    });
+
+    localStorage.setItem('ghvdm_etender_files', JSON.stringify(updated));
+  } catch (e) {
+    console.warn('Error syncing requirement companies in ghvdm_etender_files:', e);
+  }
+};
+
+export const getCompaniesForReferenceNumber = (refNo, globalActiveEtenderCompanies = []) => {
+  if (!refNo || !String(refNo).trim()) {
+    return {
+      refNo: '',
+      companies: [],
+      locked: false,
+      lockedAt: null
+    };
+  }
+  const normRef = String(refNo).trim();
+  const map = getRefCompanyLinksMap();
+  if (map[normRef]) {
+    const entry = map[normRef];
+    const list = Array.isArray(entry.companies)
+      ? entry.companies.map((c) => normalizeCompanyRecord({ ...c, isEtenderActive: true }))
+      : [];
+    return {
+      refNo: normRef,
+      companies: list,
+      locked: Boolean(entry.locked),
+      lockedAt: entry.lockedAt || null,
+      lockedBy: entry.lockedBy || null
+    };
+  }
+
+  // Only the initial seed requirement (R.No:001 or R.No:126) inherits default E-Tender companies if not yet customized;
+  // Every new Requirement Reference Number starts with its own isolated empty company list until companies are added for it!
+  const isInitialSeedRef =
+    normRef.includes('R.No:001/Cemonce Center') ||
+    normRef.includes('R.No:001/M1') ||
+    normRef.includes('R.No:126/') ||
+    normRef === 'tnd-1';
+
+  if (isInitialSeedRef && Array.isArray(globalActiveEtenderCompanies) && globalActiveEtenderCompanies.length > 0) {
+    return {
+      refNo: normRef,
+      companies: globalActiveEtenderCompanies,
+      locked: false,
+      lockedAt: null
+    };
+  }
+
+  return {
+    refNo: normRef,
+    companies: [],
+    locked: false,
+    lockedAt: null
+  };
+};
+
+export const addCompanyToReferenceNumber = async (refNo, company, globalActiveList = [], addedBy = 'Admin') => {
+  if (!refNo || !String(refNo).trim()) {
+    return {
+      success: false,
+      message: 'Please Select a Requirement Reference Number before adding a company to E-Tender.'
+    };
+  }
+  if (!company) {
+    return { success: false, message: 'Invalid company selected.' };
+  }
+
+  const normRef = String(refNo).trim();
+  const current = getCompaniesForReferenceNumber(normRef, globalActiveList);
+  if (current.locked) {
+    return {
+      success: false,
+      locked: true,
+      message: `🔒 Reference Number "${normRef}" is LOCKED. Unlock it first before adding or removing companies.`
+    };
+  }
+
+  const normComp = normalizeCompanyRecord({ ...company, isEtenderActive: true });
+  const compIdStr = String(normComp.id ?? normComp.companyId ?? '');
+  const compCodeStr = String(normComp.companyCode || formatCompanyCode(normComp)).toUpperCase();
+  const compNameStr = String(normComp.name || '').trim().toUpperCase();
+
+  // Duplicate check for this Reference Number
+  const isDuplicate = current.companies.some((c) => {
+    const cId = String(c.id ?? c.companyId ?? '');
+    const cCode = String(c.companyCode || formatCompanyCode(c)).toUpperCase();
+    const cName = String(c.name || '').trim().toUpperCase();
+    return (compIdStr && cId === compIdStr) || (compCodeStr && cCode === compCodeStr) || (compNameStr && cName === compNameStr);
+  });
+
+  if (isDuplicate) {
+    return {
+      success: false,
+      alreadyAdded: true,
+      message: `Duplicate Blocked: Company "${normComp.name}" (${compCodeStr}) is already added to Reference Number ${normRef}!`
+    };
+  }
+
+  // Ensure company is also active in E-Tender mapping registry
+  await addCompanyToEtender(normComp, addedBy);
+
+  const nextCompanies = [...current.companies, { ...normComp, isActive: true, isEtenderActive: true, linkedRefNo: normRef }];
+  const map = getRefCompanyLinksMap();
+  map[normRef] = {
+    ...(map[normRef] || {}),
+    refNo: normRef,
+    companies: nextCompanies,
+    companyIds: nextCompanies.map((c) => c.id),
+    locked: false,
+    updatedAt: new Date().toISOString()
+  };
+  saveRefCompanyLinksMap(map);
+  syncRequirementCompaniesInTendersStorage(normRef, nextCompanies, false);
+  broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { refNo: normRef, companyId: compIdStr, action: 'REF_COMPANY_ADDED' });
+
+  return {
+    success: true,
+    alreadyAdded: false,
+    companies: nextCompanies,
+    message: `Company "${normComp.name}" (${compCodeStr}) linked to Reference Number ${normRef}!`
+  };
+};
+
+export const removeCompanyFromReferenceNumber = async (refNo, companyIdOrObj, globalActiveList = []) => {
+  if (!refNo || !String(refNo).trim()) {
+    return {
+      success: false,
+      message: 'Please Select a Requirement Reference Number first.'
+    };
+  }
+  const normRef = String(refNo).trim();
+  const current = getCompaniesForReferenceNumber(normRef, globalActiveList);
+  if (current.locked) {
+    return {
+      success: false,
+      locked: true,
+      message: `🔒 Reference Number "${normRef}" is LOCKED. Unlock it first before removing a company.`
+    };
+  }
+
+  const targetId = typeof companyIdOrObj === 'object' ? (companyIdOrObj.id ?? companyIdOrObj.companyId) : companyIdOrObj;
+  const targetName = typeof companyIdOrObj === 'object' ? String(companyIdOrObj.name || '').trim().toUpperCase() : '';
+  const rawStr = String(targetId ?? '').replace(/^comp-/, '').replace(/^master-/, '');
+
+  const nextCompanies = current.companies.filter((c) => {
+    const cId = String(c.id ?? c.companyId ?? '').replace(/^comp-/, '').replace(/^master-/, '');
+    const cName = String(c.name || '').trim().toUpperCase();
+    if (rawStr && cId === rawStr) return false;
+    if (targetName && cName === targetName) return false;
+    return true;
+  });
+
+  const map = getRefCompanyLinksMap();
+  map[normRef] = {
+    ...(map[normRef] || {}),
+    refNo: normRef,
+    companies: nextCompanies,
+    companyIds: nextCompanies.map((c) => c.id),
+    locked: false,
+    updatedAt: new Date().toISOString()
+  };
+  saveRefCompanyLinksMap(map);
+  syncRequirementCompaniesInTendersStorage(normRef, nextCompanies, false);
+  broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { refNo: normRef, companyId: rawStr, action: 'REF_COMPANY_REMOVED' });
+
+  return {
+    success: true,
+    companies: nextCompanies,
+    message: `Company removed from Reference Number ${normRef}. Master record in Billing Register remains intact.`
+  };
+};
+
+export const saveAndLockCompaniesToReferenceNumber = async (refNo, globalActiveList = [], lockedBy = 'Tender Official') => {
+  if (!refNo || !String(refNo).trim()) {
+    return {
+      success: false,
+      message: 'Please Select a Requirement Reference Number'
+    };
+  }
+  const normRef = String(refNo).trim();
+  const current = getCompaniesForReferenceNumber(normRef, globalActiveList);
+  if (!current.companies || current.companies.length === 0) {
+    return {
+      success: false,
+      message: `Please add at least one company from Company Master to Reference Number "${normRef}" before saving and locking.`
+    };
+  }
+
+  const lockedAt = new Date().toISOString();
+  const map = getRefCompanyLinksMap();
+  map[normRef] = {
+    ...(map[normRef] || {}),
+    refNo: normRef,
+    companies: current.companies,
+    companyIds: current.companies.map((c) => c.id),
+    locked: true,
+    lockedAt,
+    lockedBy
+  };
+  saveRefCompanyLinksMap(map);
+  syncRequirementCompaniesInTendersStorage(normRef, current.companies, true);
+  broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { refNo: normRef, locked: true, action: 'REF_COMPANIES_LOCKED' });
+
+  return {
+    success: true,
+    locked: true,
+    lockedAt,
+    companies: current.companies,
+    message: `🔒 Saved & Locked ${current.companies.length} company(ies) to Reference Number: ${normRef}`
+  };
+};
+
+export const unlockCompaniesForReferenceNumber = (refNo, reason = 'Authorised Official Unlock') => {
+  if (!refNo || !String(refNo).trim()) {
+    return { success: false, message: 'Please Select a Requirement Reference Number' };
+  }
+  const normRef = String(refNo).trim();
+  const map = getRefCompanyLinksMap();
+  if (map[normRef]) {
+    map[normRef] = {
+      ...map[normRef],
+      locked: false,
+      unlockedAt: new Date().toISOString(),
+      unlockReason: reason
+    };
+    saveRefCompanyLinksMap(map);
+    syncRequirementCompaniesInTendersStorage(normRef, map[normRef].companies || [], false);
+    broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { refNo: normRef, locked: false, action: 'REF_COMPANIES_UNLOCKED' });
+  }
+  return {
+    success: true,
+    locked: false,
+    message: `🔓 Unlocked Reference Number ${normRef} for company selection modifications.`
+  };
+};
+
