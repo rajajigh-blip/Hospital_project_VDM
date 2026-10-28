@@ -1,3 +1,4 @@
+export { formatTime12Hour } from './timeFormat';
 import { formatTime12Hour } from './timeFormat';
 
 /**

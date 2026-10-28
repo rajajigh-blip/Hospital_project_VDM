@@ -38,6 +38,7 @@ import AdmissionReport from '../components/reports/AdmissionReport';
 import DischargeReport from '../components/reports/DischargeReport';
 import HMISReport from '../components/reports/HMISReport';
 import AdmissionDbBackupView from '../components/admission/AdmissionDbBackupView';
+import DisCurrentView from '../components/discharge/DisCurrentView';
 import DietReport from '../components/reports/DietReport';
 import AllWardsReportHub from '../components/reports/AllWardsReportHub';
 import { mapToCanonicalWard, WARD_MASTER_14 } from '../utils/activePatientsHelper';
@@ -5477,6 +5478,14 @@ const isPatientActive = (p) => {
           </a>
           <a 
             href="#" 
+            className={`nav-item ${activeTab === 'DIS_CURRENT' ? 'active' : ''}`} 
+            onClick={(e) => { e.preventDefault(); setActiveTab('DIS_CURRENT'); setIsSidebarOpen(false); }}
+            style={{ color: '#2563eb', fontWeight: 600 }}
+          >
+            <Clock size={20} /> Dis-Current
+          </a>
+          <a 
+            href="#" 
             className={`nav-item ${activeTab === 'ADMISSION_DB_BACKUP' ? 'active' : ''}`} 
             onClick={(e) => { e.preventDefault(); setActiveTab('ADMISSION_DB_BACKUP'); setIsSidebarOpen(false); }}
             style={{ color: '#059669', fontWeight: 600 }}
@@ -5699,6 +5708,11 @@ const isPatientActive = (p) => {
             <div>
               <h1>Discharge Records</h1>
               <p className="subtitle">View all discharged patient entries.</p>
+            </div>
+          ) : activeTab === 'DIS_CURRENT' ? (
+            <div>
+              <h1>Dis-Current</h1>
+              <p className="subtitle">Daily Discharge Serial Register (Document Completed Date &amp; Time)</p>
             </div>
           ) : activeTab === 'RECORD_ISSUE_RECEIPT_REGISTER' ? (
             <div>
@@ -8874,7 +8888,6 @@ const isPatientActive = (p) => {
                               </th>
                               <th style={{ padding: '1rem', width: '70px', textAlign: 'center', fontWeight: 'bold', color: '#1e3a8a' }}>Sl.No</th>
                               <th style={{ padding: '1rem', fontWeight: 'bold', color: '#1e40af', textAlign: 'center' }}>Full Details</th>
-                              {renderSortTh('Today Discharge Serial No.', dischargeSort, handleSortDischarge)}
                               {renderSortTh('Discharge Number', dischargeSort, handleSortDischarge)}
                               <th style={{ padding: '1rem' }}>Record Room Status</th>
                               <th style={{ padding: '1rem' }}>Status / Remark</th>
@@ -8978,9 +8991,6 @@ const isPatientActive = (p) => {
                                     >
                                       📄 Full Details
                                     </button>
-                                  </td>
-                                  <td style={{ padding: '1rem', fontWeight: '700', color: '#16a34a', textAlign: 'center' }}>
-                                    {getTodayDischargeSerialNo(record, dischargeDailySerialMap)}
                                   </td>
                                   <td style={{ padding: '1rem', fontWeight: 'bold', color: 'var(--primary-color)' }}>{record.dischargeNumber || 'N/A'}</td>
                                   <td style={{ padding: '1rem' }}>
@@ -9997,6 +10007,13 @@ const isPatientActive = (p) => {
 
           {activeTab === 'ADMISSION_DB_BACKUP' && (
             <AdmissionDbBackupView onClose={() => setActiveTab('ACTIVE_PATIENTS')} />
+          )}
+
+          {activeTab === 'DIS_CURRENT' && (
+            <DisCurrentView 
+              onOpenPatientDetails={openPatientFullDetailsModal} 
+              onClose={() => setActiveTab('DISCHARGE_RECORDS')} 
+            />
           )}
 
           {activeTab === 'ADMISSION_REPORT' && (
