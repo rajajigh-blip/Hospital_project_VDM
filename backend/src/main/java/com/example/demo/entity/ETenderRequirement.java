@@ -53,6 +53,33 @@ public class ETenderRequirement {
     @Column(name = "pharmacist_recommendation", columnDefinition = "TEXT")
     private String pharmacistRecommendation;
 
+    @Column(name = "ta_forwarded_to_superintendent")
+    private Boolean taForwardedToSuperintendent = false;
+
+    @Column(name = "ta_forwarded_date")
+    private LocalDateTime taForwardedDate;
+
+    @Column(name = "sup_forwarded_to_jao")
+    private Boolean supForwardedToJao = false;
+
+    @Column(name = "sup_forwarded_date")
+    private LocalDateTime supForwardedDate;
+
+    @Column(name = "jao_approved")
+    private Boolean jaoApproved = false;
+
+    @Column(name = "jao_approved_date")
+    private String jaoApprovedDate;
+
+    @Column(name = "jao_approved_by")
+    private String jaoApprovedBy;
+
+    @Column(name = "approved_rates_json", columnDefinition = "TEXT")
+    private String approvedRatesJson;
+
+    @Column(name = "approval_history_json", columnDefinition = "TEXT")
+    private String approvalHistoryJson;
+
     @Column(name = "tender_period_from")
     private String tenderPeriodFrom;
 
@@ -66,7 +93,7 @@ public class ETenderRequirement {
     private String tenderOpeningStatus = "Not Opened";
 
     @Column(name = "workflow_status")
-    private String workflowStatus = "PENDING_PHARMACIST";
+    private String workflowStatus = "WARD_PENDING";
 
     @Column(name = "is_locked")
     private Boolean isLocked = false;
@@ -84,6 +111,9 @@ public class ETenderRequirement {
         if (this.createdAt == null) this.createdAt = LocalDateTime.now();
         this.updatedAt = LocalDateTime.now();
         if (this.chiefPharmacistForwarded == null) this.chiefPharmacistForwarded = false;
+        if (this.taForwardedToSuperintendent == null) this.taForwardedToSuperintendent = false;
+        if (this.supForwardedToJao == null) this.supForwardedToJao = false;
+        if (this.jaoApproved == null) this.jaoApproved = false;
         if (this.tenderOpeningStatus == null) this.tenderOpeningStatus = "Not Opened";
         if (this.isLocked == null) this.isLocked = false;
     }
@@ -137,6 +167,33 @@ public class ETenderRequirement {
 
     public String getPharmacistRecommendation() { return pharmacistRecommendation; }
     public void setPharmacistRecommendation(String pharmacistRecommendation) { this.pharmacistRecommendation = pharmacistRecommendation; }
+
+    public Boolean getTaForwardedToSuperintendent() { return taForwardedToSuperintendent; }
+    public void setTaForwardedToSuperintendent(Boolean taForwardedToSuperintendent) { this.taForwardedToSuperintendent = taForwardedToSuperintendent; }
+
+    public LocalDateTime getTaForwardedDate() { return taForwardedDate; }
+    public void setTaForwardedDate(LocalDateTime taForwardedDate) { this.taForwardedDate = taForwardedDate; }
+
+    public Boolean getSupForwardedToJao() { return supForwardedToJao; }
+    public void setSupForwardedToJao(Boolean supForwardedToJao) { this.supForwardedToJao = supForwardedToJao; }
+
+    public LocalDateTime getSupForwardedDate() { return supForwardedDate; }
+    public void setSupForwardedDate(LocalDateTime supForwardedDate) { this.supForwardedDate = supForwardedDate; }
+
+    public Boolean getJaoApproved() { return jaoApproved; }
+    public void setJaoApproved(Boolean jaoApproved) { this.jaoApproved = jaoApproved; }
+
+    public String getJaoApprovedDate() { return jaoApprovedDate; }
+    public void setJaoApprovedDate(String jaoApprovedDate) { this.jaoApprovedDate = jaoApprovedDate; }
+
+    public String getJaoApprovedBy() { return jaoApprovedBy; }
+    public void setJaoApprovedBy(String jaoApprovedBy) { this.jaoApprovedBy = jaoApprovedBy; }
+
+    public String getApprovedRatesJson() { return approvedRatesJson; }
+    public void setApprovedRatesJson(String approvedRatesJson) { this.approvedRatesJson = approvedRatesJson; }
+
+    public String getApprovalHistoryJson() { return approvalHistoryJson; }
+    public void setApprovalHistoryJson(String approvalHistoryJson) { this.approvalHistoryJson = approvalHistoryJson; }
 
     public String getTenderPeriodFrom() { return tenderPeriodFrom; }
     public void setTenderPeriodFrom(String tenderPeriodFrom) { this.tenderPeriodFrom = tenderPeriodFrom; }

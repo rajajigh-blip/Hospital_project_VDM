@@ -14,6 +14,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -911,6 +912,125 @@ public class ETenderWorkflowController {
         return ResponseEntity.ok(result);
     }
 
+    /**
+     * Centralized Workflow Stage Rank:
+     * 1 = WARD_PENDING
+     * 2 = PHARMACIST_PENDING / PENDING_PHARMACIST
+     * 3 = ASSISTANT_PENDING / QUOTATION_CALL
+     * 4 = SUPERINTENDENT_PENDING / PENDING_SUPERINTENDENT
+     * 5 = JAO_PENDING / PENDING_JAO
+     * 6 = APPROVED / PO_GENERATED / COMPLETED
+     */
+    private int getWorkflowStageRank(String status) {
+        if (status == null) return 1;
+        switch (status.toUpperCase()) {
+            case "WARD_PENDING": return 1;
+            case "PHARMACIST_PENDING":
+            case "PENDING_PHARMACIST": return 2;
+            case "ASSISTANT_PENDING":
+            case "QUOTATION_CALL": return 3;
+            case "SUPERINTENDENT_PENDING":
+            case "PENDING_SUPERINTENDENT": return 4;
+            case "JAO_PENDING":
+            case "PENDING_JAO": return 5;
+            case "APPROVED":
+            case "PO_GENERATED":
+            case "COMPLETED": return 6;
+            default: return 1;
+        }
+    }
+
+    /**
+     * Atomic Workflow Transition & Auto-Lock / JAO Final Approval Endpoint.
+     * Enforces single centralized workflowStatus and server-side auto-lock so an earlier dashboard
+     * can never modify or re-forward a record after it has moved to a later stage.
+     */
+    @PostMapping("/requirements/{requirementId}/workflow-transition")
+    @Transactional
+    public ResponseEntity<?> transitionWorkflowStage(
+            @PathVariable String requirementId,
+            @RequestBody Map<String, Object> payload) {
+        ETenderRequirement req = requirementRepository.findByRequirementId(requirementId)
+                .orElseGet(() -> {
+                    ETenderRequirement created = new ETenderRequirement();
+                    created.setRequirementId(requirementId);
+                    created.setOriginalRequirementRefNo(getString(payload, "originalRequirementRefNo", requirementId));
+                    created.setWardName(getString(payload, "wardName", "General Ward"));
+                    created.setDoctorName(getString(payload, "doctorName", "Medical Officer"));
+                    created.setCategory(getString(payload, "category", "Medicine Procurement"));
+                    created.setItemDetailsJson(toJsonString(payload.get("items"), "[]"));
+                    created.setWorkflowStatus("WARD_PENDING");
+                    return created;
+                });
+
+        String currentStatus = req.getWorkflowStatus();
+        int currentRank = getWorkflowStageRank(currentStatus);
+        String targetStage = getString(payload, "targetStage", getString(payload, "workflowStatus", null));
+        if (targetStage == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "targetStage is required"));
+        }
+        int targetRank = getWorkflowStageRank(targetStage);
+
+        // Server-side Auto-Lock validation: prevent backward or duplicate edits once already forwarded or approved
+        if (Boolean.TRUE.equals(req.getJaoApproved()) || currentRank >= 6) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                    "error", "LOCKED: This tender file is already JAO APPROVED and cannot be modified.",
+                    "workflowStatus", "APPROVED",
+                    "jaoApproved", true));
+        }
+        if (targetRank < currentRank) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                    "error", "AUTO-LOCKED: Record has already been forwarded to a higher stage (" + currentStatus + "). Editing in previous dashboard is disabled.",
+                    "workflowStatus", currentStatus));
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        String actor = getString(payload, "actor", "Official");
+
+        if (payload.containsKey("items")) {
+            req.setItemDetailsJson(toJsonString(payload.get("items"), req.getItemDetailsJson()));
+        }
+
+        if (targetRank == 2) {
+            req.setWorkflowStatus("PHARMACIST_PENDING");
+        } else if (targetRank == 3) {
+            req.setWorkflowStatus("ASSISTANT_PENDING");
+            req.setChiefPharmacistForwarded(true);
+            if (req.getForwardedDate() == null) req.setForwardedDate(now);
+            req.setForwardedByUser(actor);
+            req.setPharmacistRecommendation(getString(payload, "remarks", req.getPharmacistRecommendation()));
+        } else if (targetRank == 4) {
+            req.setWorkflowStatus("SUPERINTENDENT_PENDING");
+            req.setChiefPharmacistForwarded(true);
+            req.setTaForwardedToSuperintendent(true);
+            req.setTaForwardedDate(now);
+        } else if (targetRank == 5) {
+            req.setWorkflowStatus("JAO_PENDING");
+            req.setChiefPharmacistForwarded(true);
+            req.setTaForwardedToSuperintendent(true);
+            req.setSupForwardedToJao(true);
+            req.setSupForwardedDate(now);
+        } else if (targetRank >= 6) {
+            req.setWorkflowStatus("APPROVED");
+            req.setChiefPharmacistForwarded(true);
+            req.setTaForwardedToSuperintendent(true);
+            req.setSupForwardedToJao(true);
+            req.setJaoApproved(true);
+            req.setIsLocked(true);
+            req.setJaoApprovedDate(getString(payload, "approvedDate", LocalDate.now().format(DD_MM_YYYY)));
+            req.setJaoApprovedBy(getString(payload, "approvedBy", "JAO (GH Virudhachalam)"));
+            if (payload.containsKey("approvedRates")) {
+                req.setApprovedRatesJson(toJsonString(payload.get("approvedRates"), "[]"));
+            }
+            if (payload.containsKey("approvalHistory")) {
+                req.setApprovalHistoryJson(toJsonString(payload.get("approvalHistory"), "[]"));
+            }
+        }
+
+        ETenderRequirement saved = requirementRepository.save(req);
+        return ResponseEntity.ok(buildSanitizedRequirementResponse(saved, normalizeQuarter(saved.getQuarterPeriod())));
+    }
+
     // ========================================================================
     // Helper Methods for Strict Rate Redaction & Opening Condition Validation
     // ========================================================================
@@ -971,6 +1091,15 @@ public class ETenderWorkflowController {
         dto.put("tenderOpeningDate", req.getTenderOpeningDate());
         dto.put("tenderOpeningStatus", req.getTenderOpeningStatus());
         dto.put("isLocked", Boolean.TRUE.equals(req.getIsLocked()));
+        dto.put("taForwardedToSuperintendent", Boolean.TRUE.equals(req.getTaForwardedToSuperintendent()));
+        dto.put("taForwardedDate", req.getTaForwardedDate());
+        dto.put("supForwardedToJAO", Boolean.TRUE.equals(req.getSupForwardedToJao()));
+        dto.put("supForwardedDate", req.getSupForwardedDate());
+        dto.put("jaoApproved", Boolean.TRUE.equals(req.getJaoApproved()));
+        dto.put("jaoApprovedDate", req.getJaoApprovedDate());
+        dto.put("jaoApprovedBy", req.getJaoApprovedBy());
+        dto.put("approvedRatesJson", req.getApprovedRatesJson());
+        dto.put("approvalHistoryJson", req.getApprovalHistoryJson());
 
         List<ETenderCompanyQuotation> allQuotes =
                 quotationRepository.findByTenderRequirementIdOrderByCompanyNameAsc(req.getRequirementId());
