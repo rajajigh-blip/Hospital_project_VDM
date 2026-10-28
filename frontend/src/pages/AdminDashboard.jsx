@@ -2508,8 +2508,8 @@ const AdminDashboard = ({ initialTab }) => {
   const fetchTodaysDischarges = async () => {
     try {
       setLoadingTodaysDischarges(true);
-      const localDateStr = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
-      const res = await fetch(`${API_BASE_URL}/api/patients/discharge-entries/paginated?page=0&size=2000`);
+      const localDateStr = getLocalTodayDateStr();
+      const res = await fetch(`${API_BASE_URL}/api/patients/discharge-entries/paginated?page=0&size=5000&_t=${Date.now()}`);
       if (res.ok) {
         const data = await res.json();
         const list = (data.content || []).filter(p => getDischargeEffectiveDate(p) === localDateStr);
@@ -5365,6 +5365,16 @@ const isPatientActive = (p) => {
                 >
                   📄 PDF Download
                 </button>
+                {statsModalTitle && statsModalTitle.includes("Discharge") && (
+                  <button 
+                    type="button"
+                    onClick={() => { setIsStatsModalOpen(false); setActiveTab('DIS_CURRENT'); }} 
+                    style={{ background: '#0284c7', color: 'white', border: 'none', padding: '0.45rem 1rem', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.85rem' }}
+                    title="Open full Dis-Current Register"
+                  >
+                    🔍 Open Dis-Current Register
+                  </button>
+                )}
                 <button onClick={() => setIsStatsModalOpen(false)} style={{ background: '#ef4444', color: 'white', border: 'none', padding: '0.45rem 1rem', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold' }}>Close</button>
               </div>
             </div>
@@ -10773,7 +10783,10 @@ const isPatientActive = (p) => {
                         const visibleOccupiedWards = LIVE_REPORT_WARDS.filter(w => (wardOccupiedLiveCounts[w.id] || 0) >= 1);
                         const totalOccupiedPatients = LIVE_REPORT_WARDS.reduce((sum, w) => sum + (wardOccupiedLiveCounts[w.id] || 0), 0);
                         const visibleDischargeWards = LIVE_REPORT_WARDS.filter(w => (wardDischargeLiveCounts[w.id] || 0) >= 1);
-                        const totalDischargedPatients = LIVE_REPORT_WARDS.reduce((sum, w) => sum + (wardDischargeLiveCounts[w.id] || 0), 0);
+                        const totalDischargedPatients = Math.max(
+                          (todaysDischargesList || []).length,
+                          LIVE_REPORT_WARDS.reduce((sum, w) => sum + (wardDischargeLiveCounts[w.id] || 0), 0)
+                        );
 
                         return (
                           <div style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
@@ -10930,23 +10943,38 @@ const isPatientActive = (p) => {
                                 fontSize: '16px',
                                 letterSpacing: '0.5px'
                               }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <div 
+                                  style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+                                  onClick={() => setActiveTab('DIS_CURRENT')}
+                                  title="Click to open Dis-Current Table"
+                                >
                                   <BedDouble size={19} color="#ffffff" />
                                   <span>Discharge Live Report</span>
+                                  <span style={{ 
+                                    background: '#ffffff', 
+                                    color: '#0284c7', 
+                                    padding: '2px 8px', 
+                                    borderRadius: '6px', 
+                                    fontSize: '11px', 
+                                    fontWeight: '800' 
+                                  }}>
+                                    Open Dis-Current Table ➔
+                                  </span>
                                 </div>
                                 <div
-                                  onClick={() => openStatsModal('TODAY_DISCHARGES', "Today's Discharges (All Wards)")}
+                                  onClick={() => setActiveTab('DIS_CURRENT')}
                                   style={{
                                     background: '#0f172a',
                                     color: '#ffffff',
-                                    padding: '3px 12px',
+                                    padding: '4px 14px',
                                     borderRadius: '999px',
                                     fontSize: '13.5px',
                                     fontWeight: '900',
                                     cursor: 'pointer',
-                                    border: '1.5px solid #bae6fd'
+                                    border: '1.5px solid #bae6fd',
+                                    boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
                                   }}
-                                  title="Click to view Today's Discharges"
+                                  title="Click to view Today's Discharges in Dis-Current Table"
                                 >
                                   TOTAL DISCHARGES: {totalDischargedPatients}
                                 </div>
@@ -11001,8 +11029,8 @@ const isPatientActive = (p) => {
                                     ))}
                                     {/* Total Discharges Summary Column */}
                                     <div
-                                      onClick={() => openStatsModal('TODAY_DISCHARGES', "Today's Discharges (All Wards)")}
-                                      title="Total Discharges Today across all wards"
+                                      onClick={() => setActiveTab('DIS_CURRENT')}
+                                      title="Click to open Dis-Current Table"
                                       style={{
                                         display: 'flex',
                                         flexDirection: 'column',
