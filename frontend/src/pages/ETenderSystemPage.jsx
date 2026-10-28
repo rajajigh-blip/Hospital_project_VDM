@@ -784,6 +784,8 @@ export default function ETenderSystemPage() {
     { batchNo: 'B-126-02', itemName: 'Amoxicillin Capsules IP 500mg (10×10)', unit: 'Box', availableStock: 45, requiredQty: 100, tnmscRate: 52.0, marketRate: 68.0 },
   ]);
   const [wmoExpandedRefId, setWmoExpandedRefId] = useState(null);
+  const [wmoActiveSuggestRowIdx, setWmoActiveSuggestRowIdx] = useState(null);
+  const [wmoSuggestHighlightIdx, setWmoSuggestHighlightIdx] = useState(0);
   const [wmoLastSavedId, setWmoLastSavedId] = useState(null);
   const [pharmacistShowLetter, setPharmacistShowLetter] = useState(false);
   const [taShowWmoLetter, setTaShowWmoLetter] = useState(false);
@@ -5742,19 +5744,264 @@ export default function ETenderSystemPage() {
                                   style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', fontWeight: '700', color: '#b91c1c', textAlign: 'center' }}
                                 />
                               </td>
-                              <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
-                                <input
-                                  type="text"
-                                  required
-                                  placeholder="Enter item name..."
-                                  value={r.itemName}
-                                  onChange={(e) => {
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', position: 'relative' }}>
+                                {(() => {
+                                  // Combine Master Items + Approved Tender Items + Hospital Medicine Master Directory
+                                  const masterMedicinePool = [
+                                    { itemName: 'Amoxicillin Capsules IP 500mg', unit: 'Box (10×10)', availableStock: 45, tnmscRate: 54.0, marketRate: 68.0 },
+                                    { itemName: 'Amoxicillin Capsules IP 500mg (10×10)', unit: 'Box', availableStock: 45, tnmscRate: 52.0, marketRate: 68.0 },
+                                    { itemName: 'Albendazole Tablets IP 400mg', unit: 'Box (10×10)', availableStock: 80, tnmscRate: 14.5, marketRate: 20.0 },
+                                    { itemName: 'Azithromycin Tablets IP 500mg', unit: 'Box (10×3)', availableStock: 60, tnmscRate: 42.0, marketRate: 58.0 },
+                                    { itemName: 'Atorvastatin Tablets IP 10mg', unit: 'Box (10×10)', availableStock: 90, tnmscRate: 18.0, marketRate: 25.0 },
+                                    { itemName: 'Paracetamol Tablets IP 500mg', unit: 'Box (10×10)', availableStock: 120, tnmscRate: 19.2, marketRate: 24.0 },
+                                    { itemName: 'Paracetamol Tablets IP 500mg (10×10)', unit: 'Box', availableStock: 120, tnmscRate: 18.5, marketRate: 24.0 },
+                                    { itemName: 'Pantoprazole Tablets IP 40mg', unit: 'Box (10×10)', availableStock: 110, tnmscRate: 22.0, marketRate: 30.0 },
+                                    { itemName: 'Syringe 5ml', unit: 'Pcs', availableStock: 200, tnmscRate: 2.5, marketRate: 4.0 },
+                                    { itemName: 'Surgical Gloves (M)', unit: 'Box (100)', availableStock: 25, tnmscRate: 450.0, marketRate: 520.0 },
+                                    { itemName: 'ORS Powder Sachet', unit: 'Box (50)', availableStock: 30, tnmscRate: 5.5, marketRate: 8.0 },
+                                    { itemName: 'IV Cannula 18G', unit: 'Pcs', availableStock: 60, tnmscRate: 12.3, marketRate: 18.0 },
+                                    { itemName: 'IV Cannula 20G', unit: 'Pcs', availableStock: 75, tnmscRate: 12.3, marketRate: 18.0 },
+                                    { itemName: 'Normal Saline 100 ml', unit: 'Bottle', availableStock: 75, tnmscRate: 28.5, marketRate: 35.0 },
+                                    { itemName: 'Normal Saline 500 ml', unit: 'Bottle', availableStock: 95, tnmscRate: 31.0, marketRate: 40.0 },
+                                    { itemName: 'Ringer Lactate 500 ml', unit: 'Bottle', availableStock: 40, tnmscRate: 32.0, marketRate: 42.0 },
+                                    { itemName: 'Dextrose 5% (DNS) 500 ml', unit: 'Bottle', availableStock: 50, tnmscRate: 30.0, marketRate: 38.0 },
+                                    { itemName: 'Cefotaxime Injection IP 1g', unit: 'Vial', availableStock: 65, tnmscRate: 16.5, marketRate: 24.0 },
+                                    { itemName: 'Ceftriaxone Injection IP 1g', unit: 'Vial', availableStock: 70, tnmscRate: 18.0, marketRate: 26.0 },
+                                    { itemName: 'Ciprofloxacin Tablets IP 500mg', unit: 'Box (10×10)', availableStock: 85, tnmscRate: 34.0, marketRate: 45.0 },
+                                    { itemName: 'Metformin Tablets IP 500mg', unit: 'Box (10×10)', availableStock: 150, tnmscRate: 15.0, marketRate: 22.0 },
+                                    { itemName: 'Metronidazole Tablets IP 400mg', unit: 'Box (10×10)', availableStock: 95, tnmscRate: 16.0, marketRate: 22.0 },
+                                    { itemName: 'Diclofenac Sodium Injection 75mg', unit: 'Ampoule', availableStock: 110, tnmscRate: 4.5, marketRate: 7.5 },
+                                    { itemName: 'Ranitidine Injection IP 50mg/2ml', unit: 'Ampoule', availableStock: 80, tnmscRate: 3.8, marketRate: 6.0 },
+                                    { itemName: 'Disposable Mask', unit: 'Box (50)', availableStock: 100, tnmscRate: 65.0, marketRate: 90.0 },
+                                    { itemName: 'Gauze Piece', unit: 'Pcs', availableStock: 500, tnmscRate: 3.2, marketRate: 5.0 },
+                                    { itemName: 'Cotton Roll 500g', unit: 'Roll', availableStock: 35, tnmscRate: 140.0, marketRate: 180.0 },
+                                    { itemName: 'B.P. Apparatus Digital', unit: 'No', availableStock: 5, tnmscRate: 1850.0, marketRate: 2400.0 },
+                                    { itemName: 'Oxygen Concentrator', unit: 'No', availableStock: 2, tnmscRate: 32000.0, marketRate: 38000.0 },
+                                    { itemName: 'Suction Machine', unit: 'No', availableStock: 3, tnmscRate: 8500.0, marketRate: 11000.0 },
+                                    ...approvedCatalogItems.map((ac) => ({
+                                      itemName: ac.itemName,
+                                      unit: ac.unit,
+                                      availableStock: ac.availableStock ?? 50,
+                                      tnmscRate: ac.approvedRate || 0,
+                                      marketRate: ac.approvedRate || 0,
+                                    })),
+                                    ...(masterItems || []).map((mi) => ({
+                                      itemName: mi.itemName,
+                                      unit: mi.unit || 'Box',
+                                      availableStock: mi.availableStock ?? 0,
+                                      tnmscRate: mi.tnmscRate || 0,
+                                      marketRate: mi.marketRate || 0,
+                                    })),
+                                  ];
+
+                                  // Deduplicate by lowercase itemName
+                                  const seenNames = new Set();
+                                  const uniqueSuggestCatalog = [];
+                                  masterMedicinePool.forEach((mItem) => {
+                                    const clean = String(mItem.itemName || '').trim();
+                                    if (!clean) return;
+                                    const key = clean.toLowerCase();
+                                    if (!seenNames.has(key)) {
+                                      seenNames.add(key);
+                                      uniqueSuggestCatalog.push(mItem);
+                                    }
+                                  });
+
+                                  const typedQuery = String(r.itemName || '').trim();
+                                  const qLower = typedQuery.toLowerCase();
+
+                                  // Prioritize prefix matches (starts with typed letters) followed by substring matches
+                                  const prefixMatches = [];
+                                  const substringMatches = [];
+                                  if (qLower.length > 0) {
+                                    uniqueSuggestCatalog.forEach((entry) => {
+                                      const nameLow = entry.itemName.toLowerCase();
+                                      if (nameLow.startsWith(qLower)) {
+                                        prefixMatches.push(entry);
+                                      } else if (nameLow.includes(qLower)) {
+                                        substringMatches.push(entry);
+                                      }
+                                    });
+                                  }
+                                  const matchingSuggestions = [...prefixMatches, ...substringMatches];
+                                  const isDropdownOpen = wmoActiveSuggestRowIdx === i && typedQuery.length > 0;
+
+                                  const applySelectedSuggestion = (selItem) => {
                                     const copy = [...wmoRows];
-                                    copy[i].itemName = e.target.value;
+                                    copy[i] = {
+                                      ...copy[i],
+                                      itemName: selItem.itemName,
+                                      unit: selItem.unit || copy[i].unit || 'Box',
+                                      availableStock: selItem.availableStock !== undefined ? selItem.availableStock : copy[i].availableStock,
+                                      tnmscRate: selItem.tnmscRate || copy[i].tnmscRate || 0,
+                                      marketRate: selItem.marketRate || copy[i].marketRate || 0,
+                                    };
                                     setWmoRows(copy);
-                                  }}
-                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
-                                />
+                                    setWmoActiveSuggestRowIdx(null);
+                                    setWmoSuggestHighlightIdx(0);
+                                  };
+
+                                  const renderHighlightedName = (fullName, queryStr) => {
+                                    if (!queryStr) return fullName;
+                                    const idxMatch = fullName.toLowerCase().indexOf(queryStr.toLowerCase());
+                                    if (idxMatch === -1) return fullName;
+                                    const before = fullName.slice(0, idxMatch);
+                                    const matchPart = fullName.slice(idxMatch, idxMatch + queryStr.length);
+                                    const after = fullName.slice(idxMatch + queryStr.length);
+                                    return (
+                                      <>
+                                        {before}
+                                        <span style={{ backgroundColor: '#fef08a', color: '#854d0e', fontWeight: '900', padding: '0 2px', borderRadius: '2px' }}>
+                                          {matchPart}
+                                        </span>
+                                        {after}
+                                      </>
+                                    );
+                                  };
+
+                                  return (
+                                    <div style={{ position: 'relative', width: '100%' }}>
+                                      <input
+                                        type="text"
+                                        required
+                                        autoComplete="off"
+                                        placeholder="Type medicine / item name (e.g. A, Am, Para, S, ORS)..."
+                                        value={r.itemName}
+                                        onFocus={() => {
+                                          if (String(r.itemName || '').trim().length > 0) {
+                                            setWmoActiveSuggestRowIdx(i);
+                                            setWmoSuggestHighlightIdx(0);
+                                          }
+                                        }}
+                                        onBlur={() => {
+                                          setTimeout(() => {
+                                            setWmoActiveSuggestRowIdx((prev) => (prev === i ? null : prev));
+                                          }, 180);
+                                        }}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          const copy = [...wmoRows];
+                                          copy[i].itemName = val;
+                                          setWmoRows(copy);
+                                          if (val.trim().length > 0) {
+                                            setWmoActiveSuggestRowIdx(i);
+                                            setWmoSuggestHighlightIdx(0);
+                                          } else {
+                                            setWmoActiveSuggestRowIdx(null);
+                                          }
+                                        }}
+                                        onKeyDown={(e) => {
+                                          if (!isDropdownOpen) return;
+                                          if (e.key === 'ArrowDown') {
+                                            e.preventDefault();
+                                            if (matchingSuggestions.length > 0) {
+                                              setWmoSuggestHighlightIdx((prev) => (prev + 1) % matchingSuggestions.length);
+                                            }
+                                          } else if (e.key === 'ArrowUp') {
+                                            e.preventDefault();
+                                            if (matchingSuggestions.length > 0) {
+                                              setWmoSuggestHighlightIdx((prev) => (prev - 1 + matchingSuggestions.length) % matchingSuggestions.length);
+                                            }
+                                          } else if (e.key === 'Enter') {
+                                            if (matchingSuggestions.length > 0) {
+                                              e.preventDefault();
+                                              const chosen = matchingSuggestions[wmoSuggestHighlightIdx] || matchingSuggestions[0];
+                                              if (chosen) applySelectedSuggestion(chosen);
+                                            }
+                                          } else if (e.key === 'Escape') {
+                                            setWmoActiveSuggestRowIdx(null);
+                                          }
+                                        }}
+                                        style={{
+                                          width: '100%',
+                                          padding: '6px 8px',
+                                          border: isDropdownOpen ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                                          borderRadius: '4px',
+                                          boxSizing: 'border-box',
+                                          fontWeight: '700',
+                                          color: '#0f172a',
+                                        }}
+                                      />
+
+                                      {isDropdownOpen && (
+                                        <div
+                                          style={{
+                                            position: 'absolute',
+                                            top: '100%',
+                                            left: 0,
+                                            right: 0,
+                                            zIndex: 60,
+                                            backgroundColor: '#ffffff',
+                                            border: '1.5px solid #2563eb',
+                                            borderRadius: '8px',
+                                            marginTop: '3px',
+                                            maxHeight: '230px',
+                                            overflowY: 'auto',
+                                            boxShadow: '0 10px 25px rgba(15, 23, 42, 0.18)',
+                                          }}
+                                        >
+                                          {matchingSuggestions.length === 0 ? (
+                                            <div
+                                              style={{
+                                                padding: '0.65rem 0.85rem',
+                                                fontSize: '0.8rem',
+                                                fontWeight: '800',
+                                                color: '#dc2626',
+                                                backgroundColor: '#fef2f2',
+                                                textAlign: 'center',
+                                              }}
+                                            >
+                                              No matching medicines found
+                                            </div>
+                                          ) : (
+                                            matchingSuggestions.map((sug, sIdx) => {
+                                              const isHighlighted = sIdx === wmoSuggestHighlightIdx;
+                                              return (
+                                                <div
+                                                  key={sug.itemName + sIdx}
+                                                  onMouseDown={(e) => {
+                                                    e.preventDefault();
+                                                    applySelectedSuggestion(sug);
+                                                  }}
+                                                  onTouchStart={() => applySelectedSuggestion(sug)}
+                                                  onMouseEnter={() => setWmoSuggestHighlightIdx(sIdx)}
+                                                  style={{
+                                                    padding: '0.5rem 0.75rem',
+                                                    fontSize: '0.81rem',
+                                                    fontWeight: '700',
+                                                    cursor: 'pointer',
+                                                    display: 'flex',
+                                                    justifyContent: 'space-between',
+                                                    alignItems: 'center',
+                                                    gap: '0.5rem',
+                                                    borderBottom: sIdx < matchingSuggestions.length - 1 ? '1px solid #f1f5f9' : 'none',
+                                                    backgroundColor: isHighlighted ? '#eff6ff' : '#ffffff',
+                                                    color: isHighlighted ? '#1d4ed8' : '#0f172a',
+                                                  }}
+                                                >
+                                                  <span>{renderHighlightedName(sug.itemName, typedQuery)}</span>
+                                                  <span
+                                                    style={{
+                                                      fontSize: '0.7rem',
+                                                      fontWeight: '800',
+                                                      color: '#475569',
+                                                      backgroundColor: '#f1f5f9',
+                                                      padding: '2px 7px',
+                                                      borderRadius: '4px',
+                                                      whiteSpace: 'nowrap',
+                                                    }}
+                                                  >
+                                                    {sug.unit} | Stock: {sug.availableStock ?? 0}
+                                                  </span>
+                                                </div>
+                                              );
+                                            })
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
                               </td>
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
                                 <input
