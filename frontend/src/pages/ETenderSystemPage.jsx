@@ -272,9 +272,11 @@ const INITIAL_CONFIDENTIAL_VAULT = (() => {
 const INITIAL_TENDERS = [
   {
     id: 'tnd-1',
-    refCode: '126',
-    tenderFileNo: 'R.No:126/Cemonce Center/2026 Dated:25.10.2026',
-    originalRefNo: 'R.No:126/Cemonce Center/2026 Dated:25.10.2026',
+    refCode: '001',
+    tenderFileNo: 'R.No:001/M1/2026    Dated:28-10-2026',
+    originalRefNo: 'R.No:001/M1/2026    Dated:28-10-2026',
+    wardCode: 'M1',
+    requisitionDate: '28-10-2026',
     title: 'Cemonce Center – Medicine Procurement (மருந்துகள் கொள்முதல்)',
     wardName: 'Cemonce Center',
     doctorName: 'Dr. R. Karthikeyan, MBBS, MD',
@@ -583,8 +585,60 @@ export default function ETenderSystemPage() {
   const [indentSearchUnit, setIndentSearchUnit] = useState('ALL');
   const [indentSelectedWard, setIndentSelectedWard] = useState('Male Ward - 1 (M1)');
   const [indentCartItems, setIndentCartItems] = useState([
-    { id: 'ind-1', itemName: 'Paracetamol Tablets IP 500mg', unit: 'Box (10x10)', approvedCompany: 'MEDI SAGAR', approvedRate: 19.20, requiredQty: 100, remarks: 'For ward use', batchNo: 'B-126-01', tnmscRate: 18.5 },
-    { id: 'ind-2', itemName: 'Amoxicillin Capsules IP 500mg', unit: 'Box (10x10)', approvedCompany: 'MEDI SAGAR', approvedRate: 54.00, requiredQty: 50, remarks: 'Routine use', batchNo: 'B-126-02', tnmscRate: 52.0 },
+    {
+      id: 'ind-1',
+      itemName: 'Amoxicillin Capsules IP 500mg',
+      unit: 'Box (10×10)',
+      quarter: 'Q1',
+      approvedCompany: 'MEDI S',
+      approvedRate: 54.00,
+      requiredQty: 50,
+      remarks: 'Routine use',
+      batchNo: 'B-001-01',
+      tnmscRate: 52.0,
+      qRates: {
+        Q1: { rate: 54.00, company: 'MEDI S' },
+        Q2: { rate: 52.00, company: 'MEDI' },
+        Q3: { rate: 55.00, company: 'VIBHA' },
+        Q4: { rate: 55.00, company: 'VIBHA' },
+      },
+    },
+    {
+      id: 'ind-2',
+      itemName: 'Syringe 5ml',
+      unit: 'Pcs',
+      quarter: 'Q2',
+      approvedCompany: 'LAKS',
+      approvedRate: 2.50,
+      requiredQty: 100,
+      remarks: 'For ward use',
+      batchNo: 'B-001-02',
+      tnmscRate: 2.50,
+      qRates: {
+        Q1: { rate: 2.50, company: 'LAKSH' },
+        Q2: { rate: 2.50, company: 'LAKS' },
+        Q3: { rate: 2.60, company: 'MEDI' },
+        Q4: { rate: 2.70, company: 'VIBHA' },
+      },
+    },
+    {
+      id: 'ind-3',
+      itemName: 'ORS Powder Sachet',
+      unit: 'Box (50)',
+      quarter: 'Q3',
+      approvedCompany: 'VIBHA',
+      approvedRate: 5.50,
+      requiredQty: 100,
+      remarks: 'For ward use',
+      batchNo: 'B-001-03',
+      tnmscRate: 5.50,
+      qRates: {
+        Q1: { rate: 5.50, company: 'VIBHA' },
+        Q2: { rate: 5.20, company: 'MEDI' },
+        Q3: { rate: 5.50, company: 'VIBHA' },
+        Q4: { rate: 5.60, company: 'LAKSH' },
+      },
+    },
   ]);
 
   // Real-time Multi-Tab Synchronisation for Workflow Auto-Lock & JAO Final Approval
@@ -721,7 +775,7 @@ export default function ETenderSystemPage() {
   const [wmoDoctorName, setWmoDoctorName] = useState('');
   const [wmoCategory, setWmoCategory] = useState('Medicine Procurement (மருந்துகள் கொள்முதல்)');
   const [showCategoryList, setShowCategoryList] = useState(false);
-  const [generatedSeqNo, setGeneratedSeqNo] = useState(126);
+  const [generatedSeqNo, setGeneratedSeqNo] = useState('001');
   const [generatedAutoNo, setGeneratedAutoNo] = useState('');
   const [wmoUploadedFile, setWmoUploadedFile] = useState(null);
   const wmoFileInputRef = useRef(null);
@@ -764,14 +818,60 @@ export default function ETenderSystemPage() {
   // Company Selection Checkbox state for Quotation/OTP modal (null = all currently included are checked)
   const [taModalSelectedCompIds, setTaModalSelectedCompIds] = useState(null);
 
-  // Helper: Format R.No:126/Ward Name/2026 Dated:20.10.2026
+  // Extract short Ward Code (e.g. M1, F1, M2, F2, LWD, Cemonce Center)
+  const extractWardCode = (wardStr) => {
+    const s = String(wardStr || '').trim();
+    if (!s) return 'M1';
+    const parenMatch = s.match(/\(([A-Za-z0-9_-]+)\)/);
+    if (parenMatch && parenMatch[1]) return parenMatch[1].toUpperCase();
+    if (/^male\s*ward\s*[-–]?\s*1/i.test(s)) return 'M1';
+    if (/^female\s*ward\s*[-–]?\s*1/i.test(s)) return 'F1';
+    if (/^male\s*ward\s*[-–]?\s*2/i.test(s)) return 'M2';
+    if (/^female\s*ward\s*[-–]?\s*2/i.test(s)) return 'F2';
+    if (/labour/i.test(s)) return 'LWD';
+    if (/icu|emergency/i.test(s)) return 'ICU';
+    return s;
+  };
+
+  // Ward-wise & Year-wise Automatic 3-digit Reference Number Generator
+  // Resets to 001 automatically when a new year starts or for each distinct ward
+  const getNextWardSerialNumber = (wardStr, list = tenders) => {
+    const wardCode = extractWardCode(wardStr);
+    const yyyy = String(new Date().getFullYear());
+    let maxSerial = 0;
+    (list || []).forEach((t) => {
+      if (t.isDeleted) return;
+      const ref = String(t.originalRefNo || t.tenderFileNo || '');
+      const m = ref.match(/R\.No\s*[:.]?\s*(\d+)\s*\/\s*([^/\s]+)\s*\/\s*(\d{4})/i);
+      if (m) {
+        const seqVal = parseInt(m[1], 10);
+        const wCode = m[2].trim().toUpperCase();
+        const yr = m[3].trim();
+        if (wCode === wardCode.toUpperCase() && yr === yyyy && !isNaN(seqVal) && seqVal < 100) {
+          if (seqVal > maxSerial) maxSerial = seqVal;
+        }
+      } else if (t.wardCode && String(t.wardCode).toUpperCase() === wardCode.toUpperCase()) {
+        const seqVal = parseInt(t.refCode, 10);
+        if (!isNaN(seqVal) && seqVal < 100 && seqVal > maxSerial) {
+          maxSerial = seqVal;
+        }
+      }
+    });
+    return String(maxSerial + 1).padStart(3, '0');
+  };
+
+  // Helper: Format R.No:001/M1/2026    Dated:28-10-2026
   const getFormattedRefLine = (seqNum, wardStr) => {
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yyyy = now.getFullYear();
-    const wName = (wardStr || '').trim() || 'Ward Name';
-    return `R.No:${seqNum || 126}/${wName}/${yyyy} Dated:${dd}.${mm}.${yyyy}`;
+    const wardCode = extractWardCode(wardStr || indentSelectedWard || 'M1');
+    const rawSeq = seqNum !== undefined && seqNum !== null && String(seqNum) !== '126'
+      ? String(seqNum)
+      : getNextWardSerialNumber(wardCode, tenders);
+    const paddedSeq = String(rawSeq).padStart(3, '0');
+    return `R.No:${paddedSeq}/${wardCode}/${yyyy}    Dated:${dd}-${mm}-${yyyy}`;
   };
 
   const CATEGORY_OPTIONS = [
@@ -1456,8 +1556,9 @@ export default function ETenderSystemPage() {
 
   // Create / Save Requirement & Generate Auto Number (Stage 1 - Ward Medical Officer -> Chief Pharmacist)
   const buildNewWmoTender = (forwardImmediately = false) => {
-    const seqNum = 125 + tenders.length + 1;
-    const formattedRef = getFormattedRefLine(seqNum, wmoWardName);
+    const wardCode = extractWardCode(wmoWardName || indentSelectedWard || 'M1');
+    const seqNum = getNextWardSerialNumber(wardCode, tenders);
+    const formattedRef = getFormattedRefLine(seqNum, wardCode);
     const autoTitle = wmoWardName.trim()
       ? `${wmoWardName.trim()} – ${wmoCategory}`
       : wmoTitle.trim() || `${wmoCategory} Requirement`;
@@ -4757,39 +4858,201 @@ export default function ETenderSystemPage() {
             {/* 2. WARD MEDICAL OFFICER VIEW */}
             {activeView === 'WARD_MO' && (() => {
               const currentLetter = getOfficialLetterDetails(wmoCategory, wmoRows);
-              const wardDisplay = wmoWardName.trim() ? wmoWardName.trim() : '________________________';
+              const wardDisplay = wmoWardName.trim() ? wmoWardName.trim() : indentSelectedWard;
               const doctorDisplay = wmoDoctorName.trim() ? wmoDoctorName.trim() : '________________________';
               const catKey = resolveCategoryKey(wmoCategory);
-              const liveRefLine = getFormattedRefLine(generatedSeqNo, wmoWardName);
-              // Build Approved Catalog items (from JAO-approved tenders + master items)
+              const activeWardCode = extractWardCode(wmoWardName || indentSelectedWard);
+              const nextWardSeq = getNextWardSerialNumber(activeWardCode, tenders);
+              const liveRefLine = getFormattedRefLine(nextWardSeq, activeWardCode);
+
+              // Approved Item List (From Tender) matching exact 10 items & Q1-Q4 columns from specification screenshot
               const approvedCatalogItems = [
-                ...approvedTendersList.flatMap((t) =>
-                  (t.jaoApprovedRates && t.jaoApprovedRates.length ? t.jaoApprovedRates : t.items || []).map((it, idx) => ({
-                    id: `apr-${t.id}-${it.itemId || it.id || idx}`,
-                    tenderCode: t.refCode || '126',
-                    refNo: t.originalRefNo || t.tenderFileNo,
-                    itemName: it.itemName,
-                    unit: it.unit || 'Box (10x10)',
-                    approvedCompany: it.lowestCompany || 'MEDI SAGAR',
-                    approvedRate: Number(it.approvedRate || it.lowestRate || 19.2),
-                    availableStock: it.availableStock ?? 120,
-                    lastPurchaseDate: t.jaoApprovedDate || '15/09/2026',
-                    category: t.category || 'Medicine Procurement',
-                  }))
-                ),
-                { id: 'cat-1', tenderCode: '126', itemName: 'Paracetamol Tablets IP 500mg', unit: 'Box (10x10)', approvedCompany: 'MEDI SAGAR', approvedRate: 19.20, availableStock: 120, lastPurchaseDate: '15/09/2026', category: 'Medicine Procurement' },
-                { id: 'cat-2', tenderCode: '126', itemName: 'Amoxicillin Capsules IP 500mg', unit: 'Box (10x10)', approvedCompany: 'SRI RAJAIYAN AGENCIES', approvedRate: 54.00, availableStock: 45, lastPurchaseDate: '10/09/2026', category: 'Medicine Procurement' },
-                { id: 'cat-3', tenderCode: '126', itemName: 'ORS Powder Sachet', unit: 'Box (50)', approvedCompany: 'VIBHA HEALTHCARE', approvedRate: 5.50, availableStock: 30, lastPurchaseDate: '05/08/2026', category: 'Medicine Procurement' },
-                { id: 'cat-4', tenderCode: '126', itemName: 'Syringe 5ml', unit: 'Pcs', approvedCompany: 'LAKSHMI AGENCY', approvedRate: 2.50, availableStock: 200, lastPurchaseDate: '20/09/2026', category: 'Surgical Items' },
-                { id: 'cat-5', tenderCode: '126', itemName: 'Surgical Gloves (M)', unit: 'Box (100)', approvedCompany: 'RELIANCE INSTRUMENTS', approvedRate: 450.00, availableStock: 25, lastPurchaseDate: '12/08/2026', category: 'Surgical Items' },
-                { id: 'cat-6', tenderCode: '126', itemName: 'IV Cannula 18G', unit: 'Pcs', approvedCompany: 'SRI RAJAIYAN AGENCIES', approvedRate: 12.30, availableStock: 60, lastPurchaseDate: '01/09/2026', category: 'Surgical Items' },
-                { id: 'cat-7', tenderCode: '126', itemName: 'Normal Saline 100 ml', unit: 'Bottle', approvedCompany: 'MEDI SAGAR', approvedRate: 28.50, availableStock: 75, lastPurchaseDate: '18/09/2026', category: 'Medicine Procurement' },
-                { id: 'cat-8', tenderCode: '126', itemName: 'Ringer Lactate 500 ml', unit: 'Bottle', approvedCompany: 'VIBHA HEALTHCARE', approvedRate: 32.00, availableStock: 40, lastPurchaseDate: '11/09/2026', category: 'Medicine Procurement' },
+                {
+                  id: 'cat-1',
+                  tenderCode: '001',
+                  itemName: 'Paracetamol Tablets IP 500mg (10×10)',
+                  unit: 'Box',
+                  approvedCompany: 'MEDI SAGAR',
+                  approvedRate: 19.20,
+                  q1Text: '₹19.20 – MEDI S',
+                  q2Text: '₹20.00 – SRI R',
+                  q3Text: '₹19.50 – VIBHA',
+                  q4Text: '₹21.00 – LAKSH',
+                  qRates: {
+                    Q1: { rate: 19.20, company: 'MEDI S' },
+                    Q2: { rate: 20.00, company: 'SRI R' },
+                    Q3: { rate: 19.50, company: 'VIBHA' },
+                    Q4: { rate: 21.00, company: 'LAKSH' },
+                  },
+                },
+                {
+                  id: 'cat-2',
+                  tenderCode: '001',
+                  itemName: 'Amoxicillin Capsules IP 500mg (10×10)',
+                  unit: 'Box',
+                  approvedCompany: 'MEDI SAGAR',
+                  approvedRate: 54.00,
+                  q1Text: '₹54.00 – MEDI S',
+                  q2Text: '₹56.00 – SRI R',
+                  q3Text: '₹55.00 – VIBHA',
+                  q4Text: '₹58.00 – LAKSH',
+                  qRates: {
+                    Q1: { rate: 54.00, company: 'MEDI S' },
+                    Q2: { rate: 56.00, company: 'SRI R' },
+                    Q3: { rate: 55.00, company: 'VIBHA' },
+                    Q4: { rate: 58.00, company: 'LAKSH' },
+                  },
+                },
+                {
+                  id: 'cat-3',
+                  tenderCode: '001',
+                  itemName: 'Paracetamol Tablets IP 500mg',
+                  unit: 'Box (10×10)',
+                  approvedCompany: 'MEDI SAGAR',
+                  approvedRate: 19.20,
+                  q1Text: '₹19.20 – MEDI S',
+                  q2Text: '–',
+                  q3Text: '₹18.90 – SRI R',
+                  q4Text: '₹20.00 – VIBHA',
+                  qRates: {
+                    Q1: { rate: 19.20, company: 'MEDI S' },
+                    Q2: { rate: 19.20, company: 'MEDI S' },
+                    Q3: { rate: 18.90, company: 'SRI R' },
+                    Q4: { rate: 20.00, company: 'VIBHA' },
+                  },
+                },
+                {
+                  id: 'cat-4',
+                  tenderCode: '001',
+                  itemName: 'Amoxicillin Capsules IP 500mg',
+                  unit: 'Box (10×10)',
+                  approvedCompany: 'SRI RAJAIYAN AGENCIES',
+                  approvedRate: 54.00,
+                  q1Text: '₹54.00 – SRI R',
+                  q2Text: '₹52.00 – MEDI',
+                  q3Text: '–',
+                  q4Text: '₹55.00 – VIBHA',
+                  qRates: {
+                    Q1: { rate: 54.00, company: 'MEDI S' },
+                    Q2: { rate: 52.00, company: 'MEDI' },
+                    Q3: { rate: 54.00, company: 'SRI R' },
+                    Q4: { rate: 55.00, company: 'VIBHA' },
+                  },
+                },
+                {
+                  id: 'cat-5',
+                  tenderCode: '001',
+                  itemName: 'ORS Powder Sachet',
+                  unit: 'Box (50)',
+                  approvedCompany: 'VIBHA HEALTHCARE',
+                  approvedRate: 5.50,
+                  q1Text: '₹5.50 – VIBHA',
+                  q2Text: '₹5.20 – MEDI',
+                  q3Text: '₹5.40 – SRI R',
+                  q4Text: '₹5.60 – LAKSH',
+                  qRates: {
+                    Q1: { rate: 5.50, company: 'VIBHA' },
+                    Q2: { rate: 5.20, company: 'MEDI' },
+                    Q3: { rate: 5.50, company: 'VIBHA' },
+                    Q4: { rate: 5.60, company: 'LAKSH' },
+                  },
+                },
+                {
+                  id: 'cat-6',
+                  tenderCode: '001',
+                  itemName: 'Syringe 5ml',
+                  unit: 'Pcs',
+                  approvedCompany: 'LAKSHMI AGENCY',
+                  approvedRate: 2.50,
+                  q1Text: '₹2.50 – LAKSH',
+                  q2Text: '₹2.40 – SRI R',
+                  q3Text: '₹2.60 – MEDI',
+                  q4Text: '₹2.70 – VIBHA',
+                  qRates: {
+                    Q1: { rate: 2.50, company: 'LAKSH' },
+                    Q2: { rate: 2.50, company: 'LAKS' },
+                    Q3: { rate: 2.60, company: 'MEDI' },
+                    Q4: { rate: 2.70, company: 'VIBHA' },
+                  },
+                },
+                {
+                  id: 'cat-7',
+                  tenderCode: '001',
+                  itemName: 'Surgical Gloves (M)',
+                  unit: 'Box (100)',
+                  approvedCompany: 'RELIANCE INSTRUMENTS',
+                  approvedRate: 450.00,
+                  q1Text: '₹450.00 – RELIA',
+                  q2Text: '₹440.00 – SRI R',
+                  q3Text: '₹455.00 – MEDI',
+                  q4Text: '₹460.00 – VIBHA',
+                  qRates: {
+                    Q1: { rate: 450.00, company: 'RELIA' },
+                    Q2: { rate: 440.00, company: 'SRI R' },
+                    Q3: { rate: 455.00, company: 'MEDI' },
+                    Q4: { rate: 460.00, company: 'VIBHA' },
+                  },
+                },
+                {
+                  id: 'cat-8',
+                  tenderCode: '001',
+                  itemName: 'IV Cannula 18G',
+                  unit: 'Pcs',
+                  approvedCompany: 'SRI RAJAIYAN AGENCIES',
+                  approvedRate: 12.30,
+                  q1Text: '₹12.30 – SRI R',
+                  q2Text: '₹11.80 – MEDI',
+                  q3Text: '₹12.50 – VIBHA',
+                  q4Text: '₹13.00 – LAKSH',
+                  qRates: {
+                    Q1: { rate: 12.30, company: 'SRI R' },
+                    Q2: { rate: 11.80, company: 'MEDI' },
+                    Q3: { rate: 12.50, company: 'VIBHA' },
+                    Q4: { rate: 13.00, company: 'LAKSH' },
+                  },
+                },
+                {
+                  id: 'cat-9',
+                  tenderCode: '001',
+                  itemName: 'Normal Saline 100 ml',
+                  unit: 'Bottle',
+                  approvedCompany: 'MEDI SAGAR',
+                  approvedRate: 28.50,
+                  q1Text: '₹28.50 – MEDI S',
+                  q2Text: '₹29.00 – SRI R',
+                  q3Text: '₹28.00 – VIBHA',
+                  q4Text: '₹30.00 – LAKSH',
+                  qRates: {
+                    Q1: { rate: 28.50, company: 'MEDI S' },
+                    Q2: { rate: 29.00, company: 'SRI R' },
+                    Q3: { rate: 28.00, company: 'VIBHA' },
+                    Q4: { rate: 30.00, company: 'LAKSH' },
+                  },
+                },
+                {
+                  id: 'cat-10',
+                  tenderCode: '001',
+                  itemName: 'Ringer Lactate 500 ml',
+                  unit: 'Bottle',
+                  approvedCompany: 'VIBHA HEALTHCARE',
+                  approvedRate: 32.00,
+                  q1Text: '₹32.00 – VIBHA',
+                  q2Text: '₹31.50 – MEDI',
+                  q3Text: '₹32.50 – SRI R',
+                  q4Text: '₹33.00 – LAKSH',
+                  qRates: {
+                    Q1: { rate: 32.00, company: 'VIBHA' },
+                    Q2: { rate: 31.50, company: 'MEDI' },
+                    Q3: { rate: 32.50, company: 'SRI R' },
+                    Q4: { rate: 33.00, company: 'LAKSH' },
+                  },
+                },
               ];
+
               const filteredIndentCatalog = approvedCatalogItems.filter((it) => {
                 const matchName = !indentSearchName.trim() || it.itemName.toLowerCase().includes(indentSearchName.toLowerCase());
                 const matchComp = indentSearchCompany === 'ALL' || it.approvedCompany === indentSearchCompany;
-                const matchUnit = indentSearchUnit === 'ALL' || it.unit === indentSearchUnit;
+                const matchUnit = indentSearchUnit === 'ALL' || it.unit.toLowerCase().includes(indentSearchUnit.toLowerCase());
                 return matchName && matchComp && matchUnit;
               });
               const totalIndentAmount = indentCartItems.reduce((sum, it) => sum + Number(it.approvedRate || 0) * Number(it.requiredQty || 0), 0);
@@ -4814,7 +5077,10 @@ export default function ETenderSystemPage() {
                         ➕ New Medicine / Equipment Requirement Entry
                       </button>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                      <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '0.3rem 0.75rem', borderRadius: '6px', fontSize: '0.78rem', fontWeight: '900', border: '1px solid #86efac' }}>
+                        Next Auto Ref.No: {liveRefLine}
+                      </span>
                       <span style={{ fontSize: '0.8rem', fontWeight: '700' }}>Ward:</span>
                       <select
                         value={indentSelectedWard}
@@ -4823,9 +5089,11 @@ export default function ETenderSystemPage() {
                       >
                         <option value="Male Ward - 1 (M1)">Male Ward - 1 (M1)</option>
                         <option value="Female Ward - 1 (F1)">Female Ward - 1 (F1)</option>
+                        <option value="Male Ward - 2 (M2)">Male Ward - 2 (M2)</option>
+                        <option value="Female Ward - 2 (F2)">Female Ward - 2 (F2)</option>
                         <option value="Cemonce Center">Cemonce Center</option>
                         <option value="Labour Ward (LWD)">Labour Ward (LWD)</option>
-                        <option value="ICU / Emergency Ward">ICU / Emergency Ward</option>
+                        <option value="ICU / Emergency Ward (ICU)">ICU / Emergency Ward (ICU)</option>
                       </select>
                     </div>
                   </div>
@@ -4833,13 +5101,13 @@ export default function ETenderSystemPage() {
                   {wmoSubTab === 'INDENT_PREP' && (
                     <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.15rem', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
                       {/* 1. Search Approved Items */}
-                      <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '0.85rem 1rem' }}>
-                        <div style={{ fontWeight: '900', fontSize: '0.9rem', color: '#1e3a8a', marginBottom: '0.6rem' }}>
-                          ① Search Approved Items
+                      <div style={{ border: '1px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                        <div style={{ backgroundColor: '#0284c7', color: '#ffffff', padding: '0.55rem 1rem', fontWeight: '900', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <Search size={16} /> Search Approved Items
                         </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
+                        <div style={{ padding: '0.85rem 1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
                           <div>
-                            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px' }}>Item Name</label>
+                            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px', color: '#0f172a' }}>Item Name</label>
                             <input
                               type="text"
                               placeholder="🔍 Search item name..."
@@ -4849,7 +5117,7 @@ export default function ETenderSystemPage() {
                             />
                           </div>
                           <div>
-                            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px' }}>Company Name</label>
+                            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px', color: '#0f172a' }}>Company Name</label>
                             <select
                               value={indentSearchCompany}
                               onChange={(e) => setIndentSearchCompany(e.target.value)}
@@ -4864,77 +5132,105 @@ export default function ETenderSystemPage() {
                             </select>
                           </div>
                           <div>
-                            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px' }}>Unit</label>
+                            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px', color: '#0f172a' }}>Unit</label>
                             <select
                               value={indentSearchUnit}
                               onChange={(e) => setIndentSearchUnit(e.target.value)}
                               style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
                             >
                               <option value="ALL">All Units</option>
-                              <option value="Box (10x10)">Box (10x10)</option>
+                              <option value="Box">Box</option>
                               <option value="Bottle">Bottle</option>
                               <option value="Pcs">Pcs</option>
                             </select>
                           </div>
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => showToast(`Showing ${filteredIndentCatalog.length} matching approved items.`)}
+                              style={{ width: '100%', backgroundColor: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.5rem 1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                            >
+                              <Search size={14} /> Search
+                            </button>
+                          </div>
                         </div>
                       </div>
 
-                      {/* 2. Approved Item List (From Tender) */}
+                      {/* 2. Approved Item List (From Tender) — Q1, Q2, Q3, Q4 Columns */}
                       <div style={{ border: '1px solid #86efac', borderRadius: '10px', overflow: 'hidden' }}>
                         <div style={{ backgroundColor: '#dcfce7', padding: '0.6rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontWeight: '900', fontSize: '0.9rem', color: '#166534' }}>② Approved Item List (From Tender)</span>
-                          <span style={{ backgroundColor: '#ffffff', color: '#166534', border: '1px solid #86efac', borderRadius: '6px', padding: '2px 10px', fontSize: '0.78rem', fontWeight: '800' }}>
+                          <span style={{ fontWeight: '900', fontSize: '0.92rem', color: '#14532d' }}>📋 Approved Item List (From Tender)</span>
+                          <span style={{ backgroundColor: '#ffffff', color: '#166534', border: '1px solid #86efac', borderRadius: '6px', padding: '3px 12px', fontSize: '0.79rem', fontWeight: '800' }}>
                             Total Approved Items: {filteredIndentCatalog.length}
                           </span>
                         </div>
                         <div style={{ overflowX: 'auto' }}>
                           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
                             <thead>
-                              <tr style={{ backgroundColor: '#f0fdf4', color: '#0f172a', textAlign: 'left' }}>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '50px' }}>Sl.No.</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Unit</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Approved Company</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Approved Rate (₹)</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Available Stock</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Last Purchase Date</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Action</th>
+                              <tr style={{ backgroundColor: '#e2e8f0', color: '#0f172a' }}>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '50px' }}>Sl.No.</th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Item Name</th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '95px' }}>Unit</th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#fce7f3', color: '#831843' }}>
+                                  <div style={{ fontWeight: '900', fontSize: '0.82rem' }}>Q1</div>
+                                  <div style={{ fontSize: '0.71rem', fontWeight: '700' }}>Approved Rate & Company</div>
+                                  <div style={{ fontSize: '0.68rem', fontWeight: '600' }}>(First 5 Letters)</div>
+                                </th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#dbeafe', color: '#1e3a8a' }}>
+                                  <div style={{ fontWeight: '900', fontSize: '0.82rem' }}>Q2</div>
+                                  <div style={{ fontSize: '0.71rem', fontWeight: '700' }}>Approved Rate & Company</div>
+                                  <div style={{ fontSize: '0.68rem', fontWeight: '600' }}>(First 4 Letters)</div>
+                                </th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#fef3c7', color: '#78350f' }}>
+                                  <div style={{ fontWeight: '900', fontSize: '0.82rem' }}>Q3</div>
+                                  <div style={{ fontSize: '0.71rem', fontWeight: '700' }}>Approved Rate & Company</div>
+                                  <div style={{ fontSize: '0.68rem', fontWeight: '600' }}>(First 5 Letters)</div>
+                                </th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#dcfce7', color: '#14532d' }}>
+                                  <div style={{ fontWeight: '900', fontSize: '0.82rem' }}>Q4</div>
+                                  <div style={{ fontSize: '0.71rem', fontWeight: '700' }}>Approved Rate & Company</div>
+                                  <div style={{ fontSize: '0.68rem', fontWeight: '600' }}>(First 5 Letters)</div>
+                                </th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '90px' }}>Action</th>
                               </tr>
                             </thead>
                             <tbody>
                               {filteredIndentCatalog.map((item, idx) => (
                                 <tr key={item.id} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{item.itemName}</td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{item.unit}</td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#1e3a8a' }}>{item.approvedCompany}</td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', color: '#15803d' }}>₹{Number(item.approvedRate).toFixed(2)}</td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>{item.availableStock}</td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{item.lastPurchaseDate}</td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                                  <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a' }}>{item.itemName}</td>
+                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '600' }}>{item.unit}</td>
+                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e1b4b', backgroundColor: '#fdf2f8' }}>{item.q1Text}</td>
+                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', backgroundColor: '#eff6ff' }}>{item.q2Text}</td>
+                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', backgroundColor: '#fffbeb' }}>{item.q3Text}</td>
+                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', backgroundColor: '#f0fdf4' }}>{item.q4Text}</td>
+                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        if (indentCartItems.some((c) => c.itemName === item.itemName)) {
-                                          showToast('Item already in Selected Items list.');
+                                        if (indentCartItems.some((c) => c.itemName === item.itemName && c.unit === item.unit)) {
+                                          showToast('Item already in Selected Items for Requisition.');
                                           return;
                                         }
+                                        const q1Info = item.qRates?.Q1 || { rate: item.approvedRate, company: (item.approvedCompany || 'MEDI S').slice(0, 6) };
                                         setIndentCartItems((prev) => [
                                           ...prev,
                                           {
                                             id: `ind-${Date.now()}`,
                                             itemName: item.itemName,
                                             unit: item.unit,
-                                            approvedCompany: item.approvedCompany,
-                                            approvedRate: item.approvedRate,
+                                            quarter: 'Q1',
+                                            approvedCompany: q1Info.company,
+                                            approvedRate: q1Info.rate,
                                             requiredQty: 100,
                                             remarks: 'For ward use',
-                                            batchNo: `B-${generatedSeqNo}-${String(prev.length + 1).padStart(2, '0')}`,
-                                            tnmscRate: item.approvedRate,
+                                            batchNo: `B-${nextWardSeq}-${String(prev.length + 1).padStart(2, '0')}`,
+                                            tnmscRate: q1Info.rate,
+                                            qRates: item.qRates,
                                           },
                                         ]);
                                       }}
-                                      style={{ backgroundColor: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '6px', padding: '4px 12px', fontSize: '0.76rem', fontWeight: '800', cursor: 'pointer' }}
+                                      style={{ backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '5px 14px', fontSize: '0.76rem', fontWeight: '800', cursor: 'pointer' }}
                                     >
                                       + Add
                                     </button>
@@ -4949,12 +5245,12 @@ export default function ETenderSystemPage() {
                       {/* 3. Selected Items for Requisition */}
                       <div style={{ border: '1.5px solid #fde68a', borderRadius: '10px', overflow: 'hidden' }}>
                         <div style={{ backgroundColor: '#fef3c7', padding: '0.65rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                          <span style={{ fontWeight: '900', fontSize: '0.9rem', color: '#92400e' }}>③ Selected Items for Requisition</span>
+                          <span style={{ fontWeight: '900', fontSize: '0.92rem', color: '#92400e' }}>📄 Selected Items for Requisition</span>
                           <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-                            <span style={{ backgroundColor: '#fff', border: '1px solid #fde68a', padding: '3px 10px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '800', color: '#92400e' }}>
+                            <span style={{ backgroundColor: '#fff', border: '1px solid #fca5a5', padding: '3px 12px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '800', color: '#b91c1c' }}>
                               Total Items : {indentCartItems.length}
                             </span>
-                            <span style={{ backgroundColor: '#fff', border: '1px solid #fde68a', padding: '3px 12px', borderRadius: '6px', fontSize: '0.85rem', fontWeight: '900', color: '#1e3a8a' }}>
+                            <span style={{ backgroundColor: '#fff', border: '1px solid #93c5fd', padding: '3px 14px', borderRadius: '6px', fontSize: '0.85rem', fontWeight: '900', color: '#0369a1' }}>
                               Total Amount : ₹ {totalIndentAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </span>
                           </div>
@@ -4962,63 +5258,98 @@ export default function ETenderSystemPage() {
                         <div style={{ overflowX: 'auto' }}>
                           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
                             <thead>
-                              <tr style={{ backgroundColor: '#f8fafc', textAlign: 'left' }}>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '50px' }}>Sl.No.</th>
+                              <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'center', color: '#0f172a' }}>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '50px' }}>Sl.No.</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Unit</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Approved Company</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Approved Rate (₹)</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '110px' }}>Required Qty *</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Amount (₹)</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '105px' }}>Unit</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '95px' }}>Quarter</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '135px' }}>Approved Rate (₹)</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '120px' }}>Company</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '125px' }}>Required Qty *</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '120px' }}>Amount (₹)</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Remarks</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Action</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '95px' }}>Action</th>
                               </tr>
                             </thead>
                             <tbody>
-                              {indentCartItems.map((cItem, idx) => (
-                                <tr key={cItem.id}>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{cItem.itemName}</td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{cItem.unit}</td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{cItem.approvedCompany}</td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800' }}>{Number(cItem.approvedRate).toFixed(2)}</td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
-                                    <input
-                                      type="number"
-                                      min="1"
-                                      value={cItem.requiredQty}
-                                      onChange={(e) => {
-                                        const v = Number(e.target.value || 1);
-                                        setIndentCartItems((prev) => prev.map((p, i) => (i === idx ? { ...p, requiredQty: v } : p)));
-                                      }}
-                                      style={{ width: '100%', padding: '4px 6px', borderRadius: '4px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', boxSizing: 'border-box' }}
-                                    />
-                                  </td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#0f172a' }}>
-                                    {(Number(cItem.approvedRate) * Number(cItem.requiredQty)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                  </td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
-                                    <input
-                                      type="text"
-                                      value={cItem.remarks || ''}
-                                      onChange={(e) => {
-                                        const v = e.target.value;
-                                        setIndentCartItems((prev) => prev.map((p, i) => (i === idx ? { ...p, remarks: v } : p)));
-                                      }}
-                                      style={{ width: '100%', padding: '4px 6px', borderRadius: '4px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                                    />
-                                  </td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                    <button
-                                      type="button"
-                                      onClick={() => setIndentCartItems((prev) => prev.filter((_, i) => i !== idx))}
-                                      style={{ backgroundColor: '#dc2626', color: '#fff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontSize: '0.74rem', fontWeight: '800', cursor: 'pointer' }}
-                                    >
-                                      🗑 Remove
-                                    </button>
+                              {indentCartItems.length === 0 ? (
+                                <tr>
+                                  <td colSpan={10} style={{ padding: '1.25rem', textAlign: 'center', color: '#64748b', fontWeight: '700', backgroundColor: '#f8fafc' }}>
+                                    Selected Items for Requisition பட்டியல் காலியாக உள்ளது. புதிய கோரிக்கைக்கு மேலே உள்ள Approved Item List-லிருந்து "+ Add" அழுத்திப் பொருட்களைச் சேர்க்கவும்.
                                   </td>
                                 </tr>
-                              ))}
+                              ) : (
+                                indentCartItems.map((cItem, idx) => (
+                                  <tr key={cItem.id} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a' }}>{cItem.itemName}</td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{cItem.unit}</td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                      <select
+                                        value={cItem.quarter || 'Q1'}
+                                        onChange={(e) => {
+                                          const selQ = e.target.value;
+                                          setIndentCartItems((prev) =>
+                                            prev.map((p, i) => {
+                                              if (i !== idx) return p;
+                                              const qInfo = p.qRates?.[selQ];
+                                              return {
+                                                ...p,
+                                                quarter: selQ,
+                                                approvedRate: qInfo ? qInfo.rate : p.approvedRate,
+                                                approvedCompany: qInfo ? qInfo.company : p.approvedCompany,
+                                              };
+                                            })
+                                          );
+                                        }}
+                                        style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #cbd5e1', fontWeight: '700', fontSize: '0.78rem' }}
+                                      >
+                                        <option value="Q1">Q1</option>
+                                        <option value="Q2">Q2</option>
+                                        <option value="Q3">Q3</option>
+                                        <option value="Q4">Q4</option>
+                                      </select>
+                                    </td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{Number(cItem.approvedRate).toFixed(2)}</td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', color: '#1e3a8a' }}>{cItem.approvedCompany}</td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
+                                      <input
+                                        type="number"
+                                        min="1"
+                                        value={cItem.requiredQty}
+                                        onChange={(e) => {
+                                          const v = Number(e.target.value || 1);
+                                          setIndentCartItems((prev) => prev.map((p, i) => (i === idx ? { ...p, requiredQty: v } : p)));
+                                        }}
+                                        style={{ width: '100%', padding: '4px 6px', borderRadius: '4px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', boxSizing: 'border-box' }}
+                                      />
+                                    </td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a' }}>
+                                      {(Number(cItem.approvedRate) * Number(cItem.requiredQty)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
+                                      <input
+                                        type="text"
+                                        value={cItem.remarks || ''}
+                                        onChange={(e) => {
+                                          const v = e.target.value;
+                                          setIndentCartItems((prev) => prev.map((p, i) => (i === idx ? { ...p, remarks: v } : p)));
+                                        }}
+                                        style={{ width: '100%', padding: '4px 6px', borderRadius: '4px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
+                                      />
+                                    </td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => setIndentCartItems((prev) => prev.filter((_, i) => i !== idx))}
+                                        style={{ backgroundColor: '#ef4444', color: '#fff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontSize: '0.74rem', fontWeight: '800', cursor: 'pointer' }}
+                                      >
+                                        🗑 Remove
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
                             </tbody>
                           </table>
                         </div>
@@ -5038,26 +5369,31 @@ export default function ETenderSystemPage() {
                             type="button"
                             onClick={() => {
                               if (indentCartItems.length === 0) { alert('Please add at least one item.'); return; }
-                              const seqNum = generatedSeqNo;
-                              const formattedRef = getFormattedRefLine(seqNum, indentSelectedWard);
-                              const now = new Date();
+                              const wardCode = extractWardCode(indentSelectedWard);
+                              const seqNum = getNextWardSerialNumber(wardCode, tenders);
+                              const dateStr = getBritishDateNow();
+                              const formattedRef = `R.No:${seqNum}/${wardCode}/${new Date().getFullYear()}    Dated:${dateStr}`;
                               const newTender = {
                                 id: `tnd-${Date.now()}`,
                                 refCode: String(seqNum),
+                                wardCode,
+                                requisitionDate: dateStr,
                                 tenderFileNo: formattedRef,
                                 originalRefNo: formattedRef,
-                                title: `${indentSelectedWard} – Medicine Indent Requisition`,
+                                title: `${indentSelectedWard} (${wardCode}) – Medicine Requisition`,
                                 wardName: indentSelectedWard,
                                 doctorName: wmoDoctorName.trim() || 'Dr. R. Kumar (Ward Medical Officer)',
-                                requirementDate: getBritishDateNow().replace(/-/g, '/'),
+                                requirementDate: dateStr.replace(/-/g, '/'),
                                 category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
                                 status: 'WARD_PENDING',
                                 workflowStatus: 'WARD_PENDING',
+                                requisitionWorkflowStatus: 'DRAFT',
                                 forwardedToPharmacist: false,
                                 chiefPharmacistForwarded: false,
                                 taForwardedToSuperintendent: false,
                                 supForwardedToJAO: false,
                                 jaoApproved: false,
+                                itemsIssuedCompleted: false,
                                 quarterPeriod: 'Quarter 4',
                                 tenderOpeningStatus: 'Opened',
                                 tenderOpeningDate: '26/10/2026',
@@ -5066,8 +5402,12 @@ export default function ETenderSystemPage() {
                                   batchNo: it.batchNo || `B-${seqNum}-0${i + 1}`,
                                   itemName: it.itemName,
                                   unit: it.unit,
+                                  quarter: it.quarter || 'Q1',
                                   availableStock: 0,
                                   requiredQty: Number(it.requiredQty || 1),
+                                  issuedQty: Number(it.requiredQty || 1),
+                                  issueStatus: 'Pending',
+                                  approvedRate: Number(it.approvedRate || 0),
                                   tnmscRate: Number(it.approvedRate || 0),
                                   marketRate: Number(it.approvedRate || 0),
                                   lowestRate: Number(it.approvedRate || 0),
@@ -5077,10 +5417,12 @@ export default function ETenderSystemPage() {
                                 quotations: INITIAL_TENDERS[0].quotations,
                                 companyDispatches: INITIAL_TENDERS[0].companyDispatches,
                               };
+                              setGeneratedSeqNo(seqNum);
+                              setGeneratedAutoNo(formattedRef);
                               setTenders((prev) => [newTender, ...prev]);
                               setSelectedTenderId(newTender.id);
                               setWmoExpandedRefId(newTender.id);
-                              showToast(`✓ Draft Saved: ${formattedRef}`);
+                              showToast(`✓ Draft Saved with Auto Reference Number: ${formattedRef}`);
                             }}
                             style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.25rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer' }}
                           >
@@ -5091,26 +5433,35 @@ export default function ETenderSystemPage() {
                         <button
                           type="button"
                           onClick={() => {
-                            if (indentCartItems.length === 0) { alert('Please add at least one item before forwarding.'); return; }
-                            const seqNum = generatedSeqNo;
-                            const formattedRef = getFormattedRefLine(seqNum, indentSelectedWard);
+                            if (indentCartItems.length === 0) {
+                              alert('Selected Items for Requisition பட்டியல் காலியாக உள்ளது. முதலில் பொருட்களை "+ Add" மூலம் சேர்க்கவும்.');
+                              return;
+                            }
+                            const wardCode = extractWardCode(indentSelectedWard);
+                            const seqNum = getNextWardSerialNumber(wardCode, tenders);
+                            const dateStr = getBritishDateNow();
+                            const formattedRef = `R.No:${seqNum}/${wardCode}/${new Date().getFullYear()}    Dated:${dateStr}`;
                             const newTender = {
                               id: `tnd-${Date.now()}`,
                               refCode: String(seqNum),
+                              wardCode,
+                              requisitionDate: dateStr,
                               tenderFileNo: formattedRef,
                               originalRefNo: formattedRef,
-                              title: `${indentSelectedWard} – Medicine Indent Requisition`,
+                              title: `${indentSelectedWard} (${wardCode}) – Medicine Requisition`,
                               wardName: indentSelectedWard,
                               doctorName: wmoDoctorName.trim() || 'Dr. R. Kumar (Ward Medical Officer)',
-                              requirementDate: getBritishDateNow().replace(/-/g, '/'),
+                              requirementDate: dateStr.replace(/-/g, '/'),
                               category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
                               status: 'PENDING_PHARMACIST',
                               workflowStatus: 'PHARMACIST_PENDING',
+                              requisitionWorkflowStatus: 'FORWARDED',
                               forwardedToPharmacist: true,
                               chiefPharmacistForwarded: false,
                               taForwardedToSuperintendent: false,
                               supForwardedToJAO: false,
                               jaoApproved: false,
+                              itemsIssuedCompleted: false,
                               quarterPeriod: 'Quarter 4',
                               tenderOpeningStatus: 'Opened',
                               tenderOpeningDate: '26/10/2026',
@@ -5119,8 +5470,12 @@ export default function ETenderSystemPage() {
                                 batchNo: it.batchNo || `B-${seqNum}-0${i + 1}`,
                                 itemName: it.itemName,
                                 unit: it.unit,
+                                quarter: it.quarter || 'Q1',
                                 availableStock: 0,
                                 requiredQty: Number(it.requiredQty || 1),
+                                issuedQty: Number(it.requiredQty || 1),
+                                issueStatus: 'Pending',
+                                approvedRate: Number(it.approvedRate || 0),
                                 tnmscRate: Number(it.approvedRate || 0),
                                 marketRate: Number(it.approvedRate || 0),
                                 lowestRate: Number(it.approvedRate || 0),
@@ -5130,12 +5485,29 @@ export default function ETenderSystemPage() {
                               quotations: INITIAL_TENDERS[0].quotations,
                               companyDispatches: INITIAL_TENDERS[0].companyDispatches,
                             };
+                            setGeneratedSeqNo(seqNum);
+                            setGeneratedAutoNo(formattedRef);
                             setTenders((prev) => [newTender, ...prev]);
                             setSelectedTenderId(newTender.id);
                             setWmoExpandedRefId(newTender.id);
-                            showToast(`🔒 Forwarded to Chief Pharmacist & Auto-Locked in Ward Dashboard: ${formattedRef}`);
+                            // Requirement 2: Immediately clear Selected Items for Requisition table after forwarding!
+                            setIndentCartItems([]);
+                            fetch('/api/tenders/etender/requirements', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                requirementId: newTender.id,
+                                originalRequirementRefNo: newTender.originalRefNo,
+                                wardName: newTender.wardName,
+                                doctorName: newTender.doctorName,
+                                category: newTender.category,
+                                items: newTender.items,
+                                chiefPharmacistForwarded: false,
+                              }),
+                            }).catch(() => {});
+                            showToast(`✓ Forwarded to Chief Pharmacist under ${formattedRef}! Selected Items table cleared for next requisition.`);
                           }}
-                          style={{ backgroundColor: '#7c3aed', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.6rem 1.5rem', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.45rem', boxShadow: '0 4px 10px rgba(124,58,237,0.3)' }}
+                          style={{ backgroundColor: '#6d28d9', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.6rem 1.5rem', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.45rem', boxShadow: '0 4px 10px rgba(109,40,217,0.3)' }}
                         >
                           <Send size={15} /> Forward to Chief Pharmacist
                         </button>
@@ -5213,16 +5585,16 @@ export default function ETenderSystemPage() {
                       </button>
                     </div>
 
-                    {/* Top 3 Fields: Ward Name, Doctor Name, and Category (List Box + Typing) */}
+                    {/* Top 3 Fields: Ward Name, Doctor Name, and Category */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
                       <div>
                         <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px', color: '#0f172a' }}>
-                          Ward Name *
+                          Ward Name / Code * (e.g. M1, F1, M2)
                         </label>
                         <input
                           type="text"
                           required
-                          placeholder="Ward Name (வார்டு பெயர்)"
+                          placeholder="Ward Name (e.g. Male Ward - 1 (M1))"
                           value={wmoWardName}
                           onChange={(e) => setWmoWardName(e.target.value)}
                           style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box', fontWeight: '600' }}
@@ -5301,16 +5673,16 @@ export default function ETenderSystemPage() {
                               top: '100%',
                               left: 0,
                               right: 0,
-                              zIndex: 50,
+                              zIndex: 30,
                               backgroundColor: '#ffffff',
                               border: '1px solid #94a3b8',
                               borderRadius: '8px',
                               marginTop: '4px',
-                              boxShadow: '0 8px 20px rgba(0,0,0,0.14)',
+                              boxShadow: '0 8px 20px rgba(0,0,0,0.12)',
                               overflow: 'hidden',
                             }}
                           >
-                            {CATEGORY_OPTIONS.map((opt) => (
+                            {CATEGORY_OPTIONS.map((opt, idx) => (
                               <div
                                 key={opt}
                                 onClick={() => {
@@ -5318,88 +5690,70 @@ export default function ETenderSystemPage() {
                                   setShowCategoryList(false);
                                 }}
                                 style={{
-                                  padding: '0.55rem 0.75rem',
-                                  fontSize: '0.8rem',
-                                  fontWeight: wmoCategory === opt ? '800' : '600',
+                                  padding: '0.55rem 0.85rem',
+                                  fontSize: '0.82rem',
+                                  fontWeight: '700',
+                                  cursor: 'pointer',
+                                  borderBottom: idx < CATEGORY_OPTIONS.length - 1 ? '1px solid #e2e8f0' : 'none',
                                   backgroundColor: wmoCategory === opt ? '#eff6ff' : '#ffffff',
                                   color: wmoCategory === opt ? '#1d4ed8' : '#0f172a',
-                                  borderBottom: '1px solid #f1f5f9',
-                                  cursor: 'pointer',
                                 }}
                               >
-                                {opt}
+                                {idx + 1}. {opt}
                               </div>
                             ))}
-                            <div
-                              onClick={() => {
-                                setWmoCategory('');
-                                setShowCategoryList(false);
-                              }}
-                              style={{
-                                padding: '0.45rem 0.75rem',
-                                fontSize: '0.75rem',
-                                fontWeight: '700',
-                                backgroundColor: '#f8fafc',
-                                color: '#475569',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              ✎ Clear & Type Custom Category...
-                            </div>
                           </div>
                         )}
                       </div>
                     </div>
 
-                    <div style={{ marginBottom: '0.5rem', fontSize: '0.78rem', fontWeight: '700', color: '#92400e', backgroundColor: '#fffbeb', border: '1px solid #fde68a', padding: '0.4rem 0.75rem', borderRadius: '6px' }}>
-                      ℹ️ Note: <strong>TNMSC Rate (₹)</strong> and <strong>Old Rate (₹) (பழைய கொள்முதல் விலை)</strong> will be verified and filled by the <strong>Chief Pharmacist</strong>.
-                    </div>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', marginBottom: '1rem', backgroundColor: '#fff' }}>
+                    {/* Table for New Requirement Entry */}
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', marginBottom: '0.85rem', backgroundColor: '#fff' }}>
                       <thead>
                         <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left' }}>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '65px', textAlign: 'center' }}>Sl. No.</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '135px', textAlign: 'center', color: '#b91c1c' }}>Batch No</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Item Name</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '105px' }}>Unit</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '135px' }}>Available Stock</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '135px' }}>Required Qty *</th>
-                          {wmoRows.length > 1 && (
-                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '50px', textAlign: 'center' }}>Del</th>
-                          )}
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '55px', textAlign: 'center' }}>Sl. No.</th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '125px', textAlign: 'center', color: '#b91c1c' }}>Batch No</th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>
+                            {catKey === 'Medicine Procurement' ? 'Medicine / Item Name *' : 'Equipment / Repair Item Name *'}
+                          </th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '100px' }}>Unit</th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '130px' }}>Available Stock</th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '130px' }}>Required Qty *</th>
+                          {wmoRows.length > 1 && <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '50px', textAlign: 'center' }}>Del</th>}
                         </tr>
                       </thead>
                       <tbody>
                         {wmoRows.map((r, i) => {
-                          const autoBatch = r.batchNo || `B-${generatedSeqNo}-${String(i + 1).padStart(2, '0')}`;
+                          const rowBatch = r.batchNo || `B-${nextWardSeq}-${String(i + 1).padStart(2, '0')}`;
                           return (
                             <tr key={i}>
-                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', backgroundColor: '#f8fafc' }}>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', backgroundColor: '#f8fafc' }}>
                                 {i + 1}
                               </td>
-                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fef2f2' }}>
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
                                 <input
                                   type="text"
-                                  value={autoBatch}
+                                  value={rowBatch}
                                   onChange={(e) => {
                                     const copy = [...wmoRows];
                                     copy[i].batchNo = e.target.value;
                                     setWmoRows(copy);
                                   }}
-                                  title="Auto-generated Batch No"
-                                  style={{ width: '100%', padding: '4px 6px', border: '1px solid #fca5a5', borderRadius: '4px', boxSizing: 'border-box', fontWeight: '800', color: '#b91c1c', textAlign: 'center', backgroundColor: '#fff' }}
+                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', fontWeight: '700', color: '#b91c1c', textAlign: 'center' }}
                                 />
                               </td>
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
                                 <input
                                   type="text"
-                                  placeholder={`Enter Item ${i + 1} Name`}
+                                  required
+                                  placeholder="Enter item name..."
                                   value={r.itemName}
                                   onChange={(e) => {
                                     const copy = [...wmoRows];
                                     copy[i].itemName = e.target.value;
                                     setWmoRows(copy);
                                   }}
-                                  style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
+                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
                                 />
                               </td>
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
@@ -5411,7 +5765,7 @@ export default function ETenderSystemPage() {
                                     copy[i].unit = e.target.value;
                                     setWmoRows(copy);
                                   }}
-                                  style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
+                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
                                 />
                               </td>
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
@@ -5423,19 +5777,20 @@ export default function ETenderSystemPage() {
                                     copy[i].availableStock = e.target.value;
                                     setWmoRows(copy);
                                   }}
-                                  style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
+                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
                                 />
                               </td>
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
                                 <input
                                   type="number"
+                                  required
                                   value={r.requiredQty}
                                   onChange={(e) => {
                                     const copy = [...wmoRows];
                                     copy[i].requiredQty = e.target.value;
                                     setWmoRows(copy);
                                   }}
-                                  style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
+                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box' }}
                                 />
                               </td>
                               {wmoRows.length > 1 && (
@@ -5443,10 +5798,9 @@ export default function ETenderSystemPage() {
                                   <button
                                     type="button"
                                     onClick={() => setWmoRows(wmoRows.filter((_, idx) => idx !== i))}
-                                    title="Remove Row"
-                                    style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', padding: '2px' }}
+                                    style={{ background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: '4px', padding: '4px 8px', cursor: 'pointer', fontWeight: '800' }}
                                   >
-                                    <Trash2 size={15} />
+                                    ✕
                                   </button>
                                 </td>
                               )}
@@ -5463,7 +5817,7 @@ export default function ETenderSystemPage() {
                           setWmoRows([
                             ...wmoRows,
                             {
-                              batchNo: `B-${generatedSeqNo}-${String(wmoRows.length + 1).padStart(2, '0')}`,
+                              batchNo: `B-${nextWardSeq}-${String(wmoRows.length + 1).padStart(2, '0')}`,
                               itemName: '',
                               unit: catKey === 'Medicine Procurement' ? 'Box' : catKey === 'Pipeline Repair' ? 'Job' : 'No',
                               availableStock: 0,
@@ -5479,7 +5833,6 @@ export default function ETenderSystemPage() {
                       </button>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                        {/* Auto Number Display Box (Generated when Save is clicked) */}
                         <div
                           onClick={() => {
                             const targetId = wmoLastSavedId || activeTendersList[0]?.id;
@@ -5546,188 +5899,190 @@ export default function ETenderSystemPage() {
                   </form>
                   )}
 
-                  {/* Clickable Reference Number List (Click any Reference Number to open its Requirement Item List & Letter) */}
+                  {/* Section 3: Registered Requirement Reference Numbers Table (Click Reference Number or View Details to Open Requirement List) */}
                   <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1rem 1.25rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
-                      <h4 style={{ margin: 0, fontSize: '0.92rem', fontWeight: '800', color: '#0f172a' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.85rem' }}>
+                      <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: '900', color: '#0f172a' }}>
                         Registered Requirement Reference Numbers (Click Reference Number to Open Requirement List)
                       </h4>
-                      <span style={{ fontSize: '0.76rem', color: '#475569', fontWeight: '700' }}>
-                        Total Requirements: {activeTendersList.length}
+                      <span style={{ fontSize: '0.78rem', color: '#1e3a8a', backgroundColor: '#eff6ff', padding: '4px 12px', borderRadius: '6px', border: '1px solid #bfdbfe', fontWeight: '800' }}>
+                        Total Registered Requisitions: {allNonDeletedTenders.length}
                       </span>
                     </div>
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                      {activeTendersList.map((tItem) => {
-                        const isExpanded = wmoExpandedRefId === tItem.id;
-                        const refText = tItem.originalRefNo || tItem.tenderFileNo;
-                        const itemLetter = getOfficialLetterDetails(tItem.category, tItem.items);
-                        const stageRank = getCentralWorkflowStage(tItem);
-                        const isWmoAutoLocked = stageRank >= 2;
-                        return (
-                          <div
-                            key={tItem.id}
-                            style={{
-                              border: isWmoAutoLocked ? '1.5px solid #94a3b8' : isExpanded ? '2px solid #16a34a' : '1px solid #cbd5e1',
-                              borderRadius: '10px',
-                              backgroundColor: isWmoAutoLocked ? '#f1f5f9' : isExpanded ? '#f0fdf4' : '#f8fafc',
-                              opacity: isWmoAutoLocked ? 0.72 : 1,
-                              overflow: 'hidden',
-                              transition: 'all 0.2s ease',
-                            }}
-                          >
-                            {/* Clickable Reference Number Row */}
-                            <div
-                              onClick={() => setWmoExpandedRefId(isExpanded ? null : tItem.id)}
-                              style={{
-                                padding: '0.65rem 1rem',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                flexWrap: 'wrap',
-                                gap: '0.75rem',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                                <span
-                                  style={{
-                                    backgroundColor: isWmoAutoLocked ? '#e2e8f0' : '#dcfce7',
-                                    border: isWmoAutoLocked ? '1.5px solid #64748b' : '1.5px solid #16a34a',
-                                    color: isWmoAutoLocked ? '#334155' : '#166534',
-                                    padding: '0.35rem 0.85rem',
-                                    borderRadius: '6px',
-                                    fontWeight: '800',
-                                    fontSize: '0.84rem',
-                                  }}
-                                >
-                                  {isWmoAutoLocked ? '🔒' : '✓'} {refText}
-                                </span>
-                                <span style={{ fontSize: '0.82rem', fontWeight: '700', color: '#0f172a' }}>
-                                  Ward: <strong>{tItem.wardName || 'General Ward'}</strong> | Doctor: <strong>{tItem.doctorName || 'Medical Officer'}</strong>
-                                </span>
-                                <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#1d4ed8', backgroundColor: '#eff6ff', padding: '3px 8px', borderRadius: '6px', border: '1px solid #bfdbfe' }}>
-                                  {tItem.category} ({tItem.items?.length || 0} Items)
-                                </span>
-                              </div>
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#0b3558', color: '#ffffff', textAlign: 'left' }}>
+                            <th style={{ padding: '8px 10px', border: '1px solid #334155', width: '60px', textAlign: 'center' }}>Sl.No.</th>
+                            <th style={{ padding: '8px 10px', border: '1px solid #334155' }}>Reference Number</th>
+                            <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Ward</th>
+                            <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Date</th>
+                            <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Status</th>
+                            <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center', width: '210px' }}>Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {allNonDeletedTenders.map((tItem, idx) => {
+                            const isExpanded = wmoExpandedRefId === tItem.id;
+                            const refText = tItem.originalRefNo || tItem.tenderFileNo;
+                            const itemLetter = getOfficialLetterDetails(tItem.category, tItem.items);
+                            const stageRank = getCentralWorkflowStage(tItem);
+                            const isCompleted = Boolean(tItem.itemsIssuedCompleted) || tItem.requisitionWorkflowStatus === 'COMPLETED' || tItem.status === 'COMPLETED';
+                            const isWmoAutoLocked = stageRank >= 2 || isCompleted;
+                            const wardShort = tItem.wardCode || extractWardCode(tItem.wardName || '');
+                            const dateFormatted = tItem.requisitionDate || toDashFormat(tItem.requirementDate);
+                            const statusBadgeLabel = isCompleted
+                              ? 'Completed'
+                              : stageRank >= 6
+                              ? 'JAO Approved'
+                              : stageRank >= 2
+                              ? 'Forwarded to Chief Pharmacist'
+                              : 'Draft';
 
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }} onClick={(e) => e.stopPropagation()}>
-                                <span
+                            return (
+                              <React.Fragment key={tItem.id}>
+                                <tr
                                   style={{
-                                    fontSize: '0.74rem',
-                                    fontWeight: '900',
-                                    padding: '4px 10px',
-                                    borderRadius: '999px',
-                                    backgroundColor: isWmoAutoLocked ? '#fef2f2' : '#dcfce7',
-                                    color: isWmoAutoLocked ? '#991b1b' : '#15803d',
-                                    border: isWmoAutoLocked ? '1px solid #fca5a5' : '1px solid #86efac',
-                                  }}
-                                >
-                                  {isWmoAutoLocked
-                                    ? '🔒 LOCKED – FORWARDED TO CHIEF PHARMACIST'
-                                    : 'WARD_PENDING (Editable)'}
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={isWmoAutoLocked}
-                                  onClick={() => handleForwardWmoToPharmacist(tItem.id)}
-                                  style={{
-                                    backgroundColor: isWmoAutoLocked ? '#94a3b8' : '#d97706',
-                                    color: '#fff',
-                                    border: 'none',
-                                    borderRadius: '6px',
-                                    padding: '5px 10px',
-                                    fontSize: '0.76rem',
-                                    fontWeight: '800',
-                                    cursor: isWmoAutoLocked ? 'not-allowed' : 'pointer',
-                                  }}
-                                >
-                                  {isWmoAutoLocked ? '🔒 Forwarded (Auto-Locked)' : 'Forward to Chief Pharmacist →'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setWmoExpandedRefId(isExpanded ? null : tItem.id)}
-                                  style={{
-                                    backgroundColor: '#0b3558',
-                                    color: '#fff',
-                                    border: 'none',
-                                    borderRadius: '6px',
-                                    padding: '5px 10px',
-                                    fontSize: '0.76rem',
-                                    fontWeight: '800',
+                                    backgroundColor: isCompleted ? '#f0fdf4' : isExpanded ? '#eff6ff' : idx % 2 === 0 ? '#ffffff' : '#f8fafc',
                                     cursor: 'pointer',
                                   }}
+                                  onClick={() => setWmoExpandedRefId(isExpanded ? null : tItem.id)}
                                 >
-                                  {isExpanded ? '▲ Close Details' : '▼ View Details'}
-                                </button>
-                              </div>
-                            </div>
+                                  <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                                  <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#166534' }}>
+                                    <span style={{ textDecoration: 'underline', cursor: 'pointer' }}>{refText}</span>
+                                    <span style={{ marginLeft: '8px', fontSize: '0.73rem', color: '#475569', fontWeight: '700' }}>
+                                      ({(tItem.items || []).length} Items)
+                                    </span>
+                                  </td>
+                                  <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a' }}>
+                                    {wardShort}
+                                  </td>
+                                  <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>
+                                    {dateFormatted}
+                                  </td>
+                                  <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                    <span
+                                      style={{
+                                        display: 'inline-block',
+                                        padding: '3px 10px',
+                                        borderRadius: '999px',
+                                        fontSize: '0.74rem',
+                                        fontWeight: '900',
+                                        backgroundColor: isCompleted ? '#dcfce7' : isWmoAutoLocked ? '#fef3c7' : '#e0f2fe',
+                                        color: isCompleted ? '#166534' : isWmoAutoLocked ? '#92400e' : '#0369a1',
+                                        border: isCompleted ? '1px solid #86efac' : isWmoAutoLocked ? '1px solid #fcd34d' : '1px solid #7dd3fc',
+                                      }}
+                                    >
+                                      {isCompleted ? '✓ Completed' : statusBadgeLabel}
+                                    </span>
+                                  </td>
+                                  <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                                    <div style={{ display: 'flex', justifyContent: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => setWmoExpandedRefId(isExpanded ? null : tItem.id)}
+                                        style={{
+                                          backgroundColor: '#1d4ed8',
+                                          color: '#fff',
+                                          border: 'none',
+                                          borderRadius: '6px',
+                                          padding: '5px 10px',
+                                          fontSize: '0.75rem',
+                                          fontWeight: '800',
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        {isExpanded ? '▲ Hide Details' : 'View Details'}
+                                      </button>
+                                      {!isWmoAutoLocked && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleForwardWmoToPharmacist(tItem.id)}
+                                          style={{
+                                            backgroundColor: '#d97706',
+                                            color: '#fff',
+                                            border: 'none',
+                                            borderRadius: '6px',
+                                            padding: '5px 10px',
+                                            fontSize: '0.74rem',
+                                            fontWeight: '800',
+                                            cursor: 'pointer',
+                                          }}
+                                        >
+                                          Forward →
+                                        </button>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
 
-                            {/* Expanded Requirement Item List (DIMMED + LOCKED when Forwarded) */}
-                            {isExpanded && (
-                              <div
-                                style={{
-                                  padding: '1rem',
-                                  backgroundColor: isWmoAutoLocked ? '#f1f5f9' : '#ffffff',
-                                  borderTop: '1px solid #cbd5e1',
-                                }}
-                              >
-                                {isWmoAutoLocked && (
-                                  <div style={{ marginBottom: '0.65rem', backgroundColor: '#fef2f2', border: '1px solid #fca5a5', color: '#991b1b', padding: '0.45rem 0.85rem', borderRadius: '6px', fontSize: '0.78rem', fontWeight: '800', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <span>🔒 LOCKED – FORWARDED TO CHIEF PHARMACIST (Editing, Deleting & Rate Change Disabled)</span>
-                                    <span>Workflow Status: {getCentralWorkflowStatusCode(tItem)}</span>
-                                  </div>
+                                {isExpanded && (
+                                  <tr>
+                                    <td colSpan={6} style={{ padding: '1rem', backgroundColor: isWmoAutoLocked ? '#f8fafc' : '#ffffff', border: '2px solid #16a34a' }}>
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                                        <div style={{ fontSize: '0.86rem', fontWeight: '900', color: '#0f172a' }}>
+                                          Requirement Item Details for <span style={{ color: '#166534' }}>{refText}</span> — Ward: <strong>{tItem.wardName || wardShort}</strong>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDownloadLetter(tItem)}
+                                          style={{ backgroundColor: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '6px', padding: '6px 12px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                        >
+                                          <Download size={14} /> Download / Print Official Letter
+                                        </button>
+                                      </div>
+
+                                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', marginBottom: '0.65rem', backgroundColor: '#ffffff' }}>
+                                        <thead>
+                                          <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left', color: '#0f172a' }}>
+                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '55px' }}>Sl.No.</th>
+                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
+                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Unit</th>
+                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Quarter</th>
+                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Company</th>
+                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Required Qty</th>
+                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Approved Rate</th>
+                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Issued Qty</th>
+                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Status</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody>
+                                          {(tItem.items || []).map((it, iIdx) => {
+                                            const itemIssued = isCompleted || it.issueStatus === 'Issued';
+                                            return (
+                                              <tr key={it.id || iIdx}>
+                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{iIdx + 1}</td>
+                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{it.itemName}</td>
+                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{it.unit}</td>
+                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{it.quarter || 'Q1'}</td>
+                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#1e3a8a' }}>{it.lowestCompany || 'MEDI S'}</td>
+                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800' }}>{it.requiredQty}</td>
+                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800' }}>₹{Number(it.approvedRate || it.lowestRate || it.tnmscRate || 19.2).toFixed(2)}</td>
+                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: itemIssued ? '#166534' : '#64748b' }}>
+                                                  {itemIssued ? (it.issuedQty ?? it.requiredQty) : (it.issuedQty ?? '—')}
+                                                </td>
+                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: itemIssued ? '#166534' : isWmoAutoLocked ? '#b45309' : '#0369a1' }}>
+                                                  {itemIssued ? '✓ Issued (Completed)' : isWmoAutoLocked ? 'Forwarded to Chief Pharmacist' : 'Draft'}
+                                                </td>
+                                              </tr>
+                                            );
+                                          })}
+                                        </tbody>
+                                      </table>
+
+                                      <div style={{ fontSize: '0.8rem', color: '#334155', backgroundColor: '#f8fafc', padding: '0.55rem 0.85rem', borderRadius: '8px', border: '1px dashed #cbd5e1' }}>
+                                        <strong>பொருள்:</strong> {itemLetter.subject}
+                                      </div>
+                                    </td>
+                                  </tr>
                                 )}
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
-                                  <div style={{ fontSize: '0.84rem', fontWeight: '800', color: '#0f172a' }}>
-                                    Requirement Item List for <span style={{ color: '#166534' }}>{refText}</span>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDownloadLetter(tItem)}
-                                    style={{ backgroundColor: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '6px', padding: '6px 12px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                  >
-                                    <Download size={14} /> Download / Print Original Requirement Letter
-                                  </button>
-                                </div>
-
-                                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', marginBottom: '0.75rem', backgroundColor: isWmoAutoLocked ? '#e2e8f0' : '#ffffff' }}>
-                                  <thead>
-                                    <tr style={{ backgroundColor: '#cbd5e1', textAlign: 'left', color: '#0f172a' }}>
-                                      <th style={{ padding: '7px 8px', border: '1px solid #94a3b8' }}>Tender Ref. No.</th>
-                                      <th style={{ padding: '7px 8px', border: '1px solid #94a3b8' }}>Company Name</th>
-                                      <th style={{ padding: '7px 8px', border: '1px solid #94a3b8' }}>Item Name</th>
-                                      <th style={{ padding: '7px 8px', border: '1px solid #94a3b8', textAlign: 'center' }}>Unit</th>
-                                      <th style={{ padding: '7px 8px', border: '1px solid #94a3b8', textAlign: 'right' }}>Required Qty</th>
-                                      <th style={{ padding: '7px 8px', border: '1px solid #94a3b8', textAlign: 'right' }}>Approved Rate</th>
-                                      <th style={{ padding: '7px 8px', border: '1px solid #94a3b8', textAlign: 'center' }}>Status</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {(tItem.items || []).map((it, idx) => (
-                                      <tr key={it.id || idx} style={{ color: isWmoAutoLocked ? '#475569' : '#0f172a' }}>
-                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{it.batchNo || `REF-${idx + 1}`}</td>
-                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{it.lowestCompany || 'MEDI SAGAR'}</td>
-                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{it.itemName}</td>
-                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{it.unit}</td>
-                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800' }}>{it.requiredQty}</td>
-                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800' }}>₹{Number(it.lowestRate || it.tnmscRate || 19.2).toFixed(2)}</td>
-                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: isWmoAutoLocked ? '#991b1b' : '#15803d' }}>
-                                          {isWmoAutoLocked ? '🔒 Forwarded' : 'Draft'}
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-
-                                <div style={{ fontSize: '0.8rem', color: '#334155', backgroundColor: '#f8fafc', padding: '0.6rem 0.85rem', borderRadius: '8px', border: '1px dashed #cbd5e1' }}>
-                                  <strong>பொருள்:</strong> {itemLetter.subject}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
+                              </React.Fragment>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
                 </div>
@@ -8600,6 +8955,167 @@ export default function ETenderSystemPage() {
                       </span>
                     </div>
                   )}
+                  {/* Section 4: Chief Pharmacist – Ward Medicine Requisition Issue & Completion Panel */}
+                  <div
+                    style={{
+                      backgroundColor: '#ffffff',
+                      border: '2px solid #16a34a',
+                      borderRadius: '12px',
+                      overflow: 'hidden',
+                      boxShadow: '0 4px 12px rgba(22, 101, 52, 0.08)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        backgroundColor: '#166534',
+                        color: '#ffffff',
+                        padding: '0.75rem 1.25rem',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '0.5rem',
+                      }}
+                    >
+                      <div style={{ fontWeight: '900', fontSize: '0.95rem' }}>
+                        💊 Chief Pharmacist – Ward Medicine Requisition Issue (Reference Number: {refNumberDisplay})
+                      </div>
+                      <span
+                        style={{
+                          backgroundColor: activeTender.itemsIssuedCompleted ? '#dcfce7' : '#fef3c7',
+                          color: activeTender.itemsIssuedCompleted ? '#14532d' : '#92400e',
+                          padding: '4px 12px',
+                          borderRadius: '999px',
+                          fontSize: '0.78rem',
+                          fontWeight: '900',
+                        }}
+                      >
+                        Requisition Status: {activeTender.itemsIssuedCompleted ? '✓ COMPLETED (Items Issued)' : 'PENDING ISSUE'}
+                      </span>
+                    </div>
+
+                    <div style={{ padding: '1rem 1.25rem' }}>
+                      <div style={{ overflowX: 'auto', marginBottom: '0.9rem' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                          <thead>
+                            <tr style={{ backgroundColor: '#f0fdf4', color: '#0f172a', textAlign: 'left' }}>
+                              <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', width: '60px', textAlign: 'center' }}>Sl.No.</th>
+                              <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Item Name</th>
+                              <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', width: '110px' }}>Unit</th>
+                              <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'right', width: '130px' }}>Required Qty</th>
+                              <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'right', width: '140px' }}>Approved Rate</th>
+                              <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', width: '150px', backgroundColor: '#dcfce7', color: '#14532d' }}>Issued Qty *</th>
+                              <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', width: '140px' }}>Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(activeTender.items || []).map((it, idx) => {
+                              const isIssued = Boolean(activeTender.itemsIssuedCompleted) || it.issueStatus === 'Issued';
+                              const currentIssuedQty = it.issuedQty !== undefined && it.issuedQty !== null ? it.issuedQty : it.requiredQty;
+                              const rateVal = Number(it.approvedRate || it.lowestRate || it.tnmscRate || 19.2);
+                              return (
+                                <tr key={it.id || idx} style={{ backgroundColor: isIssued ? '#f0fdf4' : idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                  <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                                  <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a' }}>{it.itemName}</td>
+                                  <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '600' }}>{it.unit}</td>
+                                  <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800' }}>{it.requiredQty}</td>
+                                  <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', color: '#1e3a8a' }}>₹{rateVal.toFixed(2)}</td>
+                                  <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', backgroundColor: '#f0fdf4', textAlign: 'center' }}>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      disabled={Boolean(activeTender.itemsIssuedCompleted)}
+                                      value={currentIssuedQty}
+                                      onChange={(e) => {
+                                        const val = Number(e.target.value || 0);
+                                        updateActiveTender((t) => ({
+                                          ...t,
+                                          items: t.items.map((row, rIdx) => (rIdx === idx ? { ...row, issuedQty: val } : row)),
+                                        }));
+                                      }}
+                                      style={{
+                                        width: '110px',
+                                        padding: '5px 8px',
+                                        borderRadius: '6px',
+                                        border: '1.5px solid #16a34a',
+                                        textAlign: 'center',
+                                        fontWeight: '900',
+                                        color: '#14532d',
+                                        backgroundColor: activeTender.itemsIssuedCompleted ? '#dcfce7' : '#ffffff',
+                                      }}
+                                    />
+                                  </td>
+                                  <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                    <span
+                                      style={{
+                                        display: 'inline-block',
+                                        padding: '3px 10px',
+                                        borderRadius: '999px',
+                                        fontSize: '0.75rem',
+                                        fontWeight: '900',
+                                        backgroundColor: isIssued ? '#dcfce7' : '#fef3c7',
+                                        color: isIssued ? '#166534' : '#92400e',
+                                        border: isIssued ? '1px solid #86efac' : '1px solid #fcd34d',
+                                      }}
+                                    >
+                                      {isIssued ? '✓ Issued' : 'Pending'}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                        <div style={{ fontSize: '0.8rem', color: '#475569', fontWeight: '700' }}>
+                          {activeTender.itemsIssuedCompleted
+                            ? `✓ Items Issued on ${activeTender.itemsIssuedAt || getBritishDateTimeNow()} by ${activeTender.itemsIssuedBy || 'Chief Pharmacist'} — Requisition Status: COMPLETED`
+                            : 'Enter Issued Qty for each medicine and click "Items Issued" to mark this Ward Requisition as COMPLETED.'}
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={Boolean(activeTender.itemsIssuedCompleted)}
+                          onClick={() => {
+                            const issuedTimestamp = getBritishDateTimeNow();
+                            updateActiveTender((t) => ({
+                              ...t,
+                              itemsIssuedCompleted: true,
+                              itemsIssuedAt: issuedTimestamp,
+                              itemsIssuedBy: loginEmail || 'Chief Pharmacist',
+                              requisitionWorkflowStatus: 'COMPLETED',
+                              items: (t.items || []).map((row) => ({
+                                ...row,
+                                issuedQty: row.issuedQty !== undefined && row.issuedQty !== null ? Number(row.issuedQty) : Number(row.requiredQty || 0),
+                                issueStatus: 'Issued',
+                              })),
+                            }));
+                            showToast(`✓ Items Issued recorded! Requisition ${refNumberDisplay} is now marked as COMPLETED.`);
+                          }}
+                          style={{
+                            backgroundColor: activeTender.itemsIssuedCompleted ? '#94a3b8' : '#16a34a',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.65rem 1.6rem',
+                            fontSize: '0.88rem',
+                            fontWeight: '900',
+                            cursor: activeTender.itemsIssuedCompleted ? 'not-allowed' : 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.5rem',
+                            boxShadow: activeTender.itemsIssuedCompleted ? 'none' : '0 4px 12px rgba(22, 163, 74, 0.3)',
+                          }}
+                        >
+                          <CheckCircle2 size={16} />
+                          {activeTender.itemsIssuedCompleted ? '✓ Items Issued (COMPLETED)' : 'Items Issued'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
                   {/* 1. Requirement Selector & Status Header */}
                   <div
                     style={{
