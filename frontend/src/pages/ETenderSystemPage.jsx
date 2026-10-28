@@ -376,25 +376,70 @@ export default function ETenderSystemPage() {
   const taLetterPreviewRef = useRef(null);
   const taWmoLetterRef = useRef(null); // Tender Assistant: A4 Requirement Letter (PDF render source)
 
-  // Persistent state in localStorage so user changes persist across refreshes
+  // Helper to format an E-Tender active company & link canonical IDs so quotations stay matched
+  const toActiveEtenderCompany = (mc) => {
+    if (!mc) return null;
+    const normName = String(mc.name || mc.companyName || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    const def = INITIAL_COMPANIES.find(
+      (ic) => String(ic.name || '').trim().toUpperCase().replace(/\s+/g, ' ') === normName
+    );
+    const rawMasterId = mc.masterId ?? mc.companyId ?? mc.id;
+    const code = mc.companyCode || mc.code || formatCompanyCode(rawMasterId);
+    const fallbackEmail =
+      mc.emailId ||
+      mc.email ||
+      def?.email ||
+      `${normName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`;
+    return {
+      id: def?.id || mc.vendorId || `comp-${rawMasterId}`,
+      masterId: Number(String(rawMasterId).replace(/^comp-/, '').replace(/^master-/, '')) || rawMasterId,
+      code,
+      companyCode: code,
+      name: mc.name || def?.name || normName,
+      address: mc.address || def?.address || '',
+      cityStatePin: mc.cityStatePin || def?.cityStatePin || '',
+      email: fallbackEmail,
+      gstin: mc.gstNumber || mc.gstin || def?.gstin || '',
+      phone: mc.phoneNumber || mc.phone || def?.phone || '',
+      username: fallbackEmail,
+      password: mc.password || def?.password || '123456',
+      status: 'Active',
+      isActive: true,
+      isEtenderActive: true,
+      fromMaster: true,
+    };
+  };
+
+  // Strictly load ONLY companies that are currently active in the E-Tender Added Companies List
   const [companies, setCompanies] = useState(() => {
     try {
-      const saved = localStorage.getItem('ghvdm_etender_companies');
-      if (!saved) return INITIAL_COMPANIES;
-      const parsed = JSON.parse(saved);
-      // Migrate any legacy "Company 1" or generic placeholder names to real companies
-      const hasDummy = Array.isArray(parsed) && parsed.some((c) => c.name && /^Company\s+\d+/i.test(c.name.trim()));
-      if (hasDummy || !parsed.length) {
-        return INITIAL_COMPANIES;
+      const mappingsRaw = localStorage.getItem('ghvdm_etender_company_mappings_v1');
+      if (mappingsRaw) {
+        const parsedMappings = JSON.parse(mappingsRaw);
+        if (Array.isArray(parsedMappings)) {
+          const activeOnly = parsedMappings
+            .filter((m) => m && m.isActive !== false && m.status !== 'Inactive')
+            .map(toActiveEtenderCompany)
+            .filter(Boolean);
+          const byName = new Map();
+          activeOnly.forEach((c) => byName.set(String(c.name).trim().toUpperCase(), c));
+          return Array.from(byName.values());
+        }
       }
-      return parsed.map((c) => {
-        const def = INITIAL_COMPANIES.find((ic) => ic.id === c.id || ic.email === c.email || ic.name === c.name);
-        return {
-          ...c,
-          address: c.address || def?.address || '',
-          cityStatePin: c.cityStatePin || def?.cityStatePin || '',
-        };
-      });
+      const saved = localStorage.getItem('ghvdm_etender_companies');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          const activeSaved = parsed
+            .filter((c) => c && c.isActive !== false && c.status !== 'Inactive')
+            .map(toActiveEtenderCompany)
+            .filter(Boolean);
+          const byName = new Map();
+          activeSaved.forEach((c) => byName.set(String(c.name).trim().toUpperCase(), c));
+          return Array.from(byName.values());
+        }
+      }
+      return INITIAL_COMPANIES;
     } catch {
       return INITIAL_COMPANIES;
     }
@@ -688,55 +733,46 @@ export default function ETenderSystemPage() {
       setBillingMasterCompanies(Array.isArray(masterList) ? masterList : []);
 
       if (Array.isArray(mappedList)) {
-        const activeMasterIds = new Set(mappedList.map((mc) => Number(mc.id)));
-        setCompanies((prev) => {
-          // Keep non-master default companies + still-active master companies
-          const kept = prev.filter((c) => !c.fromMaster || activeMasterIds.has(Number(c.masterId)));
-          const existingMasterIds = new Set(kept.filter((c) => c.fromMaster).map((c) => Number(c.masterId)));
-
-          const newlyMapped = mappedList
-            .filter((mc) => mc && mc.id != null && !existingMasterIds.has(Number(mc.id)))
-            .map((mc) => {
-              const code = mc.companyCode || formatCompanyCode(mc.id);
-              const fallbackEmail = mc.emailId || `${(mc.name || 'vendor').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`;
-              return {
-                id: `master-${mc.id}`,
-                masterId: mc.id,
-                code,
-                companyCode: code,
-                name: mc.name,
-                address: mc.address || '',
-                cityStatePin: '',
-                email: fallbackEmail,
-                gstin: mc.gstNumber || '',
-                phone: mc.phoneNumber || '',
-                username: fallbackEmail,
-                password: '123456',
-                status: 'Active',
-                fromMaster: true,
-              };
-            });
-
-          // Also refresh updated fields (email, gst, phone, address, code) on existing master-linked companies
-          const updatedKept = kept.map((c) => {
-            if (!c.fromMaster) return c;
-            const latest = mappedList.find((mc) => Number(mc.id) === Number(c.masterId));
-            if (!latest) return c;
-            const code = latest.companyCode || formatCompanyCode(latest.id);
-            return {
-              ...c,
-              code,
-              companyCode: code,
-              name: latest.name || c.name,
-              address: latest.address || c.address,
-              email: latest.emailId || c.email,
-              gstin: latest.gstNumber || c.gstin,
-              phone: latest.phoneNumber || c.phone,
-            };
-          });
-
-          return [...updatedKept, ...newlyMapped];
+        const dedupedByName = new Map();
+        mappedList.forEach((mc) => {
+          if (!mc || mc.isActive === false || mc.status === 'Inactive') return;
+          const formatted = toActiveEtenderCompany(mc);
+          if (!formatted) return;
+          const normKey = String(formatted.name || '').trim().toUpperCase().replace(/\s+/g, ' ');
+          if (normKey && !dedupedByName.has(normKey)) {
+            dedupedByName.set(normKey, formatted);
+          }
         });
+
+        const strictActiveList = Array.from(dedupedByName.values());
+        const activeIdSet = new Set(strictActiveList.map((c) => String(c.id)));
+        const activeNameSet = new Set(
+          strictActiveList.map((c) => String(c.name || '').trim().toUpperCase().replace(/\s+/g, ' '))
+        );
+
+        setCompanies(strictActiveList);
+
+        // Synchronise selectedCompanyIds on unlocked tenders so deactivated companies are immediately removed from tender selection lists
+        setTenders((prevTenders) =>
+          prevTenders.map((t) => {
+            if (t.isLocked) return t;
+            const filteredSelIds = strictActiveList
+              .filter((c) => {
+                if (!Array.isArray(t.selectedCompanyIds)) return true;
+                return (
+                  t.selectedCompanyIds.includes(c.id) ||
+                  t.selectedCompanyIds.includes(`master-${c.masterId}`) ||
+                  t.selectedCompanyIds.includes(String(c.masterId)) ||
+                  activeIdSet.has(String(c.id))
+                );
+              })
+              .map((c) => c.id);
+            return {
+              ...t,
+              selectedCompanyIds: filteredSelIds,
+            };
+          })
+        );
       }
     } catch (e) {
       console.error('Error syncing E-Tender companies with Master:', e);
@@ -754,6 +790,15 @@ export default function ETenderSystemPage() {
           event.data?.type === 'COMPANY_APPROVED'
         ) {
           syncEtenderCompaniesWithMaster();
+          try {
+            const latestTendersRaw = localStorage.getItem('ghvdm_etender_files');
+            if (latestTendersRaw) {
+              const latestParsed = JSON.parse(latestTendersRaw);
+              if (Array.isArray(latestParsed) && latestParsed.length > 0) {
+                setTenders(latestParsed);
+              }
+            }
+          } catch {}
         }
       };
       return () => channel.close();
@@ -1303,8 +1348,20 @@ export default function ETenderSystemPage() {
       status: 'Active',
     };
 
+    addCompanyToEtender(
+      {
+        id: Date.now(),
+        name: newCompany.name,
+        address: newCompany.address,
+        emailId: newCompany.email,
+        gstNumber: newCompany.gstin,
+        phoneNumber: newCompany.phone,
+        password: newCompany.password,
+      },
+      'E-Tender Hub'
+    ).then(() => syncEtenderCompaniesWithMaster());
     setCompanies([...companies, newCompany]);
-    showToast(`Company "${newCompany.name}" registered successfully with login ${newCompany.email}!`);
+    showToast(`Company "${newCompany.name}" registered & added to E-Tender Added Companies List!`);
     handleClearCompanyForm();
   };
 
@@ -1323,10 +1380,10 @@ export default function ETenderSystemPage() {
 
   const handleDeleteCompany = async (id) => {
     const target = companies.find((c) => c.id === id);
-    if (target && target.fromMaster && target.masterId != null) {
-      await removeCompanyFromEtender(target.masterId);
+    if (target) {
+      await removeCompanyFromEtender(target.masterId ?? target.companyId ?? target.code ?? target.name ?? target.id);
     }
-    setCompanies(companies.filter((c) => c.id !== id));
+    setCompanies((prev) => prev.filter((c) => c.id !== id));
     setOpenMenuId(null);
     showToast('Company removed / deactivated from E-Tender registry (Billing Master record preserved).');
   };
@@ -1944,9 +2001,19 @@ export default function ETenderSystemPage() {
     setTenders((prev) =>
       prev.map((t) => {
         if (t.id !== tenderId) return t;
+        const activeNameSet = new Set(
+          companies
+            .filter((c) => c.status === 'Active' && c.isActive !== false)
+            .map((c) => String(c.name || '').trim().toUpperCase().replace(/\s+/g, ' '))
+        );
+        const activeIdSet = new Set(
+          companies.filter((c) => c.status === 'Active' && c.isActive !== false).map((c) => String(c.id))
+        );
         const quarterQuotes = getQuarterQuotations(t, activeQuarter);
         const eligibleQuotes = quarterQuotes.filter(
           (q) =>
+            (activeIdSet.has(String(q.companyId)) ||
+              activeNameSet.has(String(q.companyName || '').trim().toUpperCase().replace(/\s+/g, ' '))) &&
             (q.participationStatus === 'OTP_VERIFIED' || q.otpVerificationStatus === 'Verified') &&
             (q.isSubmitted || q.quotationReceivedStatus === 'Received') &&
             q.quotationRateVisibility === 'Available'
@@ -6570,10 +6637,13 @@ export default function ETenderSystemPage() {
               const isAllItemsSelected =
                 allItemIds.length > 0 && allItemIds.every((id) => currentSelectedItemIds.includes(id));
 
-              const activeCompanies = companies.filter((c) => c.status === 'Active');
-              const currentSelectedCompIds = Array.isArray(activeTender.selectedCompanyIds)
-                ? activeTender.selectedCompanyIds
-                : activeCompanies.map((c) => c.id);
+              const activeCompanies = companies.filter((c) => c.status === 'Active' && c.isActive !== false);
+              const activeCompanyIdSet = new Set(activeCompanies.map((c) => c.id));
+              const rawSelectedCompIds = Array.isArray(activeTender.selectedCompanyIds)
+                ? activeTender.selectedCompanyIds.filter((id) => activeCompanyIdSet.has(id))
+                : [];
+              const currentSelectedCompIds =
+                rawSelectedCompIds.length > 0 ? rawSelectedCompIds : activeCompanies.map((c) => c.id);
               const isAllCompaniesSelected =
                 activeCompanies.length > 0 &&
                 activeCompanies.every((c) => currentSelectedCompIds.includes(c.id));
@@ -6590,10 +6660,17 @@ export default function ETenderSystemPage() {
                 activeTender.tenderOpeningDate
               );
 
-              // Dynamic columns for Comparative Statement partitioned by the selected Quarter Period
-              const dynamicCompanyColumns = companies.map((comp) => {
+              // Dynamic columns for Comparative Statement partitioned by the selected Quarter Period (Strictly Active E-Tender Companies Only)
+              const dynamicCompanyColumns = activeCompanies.map((comp) => {
+                const compNormName = String(comp.name || '').trim().toUpperCase().replace(/\s+/g, ' ');
                 const quoteObj = activeQuarter
-                  ? quarterQuotes.find((q) => q.companyId === comp.id)
+                  ? quarterQuotes.find(
+                      (q) =>
+                        String(q.companyId) === String(comp.id) ||
+                        (comp.masterId != null && String(q.companyId) === String(comp.masterId)) ||
+                        String(q.companyName || '').trim().toUpperCase().replace(/\s+/g, ' ') === compNormName ||
+                        (q.email && comp.email && q.email.toLowerCase() === comp.email.toLowerCase())
+                    )
                   : null;
                 return {
                   company: comp,
@@ -9982,6 +10059,27 @@ export default function ETenderSystemPage() {
             {['SUPERINTENDENT', 'JAO', 'HIGHER_OFFICIAL'].includes(activeView) && activeTender && (() => {
               const stageRank = getCentralWorkflowStage(activeTender);
               const isSupStageLocked = activeView === 'SUPERINTENDENT' && stageRank >= 5;
+              const eligibleActiveComps = companies.filter((c) => c.status === 'Active' && c.isActive !== false);
+              const eligibleQuotations = eligibleActiveComps.map((comp) => {
+                const compNorm = String(comp.name || '').trim().toUpperCase().replace(/\s+/g, ' ');
+                const foundQ = (activeTender.quotations || []).find(
+                  (q) =>
+                    String(q.companyId) === String(comp.id) ||
+                    (comp.masterId != null && String(q.companyId) === String(comp.masterId)) ||
+                    String(q.companyName || '').trim().toUpperCase().replace(/\s+/g, ' ') === compNorm ||
+                    (q.email && comp.email && q.email.toLowerCase() === comp.email.toLowerCase())
+                );
+                return (
+                  foundQ || {
+                    companyId: comp.id,
+                    companyName: comp.name,
+                    email: comp.email,
+                    otpVerificationStatus: 'Pending',
+                    quotationRateVisibility: 'Locked',
+                    rates: {},
+                  }
+                );
+              });
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
                   {/* Superintendent Auto-Lock Banner when already forwarded to JAO */}
@@ -10110,9 +10208,9 @@ export default function ETenderSystemPage() {
                         <button
                           type="button"
                           onClick={() => {
-                            const header = ['Sl', 'Item Name', 'Unit', 'Avail Stock', 'Req Qty', 'TNMSC Rate', 'Old Rate', ...activeTender.quotations.map((q) => q.companyName), 'Lowest Rate (L1)', 'Lowest Company'];
+                            const header = ['Sl', 'Item Name', 'Unit', 'Avail Stock', 'Req Qty', 'TNMSC Rate', 'Old Rate', ...eligibleQuotations.map((q) => q.companyName), 'Lowest Rate (L1)', 'Lowest Company'];
                             const rows = activeTender.items.map((item, idx) => {
-                              const qRates = activeTender.quotations.map((q) => {
+                              const qRates = eligibleQuotations.map((q) => {
                                 const isV = (q.otpVerificationStatus === 'Verified' || q.participationStatus === 'OTP_VERIFIED') && q.quotationRateVisibility === 'Available';
                                 return isV ? (q.rates && q.rates[item.id] ? q.rates[item.id] : '-') : 'Locked';
                               });
@@ -10139,7 +10237,7 @@ export default function ETenderSystemPage() {
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Req Qty</th>
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>TNMSC Rate</th>
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1', backgroundColor: '#fffbeb', color: '#92400e' }}>Old Rate</th>
-                          {activeTender.quotations.map((q) => {
+                          {eligibleQuotations.map((q) => {
                             const isVerified =
                               (q.otpVerificationStatus === 'Verified' || q.participationStatus === 'OTP_VERIFIED') &&
                               q.quotationRateVisibility === 'Available';
@@ -10157,45 +10255,65 @@ export default function ETenderSystemPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {activeTender.items.map((item, idx) => (
-                          <tr key={item.id}>
-                            <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{idx + 1}</td>
-                            <td style={{ padding: '8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{item.itemName}</td>
-                            <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{item.unit}</td>
-                            <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>{item.availableStock}</td>
-                            <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '700' }}>{item.requiredQty}</td>
-                            <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>₹{item.tnmscRate}</td>
-                            <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '700', color: '#92400e', backgroundColor: '#fffbeb' }}>₹{item.oldRate ?? item.marketRate ?? 0}</td>
-                            {activeTender.quotations.map((q) => {
-                              const isVerified =
-                                (q.otpVerificationStatus === 'Verified' || q.participationStatus === 'OTP_VERIFIED') &&
-                                q.quotationRateVisibility === 'Available';
-                              const rate = isVerified ? q.rates?.[item.id] : null;
-                              const isL1 = isVerified && rate && Number(rate) === Number(item.lowestRate);
-                              return (
-                                <td
-                                  key={q.companyId}
-                                  style={{
-                                    padding: '8px',
-                                    border: '1px solid #cbd5e1',
-                                    textAlign: 'right',
-                                    fontWeight: isL1 ? '900' : '500',
-                                    backgroundColor: isL1 ? '#bbf7d0' : !isVerified ? '#fffbeb' : '#fff',
-                                    color: !isVerified ? '#b91c1c' : '#0f172a',
-                                  }}
-                                >
-                                  {!isVerified ? '🔒 Locked' : rate ? `₹${rate}` : '—'}
-                                </td>
-                              );
-                            })}
-                            <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', backgroundColor: '#f0fdf4', color: '#15803d' }}>
-                              {item.lowestRate ? `₹${item.lowestRate}` : '—'}
-                            </td>
-                            <td style={{ padding: '8px', border: '1px solid #cbd5e1', fontWeight: '800', backgroundColor: '#f0fdf4', color: '#166534' }}>
-                              {item.lowestCompany || 'Pending'}
-                            </td>
-                          </tr>
-                        ))}
+                        {activeTender.items.map((item, idx) => {
+                          let rowMinRate = null;
+                          let rowWinners = [];
+                          eligibleQuotations.forEach((q) => {
+                            const isVer =
+                              (q.otpVerificationStatus === 'Verified' || q.participationStatus === 'OTP_VERIFIED') &&
+                              q.quotationRateVisibility === 'Available';
+                            if (isVer) {
+                              const rVal = Number(q.rates?.[item.id]);
+                              if (!isNaN(rVal) && rVal > 0) {
+                                if (rowMinRate === null || rVal < rowMinRate) {
+                                  rowMinRate = rVal;
+                                  rowWinners = [q.companyName];
+                                } else if (rVal === rowMinRate) {
+                                  rowWinners.push(q.companyName);
+                                }
+                              }
+                            }
+                          });
+                          return (
+                            <tr key={item.id}>
+                              <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{idx + 1}</td>
+                              <td style={{ padding: '8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{item.itemName}</td>
+                              <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{item.unit}</td>
+                              <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>{item.availableStock}</td>
+                              <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '700' }}>{item.requiredQty}</td>
+                              <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>₹{item.tnmscRate}</td>
+                              <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '700', color: '#92400e', backgroundColor: '#fffbeb' }}>₹{item.oldRate ?? item.marketRate ?? 0}</td>
+                              {eligibleQuotations.map((q) => {
+                                const isVerified =
+                                  (q.otpVerificationStatus === 'Verified' || q.participationStatus === 'OTP_VERIFIED') &&
+                                  q.quotationRateVisibility === 'Available';
+                                const rate = isVerified ? q.rates?.[item.id] : null;
+                                const isL1 = isVerified && rate && rowMinRate !== null && Number(rate) === Number(rowMinRate);
+                                return (
+                                  <td
+                                    key={q.companyId}
+                                    style={{
+                                      padding: '8px',
+                                      border: '1px solid #cbd5e1',
+                                      textAlign: 'right',
+                                      fontWeight: isL1 ? '900' : '500',
+                                      backgroundColor: isL1 ? '#bbf7d0' : !isVerified ? '#fffbeb' : '#fff',
+                                      color: !isVerified ? '#b91c1c' : '#0f172a',
+                                    }}
+                                  >
+                                    {!isVerified ? '🔒 Locked' : rate ? `₹${rate}` : '—'}
+                                  </td>
+                                );
+                              })}
+                              <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', backgroundColor: '#f0fdf4', color: '#15803d' }}>
+                                {rowMinRate !== null ? `₹${Number(rowMinRate).toFixed(2)}` : '—'}
+                              </td>
+                              <td style={{ padding: '8px', border: '1px solid #cbd5e1', fontWeight: '800', backgroundColor: '#f0fdf4', color: '#166534' }}>
+                                {rowWinners.length > 1 ? `TIE: ${rowWinners.join(' & ')}` : rowWinners[0] || 'Pending'}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

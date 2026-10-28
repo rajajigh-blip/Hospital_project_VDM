@@ -189,7 +189,7 @@ export const normalizeMasterCompany = (raw) => {
   const bankAccountNumber = (raw.bankAccountNumber || ov.bankAccountNumber || '').trim();
   const ifscCode = (raw.ifscCode || ov.ifscCode || '').trim().toUpperCase();
   const password = (raw.password || ov.password || '123456').trim();
-  const inEtender = Boolean(raw.isEtenderActive || isCompanyInEtenderLocal(idVal));
+  const inEtender = isCompanyInEtenderLocal(idVal);
 
   return {
     ...raw,
@@ -391,10 +391,11 @@ export const fetchEtenderMappedCompanies = async (arg = '', masterCompaniesList 
     }
   } catch (e) {}
 
+  const hasCustomizedLocal = Boolean(localStorage.getItem(ETENDER_MAPPING_STORAGE_KEY));
   const localMappings = getLocalEtenderMappings();
   const combinedMap = new Map();
 
-  if (Array.isArray(apiMappings)) {
+  if (Array.isArray(apiMappings) && !hasCustomizedLocal) {
     apiMappings.forEach((m) => {
       const cid = String(m.companyId ?? m.id);
       combinedMap.set(cid, m);
@@ -403,26 +404,37 @@ export const fetchEtenderMappedCompanies = async (arg = '', masterCompaniesList 
 
   localMappings.forEach((m) => {
     const cid = String(m.companyId ?? m.id);
-    if (!combinedMap.has(cid)) {
-      combinedMap.set(cid, m);
-    } else {
-      const prev = combinedMap.get(cid);
-      combinedMap.set(cid, { ...prev, ...m });
-    }
+    const prev = combinedMap.get(cid) || {};
+    combinedMap.set(cid, {
+      ...prev,
+      ...m,
+      isActive: m.isActive !== undefined ? Boolean(m.isActive) : true
+    });
   });
 
   const mergedMappings = Array.from(combinedMap.values());
   saveLocalEtenderMappings(mergedMappings);
 
-  const result = [];
+  const dedupedActiveByName = new Map();
   for (const m of mergedMappings) {
+    if (m.isActive === false || m.status === 'Inactive') continue;
     const cid = String(m.companyId ?? m.id);
     const masterComp = masterById.get(cid) || (m.companyCode ? masterByCode.get(String(m.companyCode).toUpperCase()) : null);
-    const enriched = buildEtenderVendorObject(masterComp || m, m);
-    result.push(enriched);
+    const enriched = buildEtenderVendorObject(masterComp || m, { ...m, isActive: true });
+    if (!enriched.isActive) continue;
+    const normName = String(enriched.name || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    if (!normName) continue;
+    if (!dedupedActiveByName.has(normName)) {
+      dedupedActiveByName.set(normName, enriched);
+    }
   }
 
-  return result.filter((c) => c.isActive);
+  const activeList = Array.from(dedupedActiveByName.values());
+  try {
+    localStorage.setItem(LEGACY_ETENDER_COMPANIES_KEY, JSON.stringify(activeList));
+  } catch (e) {}
+
+  return activeList;
 };
 
 export const addCompanyToEtender = async (arg1, arg2 = 'Admin', arg3 = 'Admin') => {
@@ -536,10 +548,17 @@ export const removeCompanyFromEtender = async (arg1, arg2) => {
     });
   } catch (e) {}
 
+  const normTarget = String(companyIdOrVendorId || '').trim().toUpperCase();
   const localMappings = getLocalEtenderMappings();
   const nextMappings = localMappings.map((m) => {
-    const mId = String(m.companyId ?? m.id).replace(/^comp-/, '').replace(/^master-/, '');
-    if (mId === rawStr || String(m.id) === String(companyIdOrVendorId)) {
+    const mId = String(m.companyId ?? m.id ?? '').replace(/^comp-/, '').replace(/^master-/, '');
+    const mCode = String(m.companyCode || m.code || '').trim().toUpperCase();
+    const mName = String(m.name || '').trim().toUpperCase();
+    if (
+      mId === rawStr ||
+      String(m.id) === String(companyIdOrVendorId) ||
+      (normTarget && (mCode === normTarget || mName === normTarget))
+    ) {
       return { ...m, isActive: false, isEtenderActive: false, status: 'Inactive', updatedAt: new Date().toISOString() };
     }
     return m;
@@ -547,20 +566,8 @@ export const removeCompanyFromEtender = async (arg1, arg2) => {
   saveLocalEtenderMappings(nextMappings);
 
   try {
-    const rawSaved = localStorage.getItem(LEGACY_ETENDER_COMPANIES_KEY);
-    if (rawSaved) {
-      const list = JSON.parse(rawSaved);
-      if (Array.isArray(list)) {
-        const nextList = list.map((c) => {
-          const cId = String(c.id ?? c.companyId ?? '').replace(/^comp-/, '').replace(/^master-/, '');
-          if (cId === rawStr || String(c.id) === String(companyIdOrVendorId)) {
-            return { ...c, status: 'Inactive', isActive: false, isEtenderActive: false };
-          }
-          return c;
-        });
-        localStorage.setItem(LEGACY_ETENDER_COMPANIES_KEY, JSON.stringify(nextList));
-      }
-    }
+    const activeOnly = nextMappings.filter((m) => m.isActive !== false && m.status !== 'Inactive');
+    localStorage.setItem(LEGACY_ETENDER_COMPANIES_KEY, JSON.stringify(activeOnly));
   } catch (e) {}
 
   broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { companyId: rawStr, action: 'REMOVED' });

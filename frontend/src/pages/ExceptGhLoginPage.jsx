@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import * as XLSX from 'xlsx';
 import {
   Lock,
   Mail,
@@ -15,13 +16,21 @@ import {
   Save,
   Printer,
   RefreshCw,
-  ExternalLink
+  ExternalLink,
+  ShieldCheck,
+  KeyRound,
+  Download,
+  Clock,
+  X
 } from 'lucide-react';
 import {
   formatCompanyCode,
   fetchMasterCompanies,
   fetchEtenderMappedCompanies
 } from '../utils/companyMasterIntegration';
+
+const VENDOR_DRAFT_STORAGE_KEY = 'ghvdm_etender_vendor_drafts_v1';
+const CONFIDENTIAL_VAULT_STORAGE_KEY = 'ghvdm_etender_confidential_vault_v2';
 
 const INITIAL_COMPANIES = [
   { id: 'comp-1', code: 'SANJAY_MED', name: 'SANJAY MEDICAL AGENCY VRIDHACHALAM', address: 'No. 45, Cuddalore Main Road, Virudhachalam', email: 'sanjaymedical@gmail.com', gstin: '33ABCDE1234F1Z5', phone: '9876543210', password: '123456' },
@@ -38,10 +47,14 @@ const INITIAL_TENDERS = [
     id: 'tnd-1',
     refCode: '126',
     tenderFileNo: 'R.No:126/Cemonce Center/2026 Dated:25.10.2026',
+    originalRefNo: 'R.No:126/Cemonce Center/2026 Dated:25.10.2026',
     title: 'Cemonce Center – Medicine Procurement (மருந்துகள் கொள்முதல்)',
     wardName: 'Cemonce Center',
+    quarterPeriod: 'Quarter 4',
+    tenderOpeningStatus: 'Opened',
     tenderPeriodFrom: '25/10/2026',
     tenderPeriodTo: '01/11/2026',
+    tenderOpeningDate: '26/10/2026',
     items: [
       {
         id: 'ti-1',
@@ -67,22 +80,127 @@ const INITIAL_TENDERS = [
       }
     ],
     quotations: [
-      { companyId: 'comp-1', companyName: 'SANJAY MEDICAL AGENCY VRIDHACHALAM', email: 'sanjaymedical@gmail.com', rates: { 'ti-1': 20.5, 'ti-2': 56.0 } },
-      { companyId: 'comp-2', companyName: 'MEDI SAGAR', email: 'medisagar@gmail.com', rates: { 'ti-1': 19.2, 'ti-2': 54.0 } },
-      { companyId: 'comp-3', companyName: 'SRI RAJAIYAN AGENCIES, TRICHY', email: 'srirajaiyan@gmail.com', rates: { 'ti-1': 21.0, 'ti-2': 58.0 } },
-      { companyId: 'comp-4', companyName: 'RELIANCE INSTRUMENTS CORPORATION', email: 'relianceinst@gmail.com', rates: { 'ti-1': 19.8, 'ti-2': 55.0 } },
-      { companyId: 'comp-5', companyName: 'LAKSHMI AGENCY', email: 'lakshmiagency@gmail.com', rates: { 'ti-1': 18.9, 'ti-2': 51.0 } },
-      { companyId: 'comp-6', companyName: 'VIBHA HEALTHCARE', email: 'vibhahealthcare@gmail.com', rates: { 'ti-1': 20.0, 'ti-2': 55.5 } },
-      { companyId: 'comp-7', companyName: 'SRIRAM PHARMA', email: 'srirampharma@gmail.com', rates: { 'ti-1': 20.2, 'ti-2': 56.5 } }
+      {
+        companyId: 'comp-1',
+        companyName: 'SANJAY MEDICAL AGENCY VRIDHACHALAM',
+        email: 'sanjaymedical@gmail.com',
+        isSubmitted: true,
+        quotationReceivedStatus: 'Received',
+        otpVerificationStatus: 'Verified',
+        participationStatus: 'OTP_VERIFIED',
+        submissionStatus: 'SUBMITTED – VERIFIED',
+        quotationRateVisibility: 'Available',
+        lockedStatus: true,
+        rates: { 'ti-1': 20.5, 'ti-2': 56.0 }
+      },
+      {
+        companyId: 'comp-2',
+        companyName: 'MEDI SAGAR',
+        email: 'medisagar@gmail.com',
+        isSubmitted: true,
+        quotationReceivedStatus: 'Received',
+        otpVerificationStatus: 'Verified',
+        participationStatus: 'OTP_VERIFIED',
+        submissionStatus: 'SUBMITTED – VERIFIED',
+        quotationRateVisibility: 'Available',
+        lockedStatus: true,
+        rates: { 'ti-1': 19.2, 'ti-2': 54.0 }
+      },
+      {
+        companyId: 'comp-3',
+        companyName: 'SRI RAJAIYAN AGENCIES, TRICHY',
+        email: 'srirajaiyan@gmail.com',
+        isSubmitted: true,
+        quotationReceivedStatus: 'Received',
+        otpVerificationStatus: 'Verified',
+        participationStatus: 'OTP_VERIFIED',
+        submissionStatus: 'SUBMITTED – VERIFIED',
+        quotationRateVisibility: 'Available',
+        lockedStatus: true,
+        rates: { 'ti-1': 21.0, 'ti-2': 58.0 }
+      },
+      {
+        companyId: 'comp-4',
+        companyName: 'RELIANCE INSTRUMENTS CORPORATION',
+        email: 'relianceinst@gmail.com',
+        isSubmitted: true,
+        quotationReceivedStatus: 'Received',
+        otpVerificationStatus: 'Verified',
+        participationStatus: 'OTP_VERIFIED',
+        submissionStatus: 'SUBMITTED – VERIFIED',
+        quotationRateVisibility: 'Available',
+        lockedStatus: true,
+        rates: { 'ti-1': 19.8, 'ti-2': 55.0 }
+      },
+      {
+        // Section 4 & 5 Example: LAKSHMI AGENCY has draft rate 18.90 & 51.00, but OTP Verification is Pending -> Excluded from Comparative Statement & L1!
+        companyId: 'comp-5',
+        companyName: 'LAKSHMI AGENCY',
+        email: 'lakshmiagency@gmail.com',
+        isSubmitted: false,
+        quotationReceivedStatus: 'Not Received',
+        otpVerificationStatus: 'Pending',
+        participationStatus: 'PENDING_OTP',
+        submissionStatus: 'SAVED – OTP VERIFICATION PENDING',
+        quotationRateVisibility: 'Locked',
+        lockedStatus: false,
+        draftRates: { 'ti-1': 18.9, 'ti-2': 51.0 },
+        rates: {}
+      },
+      {
+        companyId: 'comp-6',
+        companyName: 'VIBHA HEALTHCARE',
+        email: 'vibhahealthcare@gmail.com',
+        isSubmitted: true,
+        quotationReceivedStatus: 'Received',
+        otpVerificationStatus: 'Verified',
+        participationStatus: 'OTP_VERIFIED',
+        submissionStatus: 'SUBMITTED – VERIFIED',
+        quotationRateVisibility: 'Available',
+        lockedStatus: true,
+        rates: { 'ti-1': 20.0, 'ti-2': 55.5 }
+      },
+      {
+        companyId: 'comp-7',
+        companyName: 'SRIRAM PHARMA',
+        email: 'srirampharma@gmail.com',
+        isSubmitted: true,
+        quotationReceivedStatus: 'Received',
+        otpVerificationStatus: 'Verified',
+        participationStatus: 'OTP_VERIFIED',
+        submissionStatus: 'SUBMITTED – VERIFIED',
+        quotationRateVisibility: 'Available',
+        lockedStatus: true,
+        rates: { 'ti-1': 20.2, 'ti-2': 56.5 }
+      }
     ]
   }
 ];
+
+const formatBritishDateTime = (d = new Date()) => {
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${dd}-${mm}-${yyyy} ${hh}:${min}:${ss}`;
+};
+
+const normalizeCompanyNameKey = (name) =>
+  String(name || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, ' ');
 
 const ExceptGhLoginPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [companies, setCompanies] = useState(INITIAL_COMPANIES);
+  const [companies, setCompanies] = useState([]);
+  const [masterBillingCompanies, setMasterBillingCompanies] = useState([]);
+  const [companyFilterQuery, setCompanyFilterQuery] = useState('');
+
   const [tenders, setTenders] = useState(() => {
     try {
       const saved = localStorage.getItem('ghvdm_etender_files');
@@ -94,7 +212,24 @@ const ExceptGhLoginPage = () => {
     return INITIAL_TENDERS;
   });
 
-  // Period From / To & List Box State
+  // Vendor Drafts & Pending OTP Sessions stored separately so unverified rates never leak to Comparative Statement
+  const [vendorDrafts, setVendorDrafts] = useState(() => {
+    try {
+      const raw = localStorage.getItem(VENDOR_DRAFT_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const saveVendorDrafts = (nextDrafts) => {
+    setVendorDrafts(nextDrafts);
+    try {
+      localStorage.setItem(VENDOR_DRAFT_STORAGE_KEY, JSON.stringify(nextDrafts));
+    } catch {}
+  };
+
+  // Period From / To & Reference Number List Box State
   const [selectedTenderId, setSelectedTenderId] = useState(() => tenders[0]?.id || 'tnd-1');
   const [periodFrom, setPeriodFrom] = useState(() => tenders[0]?.tenderPeriodFrom || '25/10/2026');
   const [periodTo, setPeriodTo] = useState(() => tenders[0]?.tenderPeriodTo || '01/11/2026');
@@ -111,61 +246,71 @@ const ExceptGhLoginPage = () => {
   // Editable Lowest Price / Company Quoted Price map: { [itemId]: price }
   const [editedPrices, setEditedPrices] = useState({});
 
-  // Load & Sync all companies from E-Tender and Company Management
+  // Section 2 & 3: Email OTP Verification Modal State
+  const [otpModalOpen, setOtpModalOpen] = useState(false);
+  const [enteredOtp, setEnteredOtp] = useState('');
+  const [otpError, setOtpError] = useState('');
+  const [otpSuccessMsg, setOtpSuccessMsg] = useState('');
+  const [nowTick, setNowTick] = useState(Date.now());
+
+  useEffect(() => {
+    if (!otpModalOpen) return;
+    const timer = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [otpModalOpen]);
+
+  // Load & Sync ONLY Active E-Tender Added Companies (Strict Eligibility Synchronization)
   const loadLinkedCompanies = async () => {
     try {
-      const etenderSavedRaw = localStorage.getItem('ghvdm_etender_companies');
-      const etenderSaved = etenderSavedRaw ? JSON.parse(etenderSavedRaw) : INITIAL_COMPANIES;
-
       const [masterList, mappedList] = await Promise.all([
         fetchMasterCompanies(''),
         fetchEtenderMappedCompanies('')
       ]);
 
-      const mergedByKey = new Map();
+      setMasterBillingCompanies(Array.isArray(masterList) ? masterList : []);
 
-      // 1. Add E-Tender companies
-      (Array.isArray(etenderSaved) ? etenderSaved : INITIAL_COMPANIES).forEach((c) => {
-        if (!c) return;
-        const email = (c.email || c.emailId || '').trim().toLowerCase();
-        const key = email || String(c.id || c.name).toLowerCase();
-        mergedByKey.set(key, {
-          id: c.id || key,
-          code: c.companyCode || c.code || formatCompanyCode(c.id),
-          name: c.name || 'Company',
-          email: email || `${String(c.name || 'company').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`,
-          gstin: c.gstin || c.gstNumber || '',
-          phone: c.phone || c.phoneNumber || '',
-          address: c.address || '',
-          password: c.password || '123456',
-          isEtenderActive: true
-        });
-      });
+      // Strictly include ONLY companies that are currently active in the "E-Tender Added Companies List"
+      const mergedByName = new Map();
 
-      // 2. Add Selectively Mapped E-Tender Master Companies
       (Array.isArray(mappedList) ? mappedList : []).forEach((mc) => {
-        if (!mc) return;
-        const code = mc.companyCode || formatCompanyCode(mc.id);
-        const autoEmail = `${String(mc.name || 'vendor').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`;
-        const email = (mc.emailId || mc.email || autoEmail).trim().toLowerCase();
-        const existing = mergedByKey.get(email);
-        mergedByKey.set(email, {
-          ...(existing || {}),
-          id: existing?.id || `master-${mc.id}`,
+        if (!mc || mc.isActive === false || mc.status === 'Inactive') return;
+        const normName = normalizeCompanyNameKey(mc.name || mc.companyName || '');
+        if (!normName) return;
+
+        const defaultDef = INITIAL_COMPANIES.find(
+          (ic) => normalizeCompanyNameKey(ic.name) === normName
+        );
+        const code = mc.companyCode || mc.code || formatCompanyCode(mc.id);
+        const autoEmail = `${normName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`;
+        const primaryEmail = (mc.emailId || mc.email || defaultDef?.email || autoEmail).trim().toLowerCase();
+        const existing = mergedByName.get(normName);
+
+        const aliasEmails = Array.from(
+          new Set([
+            ...(existing?.aliasEmails || []),
+            primaryEmail,
+            defaultDef?.email ? defaultDef.email.toLowerCase() : null
+          ].filter(Boolean))
+        );
+
+        mergedByName.set(normName, {
+          id: defaultDef?.id || mc.vendorId || `comp-${mc.id}`,
           masterId: mc.id,
           code,
-          name: mc.name || existing?.name || '',
-          email,
-          gstin: mc.gstNumber || mc.gstin || existing?.gstin || '',
-          phone: mc.phoneNumber || mc.phone || existing?.phone || '',
-          address: mc.address || existing?.address || '',
-          password: mc.password || existing?.password || '123456',
+          companyCode: code,
+          name: mc.name || defaultDef?.name || normName,
+          email: primaryEmail,
+          aliasEmails,
+          gstin: mc.gstNumber || mc.gstin || defaultDef?.gstin || '',
+          phone: mc.phoneNumber || mc.phone || defaultDef?.phone || '',
+          address: mc.address || defaultDef?.address || '',
+          password: mc.password || defaultDef?.password || '123456',
+          isActive: true,
           isEtenderActive: true
         });
       });
 
-      // Only selectively onboarded E-Tender companies are shown (matching Company Management and E-Tender System)
-      const finalCompanies = Array.from(mergedByKey.values());
+      const finalCompanies = Array.from(mergedByName.values());
       setCompanies(finalCompanies);
 
       // Check URL query parameter ?email=...
@@ -205,7 +350,7 @@ const ExceptGhLoginPage = () => {
     } catch {}
   }, [location.search]);
 
-  // Currently selected tender from Period List Box
+  // Currently selected tender from Reference Number List Box
   const activeTender = useMemo(() => {
     return tenders.find((t) => String(t.id) === String(selectedTenderId)) || tenders[0] || INITIAL_TENDERS[0];
   }, [tenders, selectedTenderId]);
@@ -217,18 +362,90 @@ const ExceptGhLoginPage = () => {
     }
   }, [activeTender]);
 
-  // 1. Match Company from Gmail ID (or Company Code / Name)
+  // Filtered Companies for Company List Filter
+  const filteredCompanies = useMemo(() => {
+    const q = (companyFilterQuery || '').trim().toLowerCase();
+    if (!q) return companies;
+    return companies.filter(
+      (c) =>
+        (c.name || '').toLowerCase().includes(q) ||
+        (c.code || '').toLowerCase().includes(q) ||
+        (c.email || '').toLowerCase().includes(q) ||
+        (c.aliasEmails || []).some((em) => em.toLowerCase().includes(q)) ||
+        (c.gstin || '').toLowerCase().includes(q)
+    );
+  }, [companies, companyFilterQuery]);
+
+  // 1. Match Company from Gmail ID (or Alias Email / Company Code / Name)
   const matchedCompany = useMemo(() => {
     const q = (gmailInput || '').trim().toLowerCase();
     if (!q) return null;
     return (
       companies.find((c) => (c.email || '').toLowerCase() === q) ||
+      companies.find((c) => (c.aliasEmails || []).some((em) => em.toLowerCase() === q)) ||
       companies.find((c) => (c.code || '').toLowerCase() === q) ||
       companies.find((c) => (c.name || '').toLowerCase() === q) ||
       companies.find((c) => (c.email || '').toLowerCase().startsWith(q)) ||
+      companies.find((c) => (c.name || '').toLowerCase().includes(q)) ||
       null
     );
   }, [companies, gmailInput]);
+
+  // Current company's quotation & draft record for the active tender
+  const draftKey = useMemo(() => {
+    if (!activeTender || !matchedCompany) return '';
+    return `${activeTender.id}__${matchedCompany.id}`;
+  }, [activeTender, matchedCompany]);
+
+  const currentCompanyQuote = useMemo(() => {
+    if (!activeTender || !matchedCompany) return null;
+    return (
+      (activeTender.quotations || []).find(
+        (q) =>
+          String(q.companyId) === String(matchedCompany.id) ||
+          normalizeCompanyNameKey(q.companyName) === normalizeCompanyNameKey(matchedCompany.name) ||
+          (q.email && matchedCompany.email && q.email.toLowerCase() === matchedCompany.email.toLowerCase()) ||
+          (q.email && (matchedCompany.aliasEmails || []).includes(q.email.toLowerCase()))
+      ) || null
+    );
+  }, [activeTender, matchedCompany]);
+
+  const currentDraftRecord = useMemo(() => {
+    if (!draftKey) return null;
+    return vendorDrafts[draftKey] || null;
+  }, [vendorDrafts, draftKey]);
+
+  const isRateTableLocked = useMemo(() => {
+    if (!currentCompanyQuote && !currentDraftRecord) return false;
+    if (currentDraftRecord?.lockedStatus && currentDraftRecord?.otpVerificationStatus === 'Verified') return true;
+    if (
+      currentCompanyQuote?.lockedStatus &&
+      (currentCompanyQuote?.otpVerificationStatus === 'Verified' ||
+        currentCompanyQuote?.participationStatus === 'OTP_VERIFIED') &&
+      currentCompanyQuote?.submissionStatus === 'SUBMITTED – VERIFIED'
+    ) {
+      return true;
+    }
+    return false;
+  }, [currentCompanyQuote, currentDraftRecord]);
+
+  const currentQuotationStatusText = useMemo(() => {
+    if (isRateTableLocked) return 'SUBMITTED – VERIFIED';
+    if (
+      currentDraftRecord?.otpVerificationStatus === 'Pending' ||
+      currentCompanyQuote?.otpVerificationStatus === 'Pending' ||
+      currentCompanyQuote?.submissionStatus === 'SAVED – OTP VERIFICATION PENDING'
+    ) {
+      return 'SAVED – OTP VERIFICATION PENDING';
+    }
+    if (
+      currentCompanyQuote?.otpVerificationStatus === 'Verified' ||
+      currentCompanyQuote?.participationStatus === 'OTP_VERIFIED'
+    ) {
+      return 'SUBMITTED – VERIFIED';
+    }
+    return 'DRAFT (NOT SUBMITTED)';
+  }, [isRateTableLocked, currentDraftRecord, currentCompanyQuote]);
 
   // Automatically check if password matches when typing or submitting
   useEffect(() => {
@@ -250,30 +467,36 @@ const ExceptGhLoginPage = () => {
   useEffect(() => {
     if (!activeTender || !Array.isArray(activeTender.items)) return;
     const nextPrices = {};
-    const companyQuote = matchedCompany
-      ? (activeTender.quotations || []).find(
-          (q) =>
-            String(q.companyId) === String(matchedCompany.id) ||
-            (q.email && matchedCompany.email && q.email.toLowerCase() === matchedCompany.email.toLowerCase()) ||
-            (q.companyName && matchedCompany.name && q.companyName.toLowerCase() === matchedCompany.name.toLowerCase())
-        )
-      : null;
 
     activeTender.items.forEach((it) => {
-      // Calculate lowest price across quotations or item.lowestRate
-      const allSubmittedRates = (activeTender.quotations || [])
+      // Calculate lowest price across OTP-VERIFIED quotations only (Section 4 & 5)
+      const allVerifiedRates = (activeTender.quotations || [])
+        .filter(
+          (q) =>
+            (q.otpVerificationStatus === 'Verified' || q.participationStatus === 'OTP_VERIFIED') &&
+            q.quotationRateVisibility !== 'Locked'
+        )
         .map((q) => Number(q.rates?.[it.id]))
         .filter((v) => !isNaN(v) && v > 0);
-      const minSubmitted = allSubmittedRates.length > 0 ? Math.min(...allSubmittedRates) : null;
-      const compRate = companyQuote?.rates?.[it.id];
+      const minVerified = allVerifiedRates.length > 0 ? Math.min(...allVerifiedRates) : null;
+
+      // Priority: 1. Vendor's saved draft rate -> 2. Vendor's verified rate -> 3. Draft rate on quote -> 4. Item lowestRate / TNMSC rate
+      const draftRate = currentDraftRecord?.draftRates?.[it.id];
+      const quoteDraftRate = currentCompanyQuote?.draftRates?.[it.id];
+      const verifiedRate = currentCompanyQuote?.rates?.[it.id];
+
       const displayVal =
-        compRate !== undefined && compRate !== ''
-          ? compRate
-          : it.lowestRate ?? minSubmitted ?? it.tnmscRate ?? '';
+        draftRate !== undefined && draftRate !== ''
+          ? draftRate
+          : quoteDraftRate !== undefined && quoteDraftRate !== ''
+          ? quoteDraftRate
+          : verifiedRate !== undefined && verifiedRate !== ''
+          ? verifiedRate
+          : it.lowestRate ?? minVerified ?? it.tnmscRate ?? '';
       nextPrices[it.id] = displayVal;
     });
     setEditedPrices(nextPrices);
-  }, [activeTender, matchedCompany]);
+  }, [activeTender, matchedCompany, currentDraftRecord, currentCompanyQuote]);
 
   const handleLoginSubmit = (e) => {
     e.preventDefault();
@@ -298,71 +521,159 @@ const ExceptGhLoginPage = () => {
     }
   };
 
-  const handleSaveRatesToEtender = () => {
+  // Section 2: Save & Lock & OTP Button Click -> Save Draft + Generate & Send OTP + Open Verification Popup
+  const handleSaveAndLockAndSendOtp = () => {
     if (!activeTender || !matchedCompany) return;
 
+    if (isRateTableLocked) {
+      setSaveMessage(`🔒 Rate Table is already locked & verified (SUBMITTED – VERIFIED) for ${matchedCompany.name}.`);
+      setTimeout(() => setSaveMessage(''), 4500);
+      return;
+    }
+
+    const cleanRates = {};
+    Object.entries(editedPrices).forEach(([itemId, val]) => {
+      const num = parseFloat(val);
+      if (!isNaN(num) && num > 0) {
+        cleanRates[itemId] = num;
+      }
+    });
+
+    if (Object.keys(cleanRates).length === 0) {
+      setAuthError('Please enter valid rates (> 0) in the Rate Table before clicking Save & Lock & OTP.');
+      return;
+    }
+
+    const generatedOtp = String(Math.floor(100000 + Math.random() * 900000));
+    const savedAtStr = formatBritishDateTime(new Date());
+    const expiresAtMs = Date.now() + 10 * 60 * 1000; // 10 minutes validity
+
+    // 1. Save Draft in Vendor Drafts store (Database / LocalStorage Draft State)
+    const draftPayload = {
+      company_id: matchedCompany.id,
+      company_name: matchedCompany.name,
+      registered_email: matchedCompany.email,
+      tender_id: activeTender.id,
+      tender_reference_no: activeTender.originalRefNo || activeTender.tenderFileNo,
+      quotation_period: `From ${periodFrom} To ${periodTo}`,
+      period_from: periodFrom,
+      period_to: periodTo,
+      rate_table_data: cleanRates,
+      draftRates: cleanRates,
+      saved_at: savedAtStr,
+      otp_code: generatedOtp,
+      otp_expires_at: expiresAtMs,
+      otp_attempts: 0,
+      max_attempts: 5,
+      otp_verification_status: 'Pending',
+      otp_verified_at: null,
+      submission_status: 'SAVED – OTP VERIFICATION PENDING',
+      submitted_at: null,
+      locked_status: false
+    };
+
+    const nextDrafts = {
+      ...vendorDrafts,
+      [draftKey]: draftPayload
+    };
+    saveVendorDrafts(nextDrafts);
+
+    // 2. Also update confidential vault so Tender Assistant can see that quotation is Saved (Pending OTP) WITHOUT exposing rates in Comparative Statement
+    try {
+      const quarterKey = activeTender.quarterPeriod || 'Quarter 4';
+      const vaultKey = `${activeTender.id}__${quarterKey}__${matchedCompany.id}`;
+      const existingVaultRaw = localStorage.getItem(CONFIDENTIAL_VAULT_STORAGE_KEY);
+      const existingVault = existingVaultRaw ? JSON.parse(existingVaultRaw) : {};
+      const encodedEntry = btoa(
+        unescape(
+          encodeURIComponent(
+            JSON.stringify({
+              rates: cleanRates,
+              otp: generatedOtp,
+              generatedAt: savedAtStr
+            })
+          )
+        )
+      );
+      existingVault[vaultKey] = encodedEntry;
+      localStorage.setItem(CONFIDENTIAL_VAULT_STORAGE_KEY, JSON.stringify(existingVault));
+    } catch {}
+
+    // 3. Update tender quotation entry to DRAFT / OTP VERIFICATION PENDING (rates: {} so Comparative Statement NEVER shows unverified rates!)
     const updatedTenders = tenders.map((t) => {
       if (String(t.id) !== String(activeTender.id)) return t;
-
       const existingQuotes = Array.isArray(t.quotations) ? [...t.quotations] : [];
       const qIndex = existingQuotes.findIndex(
         (q) =>
           String(q.companyId) === String(matchedCompany.id) ||
+          normalizeCompanyNameKey(q.companyName) === normalizeCompanyNameKey(matchedCompany.name) ||
           (q.email && matchedCompany.email && q.email.toLowerCase() === matchedCompany.email.toLowerCase())
       );
 
-      const cleanRates = {};
-      Object.entries(editedPrices).forEach(([itemId, val]) => {
-        const num = parseFloat(val);
-        if (!isNaN(num) && num >= 0) {
-          cleanRates[itemId] = num;
-        }
-      });
+      const pendingQuoteObj = {
+        ...(qIndex !== -1 ? existingQuotes[qIndex] : {}),
+        companyId: matchedCompany.id,
+        companyName: matchedCompany.name,
+        email: matchedCompany.email,
+        tenderReferenceNo: t.originalRefNo || t.tenderFileNo,
+        quotationPeriod: `From ${periodFrom} To ${periodTo}`,
+        quarterPeriod: t.quarterPeriod || 'Quarter 4',
+        isSubmitted: false,
+        quotationReceivedStatus: 'Pending OTP Verification',
+        rateTableSaveStatus: 'SAVED',
+        savedAt: savedAtStr,
+        otpDispatchStatus: 'Sent',
+        otpVerificationStatus: 'Pending',
+        participationStatus: 'PENDING_OTP',
+        submissionStatus: 'SAVED – OTP VERIFICATION PENDING',
+        quotationStatus: 'SAVED – OTP VERIFICATION PENDING',
+        quotationRateVisibility: 'Locked',
+        lockedStatus: false,
+        draftRates: cleanRates,
+        // CRITICAL (Section 2, 4, 5): Keep `rates` empty until OTP is verified!
+        rates: {}
+      };
 
       if (qIndex !== -1) {
-        existingQuotes[qIndex] = {
-          ...existingQuotes[qIndex],
-          companyId: matchedCompany.id,
-          companyName: matchedCompany.name,
-          email: matchedCompany.email,
-          isSubmitted: true,
-          rates: { ...(existingQuotes[qIndex].rates || {}), ...cleanRates }
-        };
+        existingQuotes[qIndex] = pendingQuoteObj;
       } else {
-        existingQuotes.push({
-          companyId: matchedCompany.id,
-          companyName: matchedCompany.name,
-          email: matchedCompany.email,
-          quotationNo: `Q-${Math.floor(100 + Math.random() * 900)}`,
-          gstPercent: 18,
-          isSubmitted: true,
-          participationStatus: 'OTP_VERIFIED',
-          otpCode: '123456',
-          rates: cleanRates
-        });
+        existingQuotes.push(pendingQuoteObj);
       }
 
-      // Recompute lowestRate on each item
+      // Recompute lowestRate ONLY among Verified companies (excluding this Pending company!)
       const updatedItems = (t.items || []).map((it) => {
-        const validQuotes = existingQuotes
+        const verifiedQuotes = existingQuotes
+          .filter(
+            (q) =>
+              (q.otpVerificationStatus === 'Verified' || q.participationStatus === 'OTP_VERIFIED') &&
+              q.quotationRateVisibility === 'Available'
+          )
           .map((q) => ({ rate: Number(q.rates?.[it.id]), name: q.companyName }))
           .filter((q) => !isNaN(q.rate) && q.rate > 0);
-        if (validQuotes.length > 0) {
-          validQuotes.sort((a, b) => a.rate - b.rate);
+
+        if (verifiedQuotes.length > 0) {
+          verifiedQuotes.sort((a, b) => a.rate - b.rate);
           return {
             ...it,
-            lowestRate: validQuotes[0].rate,
-            lowestCompany: validQuotes[0].name
+            lowestRate: verifiedQuotes[0].rate,
+            lowestCompany: verifiedQuotes[0].name
           };
         }
         return it;
       });
+
+      const activeQ = t.quarterPeriod || 'Quarter 4';
+      const nextQuotationsByQuarter = {
+        ...(t.quotationsByQuarter || {}),
+        [activeQ]: existingQuotes
+      };
 
       return {
         ...t,
         tenderPeriodFrom: periodFrom,
         tenderPeriodTo: periodTo,
         quotations: existingQuotes,
+        quotationsByQuarter: nextQuotationsByQuarter,
         items: updatedItems
       };
     });
@@ -375,8 +686,252 @@ const ExceptGhLoginPage = () => {
       channel.close();
     } catch {}
 
-    setSaveMessage(`✅ Rate Table saved & synced with E-Tender for ${matchedCompany.name}!`);
-    setTimeout(() => setSaveMessage(''), 4000);
+    // Also sync to backend API if reachable
+    fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}/submit-quotation`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        quarterPeriod: activeTender.quarterPeriod || 'Quarter 4',
+        companyId: matchedCompany.id,
+        companyName: matchedCompany.name,
+        registeredEmail: matchedCompany.email,
+        rates: cleanRates
+      })
+    }).catch(() => {});
+
+    // Open Email OTP Verification Popup
+    setEnteredOtp('');
+    setOtpError('');
+    setOtpSuccessMsg(`📧 6-Digit OTP has been sent to Registered Email ID: ${matchedCompany.email}`);
+    setOtpModalOpen(true);
+    setSaveMessage(
+      `📝 Rate Table saved as Draft (Status: SAVED – OTP VERIFICATION PENDING). Please enter the Email OTP to verify & lock.`
+    );
+  };
+
+  // Section 3: Resend OTP
+  const handleResendOtp = () => {
+    if (!currentDraftRecord || !matchedCompany) return;
+    const newOtp = String(Math.floor(100000 + Math.random() * 900000));
+    const nowStr = formatBritishDateTime(new Date());
+    const nextRecord = {
+      ...currentDraftRecord,
+      otp_code: newOtp,
+      otp_expires_at: Date.now() + 10 * 60 * 1000,
+      otp_attempts: 0,
+      saved_at: nowStr
+    };
+    saveVendorDrafts({
+      ...vendorDrafts,
+      [draftKey]: nextRecord
+    });
+    setEnteredOtp('');
+    setOtpError('');
+    setOtpSuccessMsg(`🔄 New 6-Digit OTP (${newOtp}) resent to ${matchedCompany.email}!`);
+  };
+
+  // Section 3 & 6: Verify OTP -> Lock Rate Table & Disclose to Comparative Statement
+  const handleVerifyOtpSubmit = (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    setOtpError('');
+    setOtpSuccessMsg('');
+
+    if (!activeTender || !matchedCompany || !currentDraftRecord) {
+      setOtpError('No pending draft found for verification. Please click Save & Lock & OTP first.');
+      return;
+    }
+
+    const trimmedOtp = String(enteredOtp || '').trim();
+    if (!trimmedOtp) {
+      setOtpError('Please enter the 6-digit OTP sent to your registered Email ID.');
+      return;
+    }
+
+    // Check attempt limit (Section 8)
+    const attemptsUsed = Number(currentDraftRecord.otp_attempts || 0);
+    const maxAttempts = Number(currentDraftRecord.max_attempts || 5);
+    if (attemptsUsed >= maxAttempts) {
+      setOtpError('Maximum OTP retry attempts (5) exceeded. Please click "Resend OTP" to generate a new OTP.');
+      return;
+    }
+
+    // Check expiry time (Section 8)
+    if (currentDraftRecord.otp_expires_at && Date.now() > Number(currentDraftRecord.otp_expires_at)) {
+      setOtpError('OTP has expired! Quotation remains in DRAFT / OTP PENDING state. Please click "Resend OTP".');
+      return;
+    }
+
+    // Validate OTP match
+    if (trimmedOtp !== String(currentDraftRecord.otp_code)) {
+      const nextAttempts = attemptsUsed + 1;
+      saveVendorDrafts({
+        ...vendorDrafts,
+        [draftKey]: {
+          ...currentDraftRecord,
+          otp_attempts: nextAttempts
+        }
+      });
+      setOtpError(
+        `❌ Invalid OTP! Quotation remains in DRAFT / OTP PENDING state and will NOT appear in Comparative Statement. (Attempts used: ${nextAttempts}/${maxAttempts})`
+      );
+      return;
+    }
+
+    // OTP IS VALID! Complete Official Quotation Submission (Section 3, 4, 5, 7)
+    const verifiedAtStr = formatBritishDateTime(new Date());
+    const verifiedRates = currentDraftRecord.rate_table_data || currentDraftRecord.draftRates || {};
+
+    const verifiedDraftRecord = {
+      ...currentDraftRecord,
+      otp_verification_status: 'Verified',
+      otp_verified_at: verifiedAtStr,
+      submission_status: 'SUBMITTED – VERIFIED',
+      submitted_at: verifiedAtStr,
+      locked_status: true
+    };
+    saveVendorDrafts({
+      ...vendorDrafts,
+      [draftKey]: verifiedDraftRecord
+    });
+
+    const updatedTenders = tenders.map((t) => {
+      if (String(t.id) !== String(activeTender.id)) return t;
+
+      const existingQuotes = Array.isArray(t.quotations) ? [...t.quotations] : [];
+      const qIndex = existingQuotes.findIndex(
+        (q) =>
+          String(q.companyId) === String(matchedCompany.id) ||
+          normalizeCompanyNameKey(q.companyName) === normalizeCompanyNameKey(matchedCompany.name) ||
+          (q.email && matchedCompany.email && q.email.toLowerCase() === matchedCompany.email.toLowerCase())
+      );
+
+      const verifiedQuoteObj = {
+        ...(qIndex !== -1 ? existingQuotes[qIndex] : {}),
+        companyId: matchedCompany.id,
+        companyName: matchedCompany.name,
+        email: matchedCompany.email,
+        tenderReferenceNo: t.originalRefNo || t.tenderFileNo,
+        quotationPeriod: `From ${periodFrom} To ${periodTo}`,
+        quarterPeriod: t.quarterPeriod || 'Quarter 4',
+        quotationNo: (qIndex !== -1 && existingQuotes[qIndex].quotationNo) || `Q-${Math.floor(100 + Math.random() * 900)}`,
+        gstPercent: 18,
+        rateTableSaveStatus: 'SAVED',
+        savedAt: currentDraftRecord.saved_at || verifiedAtStr,
+        isSubmitted: true,
+        quotationReceivedStatus: 'Received',
+        otpDispatchStatus: 'Sent',
+        otpVerificationStatus: 'Verified',
+        otpVerifiedAt: verifiedAtStr,
+        participationStatus: 'OTP_VERIFIED',
+        submissionStatus: 'SUBMITTED – VERIFIED',
+        quotationStatus: 'SUBMITTED – VERIFIED',
+        submittedAt: verifiedAtStr,
+        quotationRateVisibility: 'Available',
+        lockedStatus: true,
+        draftRates: verifiedRates,
+        rates: verifiedRates
+      };
+
+      if (qIndex !== -1) {
+        existingQuotes[qIndex] = verifiedQuoteObj;
+      } else {
+        existingQuotes.push(verifiedQuoteObj);
+      }
+
+      // Section 5: Recompute Lowest Rate (L1) ONLY among OTP-VERIFIED companies
+      const updatedItems = (t.items || []).map((it) => {
+        const validVerifiedQuotes = existingQuotes
+          .filter(
+            (q) =>
+              (q.otpVerificationStatus === 'Verified' || q.participationStatus === 'OTP_VERIFIED') &&
+              (q.isSubmitted || q.quotationReceivedStatus === 'Received') &&
+              q.quotationRateVisibility === 'Available'
+          )
+          .map((q) => ({ rate: Number(q.rates?.[it.id]), name: q.companyName }))
+          .filter((q) => !isNaN(q.rate) && q.rate > 0);
+
+        if (validVerifiedQuotes.length > 0) {
+          validVerifiedQuotes.sort((a, b) => a.rate - b.rate);
+          const minR = validVerifiedQuotes[0].rate;
+          const winners = validVerifiedQuotes.filter((vq) => vq.rate === minR).map((vq) => vq.name);
+          return {
+            ...it,
+            lowestRate: minR,
+            lowestCompany: winners.length > 1 ? `TIE: ${winners.join(' & ')}` : winners[0],
+            isTie: winners.length > 1
+          };
+        }
+        return it;
+      });
+
+      const activeQ = t.quarterPeriod || 'Quarter 4';
+      const nextQuotationsByQuarter = {
+        ...(t.quotationsByQuarter || {}),
+        [activeQ]: existingQuotes
+      };
+
+      return {
+        ...t,
+        tenderPeriodFrom: periodFrom,
+        tenderPeriodTo: periodTo,
+        quotations: existingQuotes,
+        quotationsByQuarter: nextQuotationsByQuarter,
+        items: updatedItems
+      };
+    });
+
+    setTenders(updatedTenders);
+    try {
+      localStorage.setItem('ghvdm_etender_files', JSON.stringify(updatedTenders));
+      const channel = new BroadcastChannel('hospital_company_sync');
+      channel.postMessage({ type: 'ETENDER_COMPANIES_UPDATED', timestamp: Date.now() });
+      channel.close();
+    } catch {}
+
+    setOtpModalOpen(false);
+    setSaveMessage(
+      `✅ OTP Verified Successfully! Quotation Status: SUBMITTED – VERIFIED (${verifiedAtStr}). Rate Table is now LOCKED and included in Comparative Statement.`
+    );
+  };
+
+  // Excel Download Handler for Rate Table
+  const handleDownloadRateTableExcel = () => {
+    if (!activeTender || !matchedCompany) return;
+    const refNo = activeTender.originalRefNo || activeTender.tenderFileNo || 'E-Tender';
+    const headerInfo = [
+      ['GOVERNMENT HOSPITAL, VIRUDHACHALAM – VENDOR QUOTATION RATE TABLE'],
+      ['Company Name', matchedCompany.name, 'Company Code', matchedCompany.code],
+      ['Registered Email ID', matchedCompany.email, 'GSTIN', matchedCompany.gstin || '—'],
+      ['Tender Reference Number', refNo, 'Quotation Period', `From ${periodFrom} To ${periodTo}`],
+      ['Quotation Status', currentQuotationStatusText, 'Locked Status', isRateTableLocked ? 'LOCKED (VERIFIED)' : 'UNLOCKED / DRAFT'],
+      []
+    ];
+    const tableHeaders = ['Sl.No', 'Name of Items', 'Unit', 'Quoted Lowest Price (₹)', 'Quotation Status'];
+    const rows = (activeTender.items || []).map((item, idx) => [
+      idx + 1,
+      item.itemName,
+      item.unit || 'Nos',
+      editedPrices[item.id] !== undefined && editedPrices[item.id] !== '' ? Number(editedPrices[item.id]) : '',
+      currentQuotationStatusText
+    ]);
+
+    const ws = XLSX.utils.aoa_to_sheet([...headerInfo, tableHeaders, ...rows]);
+    ws['!cols'] = [{ wch: 10 }, { wch: 44 }, { wch: 15 }, { wch: 24 }, { wch: 32 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Vendor_Rate_Table');
+    const safeComp = String(matchedCompany.code || matchedCompany.name || 'Vendor').replace(/[^a-zA-Z0-9_-]/g, '_');
+    XLSX.writeFile(wb, `Rate_Table_${safeComp}_${activeTender.refCode || '126'}.xlsx`);
+  };
+
+  const remainingSeconds = useMemo(() => {
+    if (!currentDraftRecord?.otp_expires_at) return 0;
+    return Math.max(0, Math.floor((Number(currentDraftRecord.otp_expires_at) - nowTick) / 1000));
+  }, [currentDraftRecord, nowTick]);
+
+  const formatCountdown = (secs) => {
+    const m = String(Math.floor(secs / 60)).padStart(2, '0');
+    const s = String(secs % 60).padStart(2, '0');
+    return `${m}:${s}`;
   };
 
   return (
@@ -388,7 +943,7 @@ const ExceptGhLoginPage = () => {
         fontFamily: "'Inter', 'Outfit', sans-serif"
       }}
     >
-      <div style={{ maxWidth: '1080px', margin: '0 auto' }}>
+      <div style={{ maxWidth: '1120px', margin: '0 auto' }}>
         {/* Top Bar with Back & Direct Link to E-Tender - Company Management */}
         <div
           style={{
@@ -430,7 +985,7 @@ const ExceptGhLoginPage = () => {
                 EXCEPT GHVDM – LOGIN PAGE
               </h1>
               <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: '#bfdbfe' }}>
-                Linked with E-Tender – Company Management (Gmail ID → Company Name &amp; Password → Rate Table)
+                Linked with E-Tender – Company Management (Gmail ID → Company Name &amp; Password → Save &amp; Lock &amp; OTP → Rate Table)
               </p>
             </div>
           </div>
@@ -479,7 +1034,7 @@ const ExceptGhLoginPage = () => {
           </div>
         </div>
 
-        {/* Main Card matching Handwritten Note Layout */}
+        {/* Main Card */}
         <div
           style={{
             backgroundColor: '#ffffff',
@@ -490,7 +1045,7 @@ const ExceptGhLoginPage = () => {
             marginBottom: '1.5rem'
           }}
         >
-          {/* ROW 0: Period From _______ To _______ -> List Box */}
+          {/* ROW 0: Period From _______ To _______ -> Reference Number List Box */}
           <div
             style={{
               backgroundColor: '#f8fafc',
@@ -506,7 +1061,7 @@ const ExceptGhLoginPage = () => {
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-              <span style={{ fontWeight: 800, color: '#1e3a8a', fontSize: '0.98rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              <span style={{ fontWeight: 800, color: '#1e3a8a', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                 <Calendar size={18} color="#2563eb" /> Period From
               </span>
               <input
@@ -515,78 +1070,83 @@ const ExceptGhLoginPage = () => {
                 onChange={(e) => setPeriodFrom(e.target.value)}
                 placeholder="DD/MM/YYYY"
                 style={{
-                  width: '135px',
-                  padding: '0.5rem 0.75rem',
+                  width: '125px',
+                  padding: '0.5rem 0.65rem',
                   borderRadius: '8px',
                   border: '1.5px solid #60a5fa',
                   fontWeight: 700,
                   color: '#0f172a',
                   backgroundColor: '#fff',
                   textAlign: 'center',
-                  fontSize: '0.92rem'
+                  fontSize: '0.9rem'
                 }}
               />
-              <span style={{ fontWeight: 800, color: '#1e3a8a', fontSize: '0.98rem' }}>To</span>
+              <span style={{ fontWeight: 800, color: '#1e3a8a', fontSize: '0.95rem' }}>To</span>
               <input
                 type="text"
                 value={periodTo}
                 onChange={(e) => setPeriodTo(e.target.value)}
                 placeholder="DD/MM/YYYY"
                 style={{
-                  width: '135px',
-                  padding: '0.5rem 0.75rem',
+                  width: '125px',
+                  padding: '0.5rem 0.65rem',
                   borderRadius: '8px',
                   border: '1.5px solid #60a5fa',
                   fontWeight: 700,
                   color: '#0f172a',
                   backgroundColor: '#fff',
                   textAlign: 'center',
-                  fontSize: '0.92rem'
+                  fontSize: '0.9rem'
                 }}
               />
             </div>
 
-            {/* -> List Box */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flex: 1, minWidth: '280px', justifyContent: 'flex-end' }}>
+            {/* -> Reference Number List Box */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flex: 1, minWidth: '300px', justifyContent: 'flex-end' }}>
               <span style={{ fontWeight: 800, color: '#dc2626', fontSize: '0.9rem', whiteSpace: 'nowrap' }}>
-                → Period List Box :
+                → Reference Number List Box :
               </span>
               <select
                 value={selectedTenderId}
                 onChange={(e) => setSelectedTenderId(e.target.value)}
                 style={{
                   flex: 1,
-                  maxWidth: '420px',
+                  maxWidth: '490px',
                   padding: '0.55rem 0.85rem',
                   borderRadius: '8px',
                   border: '2px solid #2563eb',
                   backgroundColor: '#eff6ff',
                   color: '#1e3a8a',
-                  fontWeight: 700,
-                  fontSize: '0.88rem',
+                  fontWeight: 800,
+                  fontSize: '0.86rem',
                   cursor: 'pointer'
                 }}
               >
-                {tenders.map((t, idx) => (
-                  <option key={t.id || idx} value={t.id}>
-                    {`From ${t.tenderPeriodFrom || '25/10/2026'} To ${t.tenderPeriodTo || '01/11/2026'} — ${t.tenderFileNo || t.title || `Tender #${idx + 1}`}`}
-                  </option>
-                ))}
+                {tenders.map((t, idx) => {
+                  const refLabel = t.originalRefNo || t.tenderFileNo || `R.No:${String(idx + 1).padStart(3, '0')}/M1/2026 Dated:28-10-2026`;
+                  const pFrom = t.tenderPeriodFrom || '25/10/2026';
+                  const pTo = t.tenderPeriodTo || '01/11/2026';
+                  return (
+                    <option key={t.id || idx} value={t.id}>
+                      {`${refLabel} — (Period: From ${pFrom} To ${pTo})`}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           </div>
 
-          {/* FORM: 1. Gmail ID -> Showed Company Name | 2. Password -> Showed Rate Table */}
+          {/* FORM: 1. Gmail ID & Company List Filter | 2. Password & OTP Registered Email */}
           <form onSubmit={handleLoginSubmit} noValidate>
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
                 gap: '1.5rem',
                 marginBottom: '1.25rem'
               }}
             >
-              {/* STEP 1: 1. Gmail ID & Showed Company Name */}
+              {/* STEP 1: 1. Gmail ID, Company List Filter & Showed Company Name */}
               <div
                 style={{
                   backgroundColor: '#f8fafc',
@@ -608,7 +1168,7 @@ const ExceptGhLoginPage = () => {
                   1. Gmail ID :
                 </label>
 
-                <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.65rem' }}>
+                <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.6rem' }}>
                   <div style={{ position: 'relative', flex: 1 }}>
                     <Mail
                       size={17}
@@ -626,10 +1186,11 @@ const ExceptGhLoginPage = () => {
                       list="etender-company-gmails"
                       value={gmailInput}
                       onChange={(e) => setGmailInput(e.target.value)}
-                      placeholder="Enter or select Company Gmail ID (e.g. company1@gmail.com)"
+                      placeholder="Enter or select Company Gmail ID (e.g. medisagar@gmail.com)"
                       style={{
                         width: '100%',
-                        padding: '0.7rem 0.75rem 0.7rem 2.35rem',
+                        boxSizing: 'border-box',
+                        padding: '0.68rem 0.75rem 0.68rem 2.35rem',
                         borderRadius: '8px',
                         border: '1.5px solid #60a5fa',
                         fontSize: '0.92rem',
@@ -638,7 +1199,7 @@ const ExceptGhLoginPage = () => {
                       }}
                     />
                     <datalist id="etender-company-gmails">
-                      {companies.map((c) => (
+                      {filteredCompanies.map((c) => (
                         <option key={`${c.id}-${c.email}`} value={c.email}>
                           {`${c.name} (${c.code})`}
                         </option>
@@ -647,8 +1208,41 @@ const ExceptGhLoginPage = () => {
                   </div>
                 </div>
 
-                {/* Quick Select Dropdown from E-Tender Company Management */}
-                <div style={{ marginBottom: '0.85rem' }}>
+                {/* Company List Filter Input + Deduplicated Company Select Dropdown */}
+                <div
+                  style={{
+                    backgroundColor: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    borderRadius: '9px',
+                    padding: '0.6rem 0.75rem',
+                    marginBottom: '0.85rem'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.4rem', gap: '0.5rem' }}>
+                    <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#1e3a8a', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <Search size={13} color="#2563eb" /> E-Tender Added Companies Filter :
+                    </span>
+                    <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#15803d', backgroundColor: '#dcfce7', padding: '1px 8px', borderRadius: '999px', border: '1px solid #86efac' }}>
+                      ✓ Eligible Active Companies: {filteredCompanies.length} / {companies.length}
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    value={companyFilterQuery}
+                    onChange={(e) => setCompanyFilterQuery(e.target.value)}
+                    placeholder="🔍 Filter E-Tender Added Companies by Name, Code, or Email..."
+                    style={{
+                      width: '100%',
+                      boxSizing: 'border-box',
+                      padding: '0.42rem 0.65rem',
+                      borderRadius: '6px',
+                      border: '1px solid #93c5fd',
+                      backgroundColor: '#ffffff',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                      marginBottom: '0.45rem'
+                    }}
+                  />
                   <select
                     value={matchedCompany?.email || ''}
                     onChange={(e) => {
@@ -658,17 +1252,19 @@ const ExceptGhLoginPage = () => {
                       width: '100%',
                       padding: '0.5rem 0.65rem',
                       borderRadius: '7px',
-                      border: '1px solid #cbd5e1',
+                      border: '1.5px solid #3b82f6',
                       backgroundColor: '#ffffff',
                       fontSize: '0.82rem',
-                      fontWeight: 600,
-                      color: '#334155',
+                      fontWeight: 700,
+                      color: '#0f172a',
                       cursor: 'pointer'
                     }}
                   >
-                    <option value="">-- Select Company from E-Tender Company Management ({companies.length}) --</option>
-                    {companies.map((c) => (
-                      <option key={`${c.id}-${c.email}-opt`} value={c.email}>
+                    <option value="">
+                      -- E-Tender Added Companies List ({filteredCompanies.length}) --
+                    </option>
+                    {filteredCompanies.map((c) => (
+                      <option key={`${c.id}-unique-opt`} value={c.email}>
                         {`${c.email}  ➔  ${c.name} (${c.code})`}
                       </option>
                     ))}
@@ -690,7 +1286,7 @@ const ExceptGhLoginPage = () => {
                   </div>
                   {matchedCompany ? (
                     <div style={{ marginTop: '0.25rem' }}>
-                      <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#065f46', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                      <div style={{ fontSize: '1.12rem', fontWeight: 900, color: '#065f46', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                         <Building2 size={18} color="#059669" />
                         <span>{matchedCompany.name}</span>
                         <span
@@ -725,7 +1321,7 @@ const ExceptGhLoginPage = () => {
                 </div>
               </div>
 
-              {/* STEP 2: 2. Password -> Showed Rate Table */}
+              {/* STEP 2: 2. Password & OTP Registered Email -> Showed Rate Table */}
               <div
                 style={{
                   backgroundColor: '#f8fafc',
@@ -738,18 +1334,31 @@ const ExceptGhLoginPage = () => {
                 }}
               >
                 <div>
-                  <label
-                    htmlFor="except-gh-password"
-                    style={{
-                      display: 'block',
-                      fontSize: '1rem',
-                      fontWeight: 800,
-                      color: '#0f172a',
-                      marginBottom: '0.5rem'
-                    }}
-                  >
-                    2. Password :
-                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.5rem' }}>
+                    <label
+                      htmlFor="except-gh-password"
+                      style={{
+                        fontSize: '1rem',
+                        fontWeight: 800,
+                        color: '#0f172a'
+                      }}
+                    >
+                      2. Password :
+                    </label>
+                    <span
+                      style={{
+                        fontSize: '0.78rem',
+                        fontWeight: 800,
+                        color: '#dc2626',
+                        backgroundColor: '#fef2f2',
+                        border: '1px solid #fecaca',
+                        padding: '2px 9px',
+                        borderRadius: '999px'
+                      }}
+                    >
+                      OTP Registered Email : {matchedCompany?.email || 'Select Company'}
+                    </span>
+                  </div>
 
                   <div style={{ position: 'relative', marginBottom: '0.75rem' }}>
                     <Lock
@@ -770,6 +1379,7 @@ const ExceptGhLoginPage = () => {
                       placeholder="Enter Company Password (e.g. 123456)"
                       style={{
                         width: '100%',
+                        boxSizing: 'border-box',
                         padding: '0.7rem 2.6rem 0.7rem 2.35rem',
                         borderRadius: '8px',
                         border: '1.5px solid #60a5fa',
@@ -817,11 +1427,73 @@ const ExceptGhLoginPage = () => {
                   >
                     <CheckCircle2 size={18} /> Login &amp; Show Rate Table
                   </button>
+
+                  {/* Quotation & OTP Status Badge inside Step 2 */}
+                  {matchedCompany && (
+                    <div
+                      style={{
+                        marginTop: '0.75rem',
+                        padding: '0.65rem 0.9rem',
+                        borderRadius: '9px',
+                        backgroundColor: isRateTableLocked
+                          ? '#dcfce7'
+                          : currentQuotationStatusText.includes('PENDING')
+                          ? '#fef9c3'
+                          : '#f8fafc',
+                        border: isRateTableLocked
+                          ? '1.5px solid #22c55e'
+                          : currentQuotationStatusText.includes('PENDING')
+                          ? '1.5px solid #eab308'
+                          : '1px solid #cbd5e1',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '0.5rem'
+                      }}
+                    >
+                      <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f172a' }}>
+                        Quotation Status:{' '}
+                        <span
+                          style={{
+                            color: isRateTableLocked
+                              ? '#15803d'
+                              : currentQuotationStatusText.includes('PENDING')
+                              ? '#b45309'
+                              : '#475569'
+                          }}
+                        >
+                          {currentQuotationStatusText}
+                        </span>
+                      </div>
+                      {currentDraftRecord?.otp_verification_status === 'Pending' && !isRateTableLocked && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOtpError('');
+                            setOtpModalOpen(true);
+                          }}
+                          style={{
+                            backgroundColor: '#eab308',
+                            color: '#0f172a',
+                            border: '1px solid #ca8a04',
+                            borderRadius: '6px',
+                            padding: '3px 10px',
+                            fontSize: '0.74rem',
+                            fontWeight: 900,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          🔑 Verify Pending OTP
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div
                   style={{
-                    marginTop: '0.9rem',
+                    marginTop: '0.85rem',
                     padding: '0.75rem 1rem',
                     borderRadius: '10px',
                     backgroundColor: isUnlocked ? '#eff6ff' : '#f1f5f9',
@@ -870,19 +1542,41 @@ const ExceptGhLoginPage = () => {
                 style={{
                   display: 'flex',
                   alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
                   gap: '0.5rem',
-                  padding: '0.75rem 1rem',
-                  backgroundColor: '#f0fdf4',
-                  border: '1.5px solid #86efac',
+                  padding: '0.8rem 1rem',
+                  backgroundColor: isRateTableLocked ? '#f0fdf4' : '#fefce8',
+                  border: isRateTableLocked ? '1.5px solid #86efac' : '1.5px solid #fde047',
                   borderRadius: '10px',
-                  color: '#166534',
-                  fontWeight: 700,
+                  color: isRateTableLocked ? '#166534' : '#854d0e',
+                  fontWeight: 800,
                   fontSize: '0.88rem',
                   marginBottom: '1rem'
                 }}
               >
-                <CheckCircle2 size={18} />
-                <span>{saveMessage}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <CheckCircle2 size={18} />
+                  <span>{saveMessage}</span>
+                </div>
+                {!isRateTableLocked && currentDraftRecord?.otp_verification_status === 'Pending' && (
+                  <button
+                    type="button"
+                    onClick={() => setOtpModalOpen(true)}
+                    style={{
+                      backgroundColor: '#facc15',
+                      color: '#0f172a',
+                      border: '1.5px solid #ca8a04',
+                      borderRadius: '7px',
+                      padding: '4px 12px',
+                      fontWeight: 900,
+                      fontSize: '0.8rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Open OTP Verification Popup
+                  </button>
+                )}
               </div>
             )}
           </form>
@@ -913,35 +1607,95 @@ const ExceptGhLoginPage = () => {
                 }}
               >
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#ffffff' }}>
-                    📊 Showed Rate Table — {matchedCompany.name} ({matchedCompany.code})
-                  </h3>
-                  <div style={{ fontSize: '0.8rem', color: '#dbeafe', marginTop: '2px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                    <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#ffffff' }}>
+                      📊 Showed Rate Table — {matchedCompany.name} ({matchedCompany.code})
+                    </h3>
+                    <span
+                      style={{
+                        backgroundColor: isRateTableLocked ? '#22c55e' : '#facc15',
+                        color: isRateTableLocked ? '#ffffff' : '#0f172a',
+                        padding: '2px 10px',
+                        borderRadius: '999px',
+                        fontSize: '0.73rem',
+                        fontWeight: 900
+                      }}
+                    >
+                      {currentQuotationStatusText}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: '#dbeafe', marginTop: '3px' }}>
                     Period From: <strong>{periodFrom}</strong> To: <strong>{periodTo}</strong> &nbsp;|&nbsp; Ref:{' '}
-                    <strong>{activeTender?.tenderFileNo || 'E-Tender'}</strong>
+                    <strong>{activeTender?.originalRefNo || activeTender?.tenderFileNo || 'E-Tender'}</strong>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {/* YELLOW Save&Lock&OTP Button + EXCEL DOWNLOAD Button */}
+                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
                   <button
                     type="button"
-                    onClick={handleSaveRatesToEtender}
+                    onClick={handleSaveAndLockAndSendOtp}
+                    style={{
+                      backgroundColor: isRateTableLocked ? '#fde047' : '#facc15',
+                      color: '#0f172a',
+                      border: '2px solid #ca8a04',
+                      borderRadius: '8px',
+                      padding: '0.55rem 1.15rem',
+                      fontWeight: 900,
+                      fontSize: '0.86rem',
+                      cursor: isRateTableLocked ? 'not-allowed' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 4px 12px rgba(250, 204, 21, 0.35)'
+                    }}
+                  >
+                    <Lock size={15} />
+                    {isRateTableLocked ? 'Locked (SUBMITTED – VERIFIED)' : 'Save&Lock&OTP'}
+                  </button>
+
+                  {!isRateTableLocked && currentDraftRecord?.otp_verification_status === 'Pending' && (
+                    <button
+                      type="button"
+                      onClick={() => setOtpModalOpen(true)}
+                      style={{
+                        backgroundColor: '#fef08a',
+                        color: '#854d0e',
+                        border: '2px solid #eab308',
+                        borderRadius: '8px',
+                        padding: '0.52rem 0.9rem',
+                        fontWeight: 900,
+                        fontSize: '0.8rem',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem'
+                      }}
+                    >
+                      <KeyRound size={15} /> Enter OTP
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadRateTableExcel}
                     style={{
                       backgroundColor: '#16a34a',
                       color: '#ffffff',
-                      border: 'none',
+                      border: '1.5px solid #86efac',
                       borderRadius: '8px',
-                      padding: '0.5rem 1rem',
+                      padding: '0.55rem 1rem',
                       fontWeight: 800,
-                      fontSize: '0.82rem',
+                      fontSize: '0.83rem',
                       cursor: 'pointer',
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '0.35rem'
                     }}
                   >
-                    <Save size={15} /> Save Rate Table
+                    <Download size={15} /> EXCEL DOWNLOAD
                   </button>
+
                   <button
                     type="button"
                     onClick={() => window.print()}
@@ -950,18 +1704,42 @@ const ExceptGhLoginPage = () => {
                       color: '#ffffff',
                       border: '1px solid rgba(255,255,255,0.35)',
                       borderRadius: '8px',
-                      padding: '0.5rem 0.9rem',
+                      padding: '0.52rem 0.85rem',
                       fontWeight: 700,
-                      fontSize: '0.82rem',
+                      fontSize: '0.8rem',
                       cursor: 'pointer',
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '0.35rem'
+                      gap: '0.3rem'
                     }}
                   >
-                    <Printer size={15} /> Print
+                    <Printer size={14} /> Print
                   </button>
                 </div>
+              </div>
+
+              {/* Confidentiality & OTP Rule Notice Bar */}
+              <div
+                style={{
+                  backgroundColor: isRateTableLocked ? '#f0fdf4' : '#fffbeb',
+                  borderBottom: '1px solid #cbd5e1',
+                  padding: '0.55rem 1.25rem',
+                  fontSize: '0.79rem',
+                  fontWeight: 700,
+                  color: isRateTableLocked ? '#166534' : '#92400e',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.5rem'
+                }}
+              >
+                <span>
+                  {isRateTableLocked
+                    ? `🔒 Official Submission Complete (OTP Verified at ${currentDraftRecord?.otp_verified_at || currentCompanyQuote?.otpVerifiedAt || 'Verified'}). Rate Table is locked against further editing.`
+                    : `⚠️ Security Rule: Clicking "Save&Lock&OTP" saves rates in Draft state and sends an OTP to ${matchedCompany.email}. Rates will NOT appear in the Comparative Statement until Email OTP is verified.`}
+                </span>
+                <span>Registered Email: {matchedCompany.email}</span>
               </div>
 
               {/* Rate Table Grid */}
@@ -1031,7 +1809,11 @@ const ExceptGhLoginPage = () => {
                         key={item.id || idx}
                         style={{
                           borderBottom: '1px solid #e2e8f0',
-                          backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc'
+                          backgroundColor: isRateTableLocked
+                            ? '#f8fafc'
+                            : idx % 2 === 0
+                            ? '#ffffff'
+                            : '#f8fafc'
                         }}
                       >
                         <td
@@ -1071,12 +1853,13 @@ const ExceptGhLoginPage = () => {
                             padding: '0.65rem 1rem',
                             border: '1px solid #cbd5e1',
                             textAlign: 'center',
-                            backgroundColor: '#fff5f5'
+                            backgroundColor: isRateTableLocked ? '#f1f5f9' : '#fff5f5'
                           }}
                         >
                           <input
                             type="number"
                             step="0.01"
+                            disabled={isRateTableLocked}
                             value={editedPrices[item.id] ?? ''}
                             onChange={(e) =>
                               setEditedPrices((prev) => ({
@@ -1089,12 +1872,13 @@ const ExceptGhLoginPage = () => {
                               width: '140px',
                               padding: '0.45rem 0.65rem',
                               borderRadius: '7px',
-                              border: '2px solid #dc2626',
+                              border: isRateTableLocked ? '2px solid #94a3b8' : '2px solid #dc2626',
                               fontWeight: 800,
                               fontSize: '0.95rem',
-                              color: '#b91c1c',
+                              color: isRateTableLocked ? '#475569' : '#b91c1c',
                               textAlign: 'right',
-                              backgroundColor: '#ffffff'
+                              backgroundColor: isRateTableLocked ? '#e2e8f0' : '#ffffff',
+                              cursor: isRateTableLocked ? 'not-allowed' : 'text'
                             }}
                           />
                         </td>
@@ -1107,6 +1891,299 @@ const ExceptGhLoginPage = () => {
           )}
         </div>
       </div>
+
+      {/* SECTION 2 & 3: EMAIL OTP VERIFICATION POPUP MODAL */}
+      {otpModalOpen && matchedCompany && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.68)',
+            zIndex: 9999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '16px',
+              maxWidth: '580px',
+              width: '100%',
+              border: '3px solid #eab308',
+              boxShadow: '0 24px 50px rgba(0, 0, 0, 0.35)',
+              overflow: 'hidden'
+            }}
+          >
+            {/* Modal Header */}
+            <div
+              style={{
+                background: 'linear-gradient(90deg, #0f172a 0%, #1e3a8a 100%)',
+                color: '#ffffff',
+                padding: '1rem 1.35rem',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <ShieldCheck size={22} color="#facc15" />
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 900, color: '#ffffff' }}>
+                    Email OTP Verification – Vendor Rate Table
+                  </h3>
+                  <div style={{ fontSize: '0.75rem', color: '#fde047', fontWeight: 700 }}>
+                    Status: SAVED – OTP VERIFICATION PENDING
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOtpModalOpen(false)}
+                style={{
+                  background: 'rgba(255,255,255,0.15)',
+                  border: 'none',
+                  color: '#ffffff',
+                  borderRadius: '8px',
+                  padding: '5px',
+                  cursor: 'pointer'
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Modal Body: Required Details from Section 3 */}
+            <form onSubmit={handleVerifyOtpSubmit} style={{ padding: '1.35rem' }}>
+              <div
+                style={{
+                  backgroundColor: '#f8fafc',
+                  border: '1.5px solid #cbd5e1',
+                  borderRadius: '10px',
+                  padding: '0.9rem 1rem',
+                  marginBottom: '1rem',
+                  fontSize: '0.85rem',
+                  display: 'grid',
+                  gap: '0.45rem'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                  <span style={{ color: '#475569', fontWeight: 700 }}>Company Name:</span>
+                  <span style={{ color: '#0f172a', fontWeight: 900, textAlign: 'right' }}>
+                    {matchedCompany.name} ({matchedCompany.code})
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                  <span style={{ color: '#475569', fontWeight: 700 }}>Registered Email ID:</span>
+                  <span style={{ color: '#1d4ed8', fontWeight: 800, textAlign: 'right' }}>{matchedCompany.email}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                  <span style={{ color: '#475569', fontWeight: 700 }}>Tender Reference Number:</span>
+                  <span style={{ color: '#b91c1c', fontWeight: 800, textAlign: 'right' }}>
+                    {activeTender?.originalRefNo || activeTender?.tenderFileNo}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                  <span style={{ color: '#475569', fontWeight: 700 }}>Period From / To:</span>
+                  <span style={{ color: '#0f172a', fontWeight: 800, textAlign: 'right' }}>
+                    From {periodFrom} To {periodTo}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                  <span style={{ color: '#475569', fontWeight: 700 }}>Quotation Status:</span>
+                  <span
+                    style={{
+                      backgroundColor: '#fef9c3',
+                      color: '#854d0e',
+                      border: '1px solid #fde047',
+                      padding: '1px 8px',
+                      borderRadius: '6px',
+                      fontWeight: 900,
+                      fontSize: '0.76rem'
+                    }}
+                  >
+                    SAVED – OTP VERIFICATION PENDING
+                  </span>
+                </div>
+              </div>
+
+              {/* Registered Email OTP Dispatch Notification Box */}
+              {currentDraftRecord?.otp_code && (
+                <div
+                  style={{
+                    backgroundColor: '#eff6ff',
+                    border: '1.5px dashed #3b82f6',
+                    borderRadius: '10px',
+                    padding: '0.75rem 1rem',
+                    marginBottom: '1rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '0.5rem'
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#1e3a8a' }}>
+                      📧 OTP Dispatched to Registered Email ({matchedCompany.email})
+                    </div>
+                    <div style={{ fontSize: '0.74rem', color: '#475569', marginTop: '2px' }}>
+                      Enter this 6-digit OTP below to confirm &amp; lock your Rate Table:
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      backgroundColor: '#1e3a8a',
+                      color: '#facc15',
+                      fontWeight: 900,
+                      fontSize: '1.15rem',
+                      letterSpacing: '0.18em',
+                      padding: '0.35rem 0.85rem',
+                      borderRadius: '8px'
+                    }}
+                  >
+                    {currentDraftRecord.otp_code}
+                  </div>
+                </div>
+              )}
+
+              {/* Expiry Timer & Attempts Info */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                  color: '#475569',
+                  marginBottom: '0.5rem'
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: remainingSeconds > 60 ? '#15803d' : '#dc2626' }}>
+                  <Clock size={14} /> OTP Expiry Time: {formatCountdown(remainingSeconds)}
+                </span>
+                <span>
+                  Attempts Remaining: {Math.max(0, Number(currentDraftRecord?.max_attempts || 5) - Number(currentDraftRecord?.otp_attempts || 0))} / {currentDraftRecord?.max_attempts || 5}
+                </span>
+              </div>
+
+              {/* Enter OTP Field */}
+              <div style={{ marginBottom: '1rem' }}>
+                <label
+                  htmlFor="vendor-otp-input"
+                  style={{ display: 'block', fontSize: '0.9rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.4rem' }}
+                >
+                  Enter OTP (6 Digits) :
+                </label>
+                <input
+                  id="vendor-otp-input"
+                  type="text"
+                  maxLength={6}
+                  value={enteredOtp}
+                  onChange={(e) => setEnteredOtp(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Enter 6-digit Email OTP"
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    padding: '0.75rem 1rem',
+                    fontSize: '1.2rem',
+                    fontWeight: 900,
+                    letterSpacing: '0.25em',
+                    textAlign: 'center',
+                    borderRadius: '10px',
+                    border: '2px solid #2563eb',
+                    backgroundColor: '#ffffff',
+                    color: '#0f172a'
+                  }}
+                />
+              </div>
+
+              {otpError && (
+                <div
+                  style={{
+                    backgroundColor: '#fef2f2',
+                    border: '1.5px solid #fca5a5',
+                    borderRadius: '8px',
+                    padding: '0.65rem 0.85rem',
+                    color: '#b91c1c',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                    marginBottom: '0.9rem'
+                  }}
+                >
+                  {otpError}
+                </div>
+              )}
+
+              {otpSuccessMsg && !otpError && (
+                <div
+                  style={{
+                    backgroundColor: '#f0fdf4',
+                    border: '1.5px solid #86efac',
+                    borderRadius: '8px',
+                    padding: '0.6rem 0.85rem',
+                    color: '#166534',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    marginBottom: '0.9rem'
+                  }}
+                >
+                  {otpSuccessMsg}
+                </div>
+              )}
+
+              {/* Verify OTP & Resend OTP Buttons */}
+              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <button
+                  type="submit"
+                  style={{
+                    flex: 2,
+                    backgroundColor: '#facc15',
+                    color: '#0f172a',
+                    border: '2px solid #ca8a04',
+                    borderRadius: '10px',
+                    padding: '0.75rem 1.2rem',
+                    fontSize: '0.95rem',
+                    fontWeight: 900,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.45rem',
+                    boxShadow: '0 4px 12px rgba(250, 204, 21, 0.35)'
+                  }}
+                >
+                  <CheckCircle2 size={18} /> Verify OTP &amp; Lock Rate Table
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleResendOtp}
+                  style={{
+                    flex: 1,
+                    backgroundColor: '#eff6ff',
+                    color: '#1d4ed8',
+                    border: '1.5px solid #93c5fd',
+                    borderRadius: '10px',
+                    padding: '0.75rem 1rem',
+                    fontSize: '0.86rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.35rem'
+                  }}
+                >
+                  <RefreshCw size={15} /> Resend OTP
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

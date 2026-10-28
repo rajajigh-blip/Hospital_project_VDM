@@ -19,6 +19,24 @@ public class ETenderCompanyQuotation {
     @Column(name = "tender_requirement_id", nullable = false)
     private String tenderRequirementId;
 
+    @Column(name = "tender_reference_no")
+    private String tenderReferenceNo;
+
+    @Column(name = "quotation_period")
+    private String quotationPeriod;
+
+    @Column(name = "rate_table_data", columnDefinition = "TEXT")
+    private String rateTableData;
+
+    @Column(name = "saved_at")
+    private LocalDateTime savedAt;
+
+    @Column(name = "otp_verified_at")
+    private LocalDateTime otpVerifiedAt;
+
+    @Column(name = "locked_status")
+    private Boolean lockedStatus = false;
+
     @Column(name = "quarter_period", nullable = false)
     private String quarterPeriod;
 

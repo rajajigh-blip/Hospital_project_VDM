@@ -91,18 +91,26 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
     } catch (e) {}
   }, []);
 
-  const etenderIdSet = useMemo(() => {
-    const set = new Set();
-    etenderCompanies.forEach(c => {
-      if (c && c.id != null) set.add(Number(c.id));
-    });
-    masterCompanies.forEach(c => {
-      if (c && (c.isEtenderActive || isCompanyInEtenderLocal(c.id))) {
-        set.add(Number(c.id));
+  const activeEtenderCompanies = useMemo(() => {
+    const byName = new Map();
+    (Array.isArray(etenderCompanies) ? etenderCompanies : []).forEach((c) => {
+      if (!c || c.isActive === false || c.status === 'Inactive') return;
+      const norm = normalizeCompanyRecord({ ...c, isEtenderActive: true });
+      const key = String(norm.name || norm.id || '').trim().toUpperCase();
+      if (key && !byName.has(key)) {
+        byName.set(key, norm);
       }
     });
+    return Array.from(byName.values());
+  }, [etenderCompanies]);
+
+  const etenderIdSet = useMemo(() => {
+    const set = new Set();
+    activeEtenderCompanies.forEach((c) => {
+      if (c && c.id != null) set.add(Number(c.id));
+    });
     return set;
-  }, [etenderCompanies, masterCompanies]);
+  }, [activeEtenderCompanies]);
 
   const enrichedMasterCompanies = useMemo(() => {
     return masterCompanies.map(c => ({
@@ -132,21 +140,10 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
   }, [enrichedMasterCompanies, statusFilter, searchQuery, searchField]);
 
   const filteredEtenderList = useMemo(() => {
-    const activeInMaster = enrichedMasterCompanies.filter(c => c.isEtenderActive);
-    const mergedMap = new Map();
-    etenderCompanies.forEach(c => {
-      if (c && c.id != null) mergedMap.set(Number(c.id), normalizeCompanyRecord({ ...c, isEtenderActive: true }));
-    });
-    activeInMaster.forEach(c => {
-      if (c && c.id != null && !mergedMap.has(Number(c.id))) {
-        mergedMap.set(Number(c.id), c);
-      }
-    });
-    const list = Array.from(mergedMap.values());
     const q = (searchQuery || '').trim().toLowerCase();
-    if (!q) return list;
-    return list.filter(c => matchesCompanySearch(c, q));
-  }, [etenderCompanies, enrichedMasterCompanies, searchQuery]);
+    if (!q) return activeEtenderCompanies;
+    return activeEtenderCompanies.filter((c) => matchesCompanySearch(c, q));
+  }, [activeEtenderCompanies, searchQuery]);
 
   const handleOpenEdit = (company) => {
     const norm = normalizeCompanyRecord(company);
@@ -403,7 +400,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
             style={{ backgroundColor: 'white', padding: '1.2rem 1.4rem', borderRadius: '0.85rem', border: '1.5px solid #bbf7d0', cursor: 'pointer', boxShadow: '0 2px 4px rgba(0,0,0,0.04)' }}
           >
             <div style={{ fontSize: '0.78rem', fontWeight: '700', color: '#15803d', textTransform: 'uppercase' }}>Added to E-Tender System</div>
-            <div style={{ fontSize: '1.85rem', fontWeight: '800', color: '#16a34a', marginTop: '0.25rem' }}>{filteredEtenderList.length}</div>
+            <div style={{ fontSize: '1.85rem', fontWeight: '800', color: '#16a34a', marginTop: '0.25rem' }}>{activeEtenderCompanies.length}</div>
             <div style={{ fontSize: '0.78rem', color: '#15803d', marginTop: '0.2rem' }}>Selectively onboarded (`is_active = true`)</div>
           </div>
 
@@ -413,7 +410,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
           >
             <div style={{ fontSize: '0.78rem', fontWeight: '700', color: '#475569', textTransform: 'uppercase' }}>Billing Register Only</div>
             <div style={{ fontSize: '1.85rem', fontWeight: '800', color: '#334155', marginTop: '0.25rem' }}>
-              {Math.max(0, enrichedMasterCompanies.length - filteredEtenderList.length)}
+              {Math.max(0, enrichedMasterCompanies.length - activeEtenderCompanies.length)}
             </div>
             <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0.2rem' }}>Not synced to E-Tender until confirmed</div>
           </div>
@@ -493,7 +490,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                   gap: '0.5rem'
                 }}
               >
-                ✅ E-Tender Added Companies List ({filteredEtenderList.length})
+                ✅ E-Tender Added Companies List ({activeEtenderCompanies.length})
               </button>
 
               <button
