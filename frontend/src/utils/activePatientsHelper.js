@@ -277,7 +277,7 @@ export const mapToCanonicalWard = (rawWard, rawGender = '') => {
   if (upper.startsWith('M2 -') || upper === 'M-2' || upper === 'MALE WARD-2' || upper === 'MALE WARD - 2' || upper === 'MALE WARD 2' || upper === 'MALE WARD-II') return 'M2';
   if (upper.startsWith('F1 -') || upper === 'F-1' || upper === 'FEMALE WARD-1' || upper === 'FEMALE WARD - 1' || upper === 'FEMALE WARD 1' || upper === 'FEMALE WARD-I') return 'F1';
   if (upper.startsWith('F2 -') || upper === 'F-2' || upper === 'FEMALE WARD-2' || upper === 'FEMALE WARD - 2' || upper === 'FEMALE WARD 2' || upper === 'FEMALE WARD-II') return 'F2';
-  if (upper.startsWith('LWD -') || upper.startsWith('LW -') || upper === 'LW' || upper === 'LAB.W' || upper.includes('LABOUR') || upper.includes('MATERNITY') || upper.includes('GYNAEC') || upper.includes('FAMILY WELFARE')) return 'LWD';
+  if (upper.startsWith('LWD -') || upper.startsWith('LW -') || upper === 'LW' || upper === 'LAB.W' || upper === 'MAT' || upper.startsWith('MAT -') || upper.startsWith('MAT-') || upper.includes('LABOUR') || upper.includes('MATERNITY') || upper.includes('GYNAEC') || upper.includes('FAMILY WELFARE')) return 'LWD';
   if (upper.startsWith('PS1 -') || upper.startsWith('PS -') || upper === 'PS-1' || upper === 'PS' || upper === 'PS WARD' || upper.includes('POST SURGICAL') || upper.includes('POST OPERATIVE') || upper === 'SURGICAL WARD') return 'PS1';
 
   // Children Ward (CH-M / CH-F)

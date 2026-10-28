@@ -55,6 +55,7 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
         const data = await res.json();
         const content = data.content || [];
         setDischarges(content);
+        window.dispatchEvent(new CustomEvent('gh_discharge_updated'));
       }
     } catch (err) {
       console.error('Failed to fetch discharges in DisCurrentView:', err);
@@ -65,6 +66,13 @@ export default function DisCurrentView({ onOpenPatientDetails, onClose, initialD
 
   useEffect(() => {
     fetchDischarges();
+    const handleSync = () => {
+      fetchDischarges();
+    };
+    window.addEventListener('gh_discharge_updated', handleSync);
+    return () => {
+      window.removeEventListener('gh_discharge_updated', handleSync);
+    };
   }, []);
 
   // Compute daily serial numbers for all discharges

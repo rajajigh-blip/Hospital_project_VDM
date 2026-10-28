@@ -880,6 +880,7 @@ export default function DischargeStandalonePage() {
         timestamp: new Date().toISOString()
       });
       localStorage.setItem('gh_discharge_audit_logs', JSON.stringify(existingLogs));
+      window.dispatchEvent(new CustomEvent('gh_discharge_updated'));
 
       setShowConfirmModal(false);
       setSuccessData({

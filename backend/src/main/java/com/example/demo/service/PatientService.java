@@ -68,7 +68,7 @@ public class PatientService {
 
         Integer todaysDischarges = 0;
         try {
-            String dischargesQuery = "SELECT COUNT(*) FROM discharge_entry WHERE discharge_date = ?";
+            String dischargesQuery = "SELECT COUNT(*) FROM discharge_entry WHERE COALESCE(document_completed_date, discharge_date) = ?";
             todaysDischarges = jdbcTemplate.queryForObject(dischargesQuery, Integer.class, sqlToday);
         } catch (Exception e) {
             System.err.println("Error fetching todaysDischarges: " + e.getMessage());
@@ -137,9 +137,9 @@ public class PatientService {
 
         java.util.Map<String, Integer> wardDischargeCounts = new java.util.HashMap<>();
         try {
-            String wardDisQuery = "SELECT COALESCE(ward_name, 'Other') as ward, COUNT(*) as cnt " +
-                    "FROM discharge_entry WHERE discharge_date = ? " +
-                    "GROUP BY COALESCE(ward_name, 'Other')";
+            String wardDisQuery = "SELECT COALESCE(discharge_ward, admission_ward, 'Other') as ward, COUNT(*) as cnt " +
+                    "FROM discharge_entry WHERE COALESCE(document_completed_date, discharge_date) = ? " +
+                    "GROUP BY COALESCE(discharge_ward, admission_ward, 'Other')";
             java.util.List<java.util.Map<String, Object>> rows = jdbcTemplate.queryForList(wardDisQuery, sqlToday);
             for (java.util.Map<String, Object> r : rows) {
                 String w = (String) r.get("ward");

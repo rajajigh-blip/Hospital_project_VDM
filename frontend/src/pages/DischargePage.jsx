@@ -492,6 +492,7 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
         const result = await response.json();
         setDestinationId(result.destinationId);
         setSuccess(true);
+        window.dispatchEvent(new CustomEvent('gh_discharge_updated'));
         
         // Auto-focus okResultButton on success screen
         setTimeout(() => {

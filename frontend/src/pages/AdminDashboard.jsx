@@ -2512,7 +2512,16 @@ const AdminDashboard = ({ initialTab }) => {
       const res = await fetch(`${API_BASE_URL}/api/patients/discharge-entries/paginated?page=0&size=5000&_t=${Date.now()}`);
       if (res.ok) {
         const data = await res.json();
-        const list = (data.content || []).filter(p => getDischargeEffectiveDate(p) === localDateStr);
+        const list = (data.content || []).filter(p => {
+          if (!p) return false;
+          let dateStr = getDischargeEffectiveDate(p);
+          if (!dateStr) return false;
+          // Internet / Today Guard: Clamp any future date to today's real date (identical to DisCurrentView)
+          if (dateStr > localDateStr) {
+            dateStr = localDateStr;
+          }
+          return dateStr === localDateStr;
+        });
         setTodaysDischargesList(list);
       }
     } catch (err) {
@@ -3773,6 +3782,28 @@ const AdminDashboard = ({ initialTab }) => {
     };
   }, [activeTab, selectedIpRange, patientsPage, patientsQuery, dischargePage, dischargeQuery, activePatientsPage, activePatientsQuery, recordMovementPage, recordMovementQuery, rowsPerPage]);
 
+  // Live auto-sync listener for discharges, cross-component events, and tab focus
+  React.useEffect(() => {
+    const handleSync = () => {
+      fetchTodaysDischarges();
+    };
+    window.addEventListener('gh_discharge_updated', handleSync);
+    window.addEventListener('focus', handleSync);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        handleSync();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    const syncInterval = setInterval(handleSync, 10000); // 10s auto-refresh for live dashboard counts
+    return () => {
+      window.removeEventListener('gh_discharge_updated', handleSync);
+      window.removeEventListener('focus', handleSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      clearInterval(syncInterval);
+    };
+  }, []);
+
   const fetchNextId = async () => {
     const currentYear = new Date().getFullYear();
     const fallbackId = `${currentYear}-17036`;
@@ -4485,7 +4516,18 @@ const isPatientActive = (p) => {
 
     if (todaysDischargesList && todaysDischargesList.length > 0) {
       todaysDischargesList.forEach(p => {
-        const ward = findLiveReportWard(p.dischargeWard || p.wardName || p.ward || p.admissionWard, p.gender || p.sex || p.patient?.gender);
+        let ward = findLiveReportWard(p.dischargeWard || p.wardName || p.ward || p.admissionWard, p.gender || p.sex || p.patient?.gender);
+        // Fallback: If dischargeNumber starts with MAT-, map to LWD (Labour Ward)
+        if (!ward && (p.dischargeNumber && String(p.dischargeNumber).toUpperCase().startsWith('MAT-'))) {
+          ward = LIVE_REPORT_WARDS.find(w => w.id === 'LWD');
+        }
+        // Fallback: If still not matched, fallback by gender to prevent count mismatch
+        if (!ward) {
+          const g = String(p.gender || p.sex || p.patient?.gender || '').toUpperCase();
+          if (g.startsWith('F')) ward = LIVE_REPORT_WARDS.find(w => w.id === 'F1');
+          else if (g.startsWith('M')) ward = LIVE_REPORT_WARDS.find(w => w.id === 'M1');
+          else ward = LIVE_REPORT_WARDS.find(w => w.id === 'LWD') || LIVE_REPORT_WARDS[0];
+        }
         if (ward) {
           counts[ward.id] = (counts[ward.id] || 0) + 1;
         }
