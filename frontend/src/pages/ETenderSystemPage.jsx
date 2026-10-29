@@ -3090,64 +3090,12 @@ export default function ETenderSystemPage() {
     });
   };
 
-  const handleRemoveCompanyFromModal = async (compId, compName) => {
-    if (!activeTender) return;
-    const refNo = activeTender.originalRefNo || activeTender.tenderFileNo || '';
-    const refInfo = getCompaniesForReferenceNumber(refNo, companies, activeTender.id);
-    if (activeTender.isLocked || refInfo.locked) {
-      alert('This Reference Number company mapping is locked and cannot be modified without Authorised Unlock.');
-      return;
-    }
-    if (!window.confirm(`Are you sure you want to remove "${compName}" from Reference Number "${refNo}"?`)) {
-      return;
-    }
-    const activeComps = getMappedCompaniesForTender(activeTender);
-    const targetComp =
-      activeComps.find((c) => c.id === compId) ||
-      companies.find((c) => c.id === compId) ||
-      { id: compId, name: compName };
-    await removeCompanyFromReferenceNumber(refNo, targetComp, companies, activeTender.id);
-    const updatedMapped = getMappedCompaniesForTender(activeTender);
-    const nextSelected = updatedMapped.map((c) => c.id);
-    updateActiveTender({
-      selectedCompanyIds: nextSelected,
-      refLinkedCompanies: updatedMapped,
-    });
-    setRefMappingRefreshTick((t) => t + 1);
-    setTaModalSelectedCompIds((prev) => (prev !== null ? prev.filter((id) => id !== compId) : null));
-    showToast(`✓ Removed "${compName}" from Reference Number ${refNo}.`);
+  const handleRemoveCompanyFromModal = () => {
+    alert('ACCESS DENIED: நிறுவனங்களை Add அல்லது Remove செய்யும் உரிமை Company Management Dashboard-க்கு மட்டுமே உள்ளது.');
   };
 
-  const handleAddCompanyBackToModal = async (compId) => {
-    if (!activeTender || activeTender.isLocked) return;
-    const refNo = activeTender.originalRefNo || activeTender.tenderFileNo || '';
-    const refInfo = getCompaniesForReferenceNumber(refNo, companies, activeTender.id);
-    if (refInfo.locked) {
-      alert(`🔒 Reference Number "${refNo}" is LOCKED. Unlock in Company Management if you need to add companies.`);
-      return;
-    }
-    const allCandidatePools = [
-      ...companies,
-      ...(Array.isArray(billingMasterCompanies) ? billingMasterCompanies.map(toActiveEtenderCompany).filter(Boolean) : []),
-    ];
-    const compObj = allCandidatePools.find(
-      (c) => String(c.id) === String(compId) || String(c.masterId) === String(compId)
-    );
-    if (!compObj) return;
-    const res = await addCompanyToReferenceNumber(refNo, compObj, companies, 'Tender Assistant Dashboard', activeTender.id);
-    if (res && res.alreadyAdded) {
-      showToast(`⚠️ "${compObj.name}" is already linked to Reference Number ${refNo}.`);
-      return;
-    }
-    const updatedMapped = getMappedCompaniesForTender(activeTender);
-    const nextSelected = updatedMapped.map((c) => c.id);
-    updateActiveTender({
-      selectedCompanyIds: nextSelected,
-      refLinkedCompanies: updatedMapped,
-    });
-    setRefMappingRefreshTick((t) => t + 1);
-    setTaModalSelectedCompIds((prev) => (prev !== null ? [...new Set([...prev, compObj.id])] : null));
-    showToast(`✓ Linked "${compObj.name}" to Reference Number ${refNo}.`);
+  const handleAddCompanyBackToModal = () => {
+    alert('ACCESS DENIED: நிறுவனங்களை Add அல்லது Remove செய்யும் உரிமை Company Management Dashboard-க்கு மட்டுமே உள்ளது.');
   };
 
   const handleConfirmSendQuotationEmails = () => {
@@ -7365,7 +7313,7 @@ export default function ETenderSystemPage() {
                       </select>
                     </div>
 
-                    {/* Reference-Number-Scoped Company Selection & Mapping Strip for Tender Assistant */}
+                    {/* Reference-Number-Scoped Read-Only Company Mapping Strip for Tender Assistant (Add/Remove Strictly Restricted to Company Management Dashboard) */}
                     <div
                       style={{
                         backgroundColor: '#ffffff',
@@ -7385,105 +7333,23 @@ export default function ETenderSystemPage() {
                           </span>
                           <span
                             style={{
-                              backgroundColor: activeRefMappingInfo.locked ? '#dcfce7' : '#fef3c7',
-                              color: activeRefMappingInfo.locked ? '#166534' : '#92400e',
-                              border: `1px solid ${activeRefMappingInfo.locked ? '#86efac' : '#fcd34d'}`,
+                              backgroundColor: activeRefMappingInfo.locked ? '#dcfce7' : '#eff6ff',
+                              color: activeRefMappingInfo.locked ? '#166534' : '#1e40af',
+                              border: `1px solid ${activeRefMappingInfo.locked ? '#86efac' : '#93c5fd'}`,
                               padding: '2px 8px',
                               borderRadius: '999px',
                               fontSize: '0.73rem',
                               fontWeight: '800',
                             }}
                           >
-                            {activeRefMappingInfo.locked ? '🔒 Locked to Reference Number' : '🔓 Open for Selection'}
+                            {activeRefMappingInfo.locked ? '🔒 Locked in Company Management' : '🔒 Read-Only (Managed in Company Management)'}
                           </span>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                          {!activeRefMappingInfo.locked && !activeTender.isLocked && unlinkedCandidateCompanies.length > 0 && (
-                            <select
-                              defaultValue=""
-                              onChange={async (e) => {
-                                const val = e.target.value;
-                                e.target.value = '';
-                                if (val) {
-                                  await handleAddCompanyBackToModal(val);
-                                }
-                              }}
-                              style={{
-                                padding: '5px 10px',
-                                borderRadius: '6px',
-                                border: '1.5px solid #2563eb',
-                                backgroundColor: '#eff6ff',
-                                color: '#1d4ed8',
-                                fontSize: '0.76rem',
-                                fontWeight: '800',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <option value="">+ Select Company to Link to This Ref.No ({unlinkedCandidateCompanies.length})...</option>
-                              {unlinkedCandidateCompanies.map((c) => (
-                                <option key={c.id} value={c.id}>
-                                  + {c.name} ({c.email})
-                                </option>
-                              ))}
-                            </select>
-                          )}
-
-                          <button
-                            type="button"
-                            disabled={activeRefMappingInfo.locked || activeCompanies.length === 0}
-                            onClick={async () => {
-                              const res = await saveAndLockCompaniesToReferenceNumber(
-                                activeRefNoStr,
-                                companies,
-                                'Tender Assistant',
-                                activeTender.id
-                              );
-                              if (res.success) {
-                                setRefMappingRefreshTick((t) => t + 1);
-                                showToast(`🔒 ${res.message}`);
-                              } else {
-                                alert(res.message);
-                              }
-                            }}
-                            style={{
-                              backgroundColor: activeRefMappingInfo.locked ? '#15803d' : '#facc15',
-                              color: activeRefMappingInfo.locked ? '#ffffff' : '#0f172a',
-                              border: activeRefMappingInfo.locked ? '1.5px solid #166534' : '1.5px solid #ca8a04',
-                              borderRadius: '6px',
-                              padding: '5px 10px',
-                              fontSize: '0.75rem',
-                              fontWeight: '900',
-                              cursor: activeRefMappingInfo.locked || activeCompanies.length === 0 ? 'default' : 'pointer',
-                            }}
-                          >
-                            {activeRefMappingInfo.locked
-                              ? `✓ Locked to Ref.No (${activeCompanies.length})`
-                              : '🔒 Save & Lock to This Reference Number'}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setActiveView('COMPANY_PORTAL')}
-                            style={{
-                              backgroundColor: '#1e3a8a',
-                              color: '#ffffff',
-                              border: 'none',
-                              borderRadius: '6px',
-                              padding: '5px 10px',
-                              fontSize: '0.75rem',
-                              fontWeight: '800',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            🏢 Open Company Management
-                          </button>
                         </div>
                       </div>
 
                       {activeCompanies.length === 0 ? (
                         <div style={{ fontSize: '0.78rem', fontWeight: '800', color: '#dc2626', backgroundColor: '#fef2f2', padding: '6px 10px', borderRadius: '6px', border: '1px dashed #fca5a5' }}>
-                          ⚠️ No companies are linked to this Reference Number ({activeRefNoStr}) yet. Select a company from the dropdown above or in Company Management to link companies exclusively to this Reference Number.
+                          ⚠️ No companies are linked to this Reference Number ({activeRefNoStr}) yet. Companies can only be added or removed in the Company Management Dashboard.
                         </div>
                       ) : (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -7505,24 +7371,6 @@ export default function ETenderSystemPage() {
                             >
                               <span>{comp.name}</span>
                               <span style={{ color: '#475569', fontWeight: '600' }}>({comp.email})</span>
-                              {!activeRefMappingInfo.locked && !activeTender.isLocked && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveCompanyFromModal(comp.id, comp.name)}
-                                  style={{
-                                    background: 'none',
-                                    border: 'none',
-                                    color: '#dc2626',
-                                    fontWeight: '900',
-                                    cursor: 'pointer',
-                                    padding: '0 2px',
-                                    fontSize: '0.76rem',
-                                  }}
-                                  title="Remove from this Reference Number"
-                                >
-                                  ✕
-                                </button>
-                              )}
                             </span>
                           ))}
                         </div>
@@ -8716,36 +8564,6 @@ export default function ETenderSystemPage() {
                                 </div>
 
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                                  {availableToAddCompanies.length > 0 && (
-                                    <select
-                                      defaultValue=""
-                                      disabled={activeTender.isLocked}
-                                      onChange={(e) => {
-                                        if (e.target.value) {
-                                          handleAddCompanyBackToModal(e.target.value);
-                                          e.target.value = '';
-                                        }
-                                      }}
-                                      style={{
-                                        padding: '5px 10px',
-                                        borderRadius: '7px',
-                                        border: '1.5px dashed #2563eb',
-                                        backgroundColor: '#eff6ff',
-                                        color: '#1d4ed8',
-                                        fontSize: '0.75rem',
-                                        fontWeight: '800',
-                                        cursor: 'pointer',
-                                      }}
-                                      title="Add previously removed company back to this list"
-                                    >
-                                      <option value="" disabled>+ Add Company to List ({availableToAddCompanies.length} available)...</option>
-                                      {availableToAddCompanies.map((c) => (
-                                        <option key={c.id} value={c.id}>
-                                          + {c.name} ({c.email})
-                                        </option>
-                                      ))}
-                                    </select>
-                                  )}
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -8770,9 +8588,9 @@ export default function ETenderSystemPage() {
                                 </div>
                               </div>
 
-                              {/* Section 3 Required Company-Wise Table with Checkbox, Verified, Proceed & Remove */}
+                              {/* Section 3 Required Company-Wise Table with Checkbox, Verified & Proceed (Remove column strictly removed) */}
                               <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '10px' }}>
-                                <table style={{ width: '100%', minWidth: '1460px', borderCollapse: 'collapse', fontSize: '0.79rem' }}>
+                                <table style={{ width: '100%', minWidth: '1320px', borderCollapse: 'collapse', fontSize: '0.79rem' }}>
                                   <thead>
                                     <tr style={{ backgroundColor: '#0b3558', color: '#ffffff', textAlign: 'left' }}>
                                       {/* 1. Selection Checkbox Column */}
@@ -8821,10 +8639,6 @@ export default function ETenderSystemPage() {
                                       {/* 9. Proceed Button Column */}
                                       <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '125px', textAlign: 'center' }}>
                                         Proceed
-                                      </th>
-                                      {/* 10. Remove from this list Column */}
-                                      <th style={{ padding: '9px 10px', border: '1px solid #1e3a8a', minWidth: '135px', textAlign: 'center' }}>
-                                        Remove from this list
                                       </th>
                                     </tr>
                                   </thead>
@@ -9271,45 +9085,6 @@ export default function ETenderSystemPage() {
                                               Proceed
                                             </button>
                                           </td>
-
-                                          {/* 10. Remove from this list Column (Dedicated column) */}
-                                          <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1', textAlign: 'center', minWidth: '135px' }}>
-                                            <button
-                                              type="button"
-                                              disabled={activeTender.isLocked}
-                                              onClick={() => handleRemoveCompanyFromModal(comp.id, comp.name)}
-                                              title={`Remove ${comp.name} from this quotation list`}
-                                              style={{
-                                                backgroundColor: '#ede9fe',
-                                                color: '#7c3aed',
-                                                border: '1px solid #c4b5fd',
-                                                borderRadius: '8px',
-                                                padding: '6px 12px',
-                                                fontSize: '0.78rem',
-                                                fontWeight: '800',
-                                                cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'center',
-                                                gap: '5px',
-                                                width: '100%',
-                                                whiteSpace: 'nowrap',
-                                                transition: 'all 0.15s ease',
-                                              }}
-                                              onMouseEnter={(e) => {
-                                                e.currentTarget.style.backgroundColor = '#fee2e2';
-                                                e.currentTarget.style.color = '#dc2626';
-                                                e.currentTarget.style.borderColor = '#fca5a5';
-                                              }}
-                                              onMouseLeave={(e) => {
-                                                e.currentTarget.style.backgroundColor = '#ede9fe';
-                                                e.currentTarget.style.color = '#7c3aed';
-                                                e.currentTarget.style.borderColor = '#c4b5fd';
-                                              }}
-                                            >
-                                              <Trash2 size={13} /> Remove
-                                            </button>
-                                          </td>
                                         </tr>
                                       );
                                     })}
@@ -9332,7 +9107,7 @@ export default function ETenderSystemPage() {
                               >
                                 <div style={{ fontSize: '0.76rem', color: '#475569' }}>
                                   Use the <strong>Checkbox</strong> to select companies for bulk quotation dispatch, or use individual{' '}
-                                  <strong>Send</strong>, <strong>Verify OTP</strong>, <strong>Proceed</strong>, or <strong>Remove</strong> buttons per row.
+                                  <strong>Send</strong>, <strong>Verify OTP</strong>, and <strong>Proceed</strong> buttons per row. (Adding or removing companies is strictly restricted to the <strong>Company Management Dashboard</strong>).
                                 </div>
                                 <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
                                   <button

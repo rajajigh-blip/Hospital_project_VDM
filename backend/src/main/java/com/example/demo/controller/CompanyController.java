@@ -825,8 +825,28 @@ public class CompanyController {
      * POST /api/companies/etender/add
      * Selectively onboard a company from Billing Register Master into E-Tender with duplicate prevention.
      */
+    // Helper above: isForbiddenMutationDashboard
+    private boolean isForbiddenMutationDashboard(String headerDashboard, Object bodyDashboard) {
+        String source = headerDashboard != null && !headerDashboard.isBlank()
+                ? headerDashboard.trim().toUpperCase()
+                : (bodyDashboard != null ? String.valueOf(bodyDashboard).trim().toUpperCase() : "");
+        return source.contains("SEND_QUOTATION")
+                || source.contains("QUOTATION_MODAL")
+                || source.contains("TENDER_ASSISTANT")
+                || source.contains("TENDER_ASST")
+                || source.contains("SUPERINTENDENT")
+                || source.contains("PHARMACIST");
+    }
+
     @PostMapping("/etender/add")
-    public ResponseEntity<?> addCompanyToEtender(@RequestBody Map<String, Object> payload) {
+    public ResponseEntity<?> addCompanyToEtender(@RequestHeader(value = "X-Source-Dashboard", required = false) String sourceHeader, @RequestBody Map<String, Object> payload) {
+        if (isForbiddenMutationDashboard(sourceHeader, payload.get("sourceDashboard"))
+                || isForbiddenMutationDashboard(null, payload.get("addedBy"))) {
+            return ResponseEntity.status(403).body(Map.of(
+                "success", false,
+                "message", "ACCESS DENIED: Adding or removing companies is permitted ONLY in the Company Management Dashboard."
+            ));
+        }
         Long companyId = null;
         if (payload.get("companyId") != null) {
             companyId = Long.valueOf(String.valueOf(payload.get("companyId")));
@@ -904,7 +924,14 @@ public class CompanyController {
      * Deactivates / removes a company from E-Tender without deleting it from Billing Register Master.
      */
     @PostMapping("/etender/remove/{companyId}")
-    public ResponseEntity<?> removeCompanyFromEtender(@PathVariable Long companyId) {
+    public ResponseEntity<?> removeCompanyFromEtender(@PathVariable Long companyId, @RequestHeader(value = "X-Source-Dashboard", required = false) String sourceHeader, @RequestBody(required = false) Map<String, Object> payload) {
+        Object bodySource = payload != null ? payload.get("sourceDashboard") : null;
+        if (isForbiddenMutationDashboard(sourceHeader, bodySource)) {
+            return ResponseEntity.status(403).body(Map.of(
+                "success", false,
+                "message", "ACCESS DENIED: Removing companies from E-Tender is permitted ONLY in the Company Management Dashboard."
+            ));
+        }
         Optional<ETenderCompanyMapping> opt = etenderMappingRepository.findByCompanyId(companyId);
         if (opt.isEmpty()) {
             return ResponseEntity.status(404).body(Map.of(
@@ -924,8 +951,9 @@ public class CompanyController {
     }
 
     @DeleteMapping("/etender/{companyId}")
-    public ResponseEntity<?> deleteCompanyFromEtender(@PathVariable Long companyId) {
-        return removeCompanyFromEtender(companyId);
+
+    public ResponseEntity<?> deleteCompanyFromEtender(@PathVariable Long companyId, @RequestHeader(value = "X-Source-Dashboard", required = false) String sourceHeader) {
+        return removeCompanyFromEtender(companyId, sourceHeader, null);
     }
 
     @PatchMapping("/etender/{companyId}/status")

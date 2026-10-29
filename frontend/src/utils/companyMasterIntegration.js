@@ -473,11 +473,15 @@ export const addCompanyToEtender = async (arg1, arg2 = 'Admin', arg3 = 'Admin') 
   try {
     const res = await fetch(`${apiBaseUrl}/api/companies/etender/add`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Source-Dashboard': 'COMPANY_MANAGEMENT'
+      },
       body: JSON.stringify({
         companyId: compId,
         companyCode: code,
-        addedBy
+        addedBy,
+        sourceDashboard: 'COMPANY_MANAGEMENT'
       })
     });
     const data = await res.json().catch(() => ({}));
@@ -545,7 +549,12 @@ export const removeCompanyFromEtender = async (arg1, arg2) => {
   const rawStr = String(companyIdOrVendorId || '').replace(/^comp-/, '').replace(/^master-/, '');
   try {
     await fetch(`${apiBaseUrl}/api/companies/etender/remove/${encodeURIComponent(rawStr)}`, {
-      method: 'POST'
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Source-Dashboard': 'COMPANY_MANAGEMENT'
+      },
+      body: JSON.stringify({ sourceDashboard: 'COMPANY_MANAGEMENT' })
     });
   } catch (e) {}
 
@@ -866,7 +875,27 @@ export const setCompaniesForReferenceNumber = (refNo, companiesList = [], isLock
   return { success: true, companies: deduped };
 };
 
-export const addCompanyToReferenceNumber = async (refNo, company, globalActiveList = [], addedBy = 'Admin', tenderId = null) => {
+const isForbiddenMutationSource = (source = '') => {
+  const norm = String(source || '').trim().toUpperCase();
+  return (
+    norm.includes('SEND_QUOTATION') ||
+    norm.includes('QUOTATION_MODAL') ||
+    norm.includes('TENDER ASSISTANT') ||
+    norm.includes('TENDER_ASSISTANT') ||
+    norm.includes('TENDER_ASST') ||
+    norm.includes('SUPERINTENDENT') ||
+    norm.includes('PHARMACIST')
+  );
+};
+
+export const addCompanyToReferenceNumber = async (refNo, company, globalActiveList = [], addedBy = 'Company Management Hub', tenderId = null) => {
+  if (isForbiddenMutationSource(addedBy)) {
+    return {
+      success: false,
+      forbidden: true,
+      message: 'ACCESS DENIED: Adding or removing companies is permitted ONLY in the Company Management Dashboard.'
+    };
+  }
   if (!refNo || !String(refNo).trim()) {
     return {
       success: false,
@@ -946,7 +975,14 @@ export const addCompanyToReferenceNumber = async (refNo, company, globalActiveLi
   };
 };
 
-export const removeCompanyFromReferenceNumber = async (refNo, companyIdOrObj, globalActiveList = [], tenderId = null) => {
+export const removeCompanyFromReferenceNumber = async (refNo, companyIdOrObj, globalActiveList = [], tenderId = null, sourceDashboard = 'Company Management Hub') => {
+  if (isForbiddenMutationSource(sourceDashboard)) {
+    return {
+      success: false,
+      forbidden: true,
+      message: 'ACCESS DENIED: Removing companies from a Reference Number is permitted ONLY in the Company Management Dashboard.'
+    };
+  }
   if (!refNo || !String(refNo).trim()) {
     return {
       success: false,
@@ -998,7 +1034,14 @@ export const removeCompanyFromReferenceNumber = async (refNo, companyIdOrObj, gl
   };
 };
 
-export const saveAndLockCompaniesToReferenceNumber = async (refNo, globalActiveList = [], lockedBy = 'Tender Official', tenderId = null) => {
+export const saveAndLockCompaniesToReferenceNumber = async (refNo, globalActiveList = [], lockedBy = 'Company Master Official', tenderId = null) => {
+  if (isForbiddenMutationSource(lockedBy)) {
+    return {
+      success: false,
+      forbidden: true,
+      message: 'ACCESS DENIED: Locking or modifying Company Mapping is permitted ONLY in the Company Management Dashboard.'
+    };
+  }
   if (!refNo || !String(refNo).trim()) {
     return {
       success: false,

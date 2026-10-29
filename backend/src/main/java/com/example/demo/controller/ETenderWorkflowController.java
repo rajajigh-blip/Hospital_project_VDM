@@ -277,7 +277,12 @@ public class ETenderWorkflowController {
         if (payload.containsKey("isLocked")) {
             req.setIsLocked(Boolean.TRUE.equals(payload.get("isLocked")));
         }
-        if (payload.containsKey("selectedCompanies")) {
+        if (payload.containsKey("selectedCompanies") || payload.containsKey("removeCompanyId") || payload.containsKey("addCompanyId")) {
+            String sourceDashboard = getString(payload, "sourceDashboard", "TENDER_ASSISTANT");
+            if (!"COMPANY_MANAGEMENT".equalsIgnoreCase(sourceDashboard)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                        "error", "ACCESS DENIED: Adding or removing companies or modifying Company Mapping is permitted ONLY in the Company Management Dashboard."));
+            }
             req.setSelectedCompaniesJson(toJsonString(payload.get("selectedCompanies"), req.getSelectedCompaniesJson()));
         }
         if (payload.containsKey("items")) {
