@@ -56,7 +56,12 @@ import {
   addCompanyToEtender,
   removeCompanyFromEtender,
   matchesCompanySearch,
-  isCompanyInEtenderLocal
+  isCompanyInEtenderLocal,
+  getCompaniesForReferenceNumber,
+  addCompanyToReferenceNumber,
+  removeCompanyFromReferenceNumber,
+  saveAndLockCompaniesToReferenceNumber,
+  unlockCompaniesForReferenceNumber
 } from '../utils/companyMasterIntegration';
 
 // Unified 15+ Hospital Ward Master List (Connected to Admission Module Ward Master List — No Duplicates)
@@ -410,15 +415,16 @@ export default function ETenderSystemPage() {
       (ic) => String(ic.name || '').trim().toUpperCase().replace(/\s+/g, ' ') === normName
     );
     const rawMasterId = mc.masterId ?? mc.companyId ?? mc.id;
-    const code = mc.companyCode || mc.code || formatCompanyCode(rawMasterId);
+    const cleanIdStr = String(rawMasterId || '').replace(/^comp-/, '').replace(/^master-/, '');
+    const code = mc.companyCode || mc.code || formatCompanyCode(cleanIdStr || rawMasterId);
     const fallbackEmail =
       mc.emailId ||
       mc.email ||
       def?.email ||
       `${normName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`;
     return {
-      id: def?.id || mc.vendorId || `comp-${rawMasterId}`,
-      masterId: Number(String(rawMasterId).replace(/^comp-/, '').replace(/^master-/, '')) || rawMasterId,
+      id: def?.id || mc.vendorId || (String(mc.id || '').startsWith('comp-') ? mc.id : `comp-${cleanIdStr}`),
+      masterId: Number(cleanIdStr) || rawMasterId,
       code,
       companyCode: code,
       name: mc.name || def?.name || normName,
@@ -713,6 +719,7 @@ export default function ETenderSystemPage() {
   ]);
 
   // Real-time Multi-Tab Synchronisation for Workflow Auto-Lock & JAO Final Approval
+  const [refMappingRefreshTick, setRefMappingRefreshTick] = useState(0);
   useEffect(() => {
     const handleStorageSync = (e) => {
       if (e.key === 'ghvdm_etender_files' && e.newValue) {
@@ -720,6 +727,14 @@ export default function ETenderSystemPage() {
           const parsed = JSON.parse(e.newValue);
           if (Array.isArray(parsed)) setTenders(parsed);
         } catch {}
+      }
+      if (
+        !e.key ||
+        e.key === 'ghvdm_ref_company_links_v1' ||
+        e.key === 'ghvdm_etender_active_companies_v1' ||
+        e.key === 'ghvdm_company_master_overrides_v1'
+      ) {
+        setRefMappingRefreshTick((t) => t + 1);
       }
     };
     window.addEventListener('storage', handleStorageSync);
@@ -750,6 +765,26 @@ export default function ETenderSystemPage() {
   const [confirmAddMasterComp, setConfirmAddMasterComp] = useState(null);
   const [showMasterSearchModal, setShowMasterSearchModal] = useState(false);
 
+  // Strictly resolve companies mapped ONLY to a specific Tender's Reference Number (bound to Ref.No + Database ID)
+  const getMappedCompaniesForTender = (tenderObj, fallbackGlobalList = companies) => {
+    if (!tenderObj) return [];
+    const refNo = tenderObj.originalRefNo || tenderObj.tenderFileNo || '';
+    if (!refNo) return [];
+    const refInfo = getCompaniesForReferenceNumber(refNo, fallbackGlobalList, tenderObj.id);
+    if (!refInfo || !Array.isArray(refInfo.companies)) return [];
+    const dedupedByName = new Map();
+    refInfo.companies.forEach((mc) => {
+      if (!mc || mc.isActive === false || mc.status === 'Inactive') return;
+      const formatted = toActiveEtenderCompany(mc);
+      if (!formatted) return;
+      const normKey = String(formatted.name || formatted.id || '').trim().toUpperCase().replace(/\s+/g, ' ');
+      if (normKey && !dedupedByName.has(normKey)) {
+        dedupedByName.set(normKey, formatted);
+      }
+    });
+    return Array.from(dedupedByName.values());
+  };
+
   const syncEtenderCompaniesWithMaster = async () => {
     try {
       const [masterList, mappedList] = await Promise.all([
@@ -771,31 +806,23 @@ export default function ETenderSystemPage() {
         });
 
         const strictActiveList = Array.from(dedupedByName.values());
-        const activeIdSet = new Set(strictActiveList.map((c) => String(c.id)));
-        const activeNameSet = new Set(
-          strictActiveList.map((c) => String(c.name || '').trim().toUpperCase().replace(/\s+/g, ' '))
-        );
-
         setCompanies(strictActiveList);
+        setRefMappingRefreshTick((t) => t + 1);
 
-        // Synchronise selectedCompanyIds on unlocked tenders so deactivated companies are immediately removed from tender selection lists
+        // Synchronise selectedCompanyIds on tenders strictly from each tender's Reference Number mapping
         setTenders((prevTenders) =>
           prevTenders.map((t) => {
-            if (t.isLocked) return t;
-            const filteredSelIds = strictActiveList
-              .filter((c) => {
-                if (!Array.isArray(t.selectedCompanyIds)) return true;
-                return (
-                  t.selectedCompanyIds.includes(c.id) ||
-                  t.selectedCompanyIds.includes(`master-${c.masterId}`) ||
-                  t.selectedCompanyIds.includes(String(c.masterId)) ||
-                  activeIdSet.has(String(c.id))
-                );
-              })
-              .map((c) => c.id);
+            const refNo = t.originalRefNo || t.tenderFileNo || '';
+            const refInfo = getCompaniesForReferenceNumber(refNo, strictActiveList, t.id);
+            const mappedForThisRef = (refInfo.companies || [])
+              .map(toActiveEtenderCompany)
+              .filter(Boolean);
+            const mappedCompIds = mappedForThisRef.map((c) => c.id);
             return {
               ...t,
-              selectedCompanyIds: filteredSelIds,
+              selectedCompanyIds: mappedCompIds,
+              refLinkedCompanies: refInfo.companies || [],
+              refCompaniesLocked: Boolean(refInfo.locked),
             };
           })
         );
@@ -1497,7 +1524,7 @@ export default function ETenderSystemPage() {
       ? forwardedTendersList
       : activeView === 'SUPERINTENDENT'
       ? superintendentTendersList
-      : activeView === 'JAO'
+      : activeView === 'JAO' || activeView === 'HIGHER_OFFICIAL'
       ? jaoTendersList
       : nonApprovedActiveTenders;
   const activeTender = activeTendersList.find((t) => t.id === selectedTenderId) || activeTendersList[0] || null;
@@ -1676,24 +1703,8 @@ export default function ETenderSystemPage() {
       isTie: false,
     }));
 
-    const activeComps = companies.filter((c) => c.status === 'Active');
-    const newQuotations = activeComps.map((c) => ({
-      companyId: c.id,
-      companyName: c.name,
-      email: c.email,
-      quotationNo: '',
-      gstPercent: 18,
-      isSubmitted: false,
-      emailDispatchStatus: 'Pending',
-      emailSentDate: '',
-      emailDeliveryStatus: 'Unknown',
-      quotationReceivedStatus: 'Not Received',
-      otpDispatchStatus: 'Not Sent',
-      otpVerificationStatus: 'Pending',
-      quotationRateVisibility: 'Locked',
-      participationStatus: 'INVITED',
-      rates: {},
-    }));
+    // Strictly start a new Requirement Reference Number with 0 linked companies (do NOT copy companies from other Reference Numbers)
+    const newQuotations = [];
 
     const now = new Date();
     const nextWeek = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
@@ -1732,7 +1743,9 @@ export default function ETenderSystemPage() {
         tenderPeriodTo: fmtSlash(nextWeek),
         tenderOpeningDate: fmtSlash(openDay),
         selectedItemIds: newItems.map((it) => it.id),
-        selectedCompanyIds: activeComps.map((c) => c.id),
+        selectedCompanyIds: [],
+        refLinkedCompanies: [],
+        refCompaniesLocked: false,
         letterTemplateType: defaultLetterType,
         pharmacistNote: '',
         remarks: '',
@@ -2080,13 +2093,14 @@ export default function ETenderSystemPage() {
     setTenders((prev) =>
       prev.map((t) => {
         if (t.id !== tenderId) return t;
+        const mappedForTender = getMappedCompaniesForTender(t);
         const activeNameSet = new Set(
-          companies
+          mappedForTender
             .filter((c) => c.status === 'Active' && c.isActive !== false)
             .map((c) => String(c.name || '').trim().toUpperCase().replace(/\s+/g, ' '))
         );
         const activeIdSet = new Set(
-          companies.filter((c) => c.status === 'Active' && c.isActive !== false).map((c) => String(c.id))
+          mappedForTender.filter((c) => c.status === 'Active' && c.isActive !== false).map((c) => String(c.id))
         );
         const quarterQuotes = getQuarterQuotations(t, activeQuarter);
         const eligibleQuotes = quarterQuotes.filter(
@@ -3052,13 +3066,11 @@ export default function ETenderSystemPage() {
     }
   };
 
-  // Modal Table Company Selection & Removal Handlers
+  // Modal Table Company Selection & Removal Handlers (Strictly Scoped to Selected Reference Number)
   const handleToggleModalCompanySelect = (compId) => {
     if (!activeTender) return;
-    const activeComps = companies.filter((c) => c.status === 'Active');
-    const current = Array.isArray(activeTender.selectedCompanyIds)
-      ? activeTender.selectedCompanyIds
-      : activeComps.map((c) => c.id);
+    const activeComps = getMappedCompaniesForTender(activeTender);
+    const current = activeComps.map((c) => c.id);
     setTaModalSelectedCompIds((prev) => {
       const base = prev !== null ? prev : current;
       if (base.includes(compId)) {
@@ -3078,51 +3090,76 @@ export default function ETenderSystemPage() {
     });
   };
 
-  const handleRemoveCompanyFromModal = (compId, compName) => {
+  const handleRemoveCompanyFromModal = async (compId, compName) => {
     if (!activeTender) return;
-    if (activeTender.isLocked) {
-      alert('This tender is locked and cannot be modified.');
+    const refNo = activeTender.originalRefNo || activeTender.tenderFileNo || '';
+    const refInfo = getCompaniesForReferenceNumber(refNo, companies, activeTender.id);
+    if (activeTender.isLocked || refInfo.locked) {
+      alert('This Reference Number company mapping is locked and cannot be modified without Authorised Unlock.');
       return;
     }
-    if (!window.confirm(`Are you sure you want to remove "${compName}" from this quotation list?`)) {
+    if (!window.confirm(`Are you sure you want to remove "${compName}" from Reference Number "${refNo}"?`)) {
       return;
     }
-    const activeComps = companies.filter((c) => c.status === 'Active');
-    const current = Array.isArray(activeTender.selectedCompanyIds)
-      ? activeTender.selectedCompanyIds
-      : activeComps.map((c) => c.id);
-    const nextSelected = current.filter((id) => id !== compId);
-    updateActiveTender({ selectedCompanyIds: nextSelected });
+    const activeComps = getMappedCompaniesForTender(activeTender);
+    const targetComp =
+      activeComps.find((c) => c.id === compId) ||
+      companies.find((c) => c.id === compId) ||
+      { id: compId, name: compName };
+    await removeCompanyFromReferenceNumber(refNo, targetComp, companies, activeTender.id);
+    const updatedMapped = getMappedCompaniesForTender(activeTender);
+    const nextSelected = updatedMapped.map((c) => c.id);
+    updateActiveTender({
+      selectedCompanyIds: nextSelected,
+      refLinkedCompanies: updatedMapped,
+    });
+    setRefMappingRefreshTick((t) => t + 1);
     setTaModalSelectedCompIds((prev) => (prev !== null ? prev.filter((id) => id !== compId) : null));
-    showToast(`✓ Removed "${compName}" from quotation list.`);
+    showToast(`✓ Removed "${compName}" from Reference Number ${refNo}.`);
   };
 
-  const handleAddCompanyBackToModal = (compId) => {
+  const handleAddCompanyBackToModal = async (compId) => {
     if (!activeTender || activeTender.isLocked) return;
-    const compObj = companies.find((c) => c.id === compId);
+    const refNo = activeTender.originalRefNo || activeTender.tenderFileNo || '';
+    const refInfo = getCompaniesForReferenceNumber(refNo, companies, activeTender.id);
+    if (refInfo.locked) {
+      alert(`🔒 Reference Number "${refNo}" is LOCKED. Unlock in Company Management if you need to add companies.`);
+      return;
+    }
+    const allCandidatePools = [
+      ...companies,
+      ...(Array.isArray(billingMasterCompanies) ? billingMasterCompanies.map(toActiveEtenderCompany).filter(Boolean) : []),
+    ];
+    const compObj = allCandidatePools.find(
+      (c) => String(c.id) === String(compId) || String(c.masterId) === String(compId)
+    );
     if (!compObj) return;
-    const activeComps = companies.filter((c) => c.status === 'Active');
-    const current = Array.isArray(activeTender.selectedCompanyIds)
-      ? activeTender.selectedCompanyIds
-      : activeComps.map((c) => c.id);
-    const nextSelected = [...new Set([...current, compId])];
-    updateActiveTender({ selectedCompanyIds: nextSelected });
-    setTaModalSelectedCompIds((prev) => (prev !== null ? [...new Set([...prev, compId])] : null));
-    showToast(`✓ Added "${compObj.name}" back to quotation list.`);
+    const res = await addCompanyToReferenceNumber(refNo, compObj, companies, 'Tender Assistant Dashboard', activeTender.id);
+    if (res && res.alreadyAdded) {
+      showToast(`⚠️ "${compObj.name}" is already linked to Reference Number ${refNo}.`);
+      return;
+    }
+    const updatedMapped = getMappedCompaniesForTender(activeTender);
+    const nextSelected = updatedMapped.map((c) => c.id);
+    updateActiveTender({
+      selectedCompanyIds: nextSelected,
+      refLinkedCompanies: updatedMapped,
+    });
+    setRefMappingRefreshTick((t) => t + 1);
+    setTaModalSelectedCompIds((prev) => (prev !== null ? [...new Set([...prev, compObj.id])] : null));
+    showToast(`✓ Linked "${compObj.name}" to Reference Number ${refNo}.`);
   };
 
   const handleConfirmSendQuotationEmails = () => {
     if (!activeTender) return;
-    const activeComps = companies.filter((c) => c.status === 'Active');
-    const selCompIds = Array.isArray(activeTender.selectedCompanyIds)
-      ? activeTender.selectedCompanyIds
-      : activeComps.map((c) => c.id);
+    const activeComps = getMappedCompaniesForTender(activeTender);
+    const selCompIds = activeComps.map((c) => c.id);
     const targetCompIds = taModalSelectedCompIds !== null ? taModalSelectedCompIds : selCompIds;
-    const eligibleCompanies = companies.filter(
+    const eligibleCompanies = activeComps.filter(
       (c) => targetCompIds.includes(c.id) && c.status === 'Active' && c.email && c.email.includes('@')
     );
     if (eligibleCompanies.length === 0) {
-      alert('Please select at least one active company with a valid email address.');
+      alert('Please select at least one company linked to this Reference Number with a valid email address.');
       return;
     }
     eligibleCompanies.forEach((comp) => handleSendSingleCompanyQuotationEmail(comp));
@@ -3151,10 +3188,9 @@ export default function ETenderSystemPage() {
       alert(dateCheck.error);
       return;
     }
-    const selCompIds = Array.isArray(activeTender.selectedCompanyIds)
-      ? activeTender.selectedCompanyIds
-      : companies.filter((c) => c.status === 'Active').map((c) => c.id);
-    const eligibleCompanies = companies.filter((c) => selCompIds.includes(c.id) && c.status === 'Active');
+    const mappedComps = getMappedCompaniesForTender(activeTender);
+    const selCompIds = mappedComps.map((c) => c.id);
+    const eligibleCompanies = mappedComps.filter((c) => c.status === 'Active');
     const fullTimestamp = getBritishDateTimeNow();
     const refNo = getOfficialRefNo(activeTender);
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toLocaleTimeString();
@@ -6544,7 +6580,11 @@ export default function ETenderSystemPage() {
                 forwardedTendersList.find((t) => t.id === selectedTenderId) ||
                 forwardedTendersList[0] ||
                 activeTender;
-              const targetComp = selectedCompanyForPortal || companies[0];
+              const vendorMappedCompanies = getMappedCompaniesForTender(vendorTender);
+              const targetComp =
+                (selectedCompanyForPortal && vendorMappedCompanies.find((c) => c.id === selectedCompanyForPortal.id)) ||
+                vendorMappedCompanies[0] ||
+                null;
               const activeQuarterKey = vendorSelectedQuarter || vendorTender?.quarterPeriod || 'Quarter 4';
               const quarterQuotes = vendorTender ? getQuarterQuotations(vendorTender, activeQuarterKey) : [];
               const compQuote = quarterQuotes.find((q) => q.companyId === targetComp?.id);
@@ -6557,9 +6597,11 @@ export default function ETenderSystemPage() {
               return (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 2.2fr', gap: '1.25rem' }}>
                   <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1rem', backgroundColor: '#f8fafc' }}>
-                    <h4 style={{ marginTop: 0, color: '#0b3558' }}>Select Registered Company Login</h4>
+                    <h4 style={{ marginTop: 0, color: '#0b3558' }}>
+                      Linked Companies for {vendorTender ? (vendorTender.originalRefNo || vendorTender.tenderFileNo) : 'Selected Ref.No'} ({vendorMappedCompanies.length})
+                    </h4>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                      {companies.map((c) => (
+                      {vendorMappedCompanies.map((c) => (
                         <button
                           key={c.id}
                           onClick={() => {
@@ -6772,21 +6814,39 @@ export default function ETenderSystemPage() {
               const isAllItemsSelected =
                 allItemIds.length > 0 && allItemIds.every((id) => currentSelectedItemIds.includes(id));
 
-              const activeCompanies = companies.filter((c) => c.status === 'Active' && c.isActive !== false);
+              const activeRefNoStr = activeTender.originalRefNo || activeTender.tenderFileNo || '';
+              const activeRefMappingInfo = getCompaniesForReferenceNumber(activeRefNoStr, companies, activeTender.id);
+              const activeCompanies = getMappedCompaniesForTender(activeTender);
               const activeCompanyIdSet = new Set(activeCompanies.map((c) => c.id));
-              const rawSelectedCompIds = Array.isArray(activeTender.selectedCompanyIds)
-                ? activeTender.selectedCompanyIds.filter((id) => activeCompanyIdSet.has(id))
-                : [];
-              const currentSelectedCompIds =
-                rawSelectedCompIds.length > 0 ? rawSelectedCompIds : activeCompanies.map((c) => c.id);
-              const isAllCompaniesSelected =
-                activeCompanies.length > 0 &&
-                activeCompanies.every((c) => currentSelectedCompIds.includes(c.id));
+              const activeCompanyNameSet = new Set(
+                activeCompanies.map((c) => String(c.name || '').trim().toUpperCase().replace(/\s+/g, ' '))
+              );
+              const currentSelectedCompIds = activeCompanies.map((c) => c.id);
+              const isAllCompaniesSelected = activeCompanies.length > 0;
+
+              const allMasterCandidateCompanies = (() => {
+                const map = new Map();
+                [
+                  ...companies,
+                  ...(Array.isArray(billingMasterCompanies)
+                    ? billingMasterCompanies.map(toActiveEtenderCompany).filter(Boolean)
+                    : []),
+                ].forEach((c) => {
+                  if (!c) return;
+                  const k = String(c.name || c.id || '').trim().toUpperCase().replace(/\s+/g, ' ');
+                  if (k && !map.has(k)) map.set(k, c);
+                });
+                return Array.from(map.values());
+              })();
+              const unlinkedCandidateCompanies = allMasterCandidateCompanies.filter((c) => {
+                const normN = String(c.name || '').trim().toUpperCase().replace(/\s+/g, ' ');
+                return !activeCompanyIdSet.has(c.id) && !activeCompanyNameSet.has(normN);
+              });
 
               const previewCompany =
-                companies.find((c) => c.id === taPreviewCompanyId) ||
-                companies.find((c) => currentSelectedCompIds.includes(c.id)) ||
-                companies[0];
+                activeCompanies.find((c) => c.id === taPreviewCompanyId) ||
+                activeCompanies[0] ||
+                null;
 
               const letterData = getQuotationLetterData(activeTender, previewCompany);
               const dateValidation = validateTenderDates(
@@ -7267,8 +7327,8 @@ export default function ETenderSystemPage() {
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap', marginBottom: '0.65rem' }}>
-                      <label style={{ fontSize: '0.85rem', fontWeight: '900', color: '#1e3a8a', whiteSpace: 'nowrap' }}>
-                        → Reference Number List Box * :
+                      <label style={{ fontSize: '0.88rem', fontWeight: '900', color: '#0f2942', whiteSpace: 'nowrap' }}>
+                        Select Requirement Reference Number <span style={{ color: '#dc2626' }}>*</span> :
                       </label>
                       <select
                         value={activeTender.id}
@@ -7282,26 +7342,191 @@ export default function ETenderSystemPage() {
                         style={{
                           flex: 1,
                           minWidth: '280px',
-                          padding: '0.5rem 0.8rem',
+                          padding: '0.55rem 0.85rem',
                           borderRadius: '8px',
                           border: '2px solid #2563eb',
-                          backgroundColor: '#eff6ff',
-                          color: '#1e3a8a',
+                          backgroundColor: '#ffffff',
+                          color: '#0f172a',
                           fontWeight: '800',
-                          fontSize: '0.84rem',
+                          fontSize: '0.86rem',
                         }}
                       >
-                        <option value="">-- Select Requirement Reference Number --</option>
+                        <option value="">Select Reference Number</option>
                         {activeTendersList.map((t) => {
                           const rLabel = (t.originalRefNo || t.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
                           const dLabel = t.requisitionDate || toDashFormat(t.requirementDate);
+                          const mappedCount = getMappedCompaniesForTender(t).length;
                           return (
                             <option key={t.id} value={t.id}>
-                              {`${rLabel} — Ward: ${t.wardName || 'Cemonce Center'} | Date: ${dLabel} | Items: ${(t.items || []).length} | Status: ${getCentralWorkflowStatusCode(t)}`}
+                              {`${rLabel} — Ward: ${t.wardName || 'Cemonce Center'} | Date: ${dLabel} | Items: ${(t.items || []).length} | Companies: ${mappedCount} | Status: ${getCentralWorkflowStatusCode(t)}`}
                             </option>
                           );
                         })}
                       </select>
+                    </div>
+
+                    {/* Reference-Number-Scoped Company Selection & Mapping Strip for Tender Assistant */}
+                    <div
+                      style={{
+                        backgroundColor: '#ffffff',
+                        border: '1.5px solid #93c5fd',
+                        borderRadius: '8px',
+                        padding: '0.65rem 0.85rem',
+                        marginBottom: '0.65rem',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '0.5rem',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '0.8rem', fontWeight: '900', color: '#1e3a8a' }}>
+                            🏢 Companies Linked to This Reference Number ({activeCompanies.length}):
+                          </span>
+                          <span
+                            style={{
+                              backgroundColor: activeRefMappingInfo.locked ? '#dcfce7' : '#fef3c7',
+                              color: activeRefMappingInfo.locked ? '#166534' : '#92400e',
+                              border: `1px solid ${activeRefMappingInfo.locked ? '#86efac' : '#fcd34d'}`,
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              fontSize: '0.73rem',
+                              fontWeight: '800',
+                            }}
+                          >
+                            {activeRefMappingInfo.locked ? '🔒 Locked to Reference Number' : '🔓 Open for Selection'}
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          {!activeRefMappingInfo.locked && !activeTender.isLocked && unlinkedCandidateCompanies.length > 0 && (
+                            <select
+                              defaultValue=""
+                              onChange={async (e) => {
+                                const val = e.target.value;
+                                e.target.value = '';
+                                if (val) {
+                                  await handleAddCompanyBackToModal(val);
+                                }
+                              }}
+                              style={{
+                                padding: '5px 10px',
+                                borderRadius: '6px',
+                                border: '1.5px solid #2563eb',
+                                backgroundColor: '#eff6ff',
+                                color: '#1d4ed8',
+                                fontSize: '0.76rem',
+                                fontWeight: '800',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <option value="">+ Select Company to Link to This Ref.No ({unlinkedCandidateCompanies.length})...</option>
+                              {unlinkedCandidateCompanies.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  + {c.name} ({c.email})
+                                </option>
+                              ))}
+                            </select>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={activeRefMappingInfo.locked || activeCompanies.length === 0}
+                            onClick={async () => {
+                              const res = await saveAndLockCompaniesToReferenceNumber(
+                                activeRefNoStr,
+                                companies,
+                                'Tender Assistant',
+                                activeTender.id
+                              );
+                              if (res.success) {
+                                setRefMappingRefreshTick((t) => t + 1);
+                                showToast(`🔒 ${res.message}`);
+                              } else {
+                                alert(res.message);
+                              }
+                            }}
+                            style={{
+                              backgroundColor: activeRefMappingInfo.locked ? '#15803d' : '#facc15',
+                              color: activeRefMappingInfo.locked ? '#ffffff' : '#0f172a',
+                              border: activeRefMappingInfo.locked ? '1.5px solid #166534' : '1.5px solid #ca8a04',
+                              borderRadius: '6px',
+                              padding: '5px 10px',
+                              fontSize: '0.75rem',
+                              fontWeight: '900',
+                              cursor: activeRefMappingInfo.locked || activeCompanies.length === 0 ? 'default' : 'pointer',
+                            }}
+                          >
+                            {activeRefMappingInfo.locked
+                              ? `✓ Locked to Ref.No (${activeCompanies.length})`
+                              : '🔒 Save & Lock to This Reference Number'}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setActiveView('COMPANY_PORTAL')}
+                            style={{
+                              backgroundColor: '#1e3a8a',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '6px',
+                              padding: '5px 10px',
+                              fontSize: '0.75rem',
+                              fontWeight: '800',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            🏢 Open Company Management
+                          </button>
+                        </div>
+                      </div>
+
+                      {activeCompanies.length === 0 ? (
+                        <div style={{ fontSize: '0.78rem', fontWeight: '800', color: '#dc2626', backgroundColor: '#fef2f2', padding: '6px 10px', borderRadius: '6px', border: '1px dashed #fca5a5' }}>
+                          ⚠️ No companies are linked to this Reference Number ({activeRefNoStr}) yet. Select a company from the dropdown above or in Company Management to link companies exclusively to this Reference Number.
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                          {activeCompanies.map((comp) => (
+                            <span
+                              key={comp.id}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                backgroundColor: '#eff6ff',
+                                color: '#1e3a8a',
+                                border: '1px solid #bfdbfe',
+                                borderRadius: '999px',
+                                padding: '3px 10px',
+                                fontSize: '0.74rem',
+                                fontWeight: '800',
+                              }}
+                            >
+                              <span>{comp.name}</span>
+                              <span style={{ color: '#475569', fontWeight: '600' }}>({comp.email})</span>
+                              {!activeRefMappingInfo.locked && !activeTender.isLocked && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveCompanyFromModal(comp.id, comp.name)}
+                                  style={{
+                                    background: 'none',
+                                    border: 'none',
+                                    color: '#dc2626',
+                                    fontWeight: '900',
+                                    cursor: 'pointer',
+                                    padding: '0 2px',
+                                    fontSize: '0.76rem',
+                                  }}
+                                  title="Remove from this Reference Number"
+                                >
+                                  ✕
+                                </button>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                     <div style={{ fontSize: '0.82rem', fontWeight: '900', color: '#92400e', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <span>📋 Ward Medical Officer Requirement &amp; Chief Pharmacist Verification</span>
@@ -8425,12 +8650,8 @@ export default function ETenderSystemPage() {
                       >
                         {/* Modal Top Header */}
                         {(() => {
-                          const availableToAddCompanies = companies.filter(
-                            (c) => c.status === 'Active' && !currentSelectedCompIds.includes(c.id)
-                          );
-                          const displayedModalCompanies = companies.filter(
-                            (c) => c.status === 'Active' && currentSelectedCompIds.includes(c.id)
-                          );
+                          const availableToAddCompanies = unlinkedCandidateCompanies;
+                          const displayedModalCompanies = activeCompanies;
                           const modalCheckedIds =
                             taModalSelectedCompIds !== null ? taModalSelectedCompIds : currentSelectedCompIds;
                           const isAllModalChecked =
@@ -9675,7 +9896,20 @@ export default function ETenderSystemPage() {
                           fontWeight: '800',
                         }}
                       >
-                        ✓ {refNumberDisplay}
+                        ✓ {refNumberDisplay} (Immutable Ref.No)
+                      </span>
+                      <span
+                        style={{
+                          backgroundColor: '#eff6ff',
+                          border: '1px solid #93c5fd',
+                          color: '#1e3a8a',
+                          padding: '0.4rem 0.85rem',
+                          borderRadius: '8px',
+                          fontSize: '0.78rem',
+                          fontWeight: '800',
+                        }}
+                      >
+                        Linked Companies: {getMappedCompaniesForTender(activeTender).length}
                       </span>
                       <span
                         style={{
@@ -10242,10 +10476,16 @@ export default function ETenderSystemPage() {
             {['SUPERINTENDENT', 'JAO', 'HIGHER_OFFICIAL'].includes(activeView) && activeTender && (() => {
               const stageRank = getCentralWorkflowStage(activeTender);
               const isSupStageLocked = activeView === 'SUPERINTENDENT' && stageRank >= 5;
-              const eligibleActiveComps = companies.filter((c) => c.status === 'Active' && c.isActive !== false);
+              const eligibleActiveComps = getMappedCompaniesForTender(activeTender);
+              const activeQuarterForSupJao = activeTender.quarterPeriod || 'Quarter 4';
+              const quarterQuotesForSupJao = getQuarterQuotations(activeTender, activeQuarterForSupJao);
+              const combinedQuotePool = [
+                ...(Array.isArray(quarterQuotesForSupJao) ? quarterQuotesForSupJao : []),
+                ...(Array.isArray(activeTender.quotations) ? activeTender.quotations : []),
+              ];
               const eligibleQuotations = eligibleActiveComps.map((comp) => {
                 const compNorm = String(comp.name || '').trim().toUpperCase().replace(/\s+/g, ' ');
-                const foundQ = (activeTender.quotations || []).find(
+                const foundQ = combinedQuotePool.find(
                   (q) =>
                     String(q.companyId) === String(comp.id) ||
                     (comp.masterId != null && String(q.companyId) === String(comp.masterId)) ||

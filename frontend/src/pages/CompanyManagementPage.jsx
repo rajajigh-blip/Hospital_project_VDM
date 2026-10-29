@@ -97,8 +97,21 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
 
   useEffect(() => {
     loadAllData();
+    const handleStorage = (e) => {
+      if (
+        !e.key ||
+        e.key === 'ghvdm_etender_files' ||
+        e.key === 'ghvdm_ref_company_links_v1' ||
+        e.key === 'ghvdm_etender_active_companies_v1' ||
+        e.key === 'ghvdm_company_master_overrides_v1'
+      ) {
+        loadAllData();
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    let channel = null;
     try {
-      const channel = new BroadcastChannel('hospital_company_sync');
+      channel = new BroadcastChannel('hospital_company_sync');
       channel.onmessage = (event) => {
         if (
           event.data?.type === 'COMPANIES_UPDATED' ||
@@ -108,8 +121,13 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
           loadAllData();
         }
       };
-      return () => channel.close();
     } catch (e) {}
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      if (channel) {
+        try { channel.close(); } catch (e) {}
+      }
+    };
   }, []);
 
   const globalActiveEtenderCompanies = useMemo(() => {
@@ -125,14 +143,14 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
     return Array.from(byName.values());
   }, [etenderCompanies]);
 
-  const selectedRefInfo = useMemo(() => {
-    return getCompaniesForReferenceNumber(selectedRefNo, globalActiveEtenderCompanies);
-  }, [selectedRefNo, globalActiveEtenderCompanies, refRefreshTick]);
-
   const selectedTenderObj = useMemo(() => {
     if (!selectedRefNo) return null;
     return registeredTenders.find((t) => (t.originalRefNo || t.tenderFileNo) === selectedRefNo) || null;
   }, [registeredTenders, selectedRefNo]);
+
+  const selectedRefInfo = useMemo(() => {
+    return getCompaniesForReferenceNumber(selectedRefNo, globalActiveEtenderCompanies, selectedTenderObj?.id);
+  }, [selectedRefNo, globalActiveEtenderCompanies, selectedTenderObj, refRefreshTick]);
 
   // Active E-Tender Companies strictly scoped to the selected Reference Number
   const activeEtenderCompanies = useMemo(() => {
@@ -362,7 +380,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
     setActionLoading(true);
     setBanner(null);
     try {
-      const result = await saveAndLockCompaniesToReferenceNumber(selectedRefNo, globalActiveEtenderCompanies, 'Company Master Official');
+      const result = await saveAndLockCompaniesToReferenceNumber(selectedRefNo, globalActiveEtenderCompanies, 'Company Master Official', selectedTenderObj?.id);
       if (result.success) {
         setBanner({
           type: 'success',
@@ -385,7 +403,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
       'Approved by CCSMO / JAO for company list update'
     );
     if (!reason || !reason.trim()) return;
-    const res = unlockCompaniesForReferenceNumber(selectedRefNo, reason.trim());
+    const res = unlockCompaniesForReferenceNumber(selectedRefNo, reason.trim(), selectedTenderObj?.id);
     if (res.success) {
       setBanner({ type: 'info', text: res.message });
       setRefRefreshTick((t) => t + 1);
@@ -403,7 +421,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
     setActionLoading(true);
     setBanner(null);
     try {
-      const result = await addCompanyToReferenceNumber(selectedRefNo, confirmAddCompany, globalActiveEtenderCompanies, 'Company Management Hub');
+      const result = await addCompanyToReferenceNumber(selectedRefNo, confirmAddCompany, globalActiveEtenderCompanies, 'Company Management Hub', selectedTenderObj?.id);
       if (result.alreadyAdded || result.locked) {
         setBanner({ type: 'error', text: `⚠️ ${result.message}` });
       } else if (result.success) {
@@ -430,7 +448,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
     setActionLoading(true);
     setBanner(null);
     try {
-      const result = await removeCompanyFromReferenceNumber(selectedRefNo, confirmRemoveCompany, globalActiveEtenderCompanies);
+      const result = await removeCompanyFromReferenceNumber(selectedRefNo, confirmRemoveCompany, globalActiveEtenderCompanies, selectedTenderObj?.id);
       if (result.locked) {
         setBanner({ type: 'error', text: `⚠️ ${result.message}` });
       } else if (result.success) {
@@ -535,11 +553,11 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
             boxShadow: '0 6px 18px rgba(220, 38, 38, 0.12)'
           }}
         >
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flex: 1, minWidth: '320px', flexWrap: 'wrap' }}>
-              <span style={{ color: '#dc2626', fontWeight: '900', fontSize: '0.95rem', whiteSpace: 'nowrap' }}>
-                → Reference Number List Box * :
-              </span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: '1rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', flex: 1, minWidth: '320px' }}>
+              <label style={{ color: '#0f2942', fontWeight: '800', fontSize: '0.98rem', whiteSpace: 'nowrap' }}>
+                Select Requirement Reference Number <span style={{ color: '#dc2626' }}>*</span>
+              </label>
               <select
                 value={selectedRefNo}
                 onChange={(e) => {
@@ -547,25 +565,25 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                   setBanner(null);
                 }}
                 style={{
-                  flex: 1,
+                  width: '100%',
                   minWidth: '300px',
-                  padding: '0.65rem 0.9rem',
+                  padding: '0.68rem 0.95rem',
                   borderRadius: '0.55rem',
                   border: '2px solid #2563eb',
                   backgroundColor: '#ffffff',
-                  color: '#0f172a',
-                  fontWeight: '800',
-                  fontSize: '0.9rem',
+                  color: selectedRefNo ? '#0f172a' : '#475569',
+                  fontWeight: selectedRefNo ? '800' : '600',
+                  fontSize: '0.92rem',
                   cursor: 'pointer'
                 }}
               >
-                <option value="">-- Please Select a Requirement Reference Number --</option>
+                <option value="">Select Reference Number</option>
                 {registeredTenders.map((t) => {
                   const refVal = t.originalRefNo || t.tenderFileNo || '';
                   const wardVal = t.wardName || 'General Ward';
                   const dateVal = t.requisitionDate || t.requirementDate || '29-10-2026';
                   const itemsCount = Array.isArray(t.items) ? t.items.length : 0;
-                  const refStatus = getCompaniesForReferenceNumber(refVal, globalActiveEtenderCompanies);
+                  const refStatus = getCompaniesForReferenceNumber(refVal, globalActiveEtenderCompanies, t.id);
                   return (
                     <option key={t.id || refVal} value={refVal}>
                       {refVal} — Ward: {wardVal} | Date: {dateVal} | Items: {itemsCount} ({refStatus.locked ? `🔒 Locked: ${refStatus.companies.length} Co.` : `${refStatus.companies.length} Co.`})
@@ -1017,7 +1035,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                             </button>
                             <button
                               type="button"
-                              onClick={() => navigate(`/except-gh-login?email=${encodeURIComponent(c.emailId || `${String(c.name || 'vendor').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`)}`)}
+                              onClick={() => navigate(`/except-gh-login?email=${encodeURIComponent(c.emailId || `${String(c.name || 'vendor').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`)}${selectedRefNo ? `&ref=${encodeURIComponent(selectedRefNo)}` : ''}`)}
                               style={{ padding: '0.38rem 0.55rem', backgroundColor: '#f3e8ff', color: '#7e22ce', border: '1px solid #d8b4fe', borderRadius: '0.35rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.78rem', fontWeight: '700' }}
                               title="Open in Except GHVDM Login Page"
                             >
@@ -1115,7 +1133,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                             </button>
                             <button
                               type="button"
-                              onClick={() => navigate(`/except-gh-login?email=${encodeURIComponent(c.emailId || `${String(c.name || 'vendor').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`)}`)}
+                              onClick={() => navigate(`/except-gh-login?email=${encodeURIComponent(c.emailId || `${String(c.name || 'vendor').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`)}${selectedRefNo ? `&ref=${encodeURIComponent(selectedRefNo)}` : ''}`)}
                               style={{ padding: '0.35rem 0.55rem', backgroundColor: '#f3e8ff', color: '#7e22ce', border: '1px solid #d8b4fe', borderRadius: '0.35rem', cursor: 'pointer', fontSize: '0.78rem', fontWeight: '700' }}
                               title="Open in Except GHVDM Login Page"
                             >

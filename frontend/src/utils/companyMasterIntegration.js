@@ -583,6 +583,27 @@ export const removeCompanyFromEtender = async (arg1, arg2) => {
 // REFERENCE NUMBER BASED COMPANY SELECTION, ISOLATION & LOCKING HELPERS
 // ─────────────────────────────────────────────────────────────────────────────
 
+export const normalizeReferenceNumberKey = (refNo) =>
+  String(refNo || '')
+    .trim()
+    .replace(/\s+Dated\s*:\s*/i, ' Dated:')
+    .replace(/\s+/g, ' ');
+
+export const dedupeCompanyRecordsList = (companies = []) => {
+  const byKey = new Map();
+  (Array.isArray(companies) ? companies : []).forEach((raw) => {
+    if (!raw || raw.isActive === false || raw.status === 'Inactive') return;
+    const norm = normalizeCompanyRecord({ ...raw, isEtenderActive: true });
+    const nameKey = String(norm.name || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    const codeKey = String(norm.companyCode || formatCompanyCode(norm)).trim().toUpperCase();
+    const key = nameKey || codeKey || String(norm.id || '');
+    if (key && !byKey.has(key)) {
+      byKey.set(key, norm);
+    }
+  });
+  return Array.from(byKey.values());
+};
+
 export const getRefCompanyLinksMap = () => {
   try {
     const raw = localStorage.getItem(REF_COMPANY_LINKS_STORAGE_KEY);
@@ -632,23 +653,44 @@ export const getRegisteredTendersForRefList = () => {
   ];
 };
 
-const syncRequirementCompaniesInTendersStorage = (refNo, linkedCompanies = [], isLocked = false) => {
-  if (!refNo) return;
+const resolveTenderForReference = (refNo, tenderId = null) => {
+  const list = getRegisteredTendersForRefList();
+  const normRef = normalizeReferenceNumberKey(refNo);
+  if (tenderId) {
+    const byId = list.find((t) => String(t.id) === String(tenderId));
+    if (byId) return byId;
+  }
+  if (normRef) {
+    const byRef = list.find((t) => {
+      const tRef = normalizeReferenceNumberKey(t.originalRefNo || t.tenderFileNo || '');
+      return tRef === normRef || String(t.id) === normRef;
+    });
+    if (byRef) return byRef;
+  }
+  return null;
+};
+
+const syncRequirementCompaniesInTendersStorage = (refNo, linkedCompanies = [], isLocked = false, tenderId = null) => {
+  if (!refNo && !tenderId) return;
   try {
     const raw = localStorage.getItem('ghvdm_etender_files');
     if (!raw) return;
     const tenders = JSON.parse(raw);
     if (!Array.isArray(tenders)) return;
 
-    const normRef = String(refNo).trim();
-    const updated = tenders.map((t) => {
-      const tRef = String(t.originalRefNo || t.tenderFileNo || '').trim();
-      if (tRef !== normRef && String(t.id) !== normRef) return t;
+    const normRef = normalizeReferenceNumberKey(refNo);
+    const dedupedLinked = dedupeCompanyRecordsList(linkedCompanies);
 
-      const selectedCompanyIds = linkedCompanies.map((c) => c.vendorId || `comp-${c.id}` || String(c.id));
+    const updated = tenders.map((t) => {
+      const tRef = normalizeReferenceNumberKey(t.originalRefNo || t.tenderFileNo || '');
+      const matchesRef = normRef && (tRef === normRef || String(t.id) === normRef);
+      const matchesId = tenderId && String(t.id) === String(tenderId);
+      if (!matchesRef && !matchesId) return t;
+
+      const selectedCompanyIds = dedupedLinked.map((c) => c.vendorId || `comp-${c.id}` || String(c.id));
       const existingQuotes = Array.isArray(t.quotations) ? t.quotations : [];
 
-      const nextQuotations = linkedCompanies.map((c, idx) => {
+      const nextQuotations = dedupedLinked.map((c, idx) => {
         const cNameNorm = String(c.name || '').trim().toUpperCase();
         const cEmailNorm = String(c.emailId || c.email || '').trim().toLowerCase();
         const found = existingQuotes.find(
@@ -658,7 +700,13 @@ const syncRequirementCompaniesInTendersStorage = (refNo, linkedCompanies = [], i
             String(q.companyName || '').trim().toUpperCase() === cNameNorm ||
             (q.email && cEmailNorm && String(q.email).toLowerCase() === cEmailNorm)
         );
-        if (found) return found;
+        if (found) {
+          return {
+            ...found,
+            companyName: c.name || found.companyName,
+            email: c.emailId || c.email || found.email || ''
+          };
+        }
         return {
           companyId: c.vendorId || `comp-${c.id}`,
           masterId: c.id,
@@ -684,7 +732,7 @@ const syncRequirementCompaniesInTendersStorage = (refNo, linkedCompanies = [], i
       return {
         ...t,
         selectedCompanyIds,
-        refLinkedCompanies: linkedCompanies,
+        refLinkedCompanies: dedupedLinked,
         companySelectionLocked: Boolean(isLocked),
         companySelectionLockedAt: isLocked ? new Date().toISOString() : t.companySelectionLockedAt || null,
         quotations: nextQuotations
@@ -697,43 +745,81 @@ const syncRequirementCompaniesInTendersStorage = (refNo, linkedCompanies = [], i
   }
 };
 
-export const getCompaniesForReferenceNumber = (refNo, globalActiveEtenderCompanies = []) => {
-  if (!refNo || !String(refNo).trim()) {
+export const getCompaniesForReferenceNumber = (refNo, globalActiveEtenderCompanies = null, tenderId = null) => {
+  if ((!refNo || !String(refNo).trim()) && !tenderId) {
     return {
       refNo: '',
+      tenderId: null,
+      hasCustomList: true,
       companies: [],
       locked: false,
       lockedAt: null
     };
   }
-  const normRef = String(refNo).trim();
+  const normRef = normalizeReferenceNumberKey(refNo);
   const map = getRefCompanyLinksMap();
-  if (map[normRef]) {
-    const entry = map[normRef];
-    const list = Array.isArray(entry.companies)
-      ? entry.companies.map((c) => normalizeCompanyRecord({ ...c, isEtenderActive: true }))
-      : [];
+
+  // 1. Check direct or normalized match in Reference Number links map (by refNo or tenderId)
+  let matchedEntry = map[normRef] || map[refNo] || null;
+  if (!matchedEntry) {
+    const foundKey = Object.keys(map).find((k) => {
+      const entry = map[k];
+      if (!entry) return false;
+      if (normRef && normalizeReferenceNumberKey(k) === normRef) return true;
+      if (normRef && normalizeReferenceNumberKey(entry.refNo) === normRef) return true;
+      if (tenderId && entry.tenderId && String(entry.tenderId) === String(tenderId)) return true;
+      return false;
+    });
+    if (foundKey) matchedEntry = map[foundKey];
+  }
+
+  if (matchedEntry) {
+    const list = dedupeCompanyRecordsList(matchedEntry.companies || []);
     return {
-      refNo: normRef,
+      refNo: normRef || matchedEntry.refNo || '',
+      tenderId: matchedEntry.tenderId || tenderId || null,
+      hasCustomList: true,
       companies: list,
-      locked: Boolean(entry.locked),
-      lockedAt: entry.lockedAt || null,
-      lockedBy: entry.lockedBy || null
+      locked: Boolean(matchedEntry.locked),
+      lockedAt: matchedEntry.lockedAt || null,
+      lockedBy: matchedEntry.lockedBy || null
     };
   }
 
-  // Only the initial seed requirement (R.No:001 or R.No:126) inherits default E-Tender companies if not yet customized;
-  // Every new Requirement Reference Number starts with its own isolated empty company list until companies are added for it!
+  // 2. Check if the tender record in ghvdm_etender_files already has refLinkedCompanies stored on it
+  const tenderRecord = resolveTenderForReference(normRef, tenderId);
+  if (tenderRecord && Array.isArray(tenderRecord.refLinkedCompanies)) {
+    const list = dedupeCompanyRecordsList(tenderRecord.refLinkedCompanies);
+    return {
+      refNo: normRef || normalizeReferenceNumberKey(tenderRecord.originalRefNo || tenderRecord.tenderFileNo),
+      tenderId: tenderRecord.id,
+      hasCustomList: true,
+      companies: list,
+      locked: Boolean(tenderRecord.companySelectionLocked),
+      lockedAt: tenderRecord.companySelectionLockedAt || null,
+      lockedBy: null
+    };
+  }
+
+  // 3. Only the initial seed requirement (R.No:001 or tnd-1) inherits default E-Tender companies if not yet customized;
+  // Every other Requirement Reference Number (e.g. R.No:002, R.No:003...) starts with an isolated EMPTY company list []!
   const isInitialSeedRef =
     normRef.includes('R.No:001/Cemonce Center') ||
-    normRef.includes('R.No:001/M1') ||
-    normRef.includes('R.No:126/') ||
-    normRef === 'tnd-1';
+    normRef.includes('R.No:126/Cemonce Center') ||
+    normRef === 'tnd-1' ||
+    String(tenderId || '') === 'tnd-1';
 
-  if (isInitialSeedRef && Array.isArray(globalActiveEtenderCompanies) && globalActiveEtenderCompanies.length > 0) {
+  if (isInitialSeedRef) {
+    const fallbackSeed =
+      Array.isArray(globalActiveEtenderCompanies) && globalActiveEtenderCompanies.length > 0
+        ? globalActiveEtenderCompanies
+        : getLocalEtenderMappings().filter((m) => m && m.isActive !== false && m.status !== 'Inactive');
+    const dedupedSeed = dedupeCompanyRecordsList(fallbackSeed);
     return {
       refNo: normRef,
-      companies: globalActiveEtenderCompanies,
+      tenderId: tenderRecord?.id || tenderId || 'tnd-1',
+      hasCustomList: true,
+      companies: dedupedSeed,
       locked: false,
       lockedAt: null
     };
@@ -741,13 +827,46 @@ export const getCompaniesForReferenceNumber = (refNo, globalActiveEtenderCompani
 
   return {
     refNo: normRef,
+    tenderId: tenderRecord?.id || tenderId || null,
+    hasCustomList: true,
     companies: [],
     locked: false,
     lockedAt: null
   };
 };
 
-export const addCompanyToReferenceNumber = async (refNo, company, globalActiveList = [], addedBy = 'Admin') => {
+export const setCompaniesForReferenceNumber = (refNo, companiesList = [], isLocked = false, tenderId = null, actor = 'Tender Assistant') => {
+  if (!refNo || !String(refNo).trim()) return { success: false, companies: [] };
+  const normRef = normalizeReferenceNumberKey(refNo);
+  const tenderRecord = resolveTenderForReference(normRef, tenderId);
+  const resolvedTenderId = tenderId || tenderRecord?.id || null;
+  const deduped = dedupeCompanyRecordsList(companiesList).map((c) => ({
+    ...c,
+    isActive: true,
+    isEtenderActive: true,
+    linkedRefNo: normRef,
+    linkedTenderId: resolvedTenderId
+  }));
+  const map = getRefCompanyLinksMap();
+  const prev = map[normRef] || {};
+  map[normRef] = {
+    ...prev,
+    refNo: normRef,
+    tenderId: resolvedTenderId,
+    companies: deduped,
+    companyIds: deduped.map((c) => c.id),
+    locked: Boolean(isLocked),
+    lockedAt: isLocked ? (prev.lockedAt || new Date().toISOString()) : null,
+    lockedBy: isLocked ? (prev.lockedBy || actor) : null,
+    updatedAt: new Date().toISOString()
+  };
+  saveRefCompanyLinksMap(map);
+  syncRequirementCompaniesInTendersStorage(normRef, deduped, Boolean(isLocked), resolvedTenderId);
+  broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { refNo: normRef, tenderId: resolvedTenderId, action: 'REF_COMPANIES_SYNCED' });
+  return { success: true, companies: deduped };
+};
+
+export const addCompanyToReferenceNumber = async (refNo, company, globalActiveList = [], addedBy = 'Admin', tenderId = null) => {
   if (!refNo || !String(refNo).trim()) {
     return {
       success: false,
@@ -758,8 +877,10 @@ export const addCompanyToReferenceNumber = async (refNo, company, globalActiveLi
     return { success: false, message: 'Invalid company selected.' };
   }
 
-  const normRef = String(refNo).trim();
-  const current = getCompaniesForReferenceNumber(normRef, globalActiveList);
+  const normRef = normalizeReferenceNumberKey(refNo);
+  const tenderRecord = resolveTenderForReference(normRef, tenderId);
+  const resolvedTenderId = tenderId || tenderRecord?.id || null;
+  const current = getCompaniesForReferenceNumber(normRef, globalActiveList, resolvedTenderId);
   if (current.locked) {
     return {
       success: false,
@@ -769,42 +890,53 @@ export const addCompanyToReferenceNumber = async (refNo, company, globalActiveLi
   }
 
   const normComp = normalizeCompanyRecord({ ...company, isEtenderActive: true });
-  const compIdStr = String(normComp.id ?? normComp.companyId ?? '');
+  const compIdStr = String(normComp.id ?? normComp.companyId ?? '').replace(/^comp-/, '').replace(/^master-/, '');
   const compCodeStr = String(normComp.companyCode || formatCompanyCode(normComp)).toUpperCase();
-  const compNameStr = String(normComp.name || '').trim().toUpperCase();
+  const compNameStr = String(normComp.name || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  const compEmailStr = String(normComp.emailId || normComp.email || '').trim().toLowerCase();
 
-  // Duplicate check for this Reference Number
+  // Strict Duplicate Prevention for this Reference Number
   const isDuplicate = current.companies.some((c) => {
-    const cId = String(c.id ?? c.companyId ?? '');
+    const cId = String(c.id ?? c.companyId ?? '').replace(/^comp-/, '').replace(/^master-/, '');
     const cCode = String(c.companyCode || formatCompanyCode(c)).toUpperCase();
-    const cName = String(c.name || '').trim().toUpperCase();
-    return (compIdStr && cId === compIdStr) || (compCodeStr && cCode === compCodeStr) || (compNameStr && cName === compNameStr);
+    const cName = String(c.name || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    const cEmail = String(c.emailId || c.email || '').trim().toLowerCase();
+    return (
+      (compIdStr && cId === compIdStr) ||
+      (compCodeStr && cCode === compCodeStr) ||
+      (compNameStr && cName === compNameStr) ||
+      (compEmailStr && cEmail && cEmail === compEmailStr)
+    );
   });
 
   if (isDuplicate) {
     return {
       success: false,
       alreadyAdded: true,
-      message: `Duplicate Blocked: Company "${normComp.name}" (${compCodeStr}) is already added to Reference Number ${normRef}!`
+      message: `Duplicate Blocked: Company "${normComp.name}" (${compCodeStr}) is already linked to Reference Number ${normRef}!`
     };
   }
 
   // Ensure company is also active in E-Tender mapping registry
   await addCompanyToEtender(normComp, addedBy);
 
-  const nextCompanies = [...current.companies, { ...normComp, isActive: true, isEtenderActive: true, linkedRefNo: normRef }];
+  const nextCompanies = dedupeCompanyRecordsList([
+    ...current.companies,
+    { ...normComp, isActive: true, isEtenderActive: true, linkedRefNo: normRef, linkedTenderId: resolvedTenderId }
+  ]);
   const map = getRefCompanyLinksMap();
   map[normRef] = {
     ...(map[normRef] || {}),
     refNo: normRef,
+    tenderId: resolvedTenderId,
     companies: nextCompanies,
     companyIds: nextCompanies.map((c) => c.id),
     locked: false,
     updatedAt: new Date().toISOString()
   };
   saveRefCompanyLinksMap(map);
-  syncRequirementCompaniesInTendersStorage(normRef, nextCompanies, false);
-  broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { refNo: normRef, companyId: compIdStr, action: 'REF_COMPANY_ADDED' });
+  syncRequirementCompaniesInTendersStorage(normRef, nextCompanies, false, resolvedTenderId);
+  broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { refNo: normRef, tenderId: resolvedTenderId, companyId: compIdStr, action: 'REF_COMPANY_ADDED' });
 
   return {
     success: true,
@@ -814,15 +946,17 @@ export const addCompanyToReferenceNumber = async (refNo, company, globalActiveLi
   };
 };
 
-export const removeCompanyFromReferenceNumber = async (refNo, companyIdOrObj, globalActiveList = []) => {
+export const removeCompanyFromReferenceNumber = async (refNo, companyIdOrObj, globalActiveList = [], tenderId = null) => {
   if (!refNo || !String(refNo).trim()) {
     return {
       success: false,
       message: 'Please Select a Requirement Reference Number first.'
     };
   }
-  const normRef = String(refNo).trim();
-  const current = getCompaniesForReferenceNumber(normRef, globalActiveList);
+  const normRef = normalizeReferenceNumberKey(refNo);
+  const tenderRecord = resolveTenderForReference(normRef, tenderId);
+  const resolvedTenderId = tenderId || tenderRecord?.id || null;
+  const current = getCompaniesForReferenceNumber(normRef, globalActiveList, resolvedTenderId);
   if (current.locked) {
     return {
       success: false,
@@ -832,12 +966,12 @@ export const removeCompanyFromReferenceNumber = async (refNo, companyIdOrObj, gl
   }
 
   const targetId = typeof companyIdOrObj === 'object' ? (companyIdOrObj.id ?? companyIdOrObj.companyId) : companyIdOrObj;
-  const targetName = typeof companyIdOrObj === 'object' ? String(companyIdOrObj.name || '').trim().toUpperCase() : '';
+  const targetName = typeof companyIdOrObj === 'object' ? String(companyIdOrObj.name || '').trim().toUpperCase().replace(/\s+/g, ' ') : '';
   const rawStr = String(targetId ?? '').replace(/^comp-/, '').replace(/^master-/, '');
 
   const nextCompanies = current.companies.filter((c) => {
     const cId = String(c.id ?? c.companyId ?? '').replace(/^comp-/, '').replace(/^master-/, '');
-    const cName = String(c.name || '').trim().toUpperCase();
+    const cName = String(c.name || '').trim().toUpperCase().replace(/\s+/g, ' ');
     if (rawStr && cId === rawStr) return false;
     if (targetName && cName === targetName) return false;
     return true;
@@ -847,14 +981,15 @@ export const removeCompanyFromReferenceNumber = async (refNo, companyIdOrObj, gl
   map[normRef] = {
     ...(map[normRef] || {}),
     refNo: normRef,
+    tenderId: resolvedTenderId,
     companies: nextCompanies,
     companyIds: nextCompanies.map((c) => c.id),
     locked: false,
     updatedAt: new Date().toISOString()
   };
   saveRefCompanyLinksMap(map);
-  syncRequirementCompaniesInTendersStorage(normRef, nextCompanies, false);
-  broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { refNo: normRef, companyId: rawStr, action: 'REF_COMPANY_REMOVED' });
+  syncRequirementCompaniesInTendersStorage(normRef, nextCompanies, false, resolvedTenderId);
+  broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { refNo: normRef, tenderId: resolvedTenderId, companyId: rawStr, action: 'REF_COMPANY_REMOVED' });
 
   return {
     success: true,
@@ -863,15 +998,17 @@ export const removeCompanyFromReferenceNumber = async (refNo, companyIdOrObj, gl
   };
 };
 
-export const saveAndLockCompaniesToReferenceNumber = async (refNo, globalActiveList = [], lockedBy = 'Tender Official') => {
+export const saveAndLockCompaniesToReferenceNumber = async (refNo, globalActiveList = [], lockedBy = 'Tender Official', tenderId = null) => {
   if (!refNo || !String(refNo).trim()) {
     return {
       success: false,
       message: 'Please Select a Requirement Reference Number'
     };
   }
-  const normRef = String(refNo).trim();
-  const current = getCompaniesForReferenceNumber(normRef, globalActiveList);
+  const normRef = normalizeReferenceNumberKey(refNo);
+  const tenderRecord = resolveTenderForReference(normRef, tenderId);
+  const resolvedTenderId = tenderId || tenderRecord?.id || null;
+  const current = getCompaniesForReferenceNumber(normRef, globalActiveList, resolvedTenderId);
   if (!current.companies || current.companies.length === 0) {
     return {
       success: false,
@@ -879,35 +1016,45 @@ export const saveAndLockCompaniesToReferenceNumber = async (refNo, globalActiveL
     };
   }
 
+  const dedupedCompanies = dedupeCompanyRecordsList(current.companies).map((c) => ({
+    ...c,
+    isActive: true,
+    isEtenderActive: true,
+    linkedRefNo: normRef,
+    linkedTenderId: resolvedTenderId
+  }));
   const lockedAt = new Date().toISOString();
   const map = getRefCompanyLinksMap();
   map[normRef] = {
     ...(map[normRef] || {}),
     refNo: normRef,
-    companies: current.companies,
-    companyIds: current.companies.map((c) => c.id),
+    tenderId: resolvedTenderId,
+    companies: dedupedCompanies,
+    companyIds: dedupedCompanies.map((c) => c.id),
     locked: true,
     lockedAt,
     lockedBy
   };
   saveRefCompanyLinksMap(map);
-  syncRequirementCompaniesInTendersStorage(normRef, current.companies, true);
-  broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { refNo: normRef, locked: true, action: 'REF_COMPANIES_LOCKED' });
+  syncRequirementCompaniesInTendersStorage(normRef, dedupedCompanies, true, resolvedTenderId);
+  broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { refNo: normRef, tenderId: resolvedTenderId, locked: true, action: 'REF_COMPANIES_LOCKED' });
 
   return {
     success: true,
     locked: true,
     lockedAt,
-    companies: current.companies,
-    message: `🔒 Saved & Locked ${current.companies.length} company(ies) to Reference Number: ${normRef}`
+    companies: dedupedCompanies,
+    message: `🔒 Saved & Locked ${dedupedCompanies.length} company(ies) to Reference Number: ${normRef}`
   };
 };
 
-export const unlockCompaniesForReferenceNumber = (refNo, reason = 'Authorised Official Unlock') => {
+export const unlockCompaniesForReferenceNumber = (refNo, reason = 'Authorised Official Unlock', tenderId = null) => {
   if (!refNo || !String(refNo).trim()) {
     return { success: false, message: 'Please Select a Requirement Reference Number' };
   }
-  const normRef = String(refNo).trim();
+  const normRef = normalizeReferenceNumberKey(refNo);
+  const tenderRecord = resolveTenderForReference(normRef, tenderId);
+  const resolvedTenderId = tenderId || tenderRecord?.id || null;
   const map = getRefCompanyLinksMap();
   if (map[normRef]) {
     map[normRef] = {
@@ -917,8 +1064,8 @@ export const unlockCompaniesForReferenceNumber = (refNo, reason = 'Authorised Of
       unlockReason: reason
     };
     saveRefCompanyLinksMap(map);
-    syncRequirementCompaniesInTendersStorage(normRef, map[normRef].companies || [], false);
-    broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { refNo: normRef, locked: false, action: 'REF_COMPANIES_UNLOCKED' });
+    syncRequirementCompaniesInTendersStorage(normRef, map[normRef].companies || [], false, resolvedTenderId);
+    broadcastCompanySync('ETENDER_COMPANIES_UPDATED', { refNo: normRef, tenderId: resolvedTenderId, locked: false, action: 'REF_COMPANIES_UNLOCKED' });
   }
   return {
     success: true,
