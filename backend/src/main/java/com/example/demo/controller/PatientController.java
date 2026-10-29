@@ -833,4 +833,14 @@ public class PatientController {
                 .body(java.util.Map.of("error", e.getMessage()));
         }
     }
+
+    @GetMapping("/temporary-active")
+    public ResponseEntity<?> getTemporaryActivePatients() {
+        try {
+            return ResponseEntity.ok(patientService.getTemporaryActivePatientsList());
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(java.util.Map.of("error", e.getMessage()));
+        }
+    }
 }

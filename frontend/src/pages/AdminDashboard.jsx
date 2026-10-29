@@ -41,7 +41,7 @@ import AdmissionDbBackupView from '../components/admission/AdmissionDbBackupView
 import DisCurrentView from '../components/discharge/DisCurrentView';
 import DietReport from '../components/reports/DietReport';
 import AllWardsReportHub from '../components/reports/AllWardsReportHub';
-import { mapToCanonicalWard, WARD_MASTER_14 } from '../utils/activePatientsHelper';
+import { mapToCanonicalWard, WARD_MASTER_14, isPatientTransferredToTempActive, removeTemporaryActiveTransfer } from '../utils/activePatientsHelper';
 import {
   computeDailyAdmissionSerialMap,
   getTodayAdmissionSerialNo,
@@ -2110,6 +2110,7 @@ const AdminDashboard = ({ initialTab }) => {
 
   const handlePromoteToActive = (patientId) => {
     if (!patientId) return;
+    removeTemporaryActiveTransfer(patientId);
     setPromotedActiveIds(prev => {
       const next = new Set(prev);
       next.add(patientId);
@@ -4174,6 +4175,7 @@ const isPatientActive = (p) => {
 
   const isPatientInActiveList = (p) => {
     if (!isPatientActive(p)) return false;
+    if (isPatientTransferredToTempActive(p)) return false;
     const id = String(p.patientId || p.customPatientId || '').trim();
     if (promotedActiveIds && promotedActiveIds.has(id)) return true;
     return isTrueActivePatient(p);

@@ -28,9 +28,134 @@ export const VERIFIED_ACTIVE_156_SET = new Set([
   "2026-31222", "2026-31198", "2026-31172", "2026-31049", "2026-31134", "2026-31137", "2026-30947", "2026-31009", "2026-30383"
 ]);
 
+export const TEMP_ACTIVE_TRANSFERS_STORAGE_KEY = 'gh_temp_active_transfers_v1';
+export const WARD_TRANSFER_HISTORY_STORAGE_KEY = 'gh_ward_transfer_history_v1';
+
+export const getTemporaryActiveTransfersMap = () => {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(TEMP_ACTIVE_TRANSFERS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+};
+
+export const getTemporaryActiveTransfersList = () => {
+  const map = getTemporaryActiveTransfersMap();
+  return Object.values(map).sort((a, b) => (Number(b?.updatedAt) || 0) - (Number(a?.updatedAt) || 0));
+};
+
+export const isPatientTransferredToTempActive = (p) => {
+  if (!p) return false;
+  const st = String(p.status || '').trim().toUpperCase();
+  const wName = String(p.wardName || p.canonicalWardName || '').trim().toLowerCase();
+  const wId = String(p.wardId || '').trim().toUpperCase();
+  if (st === 'TEMPORARY_ACTIVE' || wName === 'temporary active patients' || wId === 'WARD_TEMP_ACTIVE') {
+    return true;
+  }
+  const id = String(p.patientId || p.customPatientId || p.ipNumber || '').trim().toUpperCase();
+  if (!id) return false;
+  const map = getTemporaryActiveTransfersMap();
+  return Boolean(map[id]);
+};
+
+export const recordTemporaryActiveTransfer = (record) => {
+  if (typeof window === 'undefined' || !record) return null;
+  const pid = String(record.patientId || record.ipNumber || '').trim();
+  if (!pid) return null;
+  const upperPid = pid.toUpperCase();
+  try {
+    const map = getTemporaryActiveTransfersMap();
+    const entry = {
+      patientId: pid,
+      ipNumber: pid,
+      patientName: record.patientName || '',
+      previousWard: record.previousWard || record.previousWardName || 'Unassigned',
+      previousWardName: record.previousWardName || record.previousWard || 'Unassigned',
+      transferDate: record.transferDate || '',
+      transferTime: record.transferTime || '',
+      transferTimestamp: record.transferTimestamp || `${record.transferDate || ''} ${record.transferTime || ''}`.trim(),
+      caseType: record.caseType || 'NON MLC',
+      age: record.age ?? '',
+      gender: record.gender || '',
+      transferredBy: record.transferredBy || 'Ward Staff',
+      updatedAt: Date.now()
+    };
+    map[upperPid] = entry;
+    localStorage.setItem(TEMP_ACTIVE_TRANSFERS_STORAGE_KEY, JSON.stringify(map));
+
+    // Also remove from promoted active IDs if present so patient never appears in Active Patients simultaneously
+    try {
+      const savedPromoted = localStorage.getItem('gh_promoted_active_ids_v31500');
+      if (savedPromoted) {
+        const promotedArr = JSON.parse(savedPromoted);
+        if (Array.isArray(promotedArr)) {
+          const filtered = promotedArr.filter(x => String(x || '').trim().toUpperCase() !== upperPid);
+          localStorage.setItem('gh_promoted_active_ids_v31500', JSON.stringify(filtered));
+        }
+      }
+    } catch (e) {}
+
+    window.dispatchEvent(new CustomEvent('gh_temp_active_updated'));
+    return entry;
+  } catch (e) {
+    console.error('Failed to record temporary active transfer:', e);
+    return null;
+  }
+};
+
+export const removeTemporaryActiveTransfer = (patientId) => {
+  if (typeof window === 'undefined' || !patientId) return;
+  const upperPid = String(patientId).trim().toUpperCase();
+  try {
+    const map = getTemporaryActiveTransfersMap();
+    if (map[upperPid]) {
+      delete map[upperPid];
+      localStorage.setItem(TEMP_ACTIVE_TRANSFERS_STORAGE_KEY, JSON.stringify(map));
+      window.dispatchEvent(new CustomEvent('gh_temp_active_updated'));
+    }
+  } catch (e) {}
+};
+
+export const appendLocalWardTransferHistory = (historyEntry) => {
+  if (typeof window === 'undefined' || !historyEntry) return;
+  try {
+    const raw = localStorage.getItem(WARD_TRANSFER_HISTORY_STORAGE_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    const safeList = Array.isArray(list) ? list : [];
+    safeList.unshift({
+      transferId: historyEntry.transferId || `TR-${Date.now().toString().slice(-6)}`,
+      patientId: historyEntry.patientId || historyEntry.ipNumber || '',
+      patientName: historyEntry.patientName || '',
+      previousWardName: historyEntry.previousWardName || historyEntry.previousWard || '',
+      newWardName: historyEntry.newWardName || historyEntry.destinationWard || '',
+      transferTimestamp: historyEntry.transferTimestamp || '',
+      caseType: historyEntry.caseType || 'NON MLC',
+      transferredBy: historyEntry.transferredBy || 'Ward Staff',
+      createdAt: new Date().toISOString()
+    });
+    localStorage.setItem(WARD_TRANSFER_HISTORY_STORAGE_KEY, JSON.stringify(safeList.slice(0, 300)));
+  } catch (e) {}
+};
+
+export const getLocalWardTransferHistory = () => {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(WARD_TRANSFER_HISTORY_STORAGE_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch (e) {
+    return [];
+  }
+};
+
 // Check if a patient is in verified active list, is newly admitted (> 31500), or has been promoted
 export const isTrueActivePatient = (p, promotedSet = null) => {
   if (!p) return false;
+  // Mandatory rule: A patient transferred to Temporary Active Patients must NEVER be in the Active Patient Table
+  if (isPatientTransferredToTempActive(p)) return false;
   const id = String(p.patientId || p.customPatientId || '').trim();
   if (promotedSet && promotedSet.has && promotedSet.has(id)) return true;
   if (VERIFIED_ACTIVE_156_SET.has(id)) return true;
