@@ -531,8 +531,8 @@ function AppLayout() {
           } />
 
           {/* Tender & Quotation Management */}
-          <Route path="/e-tender" element={<ETenderSystemPage />} />
-          <Route path="/e-tender-system" element={<ETenderSystemPage />} />
+          <Route path="/e-tender" element={<ErrorBoundary><ETenderSystemPage /></ErrorBoundary>} />
+          <Route path="/e-tender-system" element={<ErrorBoundary><ETenderSystemPage /></ErrorBoundary>} />
           <Route path="/company-management" element={<CompanyManagementPage />} />
           <Route path="/bill-entry" element={<Navigate to="/bill-dashboard" replace />} />
           <Route path="/tender-login" element={

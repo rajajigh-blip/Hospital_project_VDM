@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
@@ -2230,10 +2230,7 @@ export default function ETenderSystemPage() {
     const prepCheck = validateQuarterlyPreparationPeriod();
     if (!prepCheck.isAllowed) {
       setWmoPrepPeriodWarning(prepCheck);
-      setToast({
-        type: 'error',
-        text: `${prepCheck.statusBadge}: ${prepCheck.messageTa}`,
-      });
+      showToast(`⚠️ ${prepCheck.statusBadge}: ${prepCheck.messageTa}`);
       return;
     }
     setWmoPrepPeriodWarning(null);
@@ -2299,10 +2296,7 @@ export default function ETenderSystemPage() {
     const prepCheck = validateQuarterlyPreparationPeriod();
     if (!prepCheck.isAllowed) {
       setWmoPrepPeriodWarning(prepCheck);
-      setToast({
-        type: 'error',
-        text: `${prepCheck.statusBadge}: ${prepCheck.messageTa}`,
-      });
+      showToast(`⚠️ ${prepCheck.statusBadge}: ${prepCheck.messageTa}`);
       return;
     }
     setWmoPrepPeriodWarning(null);
@@ -6777,10 +6771,7 @@ export default function ETenderSystemPage() {
                                     if (!prepCheck.isAllowed) {
                                       setWmoPrepPeriodWarning(prepCheck);
                                       setWmoActiveSuggestRowIdx(null);
-                                      setToast({
-                                        type: 'error',
-                                        text: `${prepCheck.statusBadge}: ${prepCheck.messageTa}`,
-                                      });
+                                      showToast(`⚠️ ${prepCheck.statusBadge}: ${prepCheck.messageTa}`);
                                       return;
                                     }
                                     setWmoPrepPeriodWarning(null);
@@ -6796,10 +6787,9 @@ export default function ETenderSystemPage() {
                                       setWmoRows(copy);
                                       setWmoActiveSuggestRowIdx(null);
                                       setWmoSuggestHighlightIdx(0);
-                                      setToast({
-                                        type: 'error',
-                                        text: `Duplicate Tender Item – Not Allowed: ${dupCheck.itemName} (${dupCheck.itemId}). Eligible Again From: ${dupCheck.eligibleAgainFrom}`,
-                                      });
+                                      showToast(
+                                        `⚠️ Duplicate Tender Item – Not Allowed: ${dupCheck.itemName} (${dupCheck.itemId}). Eligible Again From: ${dupCheck.eligibleAgainFrom}`
+                                      );
                                       return;
                                     }
                                     setWmoDuplicateItemWarning(null);
@@ -6869,10 +6859,9 @@ export default function ETenderSystemPage() {
                                                   }
                                                   return next;
                                                 });
-                                                setToast({
-                                                  type: 'error',
-                                                  text: `Duplicate Tender Item – Not Allowed: ${dupCheck.itemName}. Eligible Again From: ${dupCheck.eligibleAgainFrom}`,
-                                                });
+                                                showToast(
+                                                  `⚠️ Duplicate Tender Item – Not Allowed: ${dupCheck.itemName}. Eligible Again From: ${dupCheck.eligibleAgainFrom}`
+                                                );
                                               }
                                             }
                                           }, 180);
