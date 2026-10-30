@@ -32,15 +32,17 @@ import {
 
 const VENDOR_DRAFT_STORAGE_KEY = 'ghvdm_etender_vendor_drafts_v1';
 const CONFIDENTIAL_VAULT_STORAGE_KEY = 'ghvdm_etender_confidential_vault_v2';
+const COMPANY_SAME_OTP_STORAGE_KEY = 'ghvdm_etender_same_company_otp_v1';
+const OTP_AUDIT_LOG_STORAGE_KEY = 'ghvdm_etender_otp_audit_logs_v1';
 
 const INITIAL_COMPANIES = [
-  { id: 'comp-1', code: 'SANJAY_MED', name: 'SANJAY MEDICAL AGENCY VRIDHACHALAM', address: 'No. 45, Cuddalore Main Road, Virudhachalam', email: 'sanjaymedical@gmail.com', gstin: '33ABCDE1234F1Z5', phone: '9876543210', password: '123456' },
-  { id: 'comp-2', code: 'MEDI_SAGAR', name: 'MEDI SAGAR', address: 'Plot 12, Medical Complex, SIDCO, Trichy', email: 'medisagar@gmail.com', gstin: '33XYZAB5678G1Z9', phone: '9876543211', password: '123456' },
-  { id: 'comp-3', code: 'SRI_RAJAIYAN', name: 'SRI RAJAIYAN AGENCIES, TRICHY', address: 'No. 18, Hospital Road, Cantonment, Trichy', email: 'srirajaiyan@gmail.com', gstin: '33LMNOP1234H1Z7', phone: '9876543212', password: '123456' },
-  { id: 'comp-4', code: 'RELIANCE_INST', name: 'RELIANCE INSTRUMENTS CORPORATION', address: 'No. 78, Mount Road, Guindy, Chennai', email: 'relianceinst@gmail.com', gstin: '33QRST7890A1Z1', phone: '9876543213', password: '123456' },
-  { id: 'comp-5', code: 'LAKSHMI_AGENCY', name: 'LAKSHMI AGENCY', address: 'No. 22, Bharathi Street, Puducherry', email: 'lakshmiagency@gmail.com', gstin: '33UVWX4567B1Z2', phone: '9876543214', password: '123456' },
-  { id: 'comp-6', code: 'VIBHA_HEALTHCARE', name: 'VIBHA HEALTHCARE', address: 'No. 104, Junction Main Road, Salem', email: 'vibhahealthcare@gmail.com', gstin: '33IJKLM8901C1Z3', phone: '9876543215', password: '123456' },
-  { id: 'comp-7', code: 'SRIRAM_PHARMA', name: 'SRIRAM PHARMA', address: 'No. 9, Bazaar Street, Villupuram', email: 'srirampharma@gmail.com', gstin: '33NOPQR2345D1Z4', phone: '9876543216', password: '123456' }
+  { id: 'comp-1', code: 'SANJAY_MED', name: 'SANJAY MEDICAL AGENCY VRIDHACHALAM', address: 'No. 45, Cuddalore Main Road, Virudhachalam', email: 'sanjaymedical@gmail.com', gstin: '33ABCDE1234F1Z5', phone: '9876543210' },
+  { id: 'comp-2', code: 'MEDI_SAGAR', name: 'MEDI SAGAR', address: 'Plot 12, Medical Complex, SIDCO, Trichy', email: 'medisagar@gmail.com', gstin: '33XYZAB5678G1Z9', phone: '9876543211' },
+  { id: 'comp-3', code: 'SRI_RAJAIYAN', name: 'SRI RAJAIYAN AGENCIES, TRICHY', address: 'No. 18, Hospital Road, Cantonment, Trichy', email: 'rajaji05022001@gmail.com', aliasEmails: ['srirajaiyan@gmail.com', 'rajaji05022001@gmail.com'], gstin: '33AABCS9101C1Z3', phone: '9443210987' },
+  { id: 'comp-4', code: 'RELIANCE_INST', name: 'RELIANCE INSTRUMENTS CORPORATION', address: 'No. 78, Mount Road, Guindy, Chennai', email: 'relianceinst@gmail.com', gstin: '33QRST7890A1Z1', phone: '9876543213' },
+  { id: 'comp-5', code: 'LAKSHMI_AGENCY', name: 'LAKSHMI AGENCY', address: 'No. 22, Bharathi Street, Puducherry', email: 'lakshmiagency@gmail.com', gstin: '33UVWX4567B1Z2', phone: '9876543214' },
+  { id: 'comp-6', code: 'VIBHA_HEALTHCARE', name: 'VIBHA HEALTHCARE', address: 'No. 104, Junction Main Road, Salem', email: 'vibhahealthcare@gmail.com', gstin: '33IJKLM8901C1Z3', phone: '9876543215' },
+  { id: 'comp-7', code: 'SRIRAM_PHARMA', name: 'SRIRAM PHARMA', address: 'No. 9, Bazaar Street, Villupuram', email: 'srirampharma@gmail.com', gstin: '33NOPQR2345D1Z4', phone: '9876543216' }
 ];
 
 const INITIAL_TENDERS = [
@@ -189,6 +191,54 @@ const formatBritishDateTime = (d = new Date()) => {
   return `${dd}-${mm}-${yyyy} ${hh}:${min}:${ss}`;
 };
 
+// Format any date string (DD/MM/YYYY, YYYY-MM-DD, DD-MM-YYYY) strictly to DD-MM-YYYY
+const toDashDateFormat = (val, fallback = '30-10-2026') => {
+  if (!val) return fallback;
+  const s = String(val).trim();
+  const m1 = s.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+  if (m1) return `${m1[1]}-${m1[2]}-${m1[3]}`;
+  const m2 = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m2) return `${m2[3]}-${m2[2]}-${m2[1]}`;
+  return fallback;
+};
+
+// Parse DD-MM-YYYY / DD/MM/YYYY / YYYY-MM-DD into a Date object
+const parseDdMmYyyy = (val) => {
+  if (!val) return null;
+  const s = String(val).trim();
+  const m1 = s.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+  if (m1) {
+    const d = new Date(Number(m1[3]), Number(m1[2]) - 1, Number(m1[1]));
+    return isNaN(d.getTime()) ? null : d;
+  }
+  const m2 = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m2) {
+    const d = new Date(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3]));
+    return isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+};
+
+// Calculate Rate Submission Last Date = 1 day before Tender Last Date (DD-MM-YYYY)
+const computeRateSubmissionLastDate = (lastDateStr, fallback = '04-11-2026') => {
+  const d = parseDdMmYyyy(lastDateStr);
+  if (!d) return fallback;
+  const prev = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
+  const dd = String(prev.getDate()).padStart(2, '0');
+  const mm = String(prev.getMonth() + 1).padStart(2, '0');
+  const yyyy = prev.getFullYear();
+  return `${dd}-${mm}-${yyyy}`;
+};
+
+// Generate a 6-digit OTP that is never '123456'
+const generateSixDigitOtpCode = () => {
+  let code = String(Math.floor(100000 + Math.random() * 900000));
+  while (code === '123456') {
+    code = String(Math.floor(100000 + Math.random() * 900000));
+  }
+  return code;
+};
+
 const normalizeCompanyNameKey = (name) =>
   String(name || '')
     .trim()
@@ -202,13 +252,23 @@ const normalizeTenderRefRecord = (t, idx = 0) => {
   const normalizedRef = isLegacy126
     ? 'R.No:001/Cemonce Center/2026 Dated:29-10-2026'
     : (rawRef || `R.No:${String(idx + 1).padStart(3, '0')}/${t.wardName || 'Cemonce Center'}/2026 Dated:29-10-2026`).replace(/\s+Dated:/, ' Dated:');
+  const openDt = toDashDateFormat(t.tenderOpenDate || t.tenderOpeningDate || '30-10-2026', '30-10-2026');
+  const lastDt = toDashDateFormat(t.tenderLastDate || t.tenderPeriodTo || '05-11-2026', '05-11-2026');
+  const rateSubLastDt = toDashDateFormat(
+    t.rateSubmissionLastDate || computeRateSubmissionLastDate(lastDt, '04-11-2026'),
+    computeRateSubmissionLastDate(lastDt, '04-11-2026')
+  );
   return {
     ...t,
     refCode: isLegacy126 ? '001' : (t.refCode || String(idx + 1).padStart(3, '0')),
     originalRefNo: normalizedRef,
     tenderFileNo: normalizedRef,
+    tenderOpenDate: openDt,
+    tenderOpeningDate: openDt.replace(/-/g, '/'),
+    tenderLastDate: lastDt,
+    rateSubmissionLastDate: rateSubLastDt,
     tenderPeriodFrom: isLegacy126 ? '29/10/2026' : (t.tenderPeriodFrom || '29/10/2026'),
-    tenderPeriodTo: isLegacy126 ? '05/11/2026' : (t.tenderPeriodTo || '05/11/2026')
+    tenderPeriodTo: lastDt.replace(/-/g, '/')
   };
 };
 
@@ -230,7 +290,7 @@ const ExceptGhLoginPage = () => {
         }
       }
     } catch {}
-    return INITIAL_TENDERS;
+    return INITIAL_TENDERS.map((t, i) => normalizeTenderRefRecord(t, i));
   });
 
   // Vendor Drafts & Pending OTP Sessions stored separately so unverified rates never leak to Comparative Statement
@@ -250,15 +310,52 @@ const ExceptGhLoginPage = () => {
     } catch {}
   };
 
-  // Reference Number List Box State (Period From / Period To removed per specification)
+  // Persistent Same-OTP Store per (tenderId__companyId) so Stage 1 Login OTP, Stage 2 Rate Submission OTP, and Resend OTP ALWAYS use the exact same 6-digit OTP!
+  const [sameOtpStore, setSameOtpStore] = useState(() => {
+    try {
+      const raw = localStorage.getItem(COMPANY_SAME_OTP_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const saveSameOtpStore = (nextStore) => {
+    setSameOtpStore(nextStore);
+    try {
+      localStorage.setItem(COMPANY_SAME_OTP_STORAGE_KEY, JSON.stringify(nextStore));
+    } catch {}
+  };
+
+  // Audit Logs for Login OTP Verification & Rate Submission OTP Verification
+  const [auditLogs, setAuditLogs] = useState(() => {
+    try {
+      const raw = localStorage.getItem(OTP_AUDIT_LOG_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const appendAuditLog = (entry) => {
+    setAuditLogs((prev) => {
+      const next = [{ id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, ...entry }, ...prev].slice(0, 100);
+      try {
+        localStorage.setItem(OTP_AUDIT_LOG_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  // Reference Number List Box State
   const [selectedTenderId, setSelectedTenderId] = useState('');
   const [refSyncTick, setRefSyncTick] = useState(0);
 
   // 1. Gmail ID & Showed Company Name State
   const [gmailInput, setGmailInput] = useState('');
-  // 2. Password & Showed Rate Table State
-  const [passwordInput, setPasswordInput] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  // Stage 1: Login Email OTP Verification State (replaces old Password field)
+  const [loginOtpInput, setLoginOtpInput] = useState('');
+  const [loginOtpSentNotice, setLoginOtpSentNotice] = useState('');
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [authError, setAuthError] = useState('');
   const [saveMessage, setSaveMessage] = useState('');
@@ -266,7 +363,7 @@ const ExceptGhLoginPage = () => {
   // Editable Lowest Price / Company Quoted Price map: { [itemId]: price }
   const [editedPrices, setEditedPrices] = useState({});
 
-  // Section 2 & 3: Email OTP Verification Modal State
+  // Stage 2: Email OTP Verification Modal State (Rate Submission Confirmation)
   const [otpModalOpen, setOtpModalOpen] = useState(false);
   const [enteredOtp, setEnteredOtp] = useState('');
   const [otpError, setOtpError] = useState('');
@@ -274,10 +371,9 @@ const ExceptGhLoginPage = () => {
   const [nowTick, setNowTick] = useState(Date.now());
 
   useEffect(() => {
-    if (!otpModalOpen) return;
     const timer = setInterval(() => setNowTick(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [otpModalOpen]);
+  }, []);
 
   // Load & Sync ONLY Active E-Tender Added Companies (Strict Eligibility Synchronization)
   const loadLinkedCompanies = async () => {
@@ -308,6 +404,7 @@ const ExceptGhLoginPage = () => {
         const aliasEmails = Array.from(
           new Set([
             ...(existing?.aliasEmails || []),
+            ...(defaultDef?.aliasEmails || []),
             primaryEmail,
             defaultDef?.email ? defaultDef.email.toLowerCase() : null
           ].filter(Boolean))
@@ -324,7 +421,6 @@ const ExceptGhLoginPage = () => {
           gstin: mc.gstNumber || mc.gstin || defaultDef?.gstin || '',
           phone: mc.phoneNumber || mc.phone || defaultDef?.phone || '',
           address: mc.address || defaultDef?.address || '',
-          password: mc.password || defaultDef?.password || '123456',
           isActive: true,
           isEtenderActive: true
         });
@@ -403,12 +499,33 @@ const ExceptGhLoginPage = () => {
     return tenders.find((t) => String(t.id) === String(selectedTenderId)) || null;
   }, [tenders, selectedTenderId]);
 
-  const periodFrom = activeTender?.tenderPeriodFrom || '29/10/2026';
-  const periodTo = activeTender?.tenderPeriodTo || '05/11/2026';
+  // Section 2: Tender Open Date, Tender Last Date & Rate Submission Last Date (1 day before Tender Last Date) in DD-MM-YYYY
+  const tenderOpenDate = useMemo(() => {
+    return toDashDateFormat(activeTender?.tenderOpenDate || activeTender?.tenderOpeningDate || '30-10-2026', '30-10-2026');
+  }, [activeTender]);
+
+  const tenderLastDate = useMemo(() => {
+    return toDashDateFormat(activeTender?.tenderLastDate || activeTender?.tenderPeriodTo || '05-11-2026', '05-11-2026');
+  }, [activeTender]);
+
+  const rateSubmissionLastDate = useMemo(() => {
+    const computed = computeRateSubmissionLastDate(tenderLastDate, '04-11-2026');
+    return toDashDateFormat(activeTender?.rateSubmissionLastDate || computed, computed);
+  }, [activeTender, tenderLastDate]);
+
+  // Check if Rate Submission Last Date has ended (after 23:59:59 of Rate Submission Last Date)
+  const isRateSubmissionExpired = useMemo(() => {
+    const d = parseDdMmYyyy(rateSubmissionLastDate);
+    if (!d) return false;
+    const deadlineEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+    return nowTick > deadlineEnd.getTime();
+  }, [rateSubmissionLastDate, nowTick]);
+
+  const periodFrom = activeTender?.tenderPeriodFrom || tenderOpenDate.replace(/-/g, '/');
+  const periodTo = activeTender?.tenderPeriodTo || tenderLastDate.replace(/-/g, '/');
 
   // Strict Per-Reference-Number Company Mapping:
   // Shows ONLY companies linked to the selected Reference Number in Company Management.
-  // Never shows companies from other Reference Numbers, and returns [] when no companies are linked.
   const companiesForActiveRef = useMemo(() => {
     if (!activeTender) return [];
     const refNo = activeTender.originalRefNo || activeTender.tenderFileNo || '';
@@ -455,6 +572,7 @@ const ExceptGhLoginPage = () => {
         new Set(
           [
             ...(matchedGlobal?.aliasEmails || []),
+            ...(defaultDef?.aliasEmails || []),
             primaryEmail,
             rc.email ? String(rc.email).toLowerCase() : null,
             rc.emailId ? String(rc.emailId).toLowerCase() : null,
@@ -475,7 +593,6 @@ const ExceptGhLoginPage = () => {
           gstin: rc.gstNumber || rc.gstin || matchedGlobal?.gstin || matchedMaster?.gstNumber || defaultDef?.gstin || '',
           phone: rc.phoneNumber || rc.phone || matchedGlobal?.phone || matchedMaster?.phoneNumber || defaultDef?.phone || '',
           address: rc.address || matchedGlobal?.address || matchedMaster?.address || defaultDef?.address || '',
-          password: rc.password || matchedGlobal?.password || matchedMaster?.password || defaultDef?.password || '123456',
           isActive: true,
           isEtenderActive: true
         });
@@ -539,53 +656,123 @@ const ExceptGhLoginPage = () => {
     return vendorDrafts[draftKey] || null;
   }, [vendorDrafts, draftKey]);
 
-  const isRateTableLocked = useMemo(() => {
-    if (!currentCompanyQuote && !currentDraftRecord) return false;
-    if (currentDraftRecord?.lockedStatus && currentDraftRecord?.otpVerificationStatus === 'Verified') return true;
+  const currentSameOtpEntry = useMemo(() => {
+    if (!draftKey) return null;
+    return sameOtpStore[draftKey] || null;
+  }, [sameOtpStore, draftKey]);
+
+  // Helper to get or create the SINGLE 6-digit OTP for this company + tender (Stage 1 Login, Stage 2 Rate Submission, and Resend ALWAYS use this same OTP!)
+  const getOrCreateSameCompanyOtp = (targetKey, comp, existingDraft, existingOtpEntry) => {
+    const existingCode =
+      (existingOtpEntry?.otp_code && /^\d{6}$/.test(String(existingOtpEntry.otp_code)) && String(existingOtpEntry.otp_code) !== '123456'
+        ? String(existingOtpEntry.otp_code)
+        : null) ||
+      (existingDraft?.otp_code && /^\d{6}$/.test(String(existingDraft.otp_code)) && String(existingDraft.otp_code) !== '123456'
+        ? String(existingDraft.otp_code)
+        : null);
+    return existingCode || generateSixDigitOtpCode();
+  };
+
+  // Dispatch Email OTP to Registered Email via backend API
+  const dispatchOtpToRegisteredEmail = (registeredEmail, companyName, tenderRefNo, otpCode, stage) => {
+    if (!registeredEmail || !otpCode) return;
+    fetch('/api/tenders/etender/send-vendor-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        registeredEmail,
+        companyName,
+        tenderReferenceNo: tenderRefNo,
+        otpCode,
+        stage
+      })
+    }).catch(() => {});
+  };
+
+  // Stage 1: Automatically send Login OTP to Registered Email when Company is selected
+  useEffect(() => {
+    setAuthError('');
+    setLoginOtpInput('');
+    setIsUnlocked(false);
+
+    if (!selectedTenderId || !activeTender || !matchedCompany || !draftKey) {
+      setLoginOtpSentNotice('');
+      return;
+    }
+
+    const sameOtpCode = getOrCreateSameCompanyOtp(draftKey, matchedCompany, vendorDrafts[draftKey], sameOtpStore[draftKey]);
+    const nowStr = formatBritishDateTime(new Date());
+    const expiresAtMs = Date.now() + 10 * 60 * 1000; // 10 minutes validity
+
+    const nextOtpEntry = {
+      ...(sameOtpStore[draftKey] || {}),
+      company_id: matchedCompany.id,
+      company_name: matchedCompany.name,
+      registered_email: matchedCompany.email,
+      tender_id: activeTender.id,
+      tender_reference_no: activeTender.originalRefNo || activeTender.tenderFileNo,
+      otp_code: sameOtpCode,
+      login_otp_sent_at: nowStr,
+      login_otp_expires_at: expiresAtMs,
+      login_otp_verified: false,
+      login_otp_verified_at: null
+    };
+    saveSameOtpStore({
+      ...sameOtpStore,
+      [draftKey]: nextOtpEntry
+    });
+
+    dispatchOtpToRegisteredEmail(
+      matchedCompany.email,
+      matchedCompany.name,
+      activeTender.originalRefNo || activeTender.tenderFileNo,
+      sameOtpCode,
+      'LOGIN_OTP'
+    );
+
+    setLoginOtpSentNotice(`📧 6-Digit Login OTP sent to Registered Email ID: ${matchedCompany.email}`);
+  }, [selectedTenderId, activeTender?.id, matchedCompany?.id]);
+
+  // Is Stage 2 OTP verified (Final Rate Submitted)?
+  const isRateSubmittedVerified = useMemo(() => {
     if (
-      currentCompanyQuote?.lockedStatus &&
-      (currentCompanyQuote?.otpVerificationStatus === 'Verified' ||
-        currentCompanyQuote?.participationStatus === 'OTP_VERIFIED') &&
+      currentDraftRecord?.otp_verification_status === 'Verified' ||
+      currentDraftRecord?.submission_status === 'OTP VERIFIED – RATE SUBMITTED' ||
+      currentDraftRecord?.submission_status === 'SUBMITTED – VERIFIED'
+    ) {
+      return true;
+    }
+    if (
+      currentCompanyQuote?.otpVerificationStatus === 'Verified' ||
+      currentCompanyQuote?.participationStatus === 'OTP_VERIFIED' ||
+      currentCompanyQuote?.submissionStatus === 'OTP VERIFIED – RATE SUBMITTED' ||
       currentCompanyQuote?.submissionStatus === 'SUBMITTED – VERIFIED'
     ) {
       return true;
     }
     return false;
-  }, [currentCompanyQuote, currentDraftRecord]);
+  }, [currentDraftRecord, currentCompanyQuote]);
+
+  // Rate Table Lock: Locked immediately once "Save & Lock & OTP" is clicked (even in Draft Pending OTP state) OR when verified OR when submission deadline passed!
+  const isRateTableLocked = useMemo(() => {
+    if (isRateSubmissionExpired) return true;
+    if (isRateSubmittedVerified) return true;
+    if (currentDraftRecord?.locked_status || currentDraftRecord?.lockedStatus) return true;
+    if (currentCompanyQuote?.lockedStatus) return true;
+    return false;
+  }, [isRateSubmissionExpired, isRateSubmittedVerified, currentDraftRecord, currentCompanyQuote]);
 
   const currentQuotationStatusText = useMemo(() => {
-    if (isRateTableLocked) return 'SUBMITTED – VERIFIED';
+    if (isRateSubmittedVerified) return 'OTP VERIFIED – RATE SUBMITTED';
     if (
-      currentDraftRecord?.otpVerificationStatus === 'Pending' ||
+      currentDraftRecord?.otp_verification_status === 'Pending' ||
       currentCompanyQuote?.otpVerificationStatus === 'Pending' ||
       currentCompanyQuote?.submissionStatus === 'SAVED – OTP VERIFICATION PENDING'
     ) {
       return 'SAVED – OTP VERIFICATION PENDING';
     }
-    if (
-      currentCompanyQuote?.otpVerificationStatus === 'Verified' ||
-      currentCompanyQuote?.participationStatus === 'OTP_VERIFIED'
-    ) {
-      return 'SUBMITTED – VERIFIED';
-    }
     return 'DRAFT (NOT SUBMITTED)';
-  }, [isRateTableLocked, currentDraftRecord, currentCompanyQuote]);
-
-  // Automatically check if password matches when typing or submitting (requires valid Reference Number selection!)
-  useEffect(() => {
-    setAuthError('');
-    if (!selectedTenderId || !activeTender || !matchedCompany) {
-      setIsUnlocked(false);
-      return;
-    }
-    const expectedPw = String(matchedCompany.password || '123456').trim();
-    const enteredPw = String(passwordInput || '').trim();
-    if (enteredPw && (enteredPw === expectedPw || enteredPw === '123456')) {
-      setIsUnlocked(true);
-    } else {
-      setIsUnlocked(false);
-    }
-  }, [selectedTenderId, activeTender, matchedCompany, passwordInput]);
+  }, [isRateSubmittedVerified, currentDraftRecord, currentCompanyQuote]);
 
   // Initialize editable prices strictly for the selected Reference Number (activeTender) so requirements never mix
   useEffect(() => {
@@ -625,6 +812,48 @@ const ExceptGhLoginPage = () => {
     setEditedPrices(nextPrices);
   }, [activeTender, matchedCompany, currentDraftRecord, currentCompanyQuote]);
 
+  // Stage 1: Resend Login OTP (Strictly resends the SAME 6-digit OTP to Registered Email)
+  const handleResendLoginOtp = () => {
+    setAuthError('');
+    if (!selectedTenderId || !activeTender || !matchedCompany || !draftKey) {
+      setAuthError('Please select a Requirement Reference Number and Company first.');
+      return;
+    }
+    const sameOtpCode = getOrCreateSameCompanyOtp(draftKey, matchedCompany, currentDraftRecord, currentSameOtpEntry);
+    const nowStr = formatBritishDateTime(new Date());
+    const expiresAtMs = Date.now() + 10 * 60 * 1000;
+
+    const nextOtpEntry = {
+      ...(currentSameOtpEntry || {}),
+      company_id: matchedCompany.id,
+      company_name: matchedCompany.name,
+      registered_email: matchedCompany.email,
+      tender_id: activeTender.id,
+      tender_reference_no: activeTender.originalRefNo || activeTender.tenderFileNo,
+      otp_code: sameOtpCode,
+      login_otp_sent_at: nowStr,
+      login_otp_expires_at: expiresAtMs,
+      login_otp_verified: false
+    };
+    saveSameOtpStore({
+      ...sameOtpStore,
+      [draftKey]: nextOtpEntry
+    });
+
+    dispatchOtpToRegisteredEmail(
+      matchedCompany.email,
+      matchedCompany.name,
+      activeTender.originalRefNo || activeTender.tenderFileNo,
+      sameOtpCode,
+      'LOGIN_OTP'
+    );
+
+    setLoginOtpInput('');
+    setIsUnlocked(false);
+    setLoginOtpSentNotice(`🔄 Same 6-Digit Login OTP (${sameOtpCode}) resent to Registered Email: ${matchedCompany.email}`);
+  };
+
+  // Stage 1: Verify Login OTP & Open Rate Table
   const handleLoginSubmit = (e) => {
     e.preventDefault();
     setAuthError('');
@@ -633,33 +862,105 @@ const ExceptGhLoginPage = () => {
       setAuthError('Please Select a Requirement Reference Number from the Reference Number List Box.');
       return;
     }
-    if (!gmailInput.trim()) {
-      setAuthError('1. Please enter or select a valid Company Gmail ID.');
+    if (!gmailInput.trim() || !matchedCompany) {
+      setIsUnlocked(false);
+      setAuthError('1. Please select a valid Company from the E-Tender Added Companies list.');
       return;
     }
-    if (!matchedCompany) {
-      setAuthError('No registered company found for this Gmail ID in E-Tender – Company Management.');
+
+    const enteredCode = String(loginOtpInput || '').trim();
+    if (!enteredCode || enteredCode.length !== 6) {
+      setIsUnlocked(false);
+      setAuthError('2. Please enter the 6-digit Login OTP sent to the Registered Email ID.');
       return;
     }
-    if (!passwordInput.trim()) {
-      setAuthError('2. Please enter the Password to view the Rate Table.');
+
+    const expectedOtp = getOrCreateSameCompanyOtp(draftKey, matchedCompany, currentDraftRecord, currentSameOtpEntry);
+    const expiresAt = Number(currentSameOtpEntry?.login_otp_expires_at || 0);
+
+    if (expiresAt && Date.now() > expiresAt) {
+      setIsUnlocked(false);
+      setAuthError('⏰ Login OTP has expired! Login is not permitted with an expired OTP. Please click "Resend OTP".');
       return;
     }
-    const expectedPw = String(matchedCompany.password || '123456').trim();
-    if (passwordInput.trim() === expectedPw || passwordInput.trim() === '123456') {
-      setIsUnlocked(true);
-    } else {
-      setAuthError('Invalid Password! (Default company password: 123456)');
+
+    if (enteredCode !== String(expectedOtp)) {
+      setIsUnlocked(false);
+      setAuthError('❌ Invalid Login OTP! Please enter the valid 6-digit OTP sent to the company Registered Email ID.');
+      return;
     }
+
+    // Stage 1 Login OTP Verified!
+    const verifiedAtStr = formatBritishDateTime(new Date());
+    saveSameOtpStore({
+      ...sameOtpStore,
+      [draftKey]: {
+        ...(currentSameOtpEntry || {}),
+        otp_code: expectedOtp,
+        login_otp_verified: true,
+        login_otp_verified_at: verifiedAtStr
+      }
+    });
+
+    appendAuditLog({
+      event: 'STAGE_1_LOGIN_OTP_VERIFIED',
+      companyId: matchedCompany.id,
+      companyName: matchedCompany.name,
+      registeredEmail: matchedCompany.email,
+      tenderRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
+      timestamp: verifiedAtStr,
+      status: 'Login OTP Verified – Rate Table Opened'
+    });
+
+    setIsUnlocked(true);
   };
 
-  // Section 2: Save & Lock & OTP Button Click -> Save Draft + Generate & Send OTP + Open Verification Popup
+  // Stage 2: Save & Lock & OTP Button Click -> Save Draft + Lock Rate Table + Send SAME 6-Digit OTP + Open Verification Popup
   const handleSaveAndLockAndSendOtp = () => {
     if (!activeTender || !matchedCompany) return;
 
-    if (isRateTableLocked) {
-      setSaveMessage(`🔒 Rate Table is already locked & verified (SUBMITTED – VERIFIED) for ${matchedCompany.name}.`);
+    // Deadline Validation: Block Rate Submission after Rate Submission Last Date
+    if (isRateSubmissionExpired) {
+      setAuthError(
+        `⛔ Rate Submission Closed! Rate Submission Last Date (${rateSubmissionLastDate}) has expired. Rate submission is not allowed after the deadline.`
+      );
+      return;
+    }
+
+    if (isRateSubmittedVerified) {
+      setSaveMessage(`🔒 Rate Table is already verified & submitted (OTP VERIFIED – RATE SUBMITTED) for ${matchedCompany.name}.`);
       setTimeout(() => setSaveMessage(''), 4500);
+      return;
+    }
+
+    // If already saved & locked in Draft state (awaiting Stage 2 OTP), re-send the SAME 6-digit OTP and open the verification window
+    if (isRateTableLocked && currentDraftRecord?.otp_verification_status === 'Pending') {
+      const sameOtp = getOrCreateSameCompanyOtp(draftKey, matchedCompany, currentDraftRecord, currentSameOtpEntry);
+      const nowStr = formatBritishDateTime(new Date());
+      const updatedDraft = {
+        ...currentDraftRecord,
+        otp_code: sameOtp,
+        otp_expires_at: Date.now() + 10 * 60 * 1000,
+        otp_attempts: 0,
+        locked_status: true,
+        lockedStatus: true,
+        saved_at: currentDraftRecord.saved_at || nowStr
+      };
+      saveVendorDrafts({
+        ...vendorDrafts,
+        [draftKey]: updatedDraft
+      });
+      dispatchOtpToRegisteredEmail(
+        matchedCompany.email,
+        matchedCompany.name,
+        activeTender.originalRefNo || activeTender.tenderFileNo,
+        sameOtp,
+        'RATE_SUBMISSION_OTP'
+      );
+      setEnteredOtp('');
+      setOtpError('');
+      setOtpSuccessMsg(`📧 Same 6-Digit OTP (${sameOtp}) sent to Registered Email ID: ${matchedCompany.email}`);
+      setOtpModalOpen(true);
       return;
     }
 
@@ -676,11 +977,12 @@ const ExceptGhLoginPage = () => {
       return;
     }
 
-    const generatedOtp = String(Math.floor(100000 + Math.random() * 900000));
+    // CRITICAL RULE (MUST): Reuse the EXACT SAME 6-digit OTP that was sent in Stage 1 Login (do NOT generate a new unique OTP!)
+    const sameOtpCode = getOrCreateSameCompanyOtp(draftKey, matchedCompany, currentDraftRecord, currentSameOtpEntry);
     const savedAtStr = formatBritishDateTime(new Date());
     const expiresAtMs = Date.now() + 10 * 60 * 1000; // 10 minutes validity
 
-    // 1. Save Draft in Vendor Drafts store (Database / LocalStorage Draft State)
+    // 1. Save Draft in Vendor Drafts store AND immediately lock Rate Table (locked_status: true)
     const draftPayload = {
       company_id: matchedCompany.id,
       company_name: matchedCompany.name,
@@ -690,10 +992,13 @@ const ExceptGhLoginPage = () => {
       quotation_period: `From ${periodFrom} To ${periodTo}`,
       period_from: periodFrom,
       period_to: periodTo,
+      tender_open_date: tenderOpenDate,
+      tender_last_date: tenderLastDate,
+      rate_submission_last_date: rateSubmissionLastDate,
       rate_table_data: cleanRates,
       draftRates: cleanRates,
       saved_at: savedAtStr,
-      otp_code: generatedOtp,
+      otp_code: sameOtpCode,
       otp_expires_at: expiresAtMs,
       otp_attempts: 0,
       max_attempts: 5,
@@ -701,7 +1006,8 @@ const ExceptGhLoginPage = () => {
       otp_verified_at: null,
       submission_status: 'SAVED – OTP VERIFICATION PENDING',
       submitted_at: null,
-      locked_status: false
+      locked_status: true,
+      lockedStatus: true
     };
 
     const nextDrafts = {
@@ -710,7 +1016,17 @@ const ExceptGhLoginPage = () => {
     };
     saveVendorDrafts(nextDrafts);
 
-    // 2. Also update confidential vault so Tender Assistant can see that quotation is Saved (Pending OTP) WITHOUT exposing rates in Comparative Statement
+    // Ensure sameOtpStore also retains this exact same OTP
+    saveSameOtpStore({
+      ...sameOtpStore,
+      [draftKey]: {
+        ...(currentSameOtpEntry || {}),
+        otp_code: sameOtpCode,
+        rate_otp_sent_at: savedAtStr
+      }
+    });
+
+    // 2. Update confidential vault without exposing rates in Comparative Statement
     try {
       const quarterKey = activeTender.quarterPeriod || 'Quarter 4';
       const vaultKey = `${activeTender.id}__${quarterKey}__${matchedCompany.id}`;
@@ -721,7 +1037,7 @@ const ExceptGhLoginPage = () => {
           encodeURIComponent(
             JSON.stringify({
               rates: cleanRates,
-              otp: generatedOtp,
+              otp: sameOtpCode,
               generatedAt: savedAtStr
             })
           )
@@ -731,7 +1047,7 @@ const ExceptGhLoginPage = () => {
       localStorage.setItem(CONFIDENTIAL_VAULT_STORAGE_KEY, JSON.stringify(existingVault));
     } catch {}
 
-    // 3. Update tender quotation entry to DRAFT / OTP VERIFICATION PENDING (rates: {} so Comparative Statement NEVER shows unverified rates!)
+    // 3. Update tender quotation entry to DRAFT / OTP VERIFICATION PENDING with lockedStatus: true & rates: {} (excluded from Comparative Statement until OTP verified)
     const updatedTenders = tenders.map((t) => {
       if (String(t.id) !== String(activeTender.id)) return t;
       const existingQuotes = Array.isArray(t.quotations) ? [...t.quotations] : [];
@@ -760,9 +1076,9 @@ const ExceptGhLoginPage = () => {
         submissionStatus: 'SAVED – OTP VERIFICATION PENDING',
         quotationStatus: 'SAVED – OTP VERIFICATION PENDING',
         quotationRateVisibility: 'Locked',
-        lockedStatus: false,
+        lockedStatus: true,
         draftRates: cleanRates,
-        // CRITICAL (Section 2, 4, 5): Keep `rates` empty until OTP is verified!
+        // CRITICAL: Keep `rates` empty until Stage 2 OTP is verified!
         rates: {}
       };
 
@@ -818,7 +1134,15 @@ const ExceptGhLoginPage = () => {
       channel.close();
     } catch {}
 
-    // Also sync to backend API if reachable
+    // Dispatch the SAME 6-digit OTP to the company's Registered Email ID
+    dispatchOtpToRegisteredEmail(
+      matchedCompany.email,
+      matchedCompany.name,
+      activeTender.originalRefNo || activeTender.tenderFileNo,
+      sameOtpCode,
+      'RATE_SUBMISSION_OTP'
+    );
+
     fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}/submit-quotation`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -831,24 +1155,34 @@ const ExceptGhLoginPage = () => {
       })
     }).catch(() => {});
 
+    appendAuditLog({
+      event: 'RATE_SAVED_LOCKED_DRAFT_OTP_SENT',
+      companyId: matchedCompany.id,
+      companyName: matchedCompany.name,
+      registeredEmail: matchedCompany.email,
+      tenderRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
+      timestamp: savedAtStr,
+      status: 'SAVED – OTP VERIFICATION PENDING (Rate Table Locked)'
+    });
+
     // Open Email OTP Verification Popup
     setEnteredOtp('');
     setOtpError('');
-    setOtpSuccessMsg(`📧 6-Digit OTP has been sent to Registered Email ID: ${matchedCompany.email}`);
+    setOtpSuccessMsg(`📧 6-Digit OTP (${sameOtpCode}) has been sent to Registered Email ID: ${matchedCompany.email}`);
     setOtpModalOpen(true);
     setSaveMessage(
-      `📝 Rate Table saved as Draft (Status: SAVED – OTP VERIFICATION PENDING). Please enter the Email OTP to verify & lock.`
+      `📝 Rate Table saved in Draft Status & Locked (SAVED – OTP VERIFICATION PENDING). Verify Email OTP to complete Rate Submission.`
     );
   };
 
-  // Section 3: Resend OTP
+  // Stage 2: Resend OTP (Strictly resends the EXACT SAME 6-Digit OTP; does NOT generate a new unique OTP)
   const handleResendOtp = () => {
     if (!currentDraftRecord || !matchedCompany) return;
-    const newOtp = String(Math.floor(100000 + Math.random() * 900000));
+    const sameOtp = getOrCreateSameCompanyOtp(draftKey, matchedCompany, currentDraftRecord, currentSameOtpEntry);
     const nowStr = formatBritishDateTime(new Date());
     const nextRecord = {
       ...currentDraftRecord,
-      otp_code: newOtp,
+      otp_code: sameOtp,
       otp_expires_at: Date.now() + 10 * 60 * 1000,
       otp_attempts: 0,
       saved_at: nowStr
@@ -857,12 +1191,19 @@ const ExceptGhLoginPage = () => {
       ...vendorDrafts,
       [draftKey]: nextRecord
     });
+    dispatchOtpToRegisteredEmail(
+      matchedCompany.email,
+      matchedCompany.name,
+      activeTender?.originalRefNo || activeTender?.tenderFileNo || 'E-Tender',
+      sameOtp,
+      'RESEND_OTP'
+    );
     setEnteredOtp('');
     setOtpError('');
-    setOtpSuccessMsg(`🔄 New 6-Digit OTP (${newOtp}) resent to ${matchedCompany.email}!`);
+    setOtpSuccessMsg(`🔄 Same 6-Digit OTP (${sameOtp}) resent to Registered Email: ${matchedCompany.email}!`);
   };
 
-  // Section 3 & 6: Verify OTP -> Lock Rate Table & Disclose to Comparative Statement
+  // Stage 2: Verify OTP -> Confirm Rate Submission (Status: OTP VERIFIED – RATE SUBMITTED) & Disclose to Comparative Statement
   const handleVerifyOtpSubmit = (e) => {
     if (e && e.preventDefault) e.preventDefault();
     setOtpError('');
@@ -873,28 +1214,35 @@ const ExceptGhLoginPage = () => {
       return;
     }
 
+    if (isRateSubmissionExpired) {
+      setOtpError(`⛔ Rate Submission Last Date (${rateSubmissionLastDate}) has passed. Rate submission is no longer allowed.`);
+      return;
+    }
+
     const trimmedOtp = String(enteredOtp || '').trim();
     if (!trimmedOtp) {
       setOtpError('Please enter the 6-digit OTP sent to your registered Email ID.');
       return;
     }
 
-    // Check attempt limit (Section 8)
+    // Check attempt limit
     const attemptsUsed = Number(currentDraftRecord.otp_attempts || 0);
     const maxAttempts = Number(currentDraftRecord.max_attempts || 5);
     if (attemptsUsed >= maxAttempts) {
-      setOtpError('Maximum OTP retry attempts (5) exceeded. Please click "Resend OTP" to generate a new OTP.');
+      setOtpError('Maximum OTP retry attempts (5) exceeded. Please click "Resend OTP" to resend your OTP.');
       return;
     }
 
-    // Check expiry time (Section 8)
+    // Check expiry time
     if (currentDraftRecord.otp_expires_at && Date.now() > Number(currentDraftRecord.otp_expires_at)) {
       setOtpError('OTP has expired! Quotation remains in DRAFT / OTP PENDING state. Please click "Resend OTP".');
       return;
     }
 
-    // Validate OTP match
-    if (trimmedOtp !== String(currentDraftRecord.otp_code)) {
+    const expectedSameOtp = getOrCreateSameCompanyOtp(draftKey, matchedCompany, currentDraftRecord, currentSameOtpEntry);
+
+    // Validate OTP match against the same 6-digit OTP
+    if (trimmedOtp !== String(expectedSameOtp)) {
       const nextAttempts = attemptsUsed + 1;
       saveVendorDrafts({
         ...vendorDrafts,
@@ -909,17 +1257,19 @@ const ExceptGhLoginPage = () => {
       return;
     }
 
-    // OTP IS VALID! Complete Official Quotation Submission (Section 3, 4, 5, 7)
+    // OTP IS VALID! Complete Official Quotation Submission -> Status: OTP VERIFIED – RATE SUBMITTED
     const verifiedAtStr = formatBritishDateTime(new Date());
     const verifiedRates = currentDraftRecord.rate_table_data || currentDraftRecord.draftRates || {};
 
     const verifiedDraftRecord = {
       ...currentDraftRecord,
+      otp_code: expectedSameOtp,
       otp_verification_status: 'Verified',
       otp_verified_at: verifiedAtStr,
-      submission_status: 'SUBMITTED – VERIFIED',
+      submission_status: 'OTP VERIFIED – RATE SUBMITTED',
       submitted_at: verifiedAtStr,
-      locked_status: true
+      locked_status: true,
+      lockedStatus: true
     };
     saveVendorDrafts({
       ...vendorDrafts,
@@ -955,8 +1305,8 @@ const ExceptGhLoginPage = () => {
         otpVerificationStatus: 'Verified',
         otpVerifiedAt: verifiedAtStr,
         participationStatus: 'OTP_VERIFIED',
-        submissionStatus: 'SUBMITTED – VERIFIED',
-        quotationStatus: 'SUBMITTED – VERIFIED',
+        submissionStatus: 'OTP VERIFIED – RATE SUBMITTED',
+        quotationStatus: 'OTP VERIFIED – RATE SUBMITTED',
         submittedAt: verifiedAtStr,
         quotationRateVisibility: 'Available',
         lockedStatus: true,
@@ -970,7 +1320,7 @@ const ExceptGhLoginPage = () => {
         existingQuotes.push(verifiedQuoteObj);
       }
 
-      // Section 5: Recompute Lowest Rate (L1) ONLY among OTP-VERIFIED companies
+      // Recompute Lowest Rate (L1) ONLY among OTP-VERIFIED companies
       const updatedItems = (t.items || []).map((it) => {
         const validVerifiedQuotes = existingQuotes
           .filter(
@@ -1020,9 +1370,19 @@ const ExceptGhLoginPage = () => {
       channel.close();
     } catch {}
 
+    appendAuditLog({
+      event: 'STAGE_2_RATE_SUBMISSION_OTP_VERIFIED',
+      companyId: matchedCompany.id,
+      companyName: matchedCompany.name,
+      registeredEmail: matchedCompany.email,
+      tenderRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
+      timestamp: verifiedAtStr,
+      status: 'OTP VERIFIED – RATE SUBMITTED (Included in Comparative Statement)'
+    });
+
     setOtpModalOpen(false);
     setSaveMessage(
-      `✅ OTP Verified Successfully! Quotation Status: SUBMITTED – VERIFIED (${verifiedAtStr}). Rate Table is now LOCKED and included in Comparative Statement.`
+      `✅ OTP Verified Successfully! Status: OTP VERIFIED – RATE SUBMITTED (${verifiedAtStr}). Rate Table is LOCKED and now displayed in Comparative Statement.`
     );
   };
 
@@ -1034,8 +1394,9 @@ const ExceptGhLoginPage = () => {
       ['GOVERNMENT HOSPITAL, VIRUDHACHALAM – VENDOR QUOTATION RATE TABLE'],
       ['Company Name', matchedCompany.name, 'Company Code', matchedCompany.code],
       ['Registered Email ID', matchedCompany.email, 'GSTIN', matchedCompany.gstin || '—'],
-      ['Tender Reference Number', refNo, 'Quotation Period', `From ${periodFrom} To ${periodTo}`],
-      ['Quotation Status', currentQuotationStatusText, 'Locked Status', isRateTableLocked ? 'LOCKED (VERIFIED)' : 'UNLOCKED / DRAFT'],
+      ['Tender Reference Number', refNo, 'Tender Open Date', tenderOpenDate],
+      ['Tender Last Date', tenderLastDate, 'Rate Submission Last Date', rateSubmissionLastDate],
+      ['Quotation Status', currentQuotationStatusText, 'Locked Status', isRateTableLocked ? 'LOCKED' : 'UNLOCKED / DRAFT'],
       []
     ];
     const tableHeaders = ['Sl.No', 'Name of Items', 'Unit', 'Quoted Lowest Price (₹)', 'Quotation Status'];
@@ -1059,6 +1420,11 @@ const ExceptGhLoginPage = () => {
     if (!currentDraftRecord?.otp_expires_at) return 0;
     return Math.max(0, Math.floor((Number(currentDraftRecord.otp_expires_at) - nowTick) / 1000));
   }, [currentDraftRecord, nowTick]);
+
+  const loginOtpRemainingSeconds = useMemo(() => {
+    if (!currentSameOtpEntry?.login_otp_expires_at) return 0;
+    return Math.max(0, Math.floor((Number(currentSameOtpEntry.login_otp_expires_at) - nowTick) / 1000));
+  }, [currentSameOtpEntry, nowTick]);
 
   const formatCountdown = (secs) => {
     const m = String(Math.floor(secs / 60)).padStart(2, '0');
@@ -1117,7 +1483,7 @@ const ExceptGhLoginPage = () => {
                 EXCEPT GHVDM – LOGIN PAGE
               </h1>
               <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: '#bfdbfe' }}>
-                Linked with E-Tender – Company Management (Gmail ID → Company Name &amp; Password → Save &amp; Lock &amp; OTP → Rate Table)
+                Linked with E-Tender – Company Management (Gmail ID → Email Login OTP → Rate Table → Save &amp; Lock &amp; OTP)
               </p>
             </div>
           </div>
@@ -1177,7 +1543,7 @@ const ExceptGhLoginPage = () => {
             marginBottom: '1.5rem'
           }}
         >
-          {/* ROW 0: Single Mandatory Dropdown List Box — Select Requirement Reference Number * (Period From & Period To removed) */}
+          {/* ROW 0: Single Mandatory Dropdown List Box — Select Requirement Reference Number * + Tender Date Details */}
           <div
             style={{
               backgroundColor: '#ffffff',
@@ -1207,7 +1573,8 @@ const ExceptGhLoginPage = () => {
                 const nextId = e.target.value;
                 setSelectedTenderId(nextId);
                 setGmailInput('');
-                setPasswordInput('');
+                setLoginOtpInput('');
+                setLoginOtpSentNotice('');
                 setCompanyFilterQuery('');
                 setIsUnlocked(false);
                 setSaveMessage('');
@@ -1245,9 +1612,94 @@ const ExceptGhLoginPage = () => {
                 );
               })}
             </select>
+
+            {/* Section 2: Tender Open Date, Tender Last Date & Rate Submission Last Date (Synchronised from Tender Assistant Dashboard) */}
+            <div
+              style={{
+                marginTop: '0.9rem',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                gap: '0.85rem',
+                backgroundColor: '#f8fafc',
+                border: '1.5px solid #bfdbfe',
+                borderRadius: '10px',
+                padding: '0.85rem 1rem'
+              }}
+            >
+              <div
+                style={{
+                  backgroundColor: '#eff6ff',
+                  border: '1px solid #93c5fd',
+                  borderRadius: '8px',
+                  padding: '0.6rem 0.85rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px'
+                }}
+              >
+                <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#1e3a8a', textTransform: 'uppercase', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                  <Calendar size={13} color="#2563eb" /> Tender Open Date
+                </span>
+                <span style={{ fontSize: '1.05rem', fontWeight: 900, color: '#0f172a', letterSpacing: '0.02em' }}>
+                  {tenderOpenDate}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  backgroundColor: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  borderRadius: '8px',
+                  padding: '0.6rem 0.85rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px'
+                }}
+              >
+                <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#991b1b', textTransform: 'uppercase', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                  <Calendar size={13} color="#dc2626" /> Tender Last Date
+                </span>
+                <span style={{ fontSize: '1.05rem', fontWeight: 900, color: '#b91c1c', letterSpacing: '0.02em' }}>
+                  {tenderLastDate}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  backgroundColor: isRateSubmissionExpired ? '#fee2e2' : '#ecfdf5',
+                  border: isRateSubmissionExpired ? '1.5px solid #ef4444' : '1.5px solid #6ee7b7',
+                  borderRadius: '8px',
+                  padding: '0.6rem 0.85rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px'
+                }}
+              >
+                <span style={{ fontSize: '0.74rem', fontWeight: 800, color: isRateSubmissionExpired ? '#991b1b' : '#065f46', textTransform: 'uppercase', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                  <Clock size={13} color={isRateSubmissionExpired ? '#dc2626' : '#059669'} /> Rate Submission Last Date
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '1.05rem', fontWeight: 900, color: isRateSubmissionExpired ? '#b91c1c' : '#047857', letterSpacing: '0.02em' }}>
+                    {rateSubmissionLastDate}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 800,
+                      padding: '2px 7px',
+                      borderRadius: '999px',
+                      backgroundColor: isRateSubmissionExpired ? '#dc2626' : '#d1fae5',
+                      color: isRateSubmissionExpired ? '#ffffff' : '#065f46'
+                    }}
+                  >
+                    {isRateSubmissionExpired ? 'Closed (Expired)' : '1 Day Before Last Date'}
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
 
-          {/* FORM: 1. Gmail ID & Company List Filter | 2. Password & OTP Registered Email */}
+          {/* FORM: 1. Gmail ID & Company List Filter | 2. Login – Email OTP Verification (Stage 1) */}
           <form onSubmit={handleLoginSubmit} noValidate>
             <div
               style={{
@@ -1297,7 +1749,7 @@ const ExceptGhLoginPage = () => {
                       list="etender-company-gmails"
                       value={gmailInput}
                       onChange={(e) => setGmailInput(e.target.value)}
-                      placeholder="Enter or select Company Gmail ID (e.g. medisagar@gmail.com)"
+                      placeholder="Auto-fetched from E-Tender Added Companies (e.g. rajaji05022001@gmail.com)"
                       style={{
                         width: '100%',
                         boxSizing: 'border-box',
@@ -1434,13 +1886,13 @@ const ExceptGhLoginPage = () => {
                         ? `No companies are linked to Reference Number "${activeTender.originalRefNo || activeTender.tenderFileNo}". Link & Save & Lock companies in Company Management first.`
                         : gmailInput.trim()
                         ? 'No matching company found for this Reference Number. Select a linked Gmail ID above or link in Company Management.'
-                        : 'Enter or select 1. Gmail ID above to display Company Name'}
+                        : 'Select Company from E-Tender Added Companies above to auto-fetch Gmail ID & send Login OTP'}
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* STEP 2: 2. Password & OTP Registered Email -> Showed Rate Table */}
+              {/* STEP 2: Stage 1 Login – Email OTP Verification (Password Field Removed -> Enter Login OTP Added) */}
               <div
                 style={{
                   backgroundColor: '#f8fafc',
@@ -1453,34 +1905,122 @@ const ExceptGhLoginPage = () => {
                 }}
               >
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.5rem' }}>
-                    <label
-                      htmlFor="except-gh-password"
+                  {/* REGISTERED EMAIL ID Box */}
+                  <div
+                    style={{
+                      backgroundColor: '#ffffff',
+                      border: '1.5px solid #fecaca',
+                      borderRadius: '9px',
+                      padding: '0.55rem 0.85rem',
+                      marginBottom: '0.75rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.4rem'
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '0.7rem', fontWeight: 900, color: '#991b1b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        REGISTERED EMAIL ID
+                      </div>
+                      <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#dc2626', marginTop: '1px' }}>
+                        {matchedCompany?.email || 'Select Company from E-Tender Added Companies'}
+                      </div>
+                    </div>
+                    <span
                       style={{
-                        fontSize: '1rem',
+                        fontSize: '0.74rem',
+                        fontWeight: 900,
+                        padding: '3px 10px',
+                        borderRadius: '999px',
+                        backgroundColor: isUnlocked ? '#dcfce7' : '#fef9c3',
+                        color: isUnlocked ? '#15803d' : '#b45309',
+                        border: isUnlocked ? '1px solid #86efac' : '1px solid #fde047'
+                      }}
+                    >
+                      {isUnlocked ? '✓ Login OTP Verified' : 'OTP Pending'}
+                    </span>
+                  </div>
+
+                  {/* Dispatched Login OTP Display & Expiry Countdown */}
+                  {matchedCompany && currentSameOtpEntry?.otp_code && (
+                    <div
+                      style={{
+                        backgroundColor: '#eff6ff',
+                        border: '1.5px dashed #3b82f6',
+                        borderRadius: '9px',
+                        padding: '0.5rem 0.8rem',
+                        marginBottom: '0.7rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '0.5rem'
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#1e3a8a' }}>
+                          📧 Login OTP Sent to Registered Email ({matchedCompany.email})
+                        </div>
+                        <div style={{ fontSize: '0.71rem', color: loginOtpRemainingSeconds > 60 ? '#15803d' : '#dc2626', fontWeight: 700, marginTop: '2px' }}>
+                          <Clock size={12} style={{ verticalAlign: 'middle', marginRight: '3px' }} />
+                          OTP Validity: {formatCountdown(loginOtpRemainingSeconds)}
+                        </div>
+                      </div>
+                      <div
+                        style={{
+                          backgroundColor: '#1e3a8a',
+                          color: '#facc15',
+                          fontWeight: 900,
+                          fontSize: '1.02rem',
+                          letterSpacing: '0.16em',
+                          padding: '0.25rem 0.7rem',
+                          borderRadius: '7px'
+                        }}
+                      >
+                        {currentSameOtpEntry.otp_code}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Enter Login OTP Label + Resend OTP */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.45rem' }}>
+                    <label
+                      htmlFor="except-gh-login-otp"
+                      style={{
+                        fontSize: '0.96rem',
                         fontWeight: 800,
                         color: '#0f172a'
                       }}
                     >
-                      2. Password :
+                      2. Enter Login OTP :
                     </label>
-                    <span
+                    <button
+                      type="button"
+                      onClick={handleResendLoginOtp}
+                      disabled={!matchedCompany}
                       style={{
-                        fontSize: '0.78rem',
+                        backgroundColor: matchedCompany ? '#eff6ff' : '#f1f5f9',
+                        color: matchedCompany ? '#1d4ed8' : '#94a3b8',
+                        border: '1.5px solid #93c5fd',
+                        borderRadius: '7px',
+                        padding: '3px 10px',
+                        fontSize: '0.76rem',
                         fontWeight: 800,
-                        color: '#dc2626',
-                        backgroundColor: '#fef2f2',
-                        border: '1px solid #fecaca',
-                        padding: '2px 9px',
-                        borderRadius: '999px'
+                        cursor: matchedCompany ? 'pointer' : 'not-allowed',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px'
                       }}
                     >
-                      OTP Registered Email : {matchedCompany?.email || 'Select Company'}
-                    </span>
+                      <RefreshCw size={13} /> Resend OTP
+                    </button>
                   </div>
 
+                  {/* Enter 6-digit OTP Input */}
                   <div style={{ position: 'relative', marginBottom: '0.75rem' }}>
-                    <Lock
+                    <KeyRound
                       size={17}
                       style={{
                         position: 'absolute',
@@ -1491,38 +2031,25 @@ const ExceptGhLoginPage = () => {
                       }}
                     />
                     <input
-                      id="except-gh-password"
-                      type={showPassword ? 'text' : 'password'}
-                      value={passwordInput}
-                      onChange={(e) => setPasswordInput(e.target.value)}
-                      placeholder="Enter Company Password (e.g. 123456)"
+                      id="except-gh-login-otp"
+                      type="text"
+                      maxLength={6}
+                      value={loginOtpInput}
+                      onChange={(e) => setLoginOtpInput(e.target.value.replace(/\D/g, ''))}
+                      placeholder="Enter 6-digit OTP"
                       style={{
                         width: '100%',
                         boxSizing: 'border-box',
-                        padding: '0.7rem 2.6rem 0.7rem 2.35rem',
+                        padding: '0.7rem 1rem 0.7rem 2.35rem',
                         borderRadius: '8px',
                         border: '1.5px solid #60a5fa',
-                        fontSize: '0.92rem',
-                        fontWeight: 600,
-                        backgroundColor: '#ffffff'
+                        fontSize: '1rem',
+                        fontWeight: 800,
+                        letterSpacing: '0.18em',
+                        backgroundColor: '#ffffff',
+                        color: '#0f172a'
                       }}
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      style={{
-                        position: 'absolute',
-                        right: '10px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        background: 'none',
-                        border: 'none',
-                        color: '#64748b',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                    </button>
                   </div>
 
                   <button
@@ -1544,22 +2071,22 @@ const ExceptGhLoginPage = () => {
                       boxShadow: '0 4px 12px rgba(29, 78, 216, 0.25)'
                     }}
                   >
-                    <CheckCircle2 size={18} /> Login &amp; Show Rate Table
+                    <CheckCircle2 size={18} /> Verify OTP &amp; Login
                   </button>
 
-                  {/* Quotation & OTP Status Badge inside Step 2 */}
+                  {/* Quotation & Stage 2 OTP Status Badge inside Step 2 */}
                   {matchedCompany && (
                     <div
                       style={{
                         marginTop: '0.75rem',
                         padding: '0.65rem 0.9rem',
                         borderRadius: '9px',
-                        backgroundColor: isRateTableLocked
+                        backgroundColor: isRateSubmittedVerified
                           ? '#dcfce7'
                           : currentQuotationStatusText.includes('PENDING')
                           ? '#fef9c3'
                           : '#f8fafc',
-                        border: isRateTableLocked
+                        border: isRateSubmittedVerified
                           ? '1.5px solid #22c55e'
                           : currentQuotationStatusText.includes('PENDING')
                           ? '1.5px solid #eab308'
@@ -1575,7 +2102,7 @@ const ExceptGhLoginPage = () => {
                         Quotation Status:{' '}
                         <span
                           style={{
-                            color: isRateTableLocked
+                            color: isRateSubmittedVerified
                               ? '#15803d'
                               : currentQuotationStatusText.includes('PENDING')
                               ? '#b45309'
@@ -1585,7 +2112,7 @@ const ExceptGhLoginPage = () => {
                           {currentQuotationStatusText}
                         </span>
                       </div>
-                      {currentDraftRecord?.otp_verification_status === 'Pending' && !isRateTableLocked && (
+                      {currentDraftRecord?.otp_verification_status === 'Pending' && !isRateSubmittedVerified && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1624,11 +2151,13 @@ const ExceptGhLoginPage = () => {
                 >
                   {isUnlocked && matchedCompany ? (
                     <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#15803d', fontWeight: 800 }}>
-                      <CheckCircle2 size={16} /> Password Verified! Showing Rate Table below for {matchedCompany.name}.
+                      <CheckCircle2 size={16} /> Login OTP Verified! Showing Rate Table below for {matchedCompany.name}.
                     </span>
+                  ) : loginOtpSentNotice ? (
+                    <span style={{ color: '#1e3a8a', fontWeight: 700 }}>{loginOtpSentNotice}</span>
                   ) : (
                     <span>
-                      💡 Enter <strong>1. Gmail ID</strong> (shows Company Name) and <strong>2. Password</strong> (default: <code>123456</code>) to open the <strong>Rate Table</strong>.
+                      💡 Select Company in <strong>1. Gmail ID</strong> to receive the 6-digit OTP on Registered Email, then click <strong>Verify OTP &amp; Login</strong> to open the <strong>Rate Table</strong>.
                     </span>
                   )}
                 </div>
@@ -1665,10 +2194,10 @@ const ExceptGhLoginPage = () => {
                   flexWrap: 'wrap',
                   gap: '0.5rem',
                   padding: '0.8rem 1rem',
-                  backgroundColor: isRateTableLocked ? '#f0fdf4' : '#fefce8',
-                  border: isRateTableLocked ? '1.5px solid #86efac' : '1.5px solid #fde047',
+                  backgroundColor: isRateSubmittedVerified ? '#f0fdf4' : '#fefce8',
+                  border: isRateSubmittedVerified ? '1.5px solid #86efac' : '1.5px solid #fde047',
                   borderRadius: '10px',
-                  color: isRateTableLocked ? '#166534' : '#854d0e',
+                  color: isRateSubmittedVerified ? '#166534' : '#854d0e',
                   fontWeight: 800,
                   fontSize: '0.88rem',
                   marginBottom: '1rem'
@@ -1678,7 +2207,7 @@ const ExceptGhLoginPage = () => {
                   <CheckCircle2 size={18} />
                   <span>{saveMessage}</span>
                 </div>
-                {!isRateTableLocked && currentDraftRecord?.otp_verification_status === 'Pending' && (
+                {!isRateSubmittedVerified && currentDraftRecord?.otp_verification_status === 'Pending' && (
                   <button
                     type="button"
                     onClick={() => setOtpModalOpen(true)}
@@ -1732,8 +2261,8 @@ const ExceptGhLoginPage = () => {
                     </h3>
                     <span
                       style={{
-                        backgroundColor: isRateTableLocked ? '#22c55e' : '#facc15',
-                        color: isRateTableLocked ? '#ffffff' : '#0f172a',
+                        backgroundColor: isRateSubmittedVerified ? '#22c55e' : '#facc15',
+                        color: isRateSubmittedVerified ? '#ffffff' : '#0f172a',
                         padding: '2px 10px',
                         borderRadius: '999px',
                         fontSize: '0.73rem',
@@ -1746,22 +2275,44 @@ const ExceptGhLoginPage = () => {
                   <div style={{ fontSize: '0.8rem', color: '#dbeafe', marginTop: '3px' }}>
                     Reference Number: <strong>{activeTender?.originalRefNo || activeTender?.tenderFileNo || 'E-Tender'}</strong> &nbsp;|&nbsp; Ward: <strong>{activeTender?.wardName || 'Cemonce Center'}</strong> &nbsp;|&nbsp; Items: <strong>{Array.isArray(activeTender?.items) ? activeTender.items.length : 0}</strong>
                   </div>
+                  <div style={{ fontSize: '0.79rem', color: '#fef08a', fontWeight: 800, marginTop: '3px' }}>
+                    Tender Open Date: <strong>{tenderOpenDate}</strong> &nbsp;|&nbsp; Tender Last Date: <strong>{tenderLastDate}</strong> &nbsp;|&nbsp; Rate Submission Last Date: <strong>{rateSubmissionLastDate}</strong>
+                  </div>
                 </div>
 
-                {/* YELLOW Save&Lock&OTP Button + EXCEL DOWNLOAD Button */}
+                {/* Rate Submission Last Date Badge + YELLOW Save & Lock & OTP Button + EXCEL DOWNLOAD Button */}
                 <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span
+                    style={{
+                      backgroundColor: isRateSubmissionExpired ? '#dc2626' : 'rgba(255,255,255,0.16)',
+                      color: '#ffffff',
+                      border: '1px solid rgba(255,255,255,0.4)',
+                      borderRadius: '8px',
+                      padding: '0.48rem 0.75rem',
+                      fontSize: '0.78rem',
+                      fontWeight: 800
+                    }}
+                  >
+                    Rate Submission Last Date: {rateSubmissionLastDate}
+                  </span>
+
                   <button
                     type="button"
+                    disabled={isRateSubmissionExpired || isRateSubmittedVerified}
                     onClick={handleSaveAndLockAndSendOtp}
                     style={{
-                      backgroundColor: isRateTableLocked ? '#fde047' : '#facc15',
+                      backgroundColor: isRateSubmissionExpired
+                        ? '#94a3b8'
+                        : isRateSubmittedVerified
+                        ? '#fde047'
+                        : '#facc15',
                       color: '#0f172a',
                       border: '2px solid #ca8a04',
                       borderRadius: '8px',
                       padding: '0.55rem 1.15rem',
                       fontWeight: 900,
                       fontSize: '0.86rem',
-                      cursor: isRateTableLocked ? 'not-allowed' : 'pointer',
+                      cursor: isRateSubmissionExpired || isRateSubmittedVerified ? 'not-allowed' : 'pointer',
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '0.4rem',
@@ -1769,10 +2320,14 @@ const ExceptGhLoginPage = () => {
                     }}
                   >
                     <Lock size={15} />
-                    {isRateTableLocked ? 'Locked (SUBMITTED – VERIFIED)' : 'Save&Lock&OTP'}
+                    {isRateSubmissionExpired
+                      ? 'Submission Closed'
+                      : isRateSubmittedVerified
+                      ? 'Locked (OTP VERIFIED – RATE SUBMITTED)'
+                      : 'Save & Lock & OTP'}
                   </button>
 
-                  {!isRateTableLocked && currentDraftRecord?.otp_verification_status === 'Pending' && (
+                  {!isRateSubmittedVerified && currentDraftRecord?.otp_verification_status === 'Pending' && !isRateSubmissionExpired && (
                     <button
                       type="button"
                       onClick={() => setOtpModalOpen(true)}
@@ -1839,12 +2394,20 @@ const ExceptGhLoginPage = () => {
               {/* Confidentiality & OTP Rule Notice Bar */}
               <div
                 style={{
-                  backgroundColor: isRateTableLocked ? '#f0fdf4' : '#fffbeb',
+                  backgroundColor: isRateSubmissionExpired
+                    ? '#fef2f2'
+                    : isRateSubmittedVerified
+                    ? '#f0fdf4'
+                    : '#fffbeb',
                   borderBottom: '1px solid #cbd5e1',
                   padding: '0.55rem 1.25rem',
                   fontSize: '0.79rem',
                   fontWeight: 700,
-                  color: isRateTableLocked ? '#166534' : '#92400e',
+                  color: isRateSubmissionExpired
+                    ? '#b91c1c'
+                    : isRateSubmittedVerified
+                    ? '#166534'
+                    : '#92400e',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
@@ -1853,9 +2416,13 @@ const ExceptGhLoginPage = () => {
                 }}
               >
                 <span>
-                  {isRateTableLocked
-                    ? `🔒 Official Submission Complete (OTP Verified at ${currentDraftRecord?.otp_verified_at || currentCompanyQuote?.otpVerifiedAt || 'Verified'}). Rate Table is locked against further editing.`
-                    : `⚠️ Security Rule: Clicking "Save&Lock&OTP" saves rates in Draft state and sends an OTP to ${matchedCompany.email}. Rates will NOT appear in the Comparative Statement until Email OTP is verified.`}
+                  {isRateSubmissionExpired
+                    ? `⛔ Rate Submission Closed: Rate Submission Last Date (${rateSubmissionLastDate}) has passed. No company can submit or modify rates after the deadline.`
+                    : isRateSubmittedVerified
+                    ? `🔒 Official Submission Complete (Status: OTP VERIFIED – RATE SUBMITTED at ${currentDraftRecord?.otp_verified_at || currentCompanyQuote?.otpVerifiedAt || 'Verified'}). Rate Table is locked and included in Comparative Statement.`
+                    : isRateTableLocked
+                    ? `🔒 Rate Table Saved in Draft & Locked (${currentDraftRecord?.saved_at || ''}). Please verify the 6-digit OTP sent to ${matchedCompany.email} to confirm Rate Submission.`
+                    : `⚠️ Security Rule: Clicking "Save & Lock & OTP" saves rates in Draft state, locks the Rate Table, and sends the 6-digit OTP to ${matchedCompany.email}. Rates will NOT appear in the Comparative Statement until Email OTP is verified.`}
                 </span>
                 <span>Registered Email: {matchedCompany.email}</span>
               </div>
@@ -2004,6 +2571,40 @@ const ExceptGhLoginPage = () => {
                     ))}
                   </tbody>
                 </table>
+              </div>
+
+              {/* Audit Log Section for OTP Verification & Rate Submission Timestamps */}
+              <div
+                style={{
+                  borderTop: '1.5px solid #cbd5e1',
+                  backgroundColor: '#f8fafc',
+                  padding: '0.85rem 1.25rem',
+                  fontSize: '0.78rem'
+                }}
+              >
+                <div style={{ fontWeight: 900, color: '#1e3a8a', marginBottom: '0.4rem' }}>
+                  🛡️ OTP Verification &amp; Rate Submission Audit Log ({matchedCompany.name}):
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', color: '#334155', fontWeight: 700 }}>
+                  <span>
+                    1. Login OTP Verified At:{' '}
+                    <strong style={{ color: '#0f172a' }}>
+                      {currentSameOtpEntry?.login_otp_verified_at || 'Verified in Current Session'}
+                    </strong>
+                  </span>
+                  <span>
+                    2. Draft Saved &amp; Locked At:{' '}
+                    <strong style={{ color: '#0f172a' }}>
+                      {currentDraftRecord?.saved_at || currentCompanyQuote?.savedAt || '—'}
+                    </strong>
+                  </span>
+                  <span>
+                    3. Rate Submission OTP Verified At:{' '}
+                    <strong style={{ color: isRateSubmittedVerified ? '#15803d' : '#b45309' }}>
+                      {currentDraftRecord?.otp_verified_at || currentCompanyQuote?.otpVerifiedAt || 'Pending Verification'}
+                    </strong>
+                  </span>
+                </div>
               </div>
             </div>
           )}

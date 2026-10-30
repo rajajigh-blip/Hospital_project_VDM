@@ -703,6 +703,56 @@ public class ETenderWorkflowController {
     }
 
     /**
+     * Dispatch 6-Digit Email OTP to Registered Company Email ID for:
+     * - Stage 1: Company Management Login Authentication (LOGIN_OTP)
+     * - Stage 2: Rate Submission Final Confirmation (RATE_SUBMISSION_OTP - sends the exact same 6-digit OTP)
+     * - Resend OTP (RESEND_OTP - sends the exact same 6-digit OTP)
+     */
+    @PostMapping("/send-vendor-otp")
+    public ResponseEntity<?> sendVendorEmailOtp(@RequestBody Map<String, Object> payload) {
+        String registeredEmail = getString(payload, "registeredEmail", null);
+        String companyName = getString(payload, "companyName", "Registered Vendor");
+        String tenderReferenceNo = getString(payload, "tenderReferenceNo", "E-Tender");
+        String otpCode = getString(payload, "otpCode", null);
+        String stage = getString(payload, "stage", "LOGIN_OTP");
+
+        if (registeredEmail == null || registeredEmail.isBlank() || otpCode == null || otpCode.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "registeredEmail and otpCode are required."));
+        }
+
+        String stageTitle = "RATE_SUBMISSION_OTP".equalsIgnoreCase(stage)
+                ? "Rate Submission Confirmation OTP (Stage 2)"
+                : "Company Login Authentication OTP (Stage 1)";
+
+        String subject = String.format(
+                "[GH Virudhachalam E-Tender] %s - %s",
+                stageTitle, tenderReferenceNo);
+
+        String body = String.format(
+                "Dear %s,\n\n"
+                + "Your 6-Digit One-Time Password (OTP) for Government Hospital, Virudhachalam E-Tender Portal is:\n\n"
+                + "OTP: %s\n\n"
+                + "Purpose: %s\n"
+                + "Tender Reference Number: %s\n"
+                + "Registered Email ID: %s\n\n"
+                + "Note: Please enter this 6-digit OTP to complete verification. Do not share this OTP with unauthorized persons.\n\n"
+                + "Regards,\nGovernment Hospital, Virudhachalam - E-Tender Cell",
+                companyName,
+                otpCode,
+                stageTitle,
+                tenderReferenceNo,
+                registeredEmail);
+
+        boolean dispatched = emailService.sendSimpleEmail(registeredEmail, subject, body);
+        return ResponseEntity.ok(Map.of(
+                "sent", dispatched,
+                "registeredEmail", registeredEmail,
+                "stage", stage,
+                "message", "6-Digit OTP sent to Registered Email ID: " + registeredEmail));
+    }
+
+    /**
      * Section 4 (Steps 5 & 6) & Section 5C:
      * Validate OTP when the Tender Assistant clicks the "Proceed" button.
      * - Validates the OTP on the server side against the specific company, tender, quarter, and quotation.

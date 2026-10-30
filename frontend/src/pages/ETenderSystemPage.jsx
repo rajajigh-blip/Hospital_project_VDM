@@ -1643,6 +1643,436 @@ export default function ETenderSystemPage() {
     return null;
   };
 
+  // Automatic calculation: Rate Submission Last Date = 1 day before Tender Last Date (DD-MM-YYYY)
+  const computeRateSubmissionLastDate = (lastDateStr, fallback = '04-11-2026') => {
+    const d = parseDashboardDate(lastDateStr);
+    if (!d) return fallback;
+    const prev = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
+    const dd = String(prev.getDate()).padStart(2, '0');
+    const mm = String(prev.getMonth() + 1).padStart(2, '0');
+    const yyyy = prev.getFullYear();
+    return `${dd}-${mm}-${yyyy}`;
+  };
+
+  // Tender Assistant Dashboard Date Entry State (DD-MM-YYYY)
+  const [taOpenDateStr, setTaOpenDateStr] = useState('30-10-2026');
+  const [taLastDateStr, setTaLastDateStr] = useState('05-11-2026');
+
+  useEffect(() => {
+    if (!activeTender) return;
+    const openVal = toDashFormat(activeTender.tenderOpenDate || activeTender.tenderOpeningDate || '30-10-2026') || '30-10-2026';
+    const lastVal = toDashFormat(activeTender.tenderLastDate || activeTender.tenderPeriodTo || '05-11-2026') || '05-11-2026';
+    setTaOpenDateStr(openVal);
+    setTaLastDateStr(lastVal);
+  }, [activeTender?.id, activeTender?.tenderOpenDate, activeTender?.tenderOpeningDate, activeTender?.tenderLastDate, activeTender?.tenderPeriodTo]);
+
+  const taAutoRateSubmissionLastDate = useMemo(() => {
+    return computeRateSubmissionLastDate(taLastDateStr, '04-11-2026');
+  }, [taLastDateStr]);
+
+  const handleSaveTenderDatesInAssistant = () => {
+    if (!activeTender) return;
+    const dOpen = parseDashboardDate(taOpenDateStr);
+    const dLast = parseDashboardDate(taLastDateStr);
+    if (!dOpen || !dLast) {
+      alert('Please select valid Tender Open Date and Tender Last Date (DD-MM-YYYY).');
+      return;
+    }
+    if (dLast.getTime() < dOpen.getTime()) {
+      alert('Tender Last Date must be on or after Tender Open Date.');
+      return;
+    }
+    const openFormatted = toDashFormat(taOpenDateStr);
+    const lastFormatted = toDashFormat(taLastDateStr);
+    const rateSubFormatted = computeRateSubmissionLastDate(lastFormatted, '04-11-2026');
+
+    const nextTenders = tenders.map((t) => {
+      if (t.id !== activeTender.id) return t;
+      return {
+        ...t,
+        tenderOpenDate: openFormatted,
+        tenderOpeningDate: toSlashFormat(openFormatted),
+        tenderLastDate: lastFormatted,
+        tenderPeriodTo: toSlashFormat(lastFormatted),
+        rateSubmissionLastDate: rateSubFormatted,
+      };
+    });
+
+    setTenders(nextTenders);
+    try {
+      localStorage.setItem('ghvdm_etender_files', JSON.stringify(nextTenders));
+      const channel = new BroadcastChannel('hospital_company_sync');
+      channel.postMessage({
+        type: 'TENDER_DATES_UPDATED',
+        tenderId: activeTender.id,
+        tenderOpenDate: openFormatted,
+        tenderLastDate: lastFormatted,
+        rateSubmissionLastDate: rateSubFormatted,
+        timestamp: Date.now(),
+      });
+      channel.close();
+    } catch {}
+
+    fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tenderOpeningDate: openFormatted,
+        tenderPeriodTo: lastFormatted,
+      }),
+    }).catch(() => {});
+
+    showToast(
+      `✓ Tender Dates Saved & Synchronised to Company Login Page! Open: ${openFormatted} | Last: ${lastFormatted} | Rate Submission Last: ${rateSubFormatted}`
+    );
+  };
+
+  // ── WARD MEDICAL OFFICER: PREPARATION WORK PERIOD + QUARTERLY DUPLICATE ITEM RESTRICTION (IST + DYNAMIC YEAR CALCULATION) ──
+  const [wmoDuplicateItemWarning, setWmoDuplicateItemWarning] = useState(null);
+  const [wmoPrepPeriodWarning, setWmoPrepPeriodWarning] = useState(null);
+  const [showQuarterlyScheduleTable, setShowQuarterlyScheduleTable] = useState(false);
+
+  // Get current date components in Indian Standard Time (IST - Asia/Kolkata, UTC+5:30)
+  const getCurrentIstDateParts = () => {
+    const now = new Date();
+    try {
+      const istParts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(now);
+      const year = Number(istParts.find((p) => p.type === 'year')?.value || now.getFullYear());
+      const month = Number(istParts.find((p) => p.type === 'month')?.value || now.getMonth() + 1);
+      const day = Number(istParts.find((p) => p.type === 'day')?.value || now.getDate());
+      return {
+        year,
+        month,
+        day,
+        ddMmYyyy: `${String(day).padStart(2, '0')}-${String(month).padStart(2, '0')}-${year}`,
+      };
+    } catch {
+      const year = now.getFullYear();
+      const month = now.getMonth() + 1;
+      const day = now.getDate();
+      return {
+        year,
+        month,
+        day,
+        ddMmYyyy: `${String(day).padStart(2, '0')}-${String(month).padStart(2, '0')}-${year}`,
+      };
+    }
+  };
+
+  // Convert DD-MM-YYYY string to comparable IST timestamp (start of day or end of day in IST)
+  const parseDdMmYyyyToIstMs = (ddMmYyyyStr, isEndOfDay = false) => {
+    const dObj = parseDashboardDate(ddMmYyyyStr);
+    if (!dObj) return 0;
+    const yyyy = dObj.getFullYear();
+    const mm = String(dObj.getMonth() + 1).padStart(2, '0');
+    const dd = String(dObj.getDate()).padStart(2, '0');
+    const timePart = isEndOfDay ? 'T23:59:59.999+05:30' : 'T00:00:00.000+05:30';
+    return new Date(`${yyyy}-${mm}-${dd}${timePart}`).getTime();
+  };
+
+  // Dynamic Year Calculation for any Quarter (Q1..Q4) and any Tender Year (automatically adapts every year)
+  const buildDynamicQuarterConfig = (quarterCode, tenderYear) => {
+    const y = Number(tenderYear) || getCurrentIstDateParts().year;
+    if (quarterCode === 'Q1') {
+      return {
+        id: `Q1_${y}`,
+        quarterCode: 'Q1',
+        tenderYear: y,
+        shortTitle: `Q1 ${y}`,
+        bannerHeading: `Q1 – January to March ${y}`,
+        label: `Q1 (Jan–Mar ${y})`,
+        prepPeriodRange: `10-12-${y - 1} to 31-12-${y - 1}`,
+        prepStart: `10-12-${y - 1}`,
+        prepEnd: `31-12-${y - 1}`,
+        tenderPeriodShort: `Jan–Mar ${y}`,
+        tenderPeriodRange: `01-01-${y} to 31-03-${y}`,
+        tenderStart: `01-01-${y}`,
+        tenderEnd: `31-03-${y}`,
+        restrictionUntil: `31-03-${y}`,
+        eligibleAgainFrom: `01-04-${y}`,
+      };
+    }
+    if (quarterCode === 'Q2') {
+      return {
+        id: `Q2_${y}`,
+        quarterCode: 'Q2',
+        tenderYear: y,
+        shortTitle: `Q2 ${y}`,
+        bannerHeading: `Q2 – April to June ${y}`,
+        label: `Q2 (Apr–Jun ${y})`,
+        prepPeriodRange: `10-03-${y} to 31-03-${y}`,
+        prepStart: `10-03-${y}`,
+        prepEnd: `31-03-${y}`,
+        tenderPeriodShort: `Apr–Jun ${y}`,
+        tenderPeriodRange: `01-04-${y} to 30-06-${y}`,
+        tenderStart: `01-04-${y}`,
+        tenderEnd: `30-06-${y}`,
+        restrictionUntil: `30-06-${y}`,
+        eligibleAgainFrom: `01-07-${y}`,
+      };
+    }
+    if (quarterCode === 'Q3') {
+      return {
+        id: `Q3_${y}`,
+        quarterCode: 'Q3',
+        tenderYear: y,
+        shortTitle: `Q3 ${y}`,
+        bannerHeading: `Q3 – July to September ${y}`,
+        label: `Q3 (Jul–Sep ${y})`,
+        prepPeriodRange: `10-06-${y} to 30-06-${y}`,
+        prepStart: `10-06-${y}`,
+        prepEnd: `30-06-${y}`,
+        tenderPeriodShort: `Jul–Sep ${y}`,
+        tenderPeriodRange: `01-07-${y} to 30-09-${y}`,
+        tenderStart: `01-07-${y}`,
+        tenderEnd: `30-09-${y}`,
+        restrictionUntil: `30-09-${y}`,
+        eligibleAgainFrom: `01-10-${y}`,
+      };
+    }
+    return {
+      id: `Q4_${y}`,
+      quarterCode: 'Q4',
+      tenderYear: y,
+      shortTitle: `Q4 ${y}`,
+      bannerHeading: `Q4 – October to December ${y}`,
+      label: `Q4 (Oct–Dec ${y})`,
+      prepPeriodRange: `10-09-${y} to 30-09-${y}`,
+      prepStart: `10-09-${y}`,
+      prepEnd: `30-09-${y}`,
+      tenderPeriodShort: `Oct–Dec ${y}`,
+      tenderPeriodRange: `01-10-${y} to 31-12-${y}`,
+      tenderStart: `01-10-${y}`,
+      tenderEnd: `31-12-${y}`,
+      restrictionUntil: `31-12-${y}`,
+      eligibleAgainFrom: `01-01-${y + 1}`,
+    };
+  };
+
+  // Build Final Quarterly Schedule dynamically starting from Q4 of baseYear through Q4 of (baseYear + 1)
+  const buildDynamicQuarterlyScheduleList = (baseYear = getCurrentIstDateParts().year) => {
+    const y = Number(baseYear) || 2026;
+    return [
+      buildDynamicQuarterConfig('Q4', y),
+      buildDynamicQuarterConfig('Q1', y + 1),
+      buildDynamicQuarterConfig('Q2', y + 1),
+      buildDynamicQuarterConfig('Q3', y + 1),
+      buildDynamicQuarterConfig('Q4', y + 1),
+    ];
+  };
+
+  // Automatic Quarter Detection based on IST Date:
+  // Determines both the Running Tender Quarter and the Upcoming/Active Preparation Quarter
+  const detectAutomaticQuarterFromIst = (istParts = getCurrentIstDateParts()) => {
+    const { year, month } = istParts;
+    if (month >= 10 && month <= 12) {
+      return {
+        runningQuarter: buildDynamicQuarterConfig('Q4', year),
+        preparationQuarter: buildDynamicQuarterConfig('Q1', year + 1),
+      };
+    }
+    if (month >= 1 && month <= 3) {
+      return {
+        runningQuarter: buildDynamicQuarterConfig('Q1', year),
+        preparationQuarter: buildDynamicQuarterConfig('Q2', year),
+      };
+    }
+    if (month >= 4 && month <= 6) {
+      return {
+        runningQuarter: buildDynamicQuarterConfig('Q2', year),
+        preparationQuarter: buildDynamicQuarterConfig('Q3', year),
+      };
+    }
+    return {
+      runningQuarter: buildDynamicQuarterConfig('Q3', year),
+      preparationQuarter: buildDynamicQuarterConfig('Q4', year),
+    };
+  };
+
+  const istLiveClock = getCurrentIstDateParts();
+  const autoDetectedQuarters = detectAutomaticQuarterFromIst(istLiveClock);
+  const dynamicQuarterlySchedule = buildDynamicQuarterlyScheduleList(istLiveClock.year);
+
+  // Selected Target Preparation Quarter ID & IST Validation Date (defaults to Auto-Detected Preparation Quarter's Active Start Date so Banner matches Q1 – January to March 2027 & allows testing all phases)
+  const [selectedPrepQuarterId, setSelectedPrepQuarterId] = useState(() => autoDetectedQuarters.preparationQuarter.id);
+  const [wmoIstValidationDateStr, setWmoIstValidationDateStr] = useState(() => {
+    const liveMs = parseDdMmYyyyToIstMs(istLiveClock.ddMmYyyy, false);
+    const pStartMs = parseDdMmYyyyToIstMs(autoDetectedQuarters.preparationQuarter.prepStart, false);
+    const pEndMs = parseDdMmYyyyToIstMs(autoDetectedQuarters.preparationQuarter.prepEnd, true);
+    if (liveMs >= pStartMs && liveMs <= pEndMs) {
+      return istLiveClock.ddMmYyyy;
+    }
+    return autoDetectedQuarters.preparationQuarter.prepStart;
+  });
+
+  const activePreparationQuarterConfig =
+    dynamicQuarterlySchedule.find((q) => q.id === selectedPrepQuarterId) ||
+    autoDetectedQuarters.preparationQuarter;
+
+  // Validate whether the IST Date is within the Target Quarter's Preparation Work Period
+  const validateQuarterlyPreparationPeriod = (
+    targetQConfig = activePreparationQuarterConfig,
+    checkDateDdMmYyyy = wmoIstValidationDateStr
+  ) => {
+    const checkMs = parseDdMmYyyyToIstMs(checkDateDdMmYyyy, false);
+    const startMs = parseDdMmYyyyToIstMs(targetQConfig.prepStart, false);
+    const endMs = parseDdMmYyyyToIstMs(targetQConfig.prepEnd, true);
+
+    if (checkMs < startMs) {
+      return {
+        isAllowed: false,
+        statusKey: 'BEFORE_PREPARATION',
+        statusBadge: 'Preparation Period Not Started',
+        quarterHeading: targetQConfig.bannerHeading,
+        messageTa: `Preparation Period (${targetQConfig.prepStart} to ${targetQConfig.prepEnd}) தொடங்குவதற்கு முன்பு அடுத்த காலாண்டுக்கான (${targetQConfig.shortTitle}) புதிய Requirement Entry அனுமதிக்கப்படாது.`,
+        messageEn: `New Requirement Entry for ${targetQConfig.bannerHeading} is not allowed before Preparation Start (${targetQConfig.prepStart}).`,
+        config: targetQConfig,
+      };
+    }
+    if (checkMs > endMs) {
+      return {
+        isAllowed: false,
+        statusKey: 'ENDED_PREPARATION',
+        statusBadge: 'Preparation Period Ended',
+        quarterHeading: targetQConfig.bannerHeading,
+        messageTa: `${targetQConfig.shortTitle} காலாண்டுக்கான Preparation Period (${targetQConfig.prepEnd}) முடிவடைந்துவிட்டதால் புதிய Requirement Preparation நிறுத்தப்பட்டுள்ளது.`,
+        messageEn: `Preparation Period for ${targetQConfig.bannerHeading} ended on ${targetQConfig.prepEnd}. New Requirement Preparation is closed.`,
+        config: targetQConfig,
+      };
+    }
+    return {
+      isAllowed: true,
+      statusKey: 'ACTIVE_PREPARATION',
+      statusBadge: 'Preparation Period Active',
+      quarterHeading: targetQConfig.bannerHeading,
+      messageTa: `${targetQConfig.bannerHeading} காலாண்டுக்கான Preparation Period செயல்பாட்டில் உள்ளது (${targetQConfig.prepStart} to ${targetQConfig.prepEnd}).`,
+      messageEn: `Preparation Period Active for ${targetQConfig.bannerHeading} (${targetQConfig.prepStart} to ${targetQConfig.prepEnd}).`,
+      config: targetQConfig,
+    };
+  };
+
+  const activePrepValidationStatus = validateQuarterlyPreparationPeriod(
+    activePreparationQuarterConfig,
+    wmoIstValidationDateStr
+  );
+
+  const getCurrentActiveQuarterConfig = () => {
+    return activePreparationQuarterConfig;
+  };
+
+  // Canonical Item ID Registry (Strict Item ID resolution so duplicate check is based on Item ID, not name alone)
+  const CANONICAL_APPROVED_TENDER_ITEMS_DB = [
+    { itemId: 'ITEM-MED-001', aliases: ['paracetamol tablets ip 500mg', 'paracetamol tablets ip 500mg (10×10)', 'paracetamol tablets ip 500mg (10x10)'], itemName: 'Paracetamol Tablets IP 500mg', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 19.20, approvedCompany: 'MEDI SAGAR', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
+    { itemId: 'ITEM-MED-002', aliases: ['amoxicillin capsules ip 500mg', 'amoxicillin capsules ip 500mg (10×10)', 'amoxicillin capsules ip 500mg (10x10)'], itemName: 'Amoxicillin Capsules IP 500mg', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 54.00, approvedCompany: 'MEDI SAGAR', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
+    { itemId: 'ITEM-MED-003', aliases: ['ors powder sachet'], itemName: 'ORS Powder Sachet', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 5.50, approvedCompany: 'VIBHA HEALTHCARE', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
+    { itemId: 'ITEM-MED-004', aliases: ['syringe 5ml'], itemName: 'Syringe 5ml', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 2.50, approvedCompany: 'LAKSHMI AGENCY', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
+    { itemId: 'ITEM-MED-005', aliases: ['surgical gloves (m)'], itemName: 'Surgical Gloves (M)', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 450.00, approvedCompany: 'RELIANCE INSTRUMENTS', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
+    { itemId: 'ITEM-MED-006', aliases: ['iv cannula 18g'], itemName: 'IV Cannula 18G', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 12.30, approvedCompany: 'SRI RAJAIYAN AGENCIES', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
+    { itemId: 'ITEM-MED-007', aliases: ['normal saline 100 ml', 'normal saline 100ml'], itemName: 'Normal Saline 100 ml', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 28.50, approvedCompany: 'MEDI SAGAR', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
+    { itemId: 'ITEM-MED-008', aliases: ['ringer lactate 500 ml', 'ringer lactate 500ml'], itemName: 'Ringer Lactate 500 ml', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 32.00, approvedCompany: 'VIBHA HEALTHCARE', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
+  ];
+
+  const resolveCanonicalItemId = (itemInput) => {
+    if (!itemInput) return '';
+    if (typeof itemInput === 'object' && itemInput.itemId && String(itemInput.itemId).startsWith('ITEM-')) {
+      return String(itemInput.itemId).trim().toUpperCase();
+    }
+    const rawName = typeof itemInput === 'string' ? itemInput : (itemInput.itemName || '');
+    const norm = String(rawName).trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!norm) return '';
+
+    const baseNorm = norm.replace(/\s*\(10[×x]10\)\s*$/i, '').trim();
+    const matchedCanonical = CANONICAL_APPROVED_TENDER_ITEMS_DB.find(
+      (c) => c.aliases.includes(norm) || c.aliases.includes(baseNorm) || c.itemName.toLowerCase() === norm || c.itemName.toLowerCase() === baseNorm
+    );
+    if (matchedCanonical) return matchedCanonical.itemId;
+
+    return `ITEM-${baseNorm.replace(/[^a-z0-9]+/g, '-').toUpperCase()}`;
+  };
+
+  // Validate whether an item is already approved / PO issued / supplied in the active quarter tender (Cross-Ward, Item-ID based, IST date validated, excludes Draft & Rejected)
+  const checkDuplicateApprovedTenderItem = (itemCandidate) => {
+    const resolvedId = resolveCanonicalItemId(itemCandidate);
+    if (!resolvedId) return { isDuplicate: false };
+
+    const activeQConfig = getCurrentActiveQuarterConfig();
+    const endOfQuarterIstMs = parseDdMmYyyyToIstMs(activeQConfig.restrictionUntil, true);
+    const currentValidationIstMs = parseDdMmYyyyToIstMs(wmoIstValidationDateStr, false);
+
+    // Rule 5: அடுத்த காலாண்டு தொடங்கியதும் (IST Date > restrictionUntil / >= eligibleAgainFrom) மீண்டும் பரிந்துரைக்க அனுமதிக்க வேண்டும்
+    if (endOfQuarterIstMs > 0 && currentValidationIstMs > endOfQuarterIstMs) {
+      return { isDuplicate: false };
+    }
+
+    // 1. Check Canonical Approved Tender Items DB for Current Quarter (Approved Rate + PO / Supply Status)
+    const dbMatch = CANONICAL_APPROVED_TENDER_ITEMS_DB.find(
+      (rec) =>
+        rec.itemId === resolvedId &&
+        Number(rec.approvedRate) > 0 &&
+        (rec.poStatus === 'PO_ISSUED' || rec.supplyStatus === 'SUPPLIED')
+    );
+    if (dbMatch) {
+      return {
+        isDuplicate: true,
+        itemId: dbMatch.itemId,
+        itemName: typeof itemCandidate === 'object' && itemCandidate.itemName ? itemCandidate.itemName : dbMatch.itemName,
+        tenderRefNo: dbMatch.tenderRefNo,
+        quarterLabel: activeQConfig.bannerHeading,
+        tenderPeriodRange: activeQConfig.tenderPeriodRange,
+        restrictionUntil: activeQConfig.restrictionUntil,
+        eligibleAgainFrom: activeQConfig.eligibleAgainFrom,
+        approvedCompany: dbMatch.approvedCompany,
+        approvedRate: dbMatch.approvedRate,
+        supplyStatus: 'Approved Rate / PO Issued / Supplied',
+      };
+    }
+
+    // 2. Check dynamic tenders in state (Cross-Ward; ONLY Approved / PO Generated / Supplied tenders; strictly ignore Draft or Rejected tenders)
+    for (const t of tenders || []) {
+      if (!t || t.isDeleted) continue;
+      const st = String(t.status || '').toUpperCase();
+      const wf = String(t.workflowStatus || '').toUpperCase();
+      // Do NOT restrict items that are in Draft (WARD_PENDING) or Rejected/Cancelled status
+      if (st === 'WARD_PENDING' || st === 'DRAFT' || st === 'REJECTED' || st === 'CANCELLED') continue;
+      if (wf === 'WARD_PENDING' || wf === 'DRAFT' || wf === 'REJECTED' || wf === 'CANCELLED') continue;
+
+      const isApprovedOrPoOrSupplied =
+        st === 'APPROVED' ||
+        st === 'PO_GENERATED' ||
+        st === 'COMPLETED' ||
+        wf === 'APPROVED' ||
+        Boolean(t.jaoApproved) ||
+        Boolean(t.purchaseOrder) ||
+        Boolean(t.itemsIssuedCompleted);
+
+      if (!isApprovedOrPoOrSupplied) continue;
+
+      const matchedItem = (t.items || []).find((it) => resolveCanonicalItemId(it) === resolvedId);
+      if (matchedItem) {
+        return {
+          isDuplicate: true,
+          itemId: resolvedId,
+          itemName: matchedItem.itemName || (typeof itemCandidate === 'string' ? itemCandidate : itemCandidate.itemName),
+          tenderRefNo: t.originalRefNo || t.tenderFileNo || 'Current Quarter Tender',
+          quarterLabel: activeQConfig.bannerHeading,
+          tenderPeriodRange: activeQConfig.tenderPeriodRange,
+          restrictionUntil: activeQConfig.restrictionUntil,
+          eligibleAgainFrom: activeQConfig.eligibleAgainFrom,
+          approvedCompany: matchedItem.lowestCompany || 'Approved Vendor',
+          approvedRate: matchedItem.lowestRate || matchedItem.approvedRate || matchedItem.tnmscRate || 0,
+          supplyStatus: 'Approved / PO Issued',
+        };
+      }
+    }
+
+    return { isDuplicate: false };
+  };
+
   // Tender Period From/To fields were removed (Quarter selection is used instead); only Opening Date is validated.
   const validateTenderDates = (_fromStr, _toStr, openStr) => {
     const dOpen = parseDashboardDate(openStr);
@@ -1690,6 +2120,7 @@ export default function ETenderSystemPage() {
 
     const newItems = wmoRows.map((r, idx) => ({
       id: `ti-${Date.now()}-${idx}`,
+      itemId: resolveCanonicalItemId(r),
       batchNo: r.batchNo || `B-${seqNum}-${String(idx + 1).padStart(2, '0')}`,
       itemName: r.itemName,
       unit: r.unit,
@@ -1707,10 +2138,15 @@ export default function ETenderSystemPage() {
     const newQuotations = [];
 
     const now = new Date();
-    const nextWeek = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-    const openDay = new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000);
+    const nextWeek = new Date(now.getTime() + 6 * 24 * 60 * 60 * 1000);
     const fmtSlash = (d) =>
       `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+    const fmtDash = (d) =>
+      `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+
+    const openDash = fmtDash(now);
+    const lastDash = fmtDash(nextWeek);
+    const rateSubDash = computeRateSubmissionLastDate(lastDash, '04-11-2026');
 
     return {
       seqNum,
@@ -1739,9 +2175,12 @@ export default function ETenderSystemPage() {
         tenderOpeningStatus: 'Not Opened',
         createdAt: now.toISOString(),
         dateRequestWMO: now.toISOString(),
+        tenderOpenDate: openDash,
+        tenderLastDate: lastDash,
+        rateSubmissionLastDate: rateSubDash,
         tenderPeriodFrom: fmtSlash(now),
         tenderPeriodTo: fmtSlash(nextWeek),
-        tenderOpeningDate: fmtSlash(openDay),
+        tenderOpeningDate: fmtSlash(now),
         selectedItemIds: newItems.map((it) => it.id),
         selectedCompanyIds: [],
         refLinkedCompanies: [],
@@ -1766,11 +2205,13 @@ export default function ETenderSystemPage() {
     setWmoLastSavedId(null);
     setGeneratedAutoNo('');
     setWmoExpandedRefId(null);
+    setWmoDuplicateItemWarning(null);
     const nextSeq = getNextWardSerialNumber(wmoWardName || indentSelectedWard || 'Cemonce Center', tenders);
     setGeneratedSeqNo(nextSeq);
     setWmoRows([
       {
         batchNo: `B-${nextSeq}-01`,
+        itemId: '',
         itemName: '',
         unit: 'Box',
         availableStock: 0,
@@ -1784,6 +2225,19 @@ export default function ETenderSystemPage() {
 
   const handleCreateRequirement = (e) => {
     if (e && e.preventDefault) e.preventDefault();
+
+    // Mandatory Quarterly Preparation Work Period Validation (IST)
+    const prepCheck = validateQuarterlyPreparationPeriod();
+    if (!prepCheck.isAllowed) {
+      setWmoPrepPeriodWarning(prepCheck);
+      setToast({
+        type: 'error',
+        text: `${prepCheck.statusBadge}: ${prepCheck.messageTa}`,
+      });
+      return;
+    }
+    setWmoPrepPeriodWarning(null);
+
     if (!wmoWardName.trim()) {
       alert('Please select a Ward Name from the Ward Name List Box.');
       return;
@@ -1797,6 +2251,16 @@ export default function ETenderSystemPage() {
       alert('Please enter at least 1 Item Name and Required Quantity.');
       return;
     }
+
+    // Mandatory Duplicate Approved Tender Item Check on Save (Item ID + Current Quarter + Cross-Ward)
+    for (const row of validRows) {
+      const dupCheck = checkDuplicateApprovedTenderItem(row);
+      if (dupCheck.isDuplicate) {
+        setWmoDuplicateItemWarning(dupCheck);
+        return;
+      }
+    }
+
     // Prevent duplicate tender records if the user clicks Save repeatedly on the same locked form
     if (wmoLastSavedId && tenders.some((t) => t.id === wmoLastSavedId)) {
       const existing = tenders.find((t) => t.id === wmoLastSavedId);
@@ -1831,9 +2295,30 @@ export default function ETenderSystemPage() {
   };
 
   const handleForwardWmoToPharmacist = (targetId = null) => {
+    // Mandatory Quarterly Preparation Work Period Validation (IST)
+    const prepCheck = validateQuarterlyPreparationPeriod();
+    if (!prepCheck.isAllowed) {
+      setWmoPrepPeriodWarning(prepCheck);
+      setToast({
+        type: 'error',
+        text: `${prepCheck.statusBadge}: ${prepCheck.messageTa}`,
+      });
+      return;
+    }
+    setWmoPrepPeriodWarning(null);
+
     const idToForward = targetId || wmoLastSavedId;
     if (idToForward && tenders.some((t) => t.id === idToForward)) {
       const target = tenders.find((t) => t.id === idToForward);
+      // Mandatory Duplicate Approved Tender Item Check on Forward to Chief Pharmacist
+      for (const it of target?.items || []) {
+        const dupCheck = checkDuplicateApprovedTenderItem(it);
+        if (dupCheck.isDuplicate) {
+          setWmoDuplicateItemWarning(dupCheck);
+          return;
+        }
+      }
+
       setWmoFormLocked(true);
       setTenders((prev) =>
         prev.map((t) =>
@@ -1873,6 +2358,20 @@ export default function ETenderSystemPage() {
       alert('Please select Ward Name and enter Doctor Name before forwarding to the Chief Pharmacist.');
       return;
     }
+    const validRows = (wmoRows || []).filter((r) => r.itemName && r.itemName.trim() !== '');
+    if (validRows.length === 0) {
+      alert('Please enter at least 1 Item Name and Required Quantity before forwarding.');
+      return;
+    }
+    // Mandatory Duplicate Approved Tender Item Check before Forwarding to Chief Pharmacist
+    for (const row of validRows) {
+      const dupCheck = checkDuplicateApprovedTenderItem(row);
+      if (dupCheck.isDuplicate) {
+        setWmoDuplicateItemWarning(dupCheck);
+        return;
+      }
+    }
+
     const { seqNum, formattedRef, autoTitle, now, tenderObj } = buildNewWmoTender(true);
     try {
       localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
@@ -5847,6 +6346,314 @@ export default function ETenderSystemPage() {
                       </div>
                     </div>
 
+                    {/* ── QUARTERLY TENDER PREPARATION WARNING BANNER (IST + AUTOMATIC QUARTER DETECTION + DYNAMIC YEAR CALCULATION) ── */}
+                    <div
+                      style={{
+                        backgroundColor: activePrepValidationStatus.isAllowed ? '#f0fdf4' : '#fffbeb',
+                        border: `2px solid ${activePrepValidationStatus.isAllowed ? '#16a34a' : '#d97706'}`,
+                        borderRadius: '10px',
+                        padding: '0.9rem 1.1rem',
+                        marginBottom: '0.9rem',
+                        boxShadow: '0 4px 14px rgba(15, 23, 42, 0.06)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' }}>
+                        <div>
+                          <div style={{ fontSize: '0.78rem', fontWeight: '900', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                            Quarterly Tender Preparation
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap', marginTop: '4px' }}>
+                            <span
+                              style={{
+                                backgroundColor: activePrepValidationStatus.isAllowed ? '#16a34a' : '#dc2626',
+                                color: '#ffffff',
+                                padding: '3px 10px',
+                                borderRadius: '999px',
+                                fontSize: '0.78rem',
+                                fontWeight: '900',
+                              }}
+                            >
+                              {activePrepValidationStatus.statusBadge}
+                            </span>
+                            <span style={{ fontSize: '0.98rem', fontWeight: '900', color: '#0f172a' }}>
+                              {activePreparationQuarterConfig.bannerHeading}
+                            </span>
+                            <span
+                              style={{
+                                backgroundColor: '#e0f2fe',
+                                color: '#0369a1',
+                                border: '1px solid #bae6fd',
+                                padding: '2px 8px',
+                                borderRadius: '6px',
+                                fontSize: '0.72rem',
+                                fontWeight: '800',
+                              }}
+                            >
+                              IST Timezone (UTC+5:30) • Dynamic Year Schedule
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Quarter Selector + IST Date Validation Controls */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#334155' }}>Quarter:</label>
+                            <select
+                              value={activePreparationQuarterConfig.id}
+                              onChange={(e) => {
+                                const nextId = e.target.value;
+                                setSelectedPrepQuarterId(nextId);
+                                const found = dynamicQuarterlySchedule.find((q) => q.id === nextId);
+                                if (found) {
+                                  setWmoIstValidationDateStr(found.prepStart);
+                                  setWmoPrepPeriodWarning(null);
+                                  setWmoDuplicateItemWarning(null);
+                                }
+                              }}
+                              style={{
+                                padding: '4px 8px',
+                                borderRadius: '6px',
+                                border: '1.5px solid #2563eb',
+                                fontSize: '0.76rem',
+                                fontWeight: '800',
+                                backgroundColor: '#ffffff',
+                                color: '#0f172a',
+                              }}
+                            >
+                              {dynamicQuarterlySchedule.map((qItem) => (
+                                <option key={qItem.id} value={qItem.id}>
+                                  {qItem.shortTitle} ({qItem.tenderPeriodShort})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#334155' }}>IST Check Date:</label>
+                            <input
+                              type="date"
+                              value={toIsoDateFormat(wmoIstValidationDateStr)}
+                              onChange={(e) => {
+                                if (e.target.value) {
+                                  const nextDash = toDashFormat(e.target.value);
+                                  setWmoIstValidationDateStr(nextDash);
+                                  const nextStatus = validateQuarterlyPreparationPeriod(activePreparationQuarterConfig, nextDash);
+                                  if (!nextStatus.isAllowed) {
+                                    setWmoPrepPeriodWarning(nextStatus);
+                                  } else {
+                                    setWmoPrepPeriodWarning(null);
+                                  }
+                                }
+                              }}
+                              style={{
+                                padding: '3px 6px',
+                                borderRadius: '6px',
+                                border: '1px solid #94a3b8',
+                                fontSize: '0.75rem',
+                                fontWeight: '800',
+                                backgroundColor: '#ffffff',
+                                color: '#0f172a',
+                              }}
+                            />
+                            <span style={{ fontSize: '0.73rem', fontWeight: '900', color: '#1e3a8a', backgroundColor: '#dbeafe', padding: '2px 6px', borderRadius: '4px' }}>
+                              {wmoIstValidationDateStr}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setShowQuarterlyScheduleTable((prev) => !prev)}
+                            style={{
+                              backgroundColor: '#eff6ff',
+                              color: '#1d4ed8',
+                              border: '1px solid #93c5fd',
+                              borderRadius: '6px',
+                              padding: '4px 10px',
+                              fontSize: '0.74rem',
+                              fontWeight: '800',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {showQuarterlyScheduleTable ? '▲ Hide Schedule' : '📅 View 5-Quarter Schedule'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Exact 5 Bullet Points Required in UI Warning Banner */}
+                      <ul
+                        style={{
+                          margin: '0.6rem 0 0 1.2rem',
+                          padding: 0,
+                          fontSize: '0.82rem',
+                          fontWeight: '800',
+                          color: '#0f172a',
+                          lineHeight: 1.65,
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                          gap: '0.25rem 1.2rem',
+                        }}
+                      >
+                        <li>
+                          <span style={{ color: '#475569' }}>Preparation Start: </span>
+                          <span style={{ color: '#1d4ed8', fontWeight: '900' }}>{activePreparationQuarterConfig.prepStart}</span>
+                        </li>
+                        <li>
+                          <span style={{ color: '#475569' }}>Preparation End: </span>
+                          <span style={{ color: '#b45309', fontWeight: '900' }}>{activePreparationQuarterConfig.prepEnd}</span>
+                        </li>
+                        <li>
+                          <span style={{ color: '#475569' }}>Tender Period: </span>
+                          <span style={{ color: '#0f172a', fontWeight: '900' }}>{activePreparationQuarterConfig.tenderPeriodRange}</span>
+                        </li>
+                        <li>
+                          <span style={{ color: '#475569' }}>Duplicate Item Restriction Until: </span>
+                          <span style={{ color: '#dc2626', fontWeight: '900' }}>{activePreparationQuarterConfig.restrictionUntil}</span>
+                        </li>
+                        <li>
+                          <span style={{ color: '#475569' }}>Eligible Again: </span>
+                          <span style={{ color: '#15803d', fontWeight: '900', backgroundColor: '#dcfce7', padding: '1px 6px', borderRadius: '4px' }}>
+                            {activePreparationQuarterConfig.eligibleAgainFrom}
+                          </span>
+                        </li>
+                      </ul>
+
+                      {/* Warning Message when Outside Preparation Work Period (Before Start or After End) */}
+                      {(!activePrepValidationStatus.isAllowed || wmoPrepPeriodWarning) && (
+                        <div
+                          style={{
+                            marginTop: '0.65rem',
+                            backgroundColor: '#fef2f2',
+                            border: '1.5px solid #dc2626',
+                            borderRadius: '8px',
+                            padding: '0.6rem 0.85rem',
+                            fontSize: '0.81rem',
+                            fontWeight: '800',
+                            color: '#991b1b',
+                          }}
+                        >
+                          <div>⚠️ {(wmoPrepPeriodWarning || activePrepValidationStatus).messageTa}</div>
+                          <div style={{ fontSize: '0.75rem', color: '#7f1d1d', marginTop: '2px' }}>
+                            {(wmoPrepPeriodWarning || activePrepValidationStatus).messageEn}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Collapsible Final Quarterly Schedule Table (Dynamic Year Calculation) */}
+                      {showQuarterlyScheduleTable && (
+                        <div style={{ marginTop: '0.75rem', overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.77rem', backgroundColor: '#ffffff', borderRadius: '8px', overflow: 'hidden' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff', textAlign: 'left' }}>
+                                <th style={{ padding: '6px 10px', border: '1px solid #cbd5e1' }}>Quarter</th>
+                                <th style={{ padding: '6px 10px', border: '1px solid #cbd5e1' }}>Preparation Work Period</th>
+                                <th style={{ padding: '6px 10px', border: '1px solid #cbd5e1' }}>Tender Period</th>
+                                <th style={{ padding: '6px 10px', border: '1px solid #cbd5e1' }}>Duplicate Restriction Until</th>
+                                <th style={{ padding: '6px 10px', border: '1px solid #cbd5e1' }}>Eligible Again</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {dynamicQuarterlySchedule.map((rowQ) => {
+                                const isSelectedRow = rowQ.id === activePreparationQuarterConfig.id;
+                                return (
+                                  <tr
+                                    key={rowQ.id}
+                                    style={{
+                                      backgroundColor: isSelectedRow ? '#eff6ff' : '#ffffff',
+                                      fontWeight: isSelectedRow ? '900' : '700',
+                                    }}
+                                  >
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', color: '#1e3a8a' }}>{rowQ.shortTitle}</td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', color: '#0f172a' }}>{rowQ.prepPeriodRange}</td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', color: '#334155' }}>
+                                      {rowQ.tenderPeriodShort} ({rowQ.tenderPeriodRange})
+                                    </td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', color: '#dc2626' }}>{rowQ.restrictionUntil}</td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', color: '#15803d', fontWeight: '900' }}>{rowQ.eligibleAgainFrom}</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Mandatory Quarterly Duplicate Tender Item Warning Banner / Modal */}
+                    {wmoDuplicateItemWarning && (
+                      <div
+                        style={{
+                          backgroundColor: '#fef2f2',
+                          border: '2px solid #dc2626',
+                          borderRadius: '10px',
+                          padding: '0.9rem 1.1rem',
+                          marginBottom: '0.9rem',
+                          boxShadow: '0 8px 20px rgba(220, 38, 38, 0.16)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem' }}>
+                          <div style={{ fontSize: '0.95rem', fontWeight: '900', color: '#991b1b', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <span>🚫 Duplicate Tender Item – Not Allowed</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setWmoDuplicateItemWarning(null)}
+                            style={{
+                              backgroundColor: '#fee2e2',
+                              color: '#991b1b',
+                              border: '1px solid #fca5a5',
+                              borderRadius: '6px',
+                              padding: '2px 8px',
+                              fontSize: '0.75rem',
+                              fontWeight: '900',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            ✕ Dismiss
+                          </button>
+                        </div>
+                        <div style={{ fontSize: '0.84rem', fontWeight: '800', color: '#7f1d1d', marginTop: '0.45rem', lineHeight: 1.55 }}>
+                          இந்தப் பொருள் ஏற்கனவே நடப்பு காலாண்டு டெண்டரில் அங்கீகரிக்கப்பட்டுள்ளது.
+                          <br />
+                          அடுத்த காலாண்டு தொடங்கும் வரை இந்தப் பொருளை மீண்டும் டெண்டர் தேவைக்காகப் பரிந்துரைக்க முடியாது.
+                        </div>
+                        <div
+                          style={{
+                            marginTop: '0.6rem',
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                            gap: '0.5rem',
+                            backgroundColor: '#ffffff',
+                            border: '1px solid #fecaca',
+                            borderRadius: '8px',
+                            padding: '0.55rem 0.75rem',
+                            fontSize: '0.79rem',
+                            fontWeight: '800',
+                            color: '#0f172a',
+                          }}
+                        >
+                          <div>
+                            <span style={{ color: '#64748b' }}>Item: </span>
+                            <span style={{ color: '#b91c1c', fontWeight: '900' }}>{wmoDuplicateItemWarning.itemName}</span>
+                            <span style={{ color: '#475569', fontSize: '0.72rem', marginLeft: '4px' }}>({wmoDuplicateItemWarning.itemId})</span>
+                          </div>
+                          <div>
+                            <span style={{ color: '#64748b' }}>Current Quarter: </span>
+                            <span style={{ color: '#1e3a8a' }}>{wmoDuplicateItemWarning.quarterLabel}</span>
+                          </div>
+                          <div>
+                            <span style={{ color: '#64748b' }}>Restriction Until: </span>
+                            <span style={{ color: '#dc2626' }}>{wmoDuplicateItemWarning.restrictionUntil}</span>
+                          </div>
+                          <div>
+                            <span style={{ color: '#64748b' }}>Eligible Again From: </span>
+                            <span style={{ color: '#15803d', fontWeight: '900', backgroundColor: '#dcfce7', padding: '1px 6px', borderRadius: '4px' }}>
+                              {wmoDuplicateItemWarning.eligibleAgainFrom}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Table for New Requirement Entry */}
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', marginBottom: '0.85rem', backgroundColor: '#fff' }}>
                       <thead>
@@ -5966,9 +6773,40 @@ export default function ETenderSystemPage() {
                                   const isDropdownOpen = wmoActiveSuggestRowIdx === i && typedQuery.length > 0;
 
                                   const applySelectedSuggestion = (selItem) => {
+                                    const prepCheck = validateQuarterlyPreparationPeriod();
+                                    if (!prepCheck.isAllowed) {
+                                      setWmoPrepPeriodWarning(prepCheck);
+                                      setWmoActiveSuggestRowIdx(null);
+                                      setToast({
+                                        type: 'error',
+                                        text: `${prepCheck.statusBadge}: ${prepCheck.messageTa}`,
+                                      });
+                                      return;
+                                    }
+                                    setWmoPrepPeriodWarning(null);
+                                    const dupCheck = checkDuplicateApprovedTenderItem(selItem);
+                                    if (dupCheck.isDuplicate) {
+                                      setWmoDuplicateItemWarning(dupCheck);
+                                      const copy = [...wmoRows];
+                                      copy[i] = {
+                                        ...copy[i],
+                                        itemId: '',
+                                        itemName: '',
+                                      };
+                                      setWmoRows(copy);
+                                      setWmoActiveSuggestRowIdx(null);
+                                      setWmoSuggestHighlightIdx(0);
+                                      setToast({
+                                        type: 'error',
+                                        text: `Duplicate Tender Item – Not Allowed: ${dupCheck.itemName} (${dupCheck.itemId}). Eligible Again From: ${dupCheck.eligibleAgainFrom}`,
+                                      });
+                                      return;
+                                    }
+                                    setWmoDuplicateItemWarning(null);
                                     const copy = [...wmoRows];
                                     copy[i] = {
                                       ...copy[i],
+                                      itemId: resolveCanonicalItemId(selItem),
                                       itemName: selItem.itemName,
                                       unit: selItem.unit || copy[i].unit || 'Box',
                                       availableStock: selItem.availableStock !== undefined ? selItem.availableStock : copy[i].availableStock,
@@ -6016,6 +6854,27 @@ export default function ETenderSystemPage() {
                                         onBlur={() => {
                                           setTimeout(() => {
                                             setWmoActiveSuggestRowIdx((prev) => (prev === i ? null : prev));
+                                            const typedVal = String(wmoRows[i]?.itemName || '').trim();
+                                            if (typedVal) {
+                                              const dupCheck = checkDuplicateApprovedTenderItem({
+                                                itemId: wmoRows[i]?.itemId,
+                                                itemName: typedVal,
+                                              });
+                                              if (dupCheck.isDuplicate) {
+                                                setWmoDuplicateItemWarning(dupCheck);
+                                                setWmoRows((prevRows) => {
+                                                  const next = [...prevRows];
+                                                  if (next[i]) {
+                                                    next[i] = { ...next[i], itemId: '', itemName: '' };
+                                                  }
+                                                  return next;
+                                                });
+                                                setToast({
+                                                  type: 'error',
+                                                  text: `Duplicate Tender Item – Not Allowed: ${dupCheck.itemName}. Eligible Again From: ${dupCheck.eligibleAgainFrom}`,
+                                                });
+                                              }
+                                            }
                                           }, 180);
                                         }}
                                         onChange={(e) => {
@@ -7311,6 +8170,164 @@ export default function ETenderSystemPage() {
                           );
                         })}
                       </select>
+                    </div>
+
+                    {/* ── TENDER ASSISTANT DASHBOARD – TENDER DATE ENTRY & SYNCHRONISATION ── */}
+                    <div
+                      style={{
+                        backgroundColor: '#ffffff',
+                        border: '1.5px solid #2563eb',
+                        borderRadius: '10px',
+                        padding: '0.8rem 1rem',
+                        marginBottom: '0.65rem',
+                        boxShadow: '0 2px 8px rgba(37, 99, 235, 0.08)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.6rem' }}>
+                        <div style={{ fontSize: '0.84rem', fontWeight: '900', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span>📅 Tender Date Entry &amp; Synchronisation (Linked with EXCEPT GHVDM – LOGIN PAGE)</span>
+                        </div>
+                        <span
+                          style={{
+                            backgroundColor: '#eff6ff',
+                            color: '#1d4ed8',
+                            border: '1px solid #bfdbfe',
+                            borderRadius: '999px',
+                            padding: '2px 10px',
+                            fontSize: '0.73rem',
+                            fontWeight: '800',
+                          }}
+                        >
+                          Format: DD-MM-YYYY | Rate Submission Last Date = Tender Last Date − 1 Day
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                          gap: '0.75rem',
+                          alignItems: 'end',
+                        }}
+                      >
+                        {/* 1. Tender Open Date (Date Picker) */}
+                        <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.55rem 0.75rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                            <label style={{ fontSize: '0.75rem', fontWeight: '900', color: '#1e3a8a', textTransform: 'uppercase' }}>
+                              Tender Open Date <span style={{ color: '#dc2626' }}>*</span>
+                            </label>
+                            <span style={{ fontSize: '0.75rem', fontWeight: '900', color: '#1d4ed8', backgroundColor: '#dbeafe', padding: '1px 7px', borderRadius: '4px' }}>
+                              {taOpenDateStr || '30-10-2026'}
+                            </span>
+                          </div>
+                          <input
+                            type="date"
+                            value={toIsoDateFormat(taOpenDateStr || '30-10-2026')}
+                            onChange={(e) => {
+                              if (e.target.value) {
+                                setTaOpenDateStr(toDashFormat(e.target.value));
+                              }
+                            }}
+                            style={{
+                              width: '100%',
+                              padding: '0.45rem 0.6rem',
+                              borderRadius: '6px',
+                              border: '1.5px solid #93c5fd',
+                              fontWeight: '800',
+                              fontSize: '0.84rem',
+                              color: '#0f172a',
+                              backgroundColor: '#ffffff',
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                        </div>
+
+                        {/* 2. Tender Last Date (Date Picker) */}
+                        <div style={{ backgroundColor: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', padding: '0.55rem 0.75rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                            <label style={{ fontSize: '0.75rem', fontWeight: '900', color: '#92400e', textTransform: 'uppercase' }}>
+                              Tender Last Date <span style={{ color: '#dc2626' }}>*</span>
+                            </label>
+                            <span style={{ fontSize: '0.75rem', fontWeight: '900', color: '#b45309', backgroundColor: '#fef3c7', padding: '1px 7px', borderRadius: '4px' }}>
+                              {taLastDateStr || '05-11-2026'}
+                            </span>
+                          </div>
+                          <input
+                            type="date"
+                            value={toIsoDateFormat(taLastDateStr || '05-11-2026')}
+                            onChange={(e) => {
+                              if (e.target.value) {
+                                setTaLastDateStr(toDashFormat(e.target.value));
+                              }
+                            }}
+                            style={{
+                              width: '100%',
+                              padding: '0.45rem 0.6rem',
+                              borderRadius: '6px',
+                              border: '1.5px solid #f59e0b',
+                              fontWeight: '800',
+                              fontSize: '0.84rem',
+                              color: '#0f172a',
+                              backgroundColor: '#ffffff',
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                        </div>
+
+                        {/* 3. Rate Submission Last Date (Auto-Calculated Read-Only = Tender Last Date - 1 Day) */}
+                        <div style={{ backgroundColor: '#fef2f2', border: '1.5px solid #fca5a5', borderRadius: '8px', padding: '0.55rem 0.75rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                            <label style={{ fontSize: '0.75rem', fontWeight: '900', color: '#991b1b', textTransform: 'uppercase' }}>
+                              Rate Submission Last Date
+                            </label>
+                            <span style={{ fontSize: '0.68rem', fontWeight: '900', color: '#b91c1c', backgroundColor: '#fee2e2', padding: '1px 6px', borderRadius: '4px' }}>
+                              Auto (1 Day Prior)
+                            </span>
+                          </div>
+                          <input
+                            type="text"
+                            readOnly
+                            value={taAutoRateSubmissionLastDate}
+                            style={{
+                              width: '100%',
+                              padding: '0.45rem 0.6rem',
+                              borderRadius: '6px',
+                              border: '1.5px solid #f87171',
+                              fontWeight: '900',
+                              fontSize: '0.88rem',
+                              color: '#dc2626',
+                              backgroundColor: '#fff5f5',
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                        </div>
+
+                        {/* 4. Save Tender Dates Button */}
+                        <div style={{ display: 'flex', alignItems: 'stretch' }}>
+                          <button
+                            type="button"
+                            onClick={handleSaveTenderDatesInAssistant}
+                            style={{
+                              width: '100%',
+                              padding: '0.65rem 1rem',
+                              backgroundColor: '#1d4ed8',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '8px',
+                              fontWeight: '900',
+                              fontSize: '0.84rem',
+                              cursor: 'pointer',
+                              boxShadow: '0 4px 10px rgba(29, 78, 216, 0.25)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '6px',
+                            }}
+                          >
+                            <span>💾 Save Tender Dates</span>
+                          </button>
+                        </div>
+                      </div>
                     </div>
 
                     {/* Reference-Number-Scoped Read-Only Company Mapping Strip for Tender Assistant (Add/Remove Strictly Restricted to Company Management Dashboard) */}
