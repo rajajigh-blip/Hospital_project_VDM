@@ -1367,13 +1367,16 @@ export default function ETenderSystemPage() {
       margin-top: 10px;
     }
     table.items-table {
-      width: 66%;
+      width: 68%;
+      table-layout: auto;
       border-collapse: collapse;
-      font-size: 13.5px;
+      font-size: 13px;
     }
     table.items-table th, table.items-table td {
       border: 1px solid #475569;
-      padding: 6px 10px;
+      padding: 6px 9px;
+      white-space: nowrap !important;
+      vertical-align: middle !important;
     }
     table.items-table th {
       background: #dbeafe;
@@ -1525,10 +1528,10 @@ export default function ETenderSystemPage() {
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yyyy = now.getFullYear();
-    const seqNum = generatedIndentSeqNo || getNextIndentSerialNumber(wardShort, tenders);
+    const seqNum = wmoLockedIndentRef?.seqNum || generatedIndentSeqNo || getNextIndentSerialNumber(wardShort, tenders);
     const paddedSeq = String(seqNum || '001').padStart(3, '0');
-    const indentRefHeader = `R.No:${paddedSeq}/Indent/${wardShort}/${yyyy}`;
-    const indentDateHeader = `Dated: ${dd}-${mm}-${yyyy}`;
+    const indentRefHeader = wmoLockedIndentRef?.refNo || `R.No:${paddedSeq}/Indent/${wardShort}/${yyyy}`;
+    const indentDateHeader = `Dated: ${wmoLockedIndentRef?.dateStr || `${dd}-${mm}-${yyyy}`}`;
     const totalAmt = (itemsList || []).reduce(
       (s, it) => s + Number(it.approvedRate || 0) * Number(it.requiredQty || 1),
       0
@@ -1538,9 +1541,9 @@ export default function ETenderSystemPage() {
 <html lang="ta">
 <head>
   <meta charset="UTF-8" />
-  <title>Indent Letter (Local Purchase) - ${indentRefHeader}</title>
+  <title>WARD INDENT REQUISITION LETTER - ${indentRefHeader}</title>
   <style>
-    @page { size: A4; margin: 16mm; }
+    @page { size: A4; margin: 12mm; }
     body {
       font-family: 'Noto Sans Tamil', 'Latha', 'Arial Unicode MS', sans-serif;
       color: #0f172a;
@@ -1550,24 +1553,25 @@ export default function ETenderSystemPage() {
       background: #f8fafc;
     }
     .page-box {
-      max-width: 800px;
+      max-width: 840px;
       margin: 0 auto;
       background: #ffffff;
       border: 2px solid #1e3a8a;
-      padding: 28px 34px;
+      padding: 26px 28px;
       box-sizing: border-box;
     }
     .top-badge {
       display: block;
       width: fit-content;
-      margin: 0 auto 10px auto;
-      padding: 6px 24px;
+      margin: 0 auto 18px auto;
+      padding: 7px 28px;
       border-radius: 8px;
       background: #dbeafe;
       color: #1e3a8a;
       font-weight: 900;
       font-size: 17px;
       text-align: center;
+      white-space: nowrap;
     }
     .addr-grid {
       display: flex;
@@ -1589,24 +1593,62 @@ export default function ETenderSystemPage() {
       font-weight: 900;
       font-size: 14.5px;
       color: #14532d;
+      white-space: nowrap;
     }
     table.items-table {
       width: 100%;
+      table-layout: auto;
       border-collapse: collapse;
-      font-size: 13.5px;
+      font-size: 13px;
       margin-top: 12px;
     }
-    table.items-table th, table.items-table td {
+    table.items-table th,
+    table.items-table td {
       border: 1px solid #475569;
-      padding: 7px 10px;
+      padding: 7px 9px;
+      white-space: nowrap !important;
+      word-break: keep-all !important;
+      overflow-wrap: normal !important;
+      vertical-align: middle !important;
     }
     table.items-table th {
       background: #eff6ff;
       color: #1e3a8a;
       font-weight: 800;
     }
+    table.items-table th.col-sl,
+    table.items-table td.col-sl {
+      width: 1%;
+      text-align: center;
+    }
+    table.items-table th.col-item,
+    table.items-table td.col-item {
+      width: auto;
+      text-align: left;
+      white-space: nowrap !important;
+    }
+    table.items-table th.col-unit,
+    table.items-table td.col-unit {
+      width: 1%;
+      text-align: center;
+    }
+    table.items-table th.col-qty,
+    table.items-table td.col-qty {
+      width: 1%;
+      text-align: right;
+    }
+    table.items-table th.col-rate,
+    table.items-table td.col-rate {
+      width: 1%;
+      text-align: right;
+    }
+    table.items-table th.col-amt,
+    table.items-table td.col-amt {
+      width: 1%;
+      text-align: right;
+    }
     .action-bar {
-      max-width: 800px;
+      max-width: 840px;
       margin: 0 auto 12px auto;
       display: flex;
       justify-content: flex-end;
@@ -1623,7 +1665,7 @@ export default function ETenderSystemPage() {
     @media print {
       body { background: #fff; padding: 0; }
       .action-bar { display: none !important; }
-      .page-box { border: 1.5px solid #000; max-width: 100%; }
+      .page-box { border: 1.5px solid #000; max-width: 100%; width: 100%; padding: 20px 22px; }
     }
   </style>
 </head>
@@ -1631,9 +1673,8 @@ export default function ETenderSystemPage() {
   <div class="action-bar">
     <button class="btn-print" onclick="window.print()">Print / Save Indent Letter as PDF</button>
   </div>
-  <div class="page-box">
-    <div class="top-badge">WARD INDENT REQUISITION LETTER – LOCAL PURCHASE (உள்ளூர் கொள்முதல் கடிதம்)</div>
-    <div style="text-align:center; font-weight:800; font-size:16px; margin-bottom:16px;">அரசு மருத்துவமனை, விருத்தாசலம் (Government Hospital, Vridhachalam)</div>
+  <div class="page-box" id="indentPageBox">
+    <div class="top-badge">WARD INDENT REQUISITION LETTER</div>
     <div class="addr-grid">
       <div class="addr-box">
         <div style="font-weight:800; margin-bottom:4px;">From:</div>
@@ -1664,40 +1705,40 @@ export default function ETenderSystemPage() {
       மேற்கண்ட பொருட்கள் TNMSC மற்றும் இதர மருத்துவமனைகளில் கிடைக்காத காரணத்தால், நோயாளிகளின் சிகிச்சை பாதிக்கப்படாமல் இருக்கவும், மருத்துவமனையின் அவசரத் தேவையைக் கருத்தில் கொண்டும், ஏற்கனவே டெண்டர் மூலம் விலை நிர்ணயம் செய்யப்பட்ட பட்டியலிலுள்ள பொருட்களை உள்ளூர் கொள்முதல் (Local Purchase) மூலம் உடனடியாக வாங்கிட அனுமதி வழங்குமாறு பணிவுடன் கேட்டுக்கொள்கிறேன்.
     </p>
     <div style="font-weight:800; font-size:14px;">இணைப்பு: தேவையான பொருட்களின் பட்டியல் (Auto-Matched Current Quarter Approved Rate).</div>
-    <table class="items-table">
+    <table class="items-table" id="indentItemsTable">
       <thead>
         <tr>
-          <th style="width:50px; text-align:center;">Sl.No.</th>
-          <th>Item Name</th>
-          <th style="width:90px; text-align:center;">Unit</th>
-          <th style="width:110px; text-align:right;">Required Qty</th>
-          <th style="width:130px; text-align:right;">Approved Rate (₹)</th>
-          <th style="width:140px; text-align:right;">Estimated Amount (₹)</th>
+          <th class="col-sl">Sl.No.</th>
+          <th class="col-item">Item Name</th>
+          <th class="col-unit">Unit</th>
+          <th class="col-qty">Required Qty</th>
+          <th class="col-rate">Approved Rate (₹)</th>
+          <th class="col-amt">Estimated Amount (₹)</th>
         </tr>
       </thead>
       <tbody>
         ${
           (itemsList || []).length === 0
-            ? `<tr><td colspan="6" style="text-align:center; padding:12px;">No items selected yet.</td></tr>`
+            ? `<tr><td colspan="6" style="text-align:center; padding:12px; white-space:nowrap;">No items selected yet.</td></tr>`
             : (itemsList || [])
                 .map((it, i) => {
                   const rate = Number(it.approvedRate || 0);
                   const qty = Number(it.requiredQty || 1);
                   const amt = rate * qty;
                   return `<tr>
-              <td style="text-align:center; font-weight:800;">${i + 1}</td>
-              <td style="font-weight:700;">${it.itemName}</td>
-              <td style="text-align:center;">${it.unit || 'Box'}</td>
-              <td style="text-align:right; font-weight:800;">${qty}</td>
-              <td style="text-align:right; font-weight:800;">₹${rate.toFixed(2)}</td>
-              <td style="text-align:right; font-weight:900; color:#14532d;">₹${amt.toFixed(2)}</td>
+              <td class="col-sl" style="font-weight:800;">${i + 1}</td>
+              <td class="col-item" style="font-weight:700;">${it.itemName}</td>
+              <td class="col-unit">${it.unit || 'Box'}</td>
+              <td class="col-qty" style="font-weight:800;">${qty}</td>
+              <td class="col-rate" style="font-weight:800;">₹${rate.toFixed(2)}</td>
+              <td class="col-amt" style="font-weight:900; color:#14532d;">₹${amt.toFixed(2)}</td>
             </tr>`;
                 })
                 .join('')
         }
         <tr style="background:#f0fdf4; font-weight:900;">
-          <td colspan="5" style="text-align:right;">Total Estimated Amount (₹):</td>
-          <td style="text-align:right; color:#14532d;">₹${totalAmt.toFixed(2)}</td>
+          <td colspan="5" style="text-align:right; white-space:nowrap;">Total Estimated Amount (₹):</td>
+          <td class="col-amt" style="color:#14532d;">₹${totalAmt.toFixed(2)}</td>
         </tr>
       </tbody>
     </table>
@@ -1711,7 +1752,30 @@ export default function ETenderSystemPage() {
     </div>
   </div>
   <script>
-    window.onload = function() { setTimeout(function() { window.print(); }, 250); };
+    function autoFitIndentTable() {
+      var box = document.getElementById('indentPageBox');
+      var tbl = document.getElementById('indentItemsTable');
+      if (!box || !tbl) return;
+      var availWidth = box.clientWidth - 56;
+      var fontSize = 13;
+      while (tbl.scrollWidth > availWidth && fontSize > 9.5) {
+        fontSize -= 0.5;
+        tbl.style.fontSize = fontSize + 'px';
+        var cells = tbl.querySelectorAll('th, td');
+        for (var i = 0; i < cells.length; i++) {
+          cells[i].style.padding = fontSize < 11.5 ? '5px 6px' : '6px 8px';
+        }
+      }
+    }
+    window.onload = function() {
+      autoFitIndentTable();
+      window.addEventListener('resize', autoFitIndentTable);
+      window.addEventListener('beforeprint', autoFitIndentTable);
+      setTimeout(function() {
+        autoFitIndentTable();
+        window.print();
+      }, 250);
+    };
   </script>
 </body>
 </html>`;
@@ -6458,16 +6522,16 @@ export default function ETenderSystemPage() {
                                 const autoQInfo = item.qRates?.[currentAutoQuarterKey] || item.qRates?.Q1 || { rate: item.approvedRate, company: item.approvedCompany };
                                 return (
                                   <tr key={item.id} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
-                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a' }}>{item.itemName}</td>
-                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', fontSize: '0.75rem', color: '#475569' }}>
+                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{idx + 1}</td>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{item.itemName}</td>
+                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', fontSize: '0.75rem', color: '#475569', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
                                       {item.itemCategory}
                                     </td>
-                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{item.unit}</td>
-                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#14532d', backgroundColor: '#f0fdf4' }}>
+                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{item.unit}</td>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#14532d', backgroundColor: '#f0fdf4', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
                                       ₹{Number(autoQInfo.rate || item.approvedRate).toFixed(2)}
                                     </td>
-                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>
+                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
                                       {item.approvedCompany || autoQInfo.company}
                                     </td>
                                     <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
@@ -6546,13 +6610,13 @@ export default function ETenderSystemPage() {
                               ) : (
                                 indentCartItems.map((cItem, idx) => (
                                   <tr key={cItem.id} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
-                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a' }}>{cItem.itemName}</td>
-                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{cItem.unit}</td>
-                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#14532d', backgroundColor: '#f0fdf4' }}>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{idx + 1}</td>
+                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{cItem.itemName}</td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{cItem.unit}</td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#14532d', backgroundColor: '#f0fdf4', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
                                       ₹{Number(cItem.approvedRate).toFixed(2)}
                                     </td>
-                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', color: '#1e3a8a' }}>{cItem.approvedCompany}</td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', color: '#1e3a8a', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{cItem.approvedCompany}</td>
                                     <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
                                       <input
                                         type="number"
