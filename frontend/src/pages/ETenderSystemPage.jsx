@@ -64,30 +64,33 @@ import {
   unlockCompaniesForReferenceNumber
 } from '../utils/companyMasterIntegration';
 
-// Unified 15+ Hospital Ward Master List (Connected to Admission Module Ward Master List — No Duplicates)
-const HOSPITAL_WARD_MASTER_OPTIONS = (() => {
-  const rawList = [
-    { value: 'Cemonce Center', label: 'Cemonce Center', shortCode: 'Cemonce Center' },
-    { value: 'Male Ward - 1 (M1)', label: 'Male Ward - 1 (M1)', shortCode: 'M1' },
-    { value: 'Male Ward - 2 (M2)', label: 'Male Ward - 2 (M2)', shortCode: 'M2' },
-    { value: 'Female Ward - 1 (F1)', label: 'Female Ward - 1 (F1)', shortCode: 'F1' },
-    { value: 'Female Ward - 2 (F2)', label: 'Female Ward - 2 (F2)', shortCode: 'F2' },
-    { value: 'Children Ward', label: 'Children Ward', shortCode: 'Children Ward' },
-    ...((Array.isArray(WARD_MASTER_14_DETAILS) ? WARD_MASTER_14_DETAILS : []).map((w) => ({
-      value: `${w.wardName} (${w.shortCode})`,
-      label: `${w.wardName} (${w.shortCode})`,
-      shortCode: w.shortCode
-    }))),
-    { value: 'ICU / Emergency Ward (ICU)', label: 'ICU / Emergency Ward (ICU)', shortCode: 'ICU' }
-  ];
-  const seen = new Set();
-  return rawList.filter((item) => {
-    const key = String(item.shortCode || item.value).trim().toUpperCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-})();
+// Government Hospital, Vridhachalam – Complete 23 Ward Name List (Existing Ward Code + Full Ward Name)
+const HOSPITAL_WARD_MASTER_OPTIONS = [
+  { slNo: 1, shortCode: 'M1', fullWardName: 'Male Ward – 1', value: 'Male Ward – 1 (M1)', label: '1. Male Ward – 1 (M1)' },
+  { slNo: 2, shortCode: 'M2', fullWardName: 'Male Ward – 2', value: 'Male Ward – 2 (M2)', label: '2. Male Ward – 2 (M2)' },
+  { slNo: 3, shortCode: 'F1', fullWardName: 'Female Ward – 1', value: 'Female Ward – 1 (F1)', label: '3. Female Ward – 1 (F1)' },
+  { slNo: 4, shortCode: 'F2', fullWardName: 'Female Ward – 2', value: 'Female Ward – 2 (F2)', label: '4. Female Ward – 2 (F2)' },
+  { slNo: 5, shortCode: 'LWD', fullWardName: 'Labour Ward', value: 'Labour Ward (LWD)', label: '5. Labour Ward (LWD)' },
+  { slNo: 6, shortCode: 'PS1', fullWardName: 'Post Surgical Ward – 1', value: 'Post Surgical Ward – 1 (PS1)', label: '6. Post Surgical Ward – 1 (PS1)' },
+  { slNo: 7, shortCode: 'PS2', fullWardName: 'Post Surgical Ward – 2', value: 'Post Surgical Ward – 2 (PS2)', label: '7. Post Surgical Ward – 2 (PS2)' },
+  { slNo: 8, shortCode: 'SNCU', fullWardName: 'Special Newborn Care Unit', value: 'Special Newborn Care Unit (SNCU)', label: '8. Special Newborn Care Unit (SNCU)' },
+  { slNo: 9, shortCode: 'CH-F', fullWardName: 'Children Ward – Female', value: 'Children Ward – Female (CH-F)', label: '9. Children Ward – Female (CH-F)' },
+  { slNo: 10, shortCode: 'EYE M', fullWardName: 'Eye Ward – Male', value: 'Eye Ward – Male (EYE M)', label: '10. Eye Ward – Male (EYE M)' },
+  { slNo: 11, shortCode: 'EYE F', fullWardName: 'Eye Ward – Female', value: 'Eye Ward – Female (EYE F)', label: '11. Eye Ward – Female (EYE F)' },
+  { slNo: 12, shortCode: 'Ortho 1', fullWardName: 'Orthopaedic Ward – 1', value: 'Orthopaedic Ward – 1 (Ortho 1)', label: '12. Orthopaedic Ward – 1 (Ortho 1)' },
+  { slNo: 13, shortCode: '500-M', fullWardName: '500 Bed Ward – Male', value: '500 Bed Ward – Male (500-M)', label: '13. 500 Bed Ward – Male (500-M)' },
+  { slNo: 14, shortCode: '500-F', fullWardName: '500 Bed Ward – Female', value: '500 Bed Ward – Female (500-F)', label: '14. 500 Bed Ward – Female (500-F)' },
+  { slNo: 15, shortCode: 'CH-M', fullWardName: 'Children Ward – Male', value: 'Children Ward – Male (CH-M)', label: '15. Children Ward – Male (CH-M)' },
+  { slNo: 16, shortCode: 'HD-M', fullWardName: 'Haemodialysis Unit – Male', value: 'Haemodialysis Unit – Male (HD-M)', label: '16. Haemodialysis Unit – Male (HD-M)' },
+  { slNo: 17, shortCode: 'HD-F', fullWardName: 'Haemodialysis Unit – Female', value: 'Haemodialysis Unit – Female (HD-F)', label: '17. Haemodialysis Unit – Female (HD-F)' },
+  { slNo: 18, shortCode: 'AE-M', fullWardName: 'Accident & Emergency Ward – Male', value: 'Accident & Emergency Ward – Male (AE-M)', label: '18. Accident & Emergency Ward – Male (AE-M)' },
+  { slNo: 19, shortCode: 'AE-F', fullWardName: 'Accident & Emergency Ward – Female', value: 'Accident & Emergency Ward – Female (AE-F)', label: '19. Accident & Emergency Ward – Female (AE-F)' },
+  { slNo: 20, shortCode: 'Fever-M', fullWardName: 'Fever Ward – Male', value: 'Fever Ward – Male (Fever-M)', label: '20. Fever Ward – Male (Fever-M)' },
+  { slNo: 21, shortCode: 'Fever-F', fullWardName: 'Fever Ward – Female', value: 'Fever Ward – Female (Fever-F)', label: '21. Fever Ward – Female (Fever-F)' },
+  { slNo: 22, shortCode: 'Fever-CH-M', fullWardName: 'Fever Children Ward – Male', value: 'Fever Children Ward – Male (Fever-CH-M)', label: '22. Fever Children Ward – Male (Fever-CH-M)' },
+  { slNo: 23, shortCode: 'Fever-CH-F', fullWardName: 'Fever Children Ward – Female', value: 'Fever Children Ward – Female (Fever-CH-F)', label: '23. Fever Children Ward – Female (Fever-CH-F)' },
+  { slNo: 24, shortCode: 'Cemonce Center', fullWardName: 'Cemonce Center', value: 'Cemonce Center', label: '24. Cemonce Center' },
+];
 
 // Initial Selective E-Tender Onboarded Companies matching Hospital E-Tender Register
 const INITIAL_COMPANIES = [
@@ -691,7 +694,7 @@ export default function ETenderSystemPage() {
   const [indentSearchName, setIndentSearchName] = useState('');
   const [indentSearchCompany, setIndentSearchCompany] = useState('ALL');
   const [indentSearchUnit, setIndentSearchUnit] = useState('ALL');
-  const [indentSelectedWard, setIndentSelectedWard] = useState('Cemonce Center');
+  const [indentSelectedWard, setIndentSelectedWard] = useState('Male Ward – 1 (M1)');
   const [indentCategoryFilter, setIndentCategoryFilter] = useState('ALL'); // 'ALL' | 'MEDICINES' | 'SURGICAL' | 'EQUIPMENT' | 'TENDER_TABLE'
   // New Entry starts with an empty requisition list (no default pre-populated items)
   const [indentCartItems, setIndentCartItems] = useState([]);
@@ -847,7 +850,7 @@ export default function ETenderSystemPage() {
 
   // WMO New Requirement Form State
   const [wmoTitle, setWmoTitle] = useState('');
-  const [wmoWardName, setWmoWardName] = useState('Cemonce Center');
+  const [wmoWardName, setWmoWardName] = useState('Male Ward – 1 (M1)');
   const [wmoDoctorName, setWmoDoctorName] = useState(() => {
     try {
       return localStorage.getItem('ghvdm_wmo_doctor_name') || 'Dr. R. Karthikeyan, MBBS, MD';
@@ -918,21 +921,55 @@ export default function ETenderSystemPage() {
   // Company Selection Checkbox state for Quotation/OTP modal (null = all currently included are checked)
   const [taModalSelectedCompIds, setTaModalSelectedCompIds] = useState(null);
 
-  // Extract short Ward Code (e.g. Cemonce Center, M1, F1, M2, F2, Children Ward, LWD)
+  // Registered Requirement Reference Numbers Filter State ('QUOTATION' | 'INDENT' | 'ALL') — Default: 'QUOTATION'
+  const [wmoReqListFilter, setWmoReqListFilter] = useState('QUOTATION');
+
+  // Resolve a Ward Master Entry from any Ward Code or Full Ward Name (identifies old records by Ward Code without changing existing codes)
+  const resolveWardMasterEntry = (wardStr) => {
+    const s = String(wardStr || '').trim();
+    if (!s) return HOSPITAL_WARD_MASTER_OPTIONS[0];
+    const norm = s.toLowerCase().replace(/[-–—]/g, '-').replace(/\s+/g, ' ').trim();
+    const parenMatch = s.match(/\(([^)]+)\)/);
+    const parenCode = parenMatch && parenMatch[1] ? parenMatch[1].trim().toLowerCase() : '';
+    const found = HOSPITAL_WARD_MASTER_OPTIONS.find((w) => {
+      const codeLow = w.shortCode.toLowerCase();
+      const fullLow = w.fullWardName.toLowerCase().replace(/[-–—]/g, '-').replace(/\s+/g, ' ');
+      const valLow = w.value.toLowerCase().replace(/[-–—]/g, '-').replace(/\s+/g, ' ');
+      return (
+        codeLow === norm ||
+        (parenCode && codeLow === parenCode) ||
+        fullLow === norm ||
+        valLow === norm
+      );
+    });
+    return found || null;
+  };
+
+  // Extract Existing Ward Code (Preserves exact Existing Code in Database: M1, M2, F1, F2, LWD, PS1, PS2, SNCU, CH-F, EYE M, EYE F, Ortho 1, 500-M, 500-F, CH-M, HD-M, HD-F, AE-M, AE-F, Fever-M, Fever-F, Fever-CH-M, Fever-CH-F)
   const extractWardCode = (wardStr) => {
     const s = String(wardStr || '').trim();
-    if (!s) return 'Cemonce Center';
-    if (/^cemonce\s*center$/i.test(s)) return 'Cemonce Center';
-    if (/^children\s*ward$/i.test(s)) return 'Children Ward';
-    const parenMatch = s.match(/\(([A-Za-z0-9_-]+)\)/);
-    if (parenMatch && parenMatch[1]) return parenMatch[1].toUpperCase();
-    if (/^male\s*ward\s*[-–]?\s*1/i.test(s)) return 'M1';
-    if (/^female\s*ward\s*[-–]?\s*1/i.test(s)) return 'F1';
-    if (/^male\s*ward\s*[-–]?\s*2/i.test(s)) return 'M2';
-    if (/^female\s*ward\s*[-–]?\s*2/i.test(s)) return 'F2';
-    if (/labour/i.test(s)) return 'LWD';
-    if (/icu|emergency/i.test(s)) return 'ICU';
+    if (!s) return 'M1';
+    const matched = resolveWardMasterEntry(s);
+    if (matched) return matched.shortCode;
+    const parenMatch = s.match(/\(([^)]+)\)/);
+    if (parenMatch && parenMatch[1]) return parenMatch[1].trim();
     return s;
+  };
+
+  // Resolve Full Ward Name for Dashboard, Reports, and PDF Letters (while preserving Ward Code in Database)
+  const resolveFullWardName = (wardStr, fallbackCode = '') => {
+    const matched = resolveWardMasterEntry(wardStr) || resolveWardMasterEntry(fallbackCode);
+    if (matched) return matched.fullWardName;
+    const s = String(wardStr || fallbackCode || '').trim();
+    if (!s) return 'Male Ward – 1';
+    return s.replace(/\s*\([^)]+\)\s*$/, '').trim() || s;
+  };
+
+  // Identify whether a record is an Indent Requisition or Quotation Requirement based on Reference Number / flag
+  const isIndentRecord = (t) => {
+    if (!t) return false;
+    const ref = String(t.indentRefNo || t.originalRefNo || t.tenderFileNo || '');
+    return Boolean(t.isIndentRequisition || /\/Indent\//i.test(ref));
   };
 
   // 1. Separate Auto Serial Number Generator for QUOTATION Side (R.No:001/QUOTATION/<Ward Name>/2026)
@@ -1026,11 +1063,13 @@ export default function ETenderSystemPage() {
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yyyy = now.getFullYear();
     const dateStr = `${dd}-${mm}-${yyyy}`;
-    const wardCode = extractWardCode(wardStr || indentSelectedWard || wmoWardName || 'Cemonce Center');
+    const rawWard = wardStr || indentSelectedWard || wmoWardName || 'Male Ward – 1 (M1)';
+    const wardCode = extractWardCode(rawWard);
+    const fullWardName = resolveFullWardName(rawWard, wardCode);
     const seqNum = getNextIndentSerialNumber(wardCode, list);
     const refNo = `R.No:${seqNum}/Indent/${wardCode}/${yyyy}`;
     const fullLine = `${refNo} Dated:${dateStr}`;
-    const obj = { seqNum, wardCode, year: yyyy, dateStr, refNo, fullLine };
+    const obj = { seqNum, wardCode, fullWardName, year: yyyy, dateStr, refNo, fullLine };
     setWmoLockedIndentRef(obj);
     setGeneratedIndentSeqNo(seqNum);
     setGeneratedIndentAutoNo(fullLine);
@@ -1048,11 +1087,13 @@ export default function ETenderSystemPage() {
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yyyy = now.getFullYear();
     const dateStr = `${dd}-${mm}-${yyyy}`;
-    const wardCode = extractWardCode(wardStr || wmoWardName || indentSelectedWard || 'Cemonce Center');
+    const rawWard = wardStr || wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)';
+    const wardCode = extractWardCode(rawWard);
+    const fullWardName = resolveFullWardName(rawWard, wardCode);
     const seqNum = getNextWardSerialNumber(wardCode, list);
     const refNo = `R.No:${seqNum}/Quotation/${wardCode}/${yyyy}`;
     const fullLine = `${refNo} Dated:${dateStr}`;
-    const obj = { seqNum, wardCode, year: yyyy, dateStr, refNo, fullLine };
+    const obj = { seqNum, wardCode, fullWardName, year: yyyy, dateStr, refNo, fullLine };
     setWmoLockedQuotationRef(obj);
     setGeneratedSeqNo(seqNum);
     setGeneratedAutoNo(fullLine);
@@ -1068,11 +1109,12 @@ export default function ETenderSystemPage() {
   useEffect(() => {
     if (wmoSubTab === 'INDENT_PREP') {
       if (!wmoLockedIndentRef || !wmoLockedIndentRef.seqNum) {
-        allocateLockedIndentRef(indentSelectedWard || wmoWardName || 'Cemonce Center', tenders);
+        allocateLockedIndentRef(indentSelectedWard || wmoWardName || 'Male Ward – 1 (M1)', tenders);
       }
     } else if (wmoSubTab === 'NEW_REQ') {
+      setWmoReqListFilter('QUOTATION');
       if (!wmoLockedQuotationRef || !wmoLockedQuotationRef.seqNum) {
-        allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Cemonce Center', tenders);
+        allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)', tenders);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1227,17 +1269,17 @@ export default function ETenderSystemPage() {
   };
 
   // Trigger Printable / Downloadable Official Quotation / Requirement Letter Window
-  // Always uses the latest updated Medical Officer Name from state / localStorage and formats Quotation Ref.No as:
-  // R 001 / QUOTATION / WARD NAME / 2026
-  // Dated: 31.10.2026 (Date only, no time)
+  // Always uses the latest updated Medical Officer Name from state / localStorage and Full Ward Name
   const handleDownloadLetter = (customTender = null) => {
     const isCustom = customTender && typeof customTender === 'object' && Array.isArray(customTender.items);
     const targetCategory = isCustom ? (customTender.category || wmoCategory) : wmoCategory;
     const targetRows = isCustom ? customTender.items : wmoRows;
     const letter = getOfficialLetterDetails(targetCategory, targetRows);
-    const wardLine = isCustom
-      ? (customTender.wardName?.trim() || wmoWardName.trim() || '________________________')
-      : (wmoWardName.trim() ? wmoWardName.trim() : '________________________');
+    const rawWard = isCustom
+      ? (customTender.fullWardName || customTender.wardName || customTender.wardCode || wmoWardName)
+      : (wmoWardName || indentSelectedWard);
+    const wardLine = resolveFullWardName(rawWard);
+    const wardShort = extractWardCode(rawWard);
     const latestStoredDoctor = (() => {
       try {
         return localStorage.getItem('ghvdm_wmo_doctor_name') || '';
@@ -1256,13 +1298,14 @@ export default function ETenderSystemPage() {
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yyyy = now.getFullYear();
     const seqRaw = isCustom
-      ? (customTender.refCode || generatedSeqNo || getNextWardSerialNumber(wardLine, tenders))
-      : (generatedSeqNo || getNextWardSerialNumber(wardLine, tenders));
+      ? (customTender.refCode || wmoLockedQuotationRef?.seqNum || generatedSeqNo || getNextWardSerialNumber(wardShort, tenders))
+      : (wmoLockedQuotationRef?.seqNum || generatedSeqNo || getNextWardSerialNumber(wardShort, tenders));
     const paddedSeq = String(seqRaw || '001').padStart(3, '0');
-    const wardUpper = String(wardLine || 'GENERAL WARD').toUpperCase();
-    const quotationRefHeader = `R ${paddedSeq} / QUOTATION / ${wardUpper} / ${yyyy}`;
-    const quotationDateHeader = `Dated: ${dd}.${mm}.${yyyy}`;
-    const refDateLine = `${quotationRefHeader} | ${quotationDateHeader}`;
+    const quotationRefHeader =
+      (isCustom && customTender.originalRefNo ? String(customTender.originalRefNo).split(/\s+Dated:/i)[0] : '') ||
+      wmoLockedQuotationRef?.refNo ||
+      `R.No:${paddedSeq}/Quotation/${wardLine}/${yyyy}`;
+    const quotationDateHeader = `Dated: ${wmoLockedQuotationRef?.dateStr || `${dd}-${mm}-${yyyy}`}`;
     const attachedFileName = isCustom
       ? (customTender.uploadedFileName || '')
       : (wmoUploadedFile?.name || '');
@@ -1272,7 +1315,7 @@ export default function ETenderSystemPage() {
   <meta charset="UTF-8" />
   <title>${letter.badgeTitle} - GH Virudhachalam</title>
   <style>
-    @page { size: A4; margin: 18mm; }
+    @page { size: A4; margin: 14mm; }
     body {
       font-family: 'Noto Sans Tamil', 'Latha', 'Vijaya', 'Arial Unicode MS', sans-serif;
       color: #0f172a;
@@ -1282,11 +1325,11 @@ export default function ETenderSystemPage() {
       background: #f8fafc;
     }
     .page-box {
-      max-width: 780px;
+      max-width: 820px;
       margin: 0 auto;
       background: #ffffff;
       border: 2px solid #334155;
-      padding: 28px 34px;
+      padding: 26px 30px;
       box-sizing: border-box;
     }
     .top-badge {
@@ -1300,6 +1343,7 @@ export default function ETenderSystemPage() {
       font-weight: 800;
       font-size: 18px;
       text-align: center;
+      white-space: nowrap;
     }
     .hosp-title {
       text-align: center;
@@ -1331,6 +1375,7 @@ export default function ETenderSystemPage() {
     .salutation {
       font-weight: 800;
       font-size: 14px;
+      white-space: nowrap;
     }
     .ref-line {
       flex: 1;
@@ -1342,6 +1387,7 @@ export default function ETenderSystemPage() {
       background: #f0fdf4;
       border-radius: 8px;
       padding: 6px 12px;
+      white-space: nowrap;
     }
     .subject {
       margin-left: 28px;
@@ -1359,39 +1405,58 @@ export default function ETenderSystemPage() {
       font-size: 14px;
       margin: 14px 0 10px 0;
     }
-    .bottom-layout {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      gap: 20px;
-      margin-top: 10px;
-    }
-    table.items-table {
-      width: 68%;
+    .quotation-table {
+      width: 100%;
       table-layout: auto;
       border-collapse: collapse;
       font-size: 13px;
+      margin-top: 10px;
     }
-    table.items-table th, table.items-table td {
+    .quotation-table th,
+    .quotation-table td {
       border: 1px solid #475569;
-      padding: 6px 9px;
+      padding: 7px 10px;
       white-space: nowrap !important;
+      word-break: keep-all !important;
+      overflow-wrap: normal !important;
       vertical-align: middle !important;
     }
-    table.items-table th {
+    .quotation-table th {
       background: #dbeafe;
+      color: #1e3a8a;
       font-weight: 800;
       text-align: center;
     }
+    .quotation-table .col-sl {
+      width: 1%;
+      text-align: center;
+    }
+    .quotation-table .col-batch {
+      width: 1%;
+      text-align: center;
+    }
+    .quotation-table .item-name {
+      white-space: nowrap !important;
+      width: auto;
+      text-align: left;
+    }
+    .quotation-table .col-qty {
+      width: 1%;
+      text-align: center;
+    }
+    .sign-row {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 26px;
+    }
     .sign-block {
-      width: 30%;
       text-align: center;
       font-size: 14px;
       font-weight: 700;
       padding-bottom: 4px;
     }
     .action-bar {
-      max-width: 780px;
+      max-width: 820px;
       margin: 0 auto 14px auto;
       display: flex;
       justify-content: flex-end;
@@ -1409,7 +1474,7 @@ export default function ETenderSystemPage() {
     @media print {
       body { background: #fff; padding: 0; }
       .action-bar { display: none !important; }
-      .page-box { border: 1.5px solid #000; max-width: 100%; }
+      .page-box { border: 1.5px solid #000; max-width: 100%; width: 100%; padding: 20px 22px; }
     }
   </style>
 </head>
@@ -1417,7 +1482,7 @@ export default function ETenderSystemPage() {
   <div class="action-bar">
     <button class="btn btn-print" onclick="window.print()">Print / Save as PDF</button>
   </div>
-  <div class="page-box">
+  <div class="page-box" id="quotationPageBox">
     <div class="top-badge">${letter.badgeTitle}</div>
     <div class="hosp-title">அரசு மருத்துவமனை, விருத்தாசலம், கடலூர் மாவட்டம்.</div>
 
@@ -1453,30 +1518,30 @@ export default function ETenderSystemPage() {
 
     <div class="attach-line"><strong>இணைப்பு:</strong> ${letter.attachmentLabel}${attachedFileName ? ` (Uploaded File: ${attachedFileName})` : ''}</div>
 
-    <div class="bottom-layout">
-      <table class="items-table">
-        <thead>
-          <tr>
-            <th style="width: 55px;">Sl. No.</th>
-            <th style="width: 95px;">Batch No</th>
-            <th>Name of the Items</th>
-            <th style="width: 110px;">Required Qty</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${letter.tableRows
-            .map(
-              (row) => `<tr>
-            <td style="text-align: center; font-weight: 700;">${row.slNo}</td>
-            <td style="text-align: center; font-weight: 700; color: #b91c1c;">${row.batchNo}</td>
-            <td style="font-weight: 600;">${row.itemName}</td>
-            <td style="text-align: center; font-weight: 700;">${row.requiredQty}</td>
-          </tr>`
-            )
-            .join('')}
-        </tbody>
-      </table>
+    <table class="quotation-table" id="quotationItemsTable">
+      <thead>
+        <tr>
+          <th class="col-sl">Sl. No.</th>
+          <th class="col-batch">Batch No</th>
+          <th class="item-name">Name of the Items</th>
+          <th class="col-qty">Required Qty</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${letter.tableRows
+          .map(
+            (row) => `<tr>
+          <td class="col-sl" style="font-weight: 700;">${row.slNo}</td>
+          <td class="col-batch" style="font-weight: 700; color: #b91c1c;">${row.batchNo}</td>
+          <td class="item-name" style="font-weight: 700;">${row.itemName}</td>
+          <td class="col-qty" style="font-weight: 700;">${row.requiredQty}</td>
+        </tr>`
+          )
+          .join('')}
+      </tbody>
+    </table>
 
+    <div class="sign-row">
       <div class="sign-block">
         <div>இப்படிக்கு,</div>
         <div style="margin-top: 24px;"><strong>${doctorLine}</strong></div>
@@ -1485,8 +1550,29 @@ export default function ETenderSystemPage() {
     </div>
   </div>
   <script>
+    function autoFitQuotationTable() {
+      var box = document.getElementById('quotationPageBox');
+      var tbl = document.getElementById('quotationItemsTable');
+      if (!box || !tbl) return;
+      var availWidth = box.clientWidth - 60;
+      var fontSize = 13;
+      while (tbl.scrollWidth > availWidth && fontSize > 9.5) {
+        fontSize -= 0.5;
+        tbl.style.fontSize = fontSize + 'px';
+        var cells = tbl.querySelectorAll('th, td');
+        for (var i = 0; i < cells.length; i++) {
+          cells[i].style.padding = fontSize < 11.5 ? '5px 6px' : '6px 8px';
+        }
+      }
+    }
     window.onload = function() {
-      setTimeout(function() { window.print(); }, 250);
+      autoFitQuotationTable();
+      window.addEventListener('resize', autoFitQuotationTable);
+      window.addEventListener('beforeprint', autoFitQuotationTable);
+      setTimeout(function() {
+        autoFitQuotationTable();
+        window.print();
+      }, 250);
     };
   </script>
 </body>
@@ -1512,10 +1598,11 @@ export default function ETenderSystemPage() {
 
   // Official Indent Letter – Local Purchase (உள்ளூர் கொள்முதல் கடிதம்) for Indent Preparation Side
   // Format: R.No:001/Indent/<Ward Name>/2026 | Dated: DD-MM-YYYY (with Approved Rate & Estimated Amount)
-  const handleDownloadIndentLocalPurchaseLetter = (customItems = null) => {
+  const handleDownloadIndentLocalPurchaseLetter = (customItems = null, customTender = null) => {
     const itemsList = Array.isArray(customItems) && customItems.length > 0 ? customItems : indentCartItems;
-    const wardLine = indentSelectedWard || wmoWardName || 'General Ward';
-    const wardShort = extractWardCode(wardLine);
+    const rawWard = (customTender && (customTender.fullWardName || customTender.wardName || customTender.wardCode)) || indentSelectedWard || wmoWardName || 'Male Ward – 1';
+    const wardLine = resolveFullWardName(rawWard);
+    const wardShort = extractWardCode(rawWard);
     const latestStoredDoctor = (() => {
       try {
         return localStorage.getItem('ghvdm_wmo_doctor_name') || '';
@@ -2536,15 +2623,17 @@ export default function ETenderSystemPage() {
 
   // Create / Save Requirement & Generate Auto Number (Stage 1 - Ward Medical Officer -> Chief Pharmacist)
   const buildNewWmoTender = (forwardImmediately = false) => {
-    const wardCode = extractWardCode(wmoWardName || indentSelectedWard || 'Cemonce Center');
+    const rawWard = wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)';
+    const wardCode = extractWardCode(rawWard);
+    const fullWardName = resolveFullWardName(rawWard, wardCode);
     const lockedQuote =
       wmoLockedQuotationRef && wmoLockedQuotationRef.seqNum
         ? wmoLockedQuotationRef
-        : allocateLockedQuotationRef(wardCode, tenders);
+        : allocateLockedQuotationRef(rawWard, tenders);
     const seqNum = lockedQuote.seqNum;
     const formattedRef = lockedQuote.fullLine || getFormattedRefLine(seqNum, wardCode);
-    const autoTitle = wmoWardName.trim()
-      ? `${wmoWardName.trim()} – ${wmoCategory}`
+    const autoTitle = fullWardName
+      ? `${fullWardName} (${wardCode}) – ${wmoCategory}`
       : wmoTitle.trim() || `${wmoCategory} Requirement`;
 
     const catKey = resolveCategoryKey(wmoCategory);
@@ -2591,11 +2680,14 @@ export default function ETenderSystemPage() {
       tenderObj: {
         id: `tnd-${Date.now()}`,
         refCode: String(seqNum),
+        isIndentRequisition: false,
         quotationRefNo: formattedRef,
         tenderFileNo: formattedRef,
         originalRefNo: formattedRef,
         title: autoTitle,
-        wardName: wmoWardName.trim() || 'Cemonce Center',
+        wardCode,
+        fullWardName,
+        wardName: fullWardName,
         doctorName: wmoDoctorName.trim() || 'Duty Medical Officer',
         requirementDate: fmtSlash(now),
         uploadedFileName: wmoUploadedFile?.name || '',
@@ -6675,10 +6767,11 @@ export default function ETenderSystemPage() {
                             onClick={() => {
                               if (indentCartItems.length === 0) { alert('Please add at least one item.'); return; }
                               const wardCode = extractWardCode(indentSelectedWard);
+                              const fullWardName = resolveFullWardName(indentSelectedWard, wardCode);
                               const lockedInd =
                                 wmoLockedIndentRef && wmoLockedIndentRef.seqNum
                                   ? wmoLockedIndentRef
-                                  : allocateLockedIndentRef(wardCode, tenders);
+                                  : allocateLockedIndentRef(indentSelectedWard, tenders);
                               const seqNum = lockedInd.seqNum;
                               const dateStr = lockedInd.dateStr || getBritishDateNow();
                               const formattedRef = lockedInd.fullLine || getFormattedIndentRefLine(seqNum, wardCode);
@@ -6691,11 +6784,12 @@ export default function ETenderSystemPage() {
                                 isIndentRequisition: true,
                                 indentRefNo: formattedRef,
                                 wardCode,
+                                fullWardName,
                                 requisitionDate: dateStr,
                                 tenderFileNo: formattedRef,
                                 originalRefNo: formattedRef,
-                                title: `${indentSelectedWard} (${wardCode}) – Local Purchase Indent Requisition`,
-                                wardName: indentSelectedWard,
+                                title: `${fullWardName} (${wardCode}) – Local Purchase Indent Requisition`,
+                                wardName: fullWardName,
                                 doctorName: wmoDoctorName.trim() || 'Dr. R. Karthikeyan, MBBS, MD',
                                 requirementDate: dateStr.replace(/-/g, '/'),
                                 category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
@@ -6752,10 +6846,11 @@ export default function ETenderSystemPage() {
                               return;
                             }
                             const wardCode = extractWardCode(indentSelectedWard);
+                            const fullWardName = resolveFullWardName(indentSelectedWard, wardCode);
                             const lockedInd =
                               wmoLockedIndentRef && wmoLockedIndentRef.seqNum
                                 ? wmoLockedIndentRef
-                                : allocateLockedIndentRef(wardCode, tenders);
+                                : allocateLockedIndentRef(indentSelectedWard, tenders);
                             const seqNum = lockedInd.seqNum;
                             const dateStr = lockedInd.dateStr || getBritishDateNow();
                             const formattedRef = lockedInd.fullLine || getFormattedIndentRefLine(seqNum, wardCode);
@@ -6768,11 +6863,12 @@ export default function ETenderSystemPage() {
                               isIndentRequisition: true,
                               indentRefNo: formattedRef,
                               wardCode,
+                              fullWardName,
                               requisitionDate: dateStr,
                               tenderFileNo: formattedRef,
                               originalRefNo: formattedRef,
-                              title: `${indentSelectedWard} (${wardCode}) – Local Purchase Indent Requisition`,
-                              wardName: indentSelectedWard,
+                              title: `${fullWardName} (${wardCode}) – Local Purchase Indent Requisition`,
+                              wardName: fullWardName,
                               doctorName: wmoDoctorName.trim() || 'Dr. R. Karthikeyan, MBBS, MD',
                               requirementDate: dateStr.replace(/-/g, '/'),
                               category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
@@ -6821,6 +6917,8 @@ export default function ETenderSystemPage() {
                               body: JSON.stringify({
                                 requirementId: newTender.id,
                                 originalRequirementRefNo: newTender.originalRefNo,
+                                wardCode: newTender.wardCode,
+                                fullWardName: newTender.fullWardName,
                                 wardName: newTender.wardName,
                                 doctorName: newTender.doctorName,
                                 category: newTender.category,
@@ -6845,13 +6943,6 @@ export default function ETenderSystemPage() {
                         <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '900', color: '#0f172a' }}>
                           Quotation Side – New Medicine / Equipment Requirement Entry
                         </h3>
-                        <div style={{ fontSize: '0.84rem', fontWeight: '800', color: '#166534', marginTop: '3px' }}>
-                          Quotation Reference No:{' '}
-                          <strong>
-                            {wmoLockedQuotationRef?.refNo || `R.No:${nextWardSeq || '001'}/Quotation/${activeWardCode}/${new Date().getFullYear()}`}
-                          </strong>{' '}
-                          | Dated: <strong>{wmoLockedQuotationRef?.dateStr || getBritishDateNow()}</strong>
-                        </div>
                       </div>
 
                       {/* Center: Upload File: pdf/Image */}
@@ -6917,54 +7008,8 @@ export default function ETenderSystemPage() {
                       </button>
                     </div>
 
-                    {/* Top 3 Fields: Ward Name List Box (All 15+ Wards), Doctor Name (with Update to DB), and Category */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
-                      <div>
-                        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px', color: '#0f172a' }}>
-                          Ward Name * ({HOSPITAL_WARD_MASTER_OPTIONS.length} Hospital Wards)
-                        </label>
-                        <select
-                          required
-                          disabled={wmoFormLocked}
-                          value={wmoWardName}
-                          onChange={(e) => {
-                            setWmoWardName(e.target.value);
-                            setIndentSelectedWard(e.target.value);
-                          }}
-                          style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1.5px solid #2563eb', boxSizing: 'border-box', fontWeight: '700', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff', color: '#0f172a' }}
-                        >
-                          <option value="">-- Select Ward Name --</option>
-                          {HOSPITAL_WARD_MASTER_OPTIONS.map((wOpt) => (
-                            <option key={wOpt.shortCode} value={wOpt.value}>
-                              {wOpt.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px', color: '#0f172a' }}>
-                          Medical Officer Name * (Updates Database &amp; Download Letter)
-                        </label>
-                        <div style={{ display: 'flex', gap: '6px' }}>
-                          <input
-                            type="text"
-                            required
-                            placeholder="Doctor Name (மருத்துவ அலுவலர் பெயர்)"
-                            value={wmoDoctorName}
-                            onChange={(e) => setWmoDoctorName(e.target.value)}
-                            style={{ flex: 1, padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box', fontWeight: '700', backgroundColor: '#ffffff' }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateWmoDoctorName(wmoDoctorName)}
-                            style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 0.85rem', fontWeight: '800', fontSize: '0.78rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                          >
-                            Update
-                          </button>
-                        </div>
-                      </div>
-
+                    {/* Category Selection Only (Duplicate Ward Name & Duplicate Medical Officer Name + Update Button Removed) */}
+                    <div style={{ marginBottom: '1rem', maxWidth: '520px' }}>
                       <div style={{ position: 'relative' }}>
                         <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px', color: '#0f172a' }}>
                           Category * <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: '600' }}>(Select or Type)</span>
@@ -7054,93 +7099,6 @@ export default function ETenderSystemPage() {
                             ))}
                           </div>
                         )}
-                      </div>
-                    </div>
-
-                    {/* ── QUOTATION SIDE DATES & QUOTATION 1–4 SELECTION (Quarter 1–4 Selection Removed from Ward MO Quotation Side) ── */}
-                    <div
-                      style={{
-                        backgroundColor: '#ffffff',
-                        border: '2px solid #2563eb',
-                        borderRadius: '10px',
-                        padding: '0.9rem 1.1rem',
-                        marginBottom: '0.9rem',
-                        boxShadow: '0 4px 14px rgba(15, 23, 42, 0.05)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
-                        <div style={{ fontSize: '0.86rem', fontWeight: '900', color: '#1e3a8a' }}>
-                          📅 Quotation Dates &amp; Tender Assistant Assigned Quotation Selection (Date Format: DD-MM-YYYY)
-                        </div>
-                        <span style={{ backgroundColor: '#dcfce7', color: '#166534', border: '1px solid #86efac', borderRadius: '999px', padding: '2px 10px', fontSize: '0.74rem', fontWeight: '800' }}>
-                          Assignment Date (Auto): {getBritishDateNow()}
-                        </span>
-                      </div>
-
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '0.75rem' }}>
-                        <div style={{ backgroundColor: '#f0fdf4', border: '1px solid #86efac', borderRadius: '8px', padding: '0.5rem 0.7rem' }}>
-                          <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '900', color: '#166534', marginBottom: '3px' }}>
-                            Assignment Date (Auto Date)
-                          </label>
-                          <input
-                            type="text"
-                            readOnly
-                            value={getBritishDateNow()}
-                            style={{ width: '100%', padding: '0.4rem 0.55rem', borderRadius: '6px', border: '1px solid #86efac', fontWeight: '900', fontSize: '0.84rem', color: '#14532d', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
-                          />
-                        </div>
-
-                        <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.5rem 0.7rem' }}>
-                          <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '900', color: '#1e3a8a', marginBottom: '3px' }}>
-                            Tender Open Date (Manual)
-                          </label>
-                          <input
-                            type="date"
-                            value={toIsoDateFormat(wmoTenderOpenDate)}
-                            onChange={(e) => e.target.value && setWmoTenderOpenDate(toDashFormat(e.target.value))}
-                            style={{ width: '100%', padding: '0.4rem 0.55rem', borderRadius: '6px', border: '1px solid #93c5fd', fontWeight: '800', fontSize: '0.82rem', color: '#0f172a', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
-                          />
-                        </div>
-
-                        <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.5rem 0.7rem' }}>
-                          <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '900', color: '#92400e', marginBottom: '3px' }}>
-                            Quotation Submission Date
-                          </label>
-                          <input
-                            type="date"
-                            value={toIsoDateFormat(wmoQuotationSubDate)}
-                            onChange={(e) => e.target.value && setWmoQuotationSubDate(toDashFormat(e.target.value))}
-                            style={{ width: '100%', padding: '0.4rem 0.55rem', borderRadius: '6px', border: '1px solid #fcd34d', fontWeight: '800', fontSize: '0.82rem', color: '#0f172a', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
-                          />
-                        </div>
-
-                        <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.5rem 0.7rem' }}>
-                          <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '900', color: '#4c1d95', marginBottom: '3px' }}>
-                            Quotation Received Date
-                          </label>
-                          <input
-                            type="date"
-                            value={toIsoDateFormat(wmoQuotationRecDate)}
-                            onChange={(e) => e.target.value && setWmoQuotationRecDate(toDashFormat(e.target.value))}
-                            style={{ width: '100%', padding: '0.4rem 0.55rem', borderRadius: '6px', border: '1px solid #c4b5fd', fontWeight: '800', fontSize: '0.82rem', color: '#0f172a', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
-                          />
-                        </div>
-
-                        <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #2563eb', borderRadius: '8px', padding: '0.5rem 0.7rem' }}>
-                          <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '900', color: '#1e3a8a', marginBottom: '3px' }}>
-                            Quotation Selection (Assigned)
-                          </label>
-                          <select
-                            value={wmoSelectedQuotationSlot}
-                            onChange={(e) => setWmoSelectedQuotationSlot(e.target.value)}
-                            style={{ width: '100%', padding: '0.4rem 0.55rem', borderRadius: '6px', border: '1.5px solid #2563eb', fontWeight: '900', fontSize: '0.82rem', color: '#1e3a8a', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
-                          >
-                            <option value="Quotation 1">Quotation 1</option>
-                            <option value="Quotation 2">Quotation 2</option>
-                            <option value="Quotation 3">Quotation 3</option>
-                            <option value="Quotation 4">Quotation 4</option>
-                          </select>
-                        </div>
                       </div>
                     </div>
 
@@ -7645,30 +7603,6 @@ export default function ETenderSystemPage() {
                       </button>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-                        <div
-                          onClick={() => {
-                            const targetId = wmoLastSavedId || activeTendersList[0]?.id;
-                            if (targetId) {
-                              setWmoExpandedRefId(wmoExpandedRefId === targetId ? null : targetId);
-                            }
-                          }}
-                          title="Click Reference Number to open/close Requirement List"
-                          style={{
-                            backgroundColor: generatedAutoNo ? '#dcfce7' : '#ffffff',
-                            border: generatedAutoNo ? '2px solid #16a34a' : '1px dashed #94a3b8',
-                            borderRadius: '8px',
-                            padding: '0.5rem 1rem',
-                            fontSize: '0.84rem',
-                            fontWeight: '800',
-                            color: generatedAutoNo ? '#166534' : '#b91c1c',
-                            minWidth: '240px',
-                            textAlign: 'center',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {generatedAutoNo ? `🔒 ${generatedAutoNo}` : liveRefLine}
-                        </div>
-
                         <button
                           type="button"
                           onClick={handleNewWmoEntry}
@@ -7728,216 +7662,284 @@ export default function ETenderSystemPage() {
                         >
                           Forward to Chief Pharmacist <ArrowRight size={16} />
                         </button>
-
-                        <button
-                          type="button"
-                          onClick={handleNewWmoEntry}
-                          style={{
-                            backgroundColor: '#0f766e',
-                            color: '#ffffff',
-                            border: 'none',
-                            borderRadius: '8px',
-                            padding: '0.6rem 1.15rem',
-                            fontSize: '0.86rem',
-                            fontWeight: '800',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          + New List
-                        </button>
                       </div>
                     </div>
                   </form>
                   )}
 
-                  {/* Section 3: Registered Requirement Reference Numbers Table (Click Reference Number or View Details to Open Requirement List) */}
-                  <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1rem 1.25rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.85rem' }}>
-                      <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: '900', color: '#0f172a' }}>
-                        Registered Requirement Reference Numbers (Click Reference Number to Open Requirement List)
-                      </h4>
-                      <span style={{ fontSize: '0.78rem', color: '#1e3a8a', backgroundColor: '#eff6ff', padding: '4px 12px', borderRadius: '6px', border: '1px solid #bfdbfe', fontWeight: '800' }}>
-                        Total Registered Requisitions: {allNonDeletedTenders.length}
-                      </span>
-                    </div>
+                  {/* Section 3: Registered Requirement Reference Numbers Table with Filter (Quotation Default / Indent / All) */}
+                  {(() => {
+                    const filteredRegisteredRequisitions = allNonDeletedTenders.filter((tItem) => {
+                      const isInd = isIndentRecord(tItem);
+                      if (wmoReqListFilter === 'QUOTATION') return !isInd;
+                      if (wmoReqListFilter === 'INDENT') return isInd;
+                      return true;
+                    });
+                    const countQuotation = allNonDeletedTenders.filter((t) => !isIndentRecord(t)).length;
+                    const countIndent = allNonDeletedTenders.filter((t) => isIndentRecord(t)).length;
 
-                    <div style={{ overflowX: 'auto' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
-                        <thead>
-                          <tr style={{ backgroundColor: '#0b3558', color: '#ffffff', textAlign: 'left' }}>
-                            <th style={{ padding: '8px 10px', border: '1px solid #334155', width: '60px', textAlign: 'center' }}>Sl. No.</th>
-                            <th style={{ padding: '8px 10px', border: '1px solid #334155' }}>Reference Number</th>
-                            <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Ward Name</th>
-                            <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Date</th>
-                            <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>No. of Items</th>
-                            <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Status</th>
-                            <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center', width: '210px' }}>Action</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {allNonDeletedTenders.map((tItem, idx) => {
-                            const isExpanded = wmoExpandedRefId === tItem.id;
-                            const refText = (tItem.originalRefNo || tItem.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
-                            const itemLetter = getOfficialLetterDetails(tItem.category, tItem.items);
-                            const stageRank = getCentralWorkflowStage(tItem);
-                            const isCompleted = Boolean(tItem.itemsIssuedCompleted) || tItem.requisitionWorkflowStatus === 'COMPLETED' || tItem.status === 'COMPLETED';
-                            const isWmoAutoLocked = stageRank >= 2 || isCompleted;
-                            const wardShort = tItem.wardName || tItem.wardCode || extractWardCode(tItem.wardName || '');
-                            const dateFormatted = tItem.requisitionDate || toDashFormat(tItem.requirementDate);
-                            const itemsCountVal = (tItem.items || []).length;
-                            const statusBadgeLabel = isCompleted
-                              ? 'Completed'
-                              : stageRank >= 6
-                              ? 'JAO Approved'
-                              : stageRank >= 2
-                              ? 'Forwarded to Chief Pharmacist'
-                              : 'Draft';
+                    return (
+                      <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1rem 1.25rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.85rem' }}>
+                          <div>
+                            <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: '900', color: '#0f172a' }}>
+                              Registered Requirement Reference Numbers (Click Reference Number to Open Requirement List)
+                            </h4>
+                            <div style={{ fontSize: '0.76rem', fontWeight: '700', color: '#475569', marginTop: '2px' }}>
+                              Showing:{' '}
+                              <strong style={{ color: '#1d4ed8' }}>
+                                {wmoReqListFilter === 'QUOTATION'
+                                  ? 'Quotation Reference Numbers Only (Default)'
+                                  : wmoReqListFilter === 'INDENT'
+                                  ? 'Indent Reference Numbers Only'
+                                  : 'All Reference Numbers (Quotation + Indent)'}
+                              </strong>
+                            </div>
+                          </div>
 
-                            return (
-                              <React.Fragment key={tItem.id}>
-                                <tr
+                          {/* Filter Options: Quotation (Default), Indent, All */}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#334155' }}>Filter:</span>
+                            {[
+                              { key: 'QUOTATION', label: `Quotation (${countQuotation})` },
+                              { key: 'INDENT', label: `Indent (${countIndent})` },
+                              { key: 'ALL', label: `All (${allNonDeletedTenders.length})` },
+                            ].map((fOpt) => {
+                              const active = wmoReqListFilter === fOpt.key;
+                              return (
+                                <button
+                                  key={fOpt.key}
+                                  type="button"
+                                  onClick={() => setWmoReqListFilter(fOpt.key)}
                                   style={{
-                                    backgroundColor: isCompleted ? '#f0fdf4' : isExpanded ? '#eff6ff' : idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                                    backgroundColor: active ? '#1d4ed8' : '#f1f5f9',
+                                    color: active ? '#ffffff' : '#0f172a',
+                                    border: `1.5px solid ${active ? '#1d4ed8' : '#cbd5e1'}`,
+                                    borderRadius: '8px',
+                                    padding: '5px 12px',
+                                    fontSize: '0.78rem',
+                                    fontWeight: '800',
                                     cursor: 'pointer',
                                   }}
-                                  onClick={() => setWmoExpandedRefId(isExpanded ? null : tItem.id)}
                                 >
-                                  <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
-                                  <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#166534' }}>
-                                    <span style={{ textDecoration: 'underline', cursor: 'pointer' }}>{refText}</span>
-                                  </td>
-                                  <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a' }}>
-                                    {wardShort}
-                                  </td>
-                                  <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>
-                                    {dateFormatted}
-                                  </td>
-                                  <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a' }}>
-                                    {itemsCountVal}
-                                  </td>
-                                  <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                    <span
-                                      style={{
-                                        display: 'inline-block',
-                                        padding: '3px 10px',
-                                        borderRadius: '999px',
-                                        fontSize: '0.74rem',
-                                        fontWeight: '900',
-                                        backgroundColor: isCompleted ? '#dcfce7' : isWmoAutoLocked ? '#fef3c7' : '#e0f2fe',
-                                        color: isCompleted ? '#166534' : isWmoAutoLocked ? '#92400e' : '#0369a1',
-                                        border: isCompleted ? '1px solid #86efac' : isWmoAutoLocked ? '1px solid #fcd34d' : '1px solid #7dd3fc',
-                                      }}
-                                    >
-                                      {isCompleted ? '✓ Completed' : statusBadgeLabel}
-                                    </span>
-                                  </td>
-                                  <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-                                    <div style={{ display: 'flex', justifyContent: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                      <button
-                                        type="button"
-                                        onClick={() => setWmoExpandedRefId(isExpanded ? null : tItem.id)}
-                                        style={{
-                                          backgroundColor: '#1d4ed8',
-                                          color: '#fff',
-                                          border: 'none',
-                                          borderRadius: '6px',
-                                          padding: '5px 10px',
-                                          fontSize: '0.75rem',
-                                          fontWeight: '800',
-                                          cursor: 'pointer',
-                                        }}
-                                      >
-                                        {isExpanded ? '▲ Hide Details' : 'View Details'}
-                                      </button>
-                                      {!isWmoAutoLocked && (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleForwardWmoToPharmacist(tItem.id)}
-                                          style={{
-                                            backgroundColor: '#d97706',
-                                            color: '#fff',
-                                            border: 'none',
-                                            borderRadius: '6px',
-                                            padding: '5px 10px',
-                                            fontSize: '0.74rem',
-                                            fontWeight: '800',
-                                            cursor: 'pointer',
-                                          }}
-                                        >
-                                          Forward →
-                                        </button>
-                                      )}
-                                    </div>
+                                  {fOpt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div style={{ overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#0b3558', color: '#ffffff', textAlign: 'left' }}>
+                                <th style={{ padding: '8px 10px', border: '1px solid #334155', width: '60px', textAlign: 'center' }}>Sl. No.</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #334155' }}>Reference Number</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Type</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Ward Name</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Date</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>No. of Items</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Status</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center', width: '210px' }}>Action</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {filteredRegisteredRequisitions.length === 0 ? (
+                                <tr>
+                                  <td colSpan={8} style={{ padding: '1rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
+                                    No {wmoReqListFilter === 'QUOTATION' ? 'Quotation' : wmoReqListFilter === 'INDENT' ? 'Indent' : ''} records found.
                                   </td>
                                 </tr>
+                              ) : (
+                                filteredRegisteredRequisitions.map((tItem, idx) => {
+                                  const isExpanded = wmoExpandedRefId === tItem.id;
+                                  const isInd = isIndentRecord(tItem);
+                                  const refText = (tItem.originalRefNo || tItem.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
+                                  const itemLetter = getOfficialLetterDetails(tItem.category, tItem.items);
+                                  const stageRank = getCentralWorkflowStage(tItem);
+                                  const isCompleted = Boolean(tItem.itemsIssuedCompleted) || tItem.requisitionWorkflowStatus === 'COMPLETED' || tItem.status === 'COMPLETED';
+                                  const isWmoAutoLocked = stageRank >= 2 || isCompleted;
+                                  const wardFullDisplay = resolveFullWardName(tItem.fullWardName || tItem.wardName, tItem.wardCode);
+                                  const dateFormatted = tItem.requisitionDate || toDashFormat(tItem.requirementDate);
+                                  const itemsCountVal = (tItem.items || []).length;
+                                  const statusBadgeLabel = isCompleted
+                                    ? 'Completed'
+                                    : stageRank >= 6
+                                    ? 'JAO Approved'
+                                    : stageRank >= 2
+                                    ? 'Forwarded to Chief Pharmacist'
+                                    : 'Draft';
 
-                                {isExpanded && (
-                                  <tr>
-                                    <td colSpan={7} style={{ padding: '1rem', backgroundColor: isWmoAutoLocked ? '#f8fafc' : '#ffffff', border: '2px solid #16a34a' }}>
-                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
-                                        <div style={{ fontSize: '0.86rem', fontWeight: '900', color: '#0f172a' }}>
-                                          Requirement Item Details for <span style={{ color: '#166534' }}>{refText}</span> — Ward: <strong>{tItem.wardName || wardShort}</strong> — Doctor: <strong>{tItem.doctorName || 'Duty Medical Officer'}</strong>
-                                        </div>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleDownloadLetter(tItem)}
-                                          style={{ backgroundColor: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '6px', padding: '6px 12px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                        >
-                                          <Download size={14} /> Download / Print Official Letter
-                                        </button>
-                                      </div>
+                                  return (
+                                    <React.Fragment key={tItem.id}>
+                                      <tr
+                                        style={{
+                                          backgroundColor: isCompleted ? '#f0fdf4' : isExpanded ? '#eff6ff' : idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                                          cursor: 'pointer',
+                                        }}
+                                        onClick={() => setWmoExpandedRefId(isExpanded ? null : tItem.id)}
+                                      >
+                                        <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                                        <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#166534', whiteSpace: 'nowrap' }}>
+                                          <span style={{ textDecoration: 'underline', cursor: 'pointer' }}>{refText}</span>
+                                        </td>
+                                        <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                          <span
+                                            style={{
+                                              display: 'inline-block',
+                                              padding: '2px 9px',
+                                              borderRadius: '999px',
+                                              fontSize: '0.72rem',
+                                              fontWeight: '900',
+                                              backgroundColor: isInd ? '#dcfce7' : '#fef3c7',
+                                              color: isInd ? '#14532d' : '#92400e',
+                                              border: isInd ? '1px solid #86efac' : '1px solid #fcd34d',
+                                            }}
+                                          >
+                                            {isInd ? 'Indent' : 'Quotation'}
+                                          </span>
+                                        </td>
+                                        <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                                          {wardFullDisplay}
+                                        </td>
+                                        <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                                          {dateFormatted}
+                                        </td>
+                                        <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a' }}>
+                                          {itemsCountVal}
+                                        </td>
+                                        <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                          <span
+                                            style={{
+                                              display: 'inline-block',
+                                              padding: '3px 10px',
+                                              borderRadius: '999px',
+                                              fontSize: '0.74rem',
+                                              fontWeight: '900',
+                                              backgroundColor: isCompleted ? '#dcfce7' : isWmoAutoLocked ? '#fef3c7' : '#e0f2fe',
+                                              color: isCompleted ? '#166534' : isWmoAutoLocked ? '#92400e' : '#0369a1',
+                                              border: isCompleted ? '1px solid #86efac' : isWmoAutoLocked ? '1px solid #fcd34d' : '1px solid #7dd3fc',
+                                            }}
+                                          >
+                                            {isCompleted ? '✓ Completed' : statusBadgeLabel}
+                                          </span>
+                                        </td>
+                                        <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                                          <div style={{ display: 'flex', justifyContent: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                            <button
+                                              type="button"
+                                              onClick={() => setWmoExpandedRefId(isExpanded ? null : tItem.id)}
+                                              style={{
+                                                backgroundColor: '#1d4ed8',
+                                                color: '#fff',
+                                                border: 'none',
+                                                borderRadius: '6px',
+                                                padding: '5px 10px',
+                                                fontSize: '0.75rem',
+                                                fontWeight: '800',
+                                                cursor: 'pointer',
+                                              }}
+                                            >
+                                              {isExpanded ? '▲ Hide Details' : 'View Details'}
+                                            </button>
+                                            {!isWmoAutoLocked && (
+                                              <button
+                                                type="button"
+                                                onClick={() => handleForwardWmoToPharmacist(tItem.id)}
+                                                style={{
+                                                  backgroundColor: '#d97706',
+                                                  color: '#fff',
+                                                  border: 'none',
+                                                  borderRadius: '6px',
+                                                  padding: '5px 10px',
+                                                  fontSize: '0.74rem',
+                                                  fontWeight: '800',
+                                                  cursor: 'pointer',
+                                                }}
+                                              >
+                                                Forward →
+                                              </button>
+                                            )}
+                                          </div>
+                                        </td>
+                                      </tr>
 
-                                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', marginBottom: '0.65rem', backgroundColor: '#ffffff' }}>
-                                        <thead>
-                                          <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left', color: '#0f172a' }}>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '55px' }}>Sl.No.</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Unit</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Quarter</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Company</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Required Qty</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Approved Rate</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Issued Qty</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Status</th>
-                                          </tr>
-                                        </thead>
-                                        <tbody>
-                                          {(tItem.items || []).map((it, iIdx) => {
-                                            const itemIssued = isCompleted || it.issueStatus === 'Issued';
-                                            return (
-                                              <tr key={it.id || iIdx}>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{iIdx + 1}</td>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{it.itemName}</td>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{it.unit}</td>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{it.quarter || 'Q1'}</td>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#1e3a8a' }}>{it.lowestCompany || 'MEDI S'}</td>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800' }}>{it.requiredQty}</td>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800' }}>₹{Number(it.approvedRate || it.lowestRate || it.tnmscRate || 19.2).toFixed(2)}</td>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: itemIssued ? '#166534' : '#64748b' }}>
-                                                  {itemIssued ? (it.issuedQty ?? it.requiredQty) : (it.issuedQty ?? '—')}
-                                                </td>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: itemIssued ? '#166534' : isWmoAutoLocked ? '#b45309' : '#0369a1' }}>
-                                                  {itemIssued ? '✓ Issued (Completed)' : isWmoAutoLocked ? 'Forwarded to Chief Pharmacist' : 'Draft'}
-                                                </td>
-                                              </tr>
-                                            );
-                                          })}
-                                        </tbody>
-                                      </table>
+                                      {isExpanded && (
+                                        <tr>
+                                          <td colSpan={8} style={{ padding: '1rem', backgroundColor: isWmoAutoLocked ? '#f8fafc' : '#ffffff', border: '2px solid #16a34a' }}>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                                              <div style={{ fontSize: '0.86rem', fontWeight: '900', color: '#0f172a' }}>
+                                                Requirement Item Details for <span style={{ color: '#166534' }}>{refText}</span> — Ward: <strong>{wardFullDisplay}</strong> — Doctor: <strong>{tItem.doctorName || 'Duty Medical Officer'}</strong>
+                                              </div>
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  if (isInd) {
+                                                    handleDownloadIndentLocalPurchaseLetter(tItem.items, tItem);
+                                                  } else {
+                                                    handleDownloadLetter(tItem);
+                                                  }
+                                                }}
+                                                style={{ backgroundColor: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '6px', padding: '6px 12px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                              >
+                                                <Download size={14} /> Download / Print Official {isInd ? 'Indent' : 'Quotation'} Letter
+                                              </button>
+                                            </div>
 
-                                      <div style={{ fontSize: '0.8rem', color: '#334155', backgroundColor: '#f8fafc', padding: '0.55rem 0.85rem', borderRadius: '8px', border: '1px dashed #cbd5e1' }}>
-                                        <strong>பொருள்:</strong> {itemLetter.subject}
-                                      </div>
-                                    </td>
-                                  </tr>
-                                )}
-                              </React.Fragment>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', marginBottom: '0.65rem', backgroundColor: '#ffffff' }}>
+                                              <thead>
+                                                <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left', color: '#0f172a' }}>
+                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '55px' }}>Sl.No.</th>
+                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
+                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Unit</th>
+                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Quarter</th>
+                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Company</th>
+                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Required Qty</th>
+                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Approved Rate</th>
+                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Issued Qty</th>
+                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Status</th>
+                                                </tr>
+                                              </thead>
+                                              <tbody>
+                                                {(tItem.items || []).map((it, iIdx) => {
+                                                  const itemIssued = isCompleted || it.issueStatus === 'Issued';
+                                                  return (
+                                                    <tr key={it.id || iIdx}>
+                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>{iIdx + 1}</td>
+                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', whiteSpace: 'nowrap' }}>{it.itemName}</td>
+                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>{it.unit}</td>
+                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap' }}>{it.quarter || 'Q1'}</td>
+                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#1e3a8a', whiteSpace: 'nowrap' }}>{it.lowestCompany || 'MEDI S'}</td>
+                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', whiteSpace: 'nowrap' }}>{it.requiredQty}</td>
+                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', whiteSpace: 'nowrap' }}>₹{Number(it.approvedRate || it.lowestRate || it.tnmscRate || 19.2).toFixed(2)}</td>
+                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: itemIssued ? '#166534' : '#64748b', whiteSpace: 'nowrap' }}>
+                                                        {itemIssued ? (it.issuedQty ?? it.requiredQty) : (it.issuedQty ?? '—')}
+                                                      </td>
+                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: itemIssued ? '#166534' : isWmoAutoLocked ? '#b45309' : '#0369a1', whiteSpace: 'nowrap' }}>
+                                                        {itemIssued ? '✓ Issued (Completed)' : isWmoAutoLocked ? 'Forwarded to Chief Pharmacist' : 'Draft'}
+                                                      </td>
+                                                    </tr>
+                                                  );
+                                                })}
+                                              </tbody>
+                                            </table>
+
+                                            <div style={{ fontSize: '0.8rem', color: '#334155', backgroundColor: '#f8fafc', padding: '0.55rem 0.85rem', borderRadius: '8px', border: '1px dashed #cbd5e1' }}>
+                                              <strong>பொருள்:</strong> {itemLetter.subject}
+                                            </div>
+                                          </td>
+                                        </tr>
+                                      )}
+                                    </React.Fragment>
+                                  );
+                                })
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })()}
@@ -9902,23 +9904,24 @@ export default function ETenderSystemPage() {
                         <table
                           style={{
                             width: '100%',
+                            tableLayout: 'auto',
                             borderCollapse: 'collapse',
-                            fontSize: '0.86rem',
+                            fontSize: '0.84rem',
                             marginBottom: '1rem',
                           }}
                         >
                           <thead>
                             <tr style={{ backgroundColor: '#dbeafe', color: '#0b3558' }}>
-                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 8px', width: '60px', textAlign: 'center' }}>
+                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 8px', width: '1%', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
                                 Sl. No.
                               </th>
-                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 10px', textAlign: 'left' }}>
+                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 10px', width: 'auto', textAlign: 'left', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
                                 Name of the Items
                               </th>
-                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 8px', width: '90px', textAlign: 'center' }}>
+                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 8px', width: '1%', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
                                 {letterData.tableThirdColHeader}
                               </th>
-                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 10px', width: '165px', textAlign: 'center' }}>
+                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 10px', width: '1%', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
                                 {letterData.tableFourthColHeader}
                               </th>
                             </tr>
@@ -9926,16 +9929,16 @@ export default function ETenderSystemPage() {
                           <tbody>
                             {letterData.selectedItems.map((it, sIdx) => (
                               <tr key={it.id}>
-                                <td style={{ border: '1px solid #475569', padding: '6px 8px', textAlign: 'center', fontWeight: '700' }}>
+                                <td style={{ border: '1px solid #475569', padding: '6px 8px', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
                                   {sIdx + 1}
                                 </td>
-                                <td style={{ border: '1px solid #475569', padding: '6px 10px', fontWeight: '700' }}>
+                                <td style={{ border: '1px solid #475569', padding: '6px 10px', fontWeight: '700', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
                                   {it.itemName}
                                 </td>
-                                <td style={{ border: '1px solid #475569', padding: '6px 8px', textAlign: 'center' }}>
+                                <td style={{ border: '1px solid #475569', padding: '6px 8px', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
                                   {it.unit}
                                 </td>
-                                <td style={{ border: '1px solid #475569', padding: '6px 10px', textAlign: 'center', fontWeight: '700' }}>
+                                <td style={{ border: '1px solid #475569', padding: '6px 10px', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
                                   {letterData.templateType === 'REPAIR_RECTIFICATION'
                                     ? it.workDetails || 'Repair / Service as required'
                                     : it.requiredQty}
@@ -10004,7 +10007,7 @@ export default function ETenderSystemPage() {
                   {(() => {
                     const wmoLetter = getOfficialLetterDetails(activeTender.category, activeTender.items);
                     const doctorLine = activeTender.doctorName?.trim() || '________________________';
-                    const wardLine = activeTender.wardName?.trim() || '________________________';
+                    const wardLine = resolveFullWardName(activeTender.fullWardName || activeTender.wardName, activeTender.wardCode);
                     const refDateLine = activeTender.originalRefNo || activeTender.tenderFileNo;
                     const attachedFileName = activeTender.uploadedFileName || '';
                     return (
@@ -10053,7 +10056,7 @@ export default function ETenderSystemPage() {
                               fontFamily: "'Noto Sans Tamil', 'Latha', 'Vijaya', 'Arial Unicode MS', sans-serif",
                             }}
                           >
-                            <div style={{ width: 'fit-content', margin: '0 auto 12px', padding: '6px 26px', borderRadius: '8px', backgroundColor: wmoLetter.badgeBg, color: wmoLetter.badgeColor, fontWeight: '800', fontSize: '18px', textAlign: 'center' }}>
+                            <div style={{ width: 'fit-content', margin: '0 auto 12px', padding: '6px 26px', borderRadius: '8px', backgroundColor: wmoLetter.badgeBg, color: wmoLetter.badgeColor, fontWeight: '800', fontSize: '18px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                               {wmoLetter.badgeTitle}
                             </div>
                             <div style={{ textAlign: 'center', fontWeight: '800', fontSize: '16px', marginBottom: '18px' }}>
@@ -10077,8 +10080,8 @@ export default function ETenderSystemPage() {
                             </div>
 
                             <div style={{ display: 'flex', alignItems: 'baseline', gap: '16px', margin: '12px 0' }}>
-                              <span style={{ fontWeight: '800', fontSize: '14px' }}>ஐயா,</span>
-                              <span style={{ flex: 1, textAlign: 'center', fontWeight: '800', fontSize: '14px', color: '#b91c1c', borderBottom: '1.5px solid #16a34a', paddingBottom: '2px' }}>
+                              <span style={{ fontWeight: '800', fontSize: '14px', whiteSpace: 'nowrap' }}>ஐயா,</span>
+                              <span style={{ flex: 1, textAlign: 'center', fontWeight: '800', fontSize: '14px', color: '#b91c1c', borderBottom: '1.5px solid #16a34a', paddingBottom: '2px', whiteSpace: 'nowrap' }}>
                                 {refDateLine}
                               </span>
                             </div>
@@ -10098,28 +10101,28 @@ export default function ETenderSystemPage() {
                               {attachedFileName ? ` (Uploaded File: ${attachedFileName})` : ''}
                             </div>
 
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: '20px', marginTop: '10px' }}>
-                              <table style={{ width: '66%', borderCollapse: 'collapse', fontSize: '13.5px' }}>
-                                <thead>
-                                  <tr>
-                                    <th style={{ width: '55px', border: '1px solid #475569', padding: '6px 10px', backgroundColor: '#dbeafe', fontWeight: '800' }}>Sl. No.</th>
-                                    <th style={{ width: '95px', border: '1px solid #475569', padding: '6px 10px', backgroundColor: '#dbeafe', fontWeight: '800' }}>Batch No</th>
-                                    <th style={{ border: '1px solid #475569', padding: '6px 10px', backgroundColor: '#dbeafe', fontWeight: '800' }}>Name of the Items</th>
-                                    <th style={{ width: '110px', border: '1px solid #475569', padding: '6px 10px', backgroundColor: '#dbeafe', fontWeight: '800' }}>Required Qty</th>
+                            <table style={{ width: '100%', tableLayout: 'auto', borderCollapse: 'collapse', fontSize: '13px', marginTop: '10px' }}>
+                              <thead>
+                                <tr>
+                                  <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Sl. No.</th>
+                                  <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Batch No</th>
+                                  <th style={{ width: 'auto', border: '1px solid #475569', padding: '6px 10px', backgroundColor: '#dbeafe', fontWeight: '800', textAlign: 'left', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Name of the Items</th>
+                                  <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Required Qty</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {wmoLetter.tableRows.map((row) => (
+                                  <tr key={row.slNo}>
+                                    <td style={{ border: '1px solid #475569', padding: '6px 9px', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{row.slNo}</td>
+                                    <td style={{ border: '1px solid #475569', padding: '6px 9px', textAlign: 'center', fontWeight: '700', color: '#b91c1c', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{row.batchNo}</td>
+                                    <td style={{ border: '1px solid #475569', padding: '6px 10px', fontWeight: '700', textAlign: 'left', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{row.itemName}</td>
+                                    <td style={{ border: '1px solid #475569', padding: '6px 9px', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{row.requiredQty}</td>
                                   </tr>
-                                </thead>
-                                <tbody>
-                                  {wmoLetter.tableRows.map((row) => (
-                                    <tr key={row.slNo}>
-                                      <td style={{ border: '1px solid #475569', padding: '6px 10px', textAlign: 'center', fontWeight: '700' }}>{row.slNo}</td>
-                                      <td style={{ border: '1px solid #475569', padding: '6px 10px', textAlign: 'center', fontWeight: '700', color: '#b91c1c' }}>{row.batchNo}</td>
-                                      <td style={{ border: '1px solid #475569', padding: '6px 10px', fontWeight: '600' }}>{row.itemName}</td>
-                                      <td style={{ border: '1px solid #475569', padding: '6px 10px', textAlign: 'center', fontWeight: '700' }}>{row.requiredQty}</td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                              <div style={{ width: '30%', textAlign: 'center', fontSize: '14px', fontWeight: '700', paddingBottom: '4px' }}>
+                                ))}
+                              </tbody>
+                            </table>
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '24px' }}>
+                              <div style={{ textAlign: 'center', fontSize: '14px', fontWeight: '700', paddingBottom: '4px' }}>
                                 <div>இப்படிக்கு,</div>
                                 <div style={{ marginTop: '24px' }}>மருத்துவ அலுவலர்: {doctorLine}</div>
                                 <div style={{ marginTop: '4px' }}>வார்டு பெயர்: {wardLine}</div>
