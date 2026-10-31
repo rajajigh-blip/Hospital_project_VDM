@@ -655,12 +655,43 @@ export default function ETenderSystemPage() {
   const [activeView, setActiveView] = useState('HUB');
   const [showApprovedItemModal, setShowApprovedItemModal] = useState(false);
   const [approvedItemSearch, setApprovedItemSearch] = useState('');
-  // Ward Dashboard – Indent Preparation (From Approved Tender Items) state
-  const [wmoSubTab, setWmoSubTab] = useState('INDENT_PREP'); // 'INDENT_PREP' | 'NEW_REQ'
+  // Ward Dashboard – Requirement Type Selection ('INDENT_PREP' | 'NEW_REQ') persisted in localStorage
+  const [wmoSubTab, setWmoSubTab] = useState(() => {
+    try {
+      const saved = localStorage.getItem('ghvdm_wmo_selected_req_type');
+      return saved === 'NEW_REQ' || saved === 'INDENT_PREP' ? saved : 'INDENT_PREP';
+    } catch {
+      return 'INDENT_PREP';
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('ghvdm_wmo_selected_req_type', wmoSubTab);
+    } catch {}
+  }, [wmoSubTab]);
+
+  // Persistent, Immutable Draft Reference Numbers for Indent vs Quotation (generated ONLY when that option is selected / new entry started)
+  const [wmoLockedIndentRef, setWmoLockedIndentRef] = useState(() => {
+    try {
+      const raw = localStorage.getItem('ghvdm_wmo_locked_indent_ref_v1');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [wmoLockedQuotationRef, setWmoLockedQuotationRef] = useState(() => {
+    try {
+      const raw = localStorage.getItem('ghvdm_wmo_locked_quotation_ref_v1');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+
   const [indentSearchName, setIndentSearchName] = useState('');
   const [indentSearchCompany, setIndentSearchCompany] = useState('ALL');
   const [indentSearchUnit, setIndentSearchUnit] = useState('ALL');
-  const [indentSelectedWard, setIndentSelectedWard] = useState('Male Ward - 1 (M1)');
+  const [indentSelectedWard, setIndentSelectedWard] = useState('Cemonce Center');
   const [indentCategoryFilter, setIndentCategoryFilter] = useState('ALL'); // 'ALL' | 'MEDICINES' | 'SURGICAL' | 'EQUIPMENT' | 'TENDER_TABLE'
   // New Entry starts with an empty requisition list (no default pre-populated items)
   const [indentCartItems, setIndentCartItems] = useState([]);
@@ -958,7 +989,7 @@ export default function ETenderSystemPage() {
     return String(maxSerial + 1).padStart(3, '0');
   };
 
-  // Helper: Format Quotation Reference Number -> R.No:001/QUOTATION/<Ward Name>/2026 Dated:DD-MM-YYYY
+  // Helper: Format Quotation Reference Number -> R.No:001/Quotation/<Ward Name>/2026 Dated:DD-MM-YYYY
   const getFormattedRefLine = (seqNum, wardStr) => {
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
@@ -967,9 +998,10 @@ export default function ETenderSystemPage() {
     const wardCode = extractWardCode(wardStr || wmoWardName || indentSelectedWard || 'Cemonce Center');
     const rawSeq = seqNum !== undefined && seqNum !== null && String(seqNum) !== '126'
       ? String(seqNum)
-      : getNextWardSerialNumber(wardCode, tenders);
+      : (wmoLockedQuotationRef?.seqNum || getNextWardSerialNumber(wardCode, tenders));
     const paddedSeq = String(rawSeq).padStart(3, '0');
-    return `R.No:${paddedSeq}/QUOTATION/${wardCode}/${yyyy} Dated:${dd}-${mm}-${yyyy}`;
+    const datePart = wmoLockedQuotationRef?.dateStr || `${dd}-${mm}-${yyyy}`;
+    return `R.No:${paddedSeq}/Quotation/${wardCode}/${yyyy} Dated:${datePart}`;
   };
 
   // Helper: Format Indent Reference Number -> R.No:001/Indent/<Ward Name>/2026 Dated:DD-MM-YYYY
@@ -978,13 +1010,73 @@ export default function ETenderSystemPage() {
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yyyy = now.getFullYear();
-    const wardCode = extractWardCode(wardStr || indentSelectedWard || wmoWardName || 'M1');
+    const wardCode = extractWardCode(wardStr || indentSelectedWard || wmoWardName || 'Cemonce Center');
     const rawSeq = seqNum !== undefined && seqNum !== null && String(seqNum) !== '126'
       ? String(seqNum)
-      : getNextIndentSerialNumber(wardCode, tenders);
+      : (wmoLockedIndentRef?.seqNum || getNextIndentSerialNumber(wardCode, tenders));
     const paddedSeq = String(rawSeq).padStart(3, '0');
-    return `R.No:${paddedSeq}/Indent/${wardCode}/${yyyy} Dated:${dd}-${mm}-${yyyy}`;
+    const datePart = wmoLockedIndentRef?.dateStr || `${dd}-${mm}-${yyyy}`;
+    return `R.No:${paddedSeq}/Indent/${wardCode}/${yyyy} Dated:${datePart}`;
   };
+
+  // Allocate & Persist a New Locked Indent Reference Number ONLY when starting a new Indent entry
+  const allocateLockedIndentRef = (wardStr, list = tenders) => {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const dateStr = `${dd}-${mm}-${yyyy}`;
+    const wardCode = extractWardCode(wardStr || indentSelectedWard || wmoWardName || 'Cemonce Center');
+    const seqNum = getNextIndentSerialNumber(wardCode, list);
+    const refNo = `R.No:${seqNum}/Indent/${wardCode}/${yyyy}`;
+    const fullLine = `${refNo} Dated:${dateStr}`;
+    const obj = { seqNum, wardCode, year: yyyy, dateStr, refNo, fullLine };
+    setWmoLockedIndentRef(obj);
+    setGeneratedIndentSeqNo(seqNum);
+    setGeneratedIndentAutoNo(fullLine);
+    try {
+      localStorage.setItem('ghvdm_wmo_locked_indent_ref_v1', JSON.stringify(obj));
+      localStorage.setItem('ghvdm_etender_indent_serial_v1', String(parseInt(seqNum, 10) || 1));
+    } catch {}
+    return obj;
+  };
+
+  // Allocate & Persist a New Locked Quotation Reference Number ONLY when starting a new Quotation entry
+  const allocateLockedQuotationRef = (wardStr, list = tenders) => {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const dateStr = `${dd}-${mm}-${yyyy}`;
+    const wardCode = extractWardCode(wardStr || wmoWardName || indentSelectedWard || 'Cemonce Center');
+    const seqNum = getNextWardSerialNumber(wardCode, list);
+    const refNo = `R.No:${seqNum}/Quotation/${wardCode}/${yyyy}`;
+    const fullLine = `${refNo} Dated:${dateStr}`;
+    const obj = { seqNum, wardCode, year: yyyy, dateStr, refNo, fullLine };
+    setWmoLockedQuotationRef(obj);
+    setGeneratedSeqNo(seqNum);
+    setGeneratedAutoNo(fullLine);
+    try {
+      localStorage.setItem('ghvdm_wmo_locked_quotation_ref_v1', JSON.stringify(obj));
+      localStorage.setItem('ghvdm_etender_quotation_serial_v1', String(parseInt(seqNum, 10) || 1));
+      localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
+    } catch {}
+    return obj;
+  };
+
+  // Automatically ensure ONLY the currently selected Requirement Type has a locked Reference Number (never generate for the unselected option)
+  useEffect(() => {
+    if (wmoSubTab === 'INDENT_PREP') {
+      if (!wmoLockedIndentRef || !wmoLockedIndentRef.seqNum) {
+        allocateLockedIndentRef(indentSelectedWard || wmoWardName || 'Cemonce Center', tenders);
+      }
+    } else if (wmoSubTab === 'NEW_REQ') {
+      if (!wmoLockedQuotationRef || !wmoLockedQuotationRef.seqNum) {
+        allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Cemonce Center', tenders);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wmoSubTab]);
 
   const CATEGORY_OPTIONS = [
     'Medicine Procurement (மருந்துகள் கொள்முதல்)',
@@ -2380,9 +2472,13 @@ export default function ETenderSystemPage() {
 
   // Create / Save Requirement & Generate Auto Number (Stage 1 - Ward Medical Officer -> Chief Pharmacist)
   const buildNewWmoTender = (forwardImmediately = false) => {
-    const wardCode = extractWardCode(wmoWardName || indentSelectedWard || 'M1');
-    const seqNum = getNextWardSerialNumber(wardCode, tenders);
-    const formattedRef = getFormattedRefLine(seqNum, wardCode);
+    const wardCode = extractWardCode(wmoWardName || indentSelectedWard || 'Cemonce Center');
+    const lockedQuote =
+      wmoLockedQuotationRef && wmoLockedQuotationRef.seqNum
+        ? wmoLockedQuotationRef
+        : allocateLockedQuotationRef(wardCode, tenders);
+    const seqNum = lockedQuote.seqNum;
+    const formattedRef = lockedQuote.fullLine || getFormattedRefLine(seqNum, wardCode);
     const autoTitle = wmoWardName.trim()
       ? `${wmoWardName.trim()} – ${wmoCategory}`
       : wmoTitle.trim() || `${wmoCategory} Requirement`;
@@ -2431,10 +2527,11 @@ export default function ETenderSystemPage() {
       tenderObj: {
         id: `tnd-${Date.now()}`,
         refCode: String(seqNum),
+        quotationRefNo: formattedRef,
         tenderFileNo: formattedRef,
         originalRefNo: formattedRef,
         title: autoTitle,
-        wardName: wmoWardName.trim() || 'General Ward',
+        wardName: wmoWardName.trim() || 'Cemonce Center',
         doctorName: wmoDoctorName.trim() || 'Duty Medical Officer',
         requirementDate: fmtSlash(now),
         uploadedFileName: wmoUploadedFile?.name || '',
@@ -2481,8 +2578,8 @@ export default function ETenderSystemPage() {
     setGeneratedAutoNo('');
     setWmoExpandedRefId(null);
     setWmoDuplicateItemWarning(null);
-    const nextSeq = getNextWardSerialNumber(wmoWardName || indentSelectedWard || 'Cemonce Center', tenders);
-    setGeneratedSeqNo(nextSeq);
+    const nextQuoteRefObj = allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Cemonce Center', tenders);
+    const nextSeq = nextQuoteRefObj.seqNum;
     setWmoRows([
       {
         batchNo: `B-${nextSeq}-01`,
@@ -2495,7 +2592,7 @@ export default function ETenderSystemPage() {
         marketRate: 0,
       },
     ]);
-    showToast(`✓ New Blank Requirement Entry ready (Next Auto Serial Number: R ${nextSeq})`);
+    showToast(`✓ New Quotation Entry started (${nextQuoteRefObj.refNo})`);
   };
 
   const handleCreateRequirement = (e) => {
@@ -2621,8 +2718,9 @@ export default function ETenderSystemPage() {
         },
         ...prev,
       ]);
-      // Reset form to a blank page for the next entry while keeping forwarded record intact
-      const nextSeqAfter = getNextWardSerialNumber(wmoWardName || indentSelectedWard || 'Cemonce Center', nextList);
+      // Reset form to a blank page and allocate the next Quotation Reference Number ONLY now for the new entry
+      const nextQuoteRefObj = allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Cemonce Center', nextList);
+      const nextSeqAfter = nextQuoteRefObj.seqNum;
       setWmoFormLocked(false);
       setWmoLastSavedId(null);
       setGeneratedAutoNo('');
@@ -2639,7 +2737,7 @@ export default function ETenderSystemPage() {
           marketRate: 0,
         },
       ]);
-      showToast(`✓ Forwarded to Chief Pharmacist (${target?.tenderFileNo || ''})! Form reset to Blank Page for next entry.`);
+      showToast(`✓ Forwarded to Chief Pharmacist (${target?.tenderFileNo || ''})! Next Quotation Entry ready (${nextQuoteRefObj.refNo}).`);
       return;
     }
 
@@ -2699,8 +2797,9 @@ export default function ETenderSystemPage() {
       },
       ...prev,
     ]);
-    // Reset form to a blank page for the next entry while keeping forwarded record intact
-    const nextSeqAfter = getNextWardSerialNumber(wmoWardName || indentSelectedWard || 'Cemonce Center', updatedList);
+    // Reset form to a blank page and allocate the next Quotation Reference Number ONLY now for the new entry
+    const nextQuoteRefObj = allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Cemonce Center', updatedList);
+    const nextSeqAfter = nextQuoteRefObj.seqNum;
     setWmoFormLocked(false);
     setWmoLastSavedId(null);
     setGeneratedAutoNo('');
@@ -2717,7 +2816,7 @@ export default function ETenderSystemPage() {
         marketRate: 0,
       },
     ]);
-    showToast(`✓ Forwarded to Chief Pharmacist Dashboard (${formattedRef})! Form reset to Blank Page for next entry.`);
+    showToast(`✓ Forwarded to Chief Pharmacist Dashboard (${formattedRef})! Next Quotation Entry ready (${nextQuoteRefObj.refNo}).`);
   };
 
   // Workflow Status Update Helper (Enforces Centralized Workflow Status, Auto-Lock & Atomic JAO Approval)
@@ -5802,10 +5901,14 @@ export default function ETenderSystemPage() {
               const doctorDisplay = wmoDoctorName.trim() ? wmoDoctorName.trim() : '________________________';
               const catKey = resolveCategoryKey(wmoCategory);
               const activeWardCode = extractWardCode(wmoWardName || indentSelectedWard);
-              const nextWardSeq = getNextWardSerialNumber(activeWardCode, tenders);
-              const nextIndentSeq = getNextIndentSerialNumber(activeWardCode, tenders);
-              const liveRefLine = getFormattedRefLine(nextWardSeq, activeWardCode);
-              const liveIndentRefLine = getFormattedIndentRefLine(nextIndentSeq, activeWardCode);
+              const nextIndentSeq = wmoLockedIndentRef?.seqNum || (wmoSubTab === 'INDENT_PREP' ? getNextIndentSerialNumber(activeWardCode, tenders) : '');
+              const nextWardSeq = wmoLockedQuotationRef?.seqNum || (wmoSubTab === 'NEW_REQ' ? getNextWardSerialNumber(activeWardCode, tenders) : '');
+              const liveIndentRefLine =
+                wmoLockedIndentRef?.fullLine ||
+                (wmoSubTab === 'INDENT_PREP' ? getFormattedIndentRefLine(nextIndentSeq, activeWardCode) : '');
+              const liveRefLine =
+                wmoLockedQuotationRef?.fullLine ||
+                (wmoSubTab === 'NEW_REQ' ? getFormattedRefLine(nextWardSeq, activeWardCode) : '');
               const currentAutoQuarterKey = autoDetectedQuarters?.runningQuarter?.quarterCode || 'Q4';
 
               // Approved Item List (From Tender) across 4 Categories: 1. Medicines, 2. Surgical Items, 3. Equipment Items, 4. Approved List from Tender Table
@@ -6054,34 +6157,100 @@ export default function ETenderSystemPage() {
 
               return (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '1.25rem' }}>
-                  {/* Top Mode Switcher: Indent Preparation (From Approved Tender Items) vs Quotation Work */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', backgroundColor: '#0b3558', color: '#fff', padding: '0.9rem 1.2rem', borderRadius: '12px' }}>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          onClick={() => setWmoSubTab('INDENT_PREP')}
-                          style={{ backgroundColor: wmoSubTab === 'INDENT_PREP' ? '#2563eb' : 'rgba(255,255,255,0.12)', color: '#fff', border: wmoSubTab === 'INDENT_PREP' ? '2px solid #93c5fd' : '1px solid rgba(255,255,255,0.25)', borderRadius: '8px', padding: '0.5rem 1.1rem', fontWeight: '900', fontSize: '0.88rem', cursor: 'pointer' }}
+                  {/* Top Requirement Type Selection List Box (Dropdown Selection) + Active Option Reference Number ONLY */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', backgroundColor: '#0b3558', color: '#fff', padding: '1rem 1.25rem', borderRadius: '12px' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: '1rem' }}>
+                      {/* Single List Box (Dropdown Selection): Requirement Type Selection */}
+                      <div style={{ flex: '1 1 380px', maxWidth: '560px' }}>
+                        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '900', color: '#bae6fd', marginBottom: '5px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                          Requirement Type Selection *
+                        </label>
+                        <select
+                          value={wmoSubTab}
+                          onChange={(e) => {
+                            const selectedType = e.target.value;
+                            setWmoSubTab(selectedType);
+                            if (selectedType === 'INDENT_PREP') {
+                              if (!wmoLockedIndentRef || !wmoLockedIndentRef.seqNum) {
+                                allocateLockedIndentRef(indentSelectedWard || wmoWardName || 'Cemonce Center', tenders);
+                              }
+                            } else if (selectedType === 'NEW_REQ') {
+                              if (!wmoLockedQuotationRef || !wmoLockedQuotationRef.seqNum) {
+                                allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Cemonce Center', tenders);
+                              }
+                            }
+                          }}
+                          style={{
+                            width: '100%',
+                            padding: '0.6rem 0.9rem',
+                            borderRadius: '8px',
+                            border: '2px solid #60a5fa',
+                            fontWeight: '900',
+                            fontSize: '0.92rem',
+                            color: '#0b3558',
+                            backgroundColor: '#ffffff',
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 8px rgba(0,0,0,0.18)',
+                          }}
                         >
-                          📋 1. Indent Preparation – Approved Items (Local Purchase)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setWmoSubTab('NEW_REQ')}
-                          style={{ backgroundColor: wmoSubTab === 'NEW_REQ' ? '#2563eb' : 'rgba(255,255,255,0.12)', color: '#fff', border: wmoSubTab === 'NEW_REQ' ? '2px solid #93c5fd' : '1px solid rgba(255,255,255,0.25)', borderRadius: '8px', padding: '0.5rem 1.1rem', fontWeight: '900', fontSize: '0.88rem', cursor: 'pointer' }}
-                        >
-                          ➕ 2. Quotation Side – New Requirement Entry
-                        </button>
+                          <option value="INDENT_PREP">📋 1. Indent Preparation – Approved Items (Local Purchase)</option>
+                          <option value="NEW_REQ">➕ 2. Quotation Side – New Requirement Entry</option>
+                        </select>
                       </div>
 
-                      {/* Two Separate Auto Reference Number Badges (Indent Part & Quotation Part) */}
+                      {/* ONLY the Selected Option's Auto Reference Number is Generated & Displayed */}
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                        <span style={{ backgroundColor: '#dcfce7', color: '#14532d', padding: '0.35rem 0.85rem', borderRadius: '8px', fontSize: '0.8rem', fontWeight: '900', border: '1.5px solid #86efac' }}>
-                          Indent Ref: {liveIndentRefLine}
-                        </span>
-                        <span style={{ backgroundColor: '#fef3c7', color: '#92400e', padding: '0.35rem 0.85rem', borderRadius: '8px', fontSize: '0.8rem', fontWeight: '900', border: '1.5px solid #fcd34d' }}>
-                          Quotation Ref: {liveRefLine}
-                        </span>
+                        {wmoSubTab === 'INDENT_PREP' ? (
+                          <div
+                            style={{
+                              backgroundColor: '#dcfce7',
+                              color: '#14532d',
+                              padding: '0.5rem 1rem',
+                              borderRadius: '8px',
+                              fontSize: '0.86rem',
+                              fontWeight: '900',
+                              border: '2px solid #22c55e',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '2px',
+                            }}
+                          >
+                            <span>
+                              Indent Reference Number:{' '}
+                              <strong>
+                                {wmoLockedIndentRef?.refNo || `R.No:${nextIndentSeq || '001'}/Indent/${activeWardCode}/${new Date().getFullYear()}`}
+                              </strong>
+                            </span>
+                            <span style={{ fontSize: '0.78rem', color: '#166534' }}>
+                              Dated: <strong>{wmoLockedIndentRef?.dateStr || getBritishDateNow()}</strong> (Locked in Database)
+                            </span>
+                          </div>
+                        ) : (
+                          <div
+                            style={{
+                              backgroundColor: '#fef3c7',
+                              color: '#92400e',
+                              padding: '0.5rem 1rem',
+                              borderRadius: '8px',
+                              fontSize: '0.86rem',
+                              fontWeight: '900',
+                              border: '2px solid #f59e0b',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '2px',
+                            }}
+                          >
+                            <span>
+                              Quotation Reference Number:{' '}
+                              <strong>
+                                {wmoLockedQuotationRef?.refNo || `R.No:${nextWardSeq || '001'}/Quotation/${activeWardCode}/${new Date().getFullYear()}`}
+                              </strong>
+                            </span>
+                            <span style={{ fontSize: '0.78rem', color: '#78350f' }}>
+                              Dated: <strong>{wmoLockedQuotationRef?.dateStr || getBritishDateNow()}</strong> (Locked in Database)
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -6140,7 +6309,11 @@ export default function ETenderSystemPage() {
                             Indent Preparation (Local Purchase) — Auto Reference Number &amp; Current Quarter Rate Match
                           </div>
                           <div style={{ fontSize: '1rem', fontWeight: '900', color: '#0f172a', marginTop: '2px' }}>
-                            {liveIndentRefLine} • <span style={{ color: '#1d4ed8' }}>Auto-Matched Quarter: {currentAutoQuarterKey} ({getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)})</span>
+                            {wmoLockedIndentRef?.refNo || `R.No:${nextIndentSeq || '001'}/Indent/${activeWardCode}/${new Date().getFullYear()}`}{' '}
+                            | Dated: {wmoLockedIndentRef?.dateStr || getBritishDateNow()} •{' '}
+                            <span style={{ color: '#1d4ed8' }}>
+                              Auto-Matched Quarter: {currentAutoQuarterKey} ({getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)})
+                            </span>
                           </div>
                         </div>
                         <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
@@ -6148,7 +6321,8 @@ export default function ETenderSystemPage() {
                             type="button"
                             onClick={() => {
                               setIndentCartItems([]);
-                              showToast('✓ Opened Blank Indent Page for New Entry!');
+                              const nextObj = allocateLockedIndentRef(indentSelectedWard || wmoWardName || 'Cemonce Center', tenders);
+                              showToast(`✓ New Indent Entry started (${nextObj.refNo} | Dated: ${nextObj.dateStr})!`);
                             }}
                             style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
                           >
@@ -6437,9 +6611,13 @@ export default function ETenderSystemPage() {
                             onClick={() => {
                               if (indentCartItems.length === 0) { alert('Please add at least one item.'); return; }
                               const wardCode = extractWardCode(indentSelectedWard);
-                              const seqNum = getNextIndentSerialNumber(wardCode, tenders);
-                              const dateStr = getBritishDateNow();
-                              const formattedRef = getFormattedIndentRefLine(seqNum, wardCode);
+                              const lockedInd =
+                                wmoLockedIndentRef && wmoLockedIndentRef.seqNum
+                                  ? wmoLockedIndentRef
+                                  : allocateLockedIndentRef(wardCode, tenders);
+                              const seqNum = lockedInd.seqNum;
+                              const dateStr = lockedInd.dateStr || getBritishDateNow();
+                              const formattedRef = lockedInd.fullLine || getFormattedIndentRefLine(seqNum, wardCode);
                               try {
                                 localStorage.setItem('ghvdm_etender_indent_serial_v1', String(parseInt(seqNum, 10) || 1));
                               } catch {}
@@ -6494,7 +6672,7 @@ export default function ETenderSystemPage() {
                               setTenders((prev) => [newTender, ...prev]);
                               setSelectedTenderId(newTender.id);
                               setWmoExpandedRefId(newTender.id);
-                              showToast(`✓ Indent Draft Saved with Auto Reference Number: ${formattedRef}`);
+                              showToast(`✓ Indent Draft Saved with Immutable Reference Number: ${formattedRef}`);
                             }}
                             style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.25rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer' }}
                           >
@@ -6510,9 +6688,13 @@ export default function ETenderSystemPage() {
                               return;
                             }
                             const wardCode = extractWardCode(indentSelectedWard);
-                            const seqNum = getNextIndentSerialNumber(wardCode, tenders);
-                            const dateStr = getBritishDateNow();
-                            const formattedRef = getFormattedIndentRefLine(seqNum, wardCode);
+                            const lockedInd =
+                              wmoLockedIndentRef && wmoLockedIndentRef.seqNum
+                                ? wmoLockedIndentRef
+                                : allocateLockedIndentRef(wardCode, tenders);
+                            const seqNum = lockedInd.seqNum;
+                            const dateStr = lockedInd.dateStr || getBritishDateNow();
+                            const formattedRef = lockedInd.fullLine || getFormattedIndentRefLine(seqNum, wardCode);
                             try {
                               localStorage.setItem('ghvdm_etender_indent_serial_v1', String(parseInt(seqNum, 10) || 1));
                             } catch {}
@@ -6562,13 +6744,13 @@ export default function ETenderSystemPage() {
                               quotations: INITIAL_TENDERS[0].quotations,
                               companyDispatches: INITIAL_TENDERS[0].companyDispatches,
                             };
-                            setGeneratedIndentSeqNo(seqNum);
-                            setGeneratedIndentAutoNo(formattedRef);
-                            setTenders((prev) => [newTender, ...prev]);
+                            const updatedIndentList = [newTender, ...tenders];
+                            setTenders(updatedIndentList);
                             setSelectedTenderId(newTender.id);
                             setWmoExpandedRefId(newTender.id);
-                            // Immediately clear Selected Items for Requisition table to Blank Page after forwarding
+                            // Clear Selected Items table to Blank Page and allocate next Indent Reference Number ONLY now for the next entry
                             setIndentCartItems([]);
+                            const nextIndentObj = allocateLockedIndentRef(indentSelectedWard, updatedIndentList);
                             fetch('/api/tenders/etender/requirements', {
                               method: 'POST',
                               headers: { 'Content-Type': 'application/json' },
@@ -6582,7 +6764,7 @@ export default function ETenderSystemPage() {
                                 chiefPharmacistForwarded: false,
                               }),
                             }).catch(() => {});
-                            showToast(`✓ Forwarded to Chief Pharmacist under ${formattedRef}! Selected Items table reset to Blank Page.`);
+                            showToast(`✓ Forwarded to Chief Pharmacist under ${formattedRef}! Next Indent Entry ready (${nextIndentObj.refNo}).`);
                           }}
                           style={{ backgroundColor: '#6d28d9', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.6rem 1.5rem', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.45rem', boxShadow: '0 4px 10px rgba(109,40,217,0.3)' }}
                         >
@@ -6599,8 +6781,12 @@ export default function ETenderSystemPage() {
                         <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '900', color: '#0f172a' }}>
                           Quotation Side – New Medicine / Equipment Requirement Entry
                         </h3>
-                        <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#166534', marginTop: '3px' }}>
-                          Auto Reference No: <strong>R {nextWardSeq} / QUOTATION / {(wmoWardName || 'WARD').toUpperCase()} / {new Date().getFullYear()}</strong> | Dated: <strong>{getBritishDateNow().replace(/-/g, '.')}</strong>
+                        <div style={{ fontSize: '0.84rem', fontWeight: '800', color: '#166534', marginTop: '3px' }}>
+                          Quotation Reference No:{' '}
+                          <strong>
+                            {wmoLockedQuotationRef?.refNo || `R.No:${nextWardSeq || '001'}/Quotation/${activeWardCode}/${new Date().getFullYear()}`}
+                          </strong>{' '}
+                          | Dated: <strong>{wmoLockedQuotationRef?.dateStr || getBritishDateNow()}</strong>
                         </div>
                       </div>
 
@@ -10860,22 +11046,17 @@ export default function ETenderSystemPage() {
                 (s, it) => s + Number(it.tnmscRate || it.lowestRate || 19.2) * Number(it.requiredQty || 1),
                 0
               );
-              const wardForRef = activeTender.wardName || 'General Ward';
+              const wardForRef = activeTender.wardName || 'Cemonce Center';
               const dateForRef = toDashFormat(activeTender.requisitionDate || activeTender.requirementDate || getBritishDateNow());
-              const indentAutoRefDisplay =
-                activeTender.indentRefNo ||
-                (String(refNumberDisplay || '').includes('/Indent/')
-                  ? refNumberDisplay
-                  : `R.No:001/Indent/${wardForRef}/2026 Dated:${dateForRef}`);
-              const quotationAutoRefDisplay =
-                activeTender.quotationRefNo ||
-                (String(refNumberDisplay || '').includes('/QUOTATION/')
-                  ? refNumberDisplay
-                  : `R.No:001/QUOTATION/${wardForRef}/2026 Dated:${dateForRef}`);
+              const isIndentRecord =
+                Boolean(activeTender.isIndentRequisition) || String(refNumberDisplay || '').includes('/Indent/');
+              const singleAutoRefDisplay = isIndentRecord
+                ? activeTender.indentRefNo || refNumberDisplay || `R.No:001/Indent/${wardForRef}/2026 Dated:${dateForRef}`
+                : activeTender.quotationRefNo || refNumberDisplay || `R.No:001/Quotation/${wardForRef}/2026 Dated:${dateForRef}`;
 
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                  {/* Compact Top Bar: 2 Separate Auto Reference Numbers (Indent Preparation & Quotation Side) + Requirement Switcher + Letter Actions */}
+                  {/* Compact Top Bar: Single Active Requirement Reference Number (Indent OR Quotation) + Requirement Switcher + Letter Actions */}
                   <div
                     style={{
                       backgroundColor: '#f8fafc',
@@ -10886,53 +11067,42 @@ export default function ETenderSystemPage() {
                   >
                     <div
                       style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
-                        gap: '0.75rem',
+                        backgroundColor: isIndentRecord ? '#f0fdf4' : '#eff6ff',
+                        border: `1.5px solid ${isIndentRecord ? '#16a34a' : '#2563eb'}`,
+                        borderRadius: '10px',
+                        padding: '0.6rem 1rem',
                         marginBottom: '0.85rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '0.5rem',
+                        flexWrap: 'wrap',
                       }}
                     >
-                      <div
+                      <span
                         style={{
-                          backgroundColor: '#f0fdf4',
-                          border: '1.5px solid #16a34a',
-                          borderRadius: '10px',
-                          padding: '0.55rem 0.9rem',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '0.5rem',
-                          flexWrap: 'wrap',
+                          fontSize: '0.8rem',
+                          fontWeight: '900',
+                          color: isIndentRecord ? '#14532d' : '#1e3a8a',
+                          textTransform: 'uppercase',
                         }}
                       >
-                        <span style={{ fontSize: '0.75rem', fontWeight: '900', color: '#14532d', textTransform: 'uppercase' }}>
-                          1. Indent Preparation Auto Ref.No:
-                        </span>
-                        <span style={{ fontSize: '0.84rem', fontWeight: '900', color: '#166534', backgroundColor: '#dcfce7', padding: '3px 10px', borderRadius: '6px' }}>
-                          {indentAutoRefDisplay}
-                        </span>
-                      </div>
-
-                      <div
+                        {isIndentRecord
+                          ? '📋 Indent Preparation Reference Number (Immutable):'
+                          : '➕ Quotation Side Reference Number (Immutable):'}
+                      </span>
+                      <span
                         style={{
-                          backgroundColor: '#eff6ff',
-                          border: '1.5px solid #2563eb',
-                          borderRadius: '10px',
-                          padding: '0.55rem 0.9rem',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '0.5rem',
-                          flexWrap: 'wrap',
+                          fontSize: '0.88rem',
+                          fontWeight: '900',
+                          color: isIndentRecord ? '#166534' : '#1d4ed8',
+                          backgroundColor: isIndentRecord ? '#dcfce7' : '#dbeafe',
+                          padding: '4px 12px',
+                          borderRadius: '6px',
                         }}
                       >
-                        <span style={{ fontSize: '0.75rem', fontWeight: '900', color: '#1e3a8a', textTransform: 'uppercase' }}>
-                          2. Quotation Side Auto Ref.No:
-                        </span>
-                        <span style={{ fontSize: '0.84rem', fontWeight: '900', color: '#1d4ed8', backgroundColor: '#dbeafe', padding: '3px 10px', borderRadius: '6px' }}>
-                          {quotationAutoRefDisplay}
-                        </span>
-                      </div>
+                        {singleAutoRefDisplay}
+                      </span>
                     </div>
 
                     <div
