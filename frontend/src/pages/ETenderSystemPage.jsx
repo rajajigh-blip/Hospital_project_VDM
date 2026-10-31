@@ -661,62 +661,9 @@ export default function ETenderSystemPage() {
   const [indentSearchCompany, setIndentSearchCompany] = useState('ALL');
   const [indentSearchUnit, setIndentSearchUnit] = useState('ALL');
   const [indentSelectedWard, setIndentSelectedWard] = useState('Male Ward - 1 (M1)');
-  const [indentCartItems, setIndentCartItems] = useState([
-    {
-      id: 'ind-1',
-      itemName: 'Amoxicillin Capsules IP 500mg',
-      unit: 'Box (10×10)',
-      quarter: 'Q1',
-      approvedCompany: 'MEDI S',
-      approvedRate: 54.00,
-      requiredQty: 50,
-      remarks: 'Routine use',
-      batchNo: 'B-001-01',
-      tnmscRate: 52.0,
-      qRates: {
-        Q1: { rate: 54.00, company: 'MEDI S' },
-        Q2: { rate: 52.00, company: 'MEDI' },
-        Q3: { rate: 55.00, company: 'VIBHA' },
-        Q4: { rate: 55.00, company: 'VIBHA' },
-      },
-    },
-    {
-      id: 'ind-2',
-      itemName: 'Syringe 5ml',
-      unit: 'Pcs',
-      quarter: 'Q2',
-      approvedCompany: 'LAKS',
-      approvedRate: 2.50,
-      requiredQty: 100,
-      remarks: 'For ward use',
-      batchNo: 'B-001-02',
-      tnmscRate: 2.50,
-      qRates: {
-        Q1: { rate: 2.50, company: 'LAKSH' },
-        Q2: { rate: 2.50, company: 'LAKS' },
-        Q3: { rate: 2.60, company: 'MEDI' },
-        Q4: { rate: 2.70, company: 'VIBHA' },
-      },
-    },
-    {
-      id: 'ind-3',
-      itemName: 'ORS Powder Sachet',
-      unit: 'Box (50)',
-      quarter: 'Q3',
-      approvedCompany: 'VIBHA',
-      approvedRate: 5.50,
-      requiredQty: 100,
-      remarks: 'For ward use',
-      batchNo: 'B-001-03',
-      tnmscRate: 5.50,
-      qRates: {
-        Q1: { rate: 5.50, company: 'VIBHA' },
-        Q2: { rate: 5.20, company: 'MEDI' },
-        Q3: { rate: 5.50, company: 'VIBHA' },
-        Q4: { rate: 5.60, company: 'LAKSH' },
-      },
-    },
-  ]);
+  const [indentCategoryFilter, setIndentCategoryFilter] = useState('ALL'); // 'ALL' | 'MEDICINES' | 'SURGICAL' | 'EQUIPMENT' | 'TENDER_TABLE'
+  // New Entry starts with an empty requisition list (no default pre-populated items)
+  const [indentCartItems, setIndentCartItems] = useState([]);
 
   // Real-time Multi-Tab Synchronisation for Workflow Auto-Lock & JAO Final Approval
   const [refMappingRefreshTick, setRefMappingRefreshTick] = useState(0);
@@ -870,17 +817,38 @@ export default function ETenderSystemPage() {
   // WMO New Requirement Form State
   const [wmoTitle, setWmoTitle] = useState('');
   const [wmoWardName, setWmoWardName] = useState('Cemonce Center');
-  const [wmoDoctorName, setWmoDoctorName] = useState('');
+  const [wmoDoctorName, setWmoDoctorName] = useState(() => {
+    try {
+      return localStorage.getItem('ghvdm_wmo_doctor_name') || 'Dr. R. Karthikeyan, MBBS, MD';
+    } catch {
+      return 'Dr. R. Karthikeyan, MBBS, MD';
+    }
+  });
+  useEffect(() => {
+    try {
+      if (wmoDoctorName && wmoDoctorName.trim()) {
+        localStorage.setItem('ghvdm_wmo_doctor_name', wmoDoctorName.trim());
+      }
+    } catch {}
+  }, [wmoDoctorName]);
+
   const [wmoFormLocked, setWmoFormLocked] = useState(false);
   const [wmoCategory, setWmoCategory] = useState('Medicine Procurement (மருந்துகள் கொள்முதல்)');
   const [showCategoryList, setShowCategoryList] = useState(false);
   const [generatedSeqNo, setGeneratedSeqNo] = useState('001');
   const [generatedAutoNo, setGeneratedAutoNo] = useState('');
+  const [generatedIndentSeqNo, setGeneratedIndentSeqNo] = useState('001');
+  const [generatedIndentAutoNo, setGeneratedIndentAutoNo] = useState('');
   const [wmoUploadedFile, setWmoUploadedFile] = useState(null);
   const wmoFileInputRef = useRef(null);
+  // Quotation Side Manual Dates & Quotation Slot (Quarter 1-4 selection removed from Ward MO Quotation Side)
+  const [wmoTenderOpenDate, setWmoTenderOpenDate] = useState('05-11-2026');
+  const [wmoQuotationSubDate, setWmoQuotationSubDate] = useState('04-11-2026');
+  const [wmoQuotationRecDate, setWmoQuotationRecDate] = useState('04-11-2026');
+  const [wmoSelectedQuotationSlot, setWmoSelectedQuotationSlot] = useState('Quotation 1');
+  // Blank initial row for New Entry (no pre-populated default Paracetamol / Amoxicillin items)
   const [wmoRows, setWmoRows] = useState([
-    { batchNo: 'B-126-01', itemName: 'Paracetamol Tablets IP 500mg (10×10)', unit: 'Box', availableStock: 120, requiredQty: 200, tnmscRate: 18.5, marketRate: 24.0 },
-    { batchNo: 'B-126-02', itemName: 'Amoxicillin Capsules IP 500mg (10×10)', unit: 'Box', availableStock: 45, requiredQty: 100, tnmscRate: 52.0, marketRate: 68.0 },
+    { batchNo: 'B-001-01', itemName: '', unit: 'Box', availableStock: 0, requiredQty: 1, tnmscRate: 0, marketRate: 0 },
   ]);
   const [wmoExpandedRefId, setWmoExpandedRefId] = useState(null);
   const [wmoActiveSuggestRowIdx, setWmoActiveSuggestRowIdx] = useState(null);
@@ -936,25 +904,23 @@ export default function ETenderSystemPage() {
     return s;
   };
 
-  // Hospital-Wide Common Auto Serial Number Generator (001, 002, 003, 004...)
-  // NEVER resets to 001 when Ward Name changes! Increments sequentially across the entire hospital.
+  // 1. Separate Auto Serial Number Generator for QUOTATION Side (R.No:001/QUOTATION/<Ward Name>/2026)
   const getNextWardSerialNumber = (_wardStr, list = tenders) => {
     const yyyy = String(new Date().getFullYear());
     let maxSerial = 0;
     try {
-      const persistedMax = parseInt(localStorage.getItem('ghvdm_etender_global_serial_v1') || '0', 10);
+      const persistedMax = parseInt(localStorage.getItem('ghvdm_etender_quotation_serial_v1') || localStorage.getItem('ghvdm_etender_global_serial_v1') || '0', 10);
       if (!isNaN(persistedMax) && persistedMax > 0 && persistedMax < 100) {
         maxSerial = persistedMax;
       }
     } catch {}
     (list || []).forEach((t) => {
-      if (!t) return;
+      if (!t || t.isIndentRequisition) return;
       const ref = String(t.originalRefNo || t.tenderFileNo || '');
-      const m = ref.match(/R\.No\s*[:.]?\s*(\d+)\s*\/\s*([^/]+)\s*\/\s*(\d{4})/i);
+      const m = ref.match(/R\s*\.?\s*(?:No)?\s*[:.]?\s*(\d+)/i);
       if (m) {
         const seqVal = parseInt(m[1], 10);
-        const yr = m[3].trim();
-        if (yr === yyyy && !isNaN(seqVal) && seqVal < 100 && seqVal > maxSerial) {
+        if (!isNaN(seqVal) && seqVal < 100 && seqVal > maxSerial) {
           maxSerial = seqVal;
         }
       } else if (t.refCode) {
@@ -967,18 +933,57 @@ export default function ETenderSystemPage() {
     return String(maxSerial + 1).padStart(3, '0');
   };
 
-  // Helper: Format R.No:001/Cemonce Center/2026 Dated:29-10-2026
+  // 2. Separate Auto Serial Number Generator for INDENT Preparation Side (R.No:001/Indent/<Ward Name>/2026)
+  const getNextIndentSerialNumber = (_wardStr, list = tenders) => {
+    let maxSerial = 0;
+    try {
+      const persistedIndentMax = parseInt(localStorage.getItem('ghvdm_etender_indent_serial_v1') || '0', 10);
+      if (!isNaN(persistedIndentMax) && persistedIndentMax > 0 && persistedIndentMax < 100) {
+        maxSerial = persistedIndentMax;
+      }
+    } catch {}
+    (list || []).forEach((t) => {
+      if (!t) return;
+      const ref = String(t.indentRefNo || t.originalRefNo || t.tenderFileNo || '');
+      if (t.isIndentRequisition || /\/Indent\//i.test(ref)) {
+        const m = ref.match(/R\s*\.?\s*(?:No)?\s*[:.]?\s*(\d+)/i);
+        if (m) {
+          const seqVal = parseInt(m[1], 10);
+          if (!isNaN(seqVal) && seqVal < 100 && seqVal > maxSerial) {
+            maxSerial = seqVal;
+          }
+        }
+      }
+    });
+    return String(maxSerial + 1).padStart(3, '0');
+  };
+
+  // Helper: Format Quotation Reference Number -> R.No:001/QUOTATION/<Ward Name>/2026 Dated:DD-MM-YYYY
   const getFormattedRefLine = (seqNum, wardStr) => {
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yyyy = now.getFullYear();
-    const wardCode = extractWardCode(wardStr || indentSelectedWard || 'Cemonce Center');
+    const wardCode = extractWardCode(wardStr || wmoWardName || indentSelectedWard || 'Cemonce Center');
     const rawSeq = seqNum !== undefined && seqNum !== null && String(seqNum) !== '126'
       ? String(seqNum)
       : getNextWardSerialNumber(wardCode, tenders);
     const paddedSeq = String(rawSeq).padStart(3, '0');
-    return `R.No:${paddedSeq}/${wardCode}/${yyyy} Dated:${dd}-${mm}-${yyyy}`;
+    return `R.No:${paddedSeq}/QUOTATION/${wardCode}/${yyyy} Dated:${dd}-${mm}-${yyyy}`;
+  };
+
+  // Helper: Format Indent Reference Number -> R.No:001/Indent/<Ward Name>/2026 Dated:DD-MM-YYYY
+  const getFormattedIndentRefLine = (seqNum, wardStr) => {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const wardCode = extractWardCode(wardStr || indentSelectedWard || wmoWardName || 'M1');
+    const rawSeq = seqNum !== undefined && seqNum !== null && String(seqNum) !== '126'
+      ? String(seqNum)
+      : getNextIndentSerialNumber(wardCode, tenders);
+    const paddedSeq = String(rawSeq).padStart(3, '0');
+    return `R.No:${paddedSeq}/Indent/${wardCode}/${yyyy} Dated:${dd}-${mm}-${yyyy}`;
   };
 
   const CATEGORY_OPTIONS = [
@@ -1105,21 +1110,67 @@ export default function ETenderSystemPage() {
     };
   };
 
-  // Trigger Printable / Downloadable Official Tamil Letter Window
+  // Persist updated Medical Officer Name to Database (localStorage + all active Ward MO records)
+  const handleUpdateWmoDoctorName = (newNameStr = wmoDoctorName) => {
+    const cleanName = String(newNameStr || '').trim();
+    if (!cleanName) {
+      alert('Please enter the Medical Officer Name (Dr. ...) to update.');
+      return;
+    }
+    setWmoDoctorName(cleanName);
+    try {
+      localStorage.setItem('ghvdm_wmo_doctor_name', cleanName);
+    } catch {}
+    setTenders((prev) => {
+      const next = prev.map((t) => ({
+        ...t,
+        doctorName: cleanName,
+      }));
+      try {
+        localStorage.setItem('ghvdm_etender_files', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    showToast(`✓ Medical Officer Name updated in Database: ${cleanName}`);
+  };
+
+  // Trigger Printable / Downloadable Official Quotation / Requirement Letter Window
+  // Always uses the latest updated Medical Officer Name from state / localStorage and formats Quotation Ref.No as:
+  // R 001 / QUOTATION / WARD NAME / 2026
+  // Dated: 31.10.2026 (Date only, no time)
   const handleDownloadLetter = (customTender = null) => {
     const isCustom = customTender && typeof customTender === 'object' && Array.isArray(customTender.items);
     const targetCategory = isCustom ? (customTender.category || wmoCategory) : wmoCategory;
     const targetRows = isCustom ? customTender.items : wmoRows;
     const letter = getOfficialLetterDetails(targetCategory, targetRows);
     const wardLine = isCustom
-      ? (customTender.wardName?.trim() || '________________________')
+      ? (customTender.wardName?.trim() || wmoWardName.trim() || '________________________')
       : (wmoWardName.trim() ? wmoWardName.trim() : '________________________');
-    const doctorLine = isCustom
-      ? (customTender.doctorName?.trim() || '________________________')
-      : (wmoDoctorName.trim() ? wmoDoctorName.trim() : '________________________');
-    const refDateLine = isCustom
-      ? (customTender.originalRefNo || customTender.tenderFileNo || getFormattedRefLine(customTender.refCode, customTender.wardName))
-      : getFormattedRefLine(generatedSeqNo, wmoWardName);
+    const latestStoredDoctor = (() => {
+      try {
+        return localStorage.getItem('ghvdm_wmo_doctor_name') || '';
+      } catch {
+        return '';
+      }
+    })();
+    const doctorLine =
+      wmoDoctorName.trim() ||
+      latestStoredDoctor.trim() ||
+      (isCustom ? customTender.doctorName?.trim() : '') ||
+      '________________________';
+
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const seqRaw = isCustom
+      ? (customTender.refCode || generatedSeqNo || getNextWardSerialNumber(wardLine, tenders))
+      : (generatedSeqNo || getNextWardSerialNumber(wardLine, tenders));
+    const paddedSeq = String(seqRaw || '001').padStart(3, '0');
+    const wardUpper = String(wardLine || 'GENERAL WARD').toUpperCase();
+    const quotationRefHeader = `R ${paddedSeq} / QUOTATION / ${wardUpper} / ${yyyy}`;
+    const quotationDateHeader = `Dated: ${dd}.${mm}.${yyyy}`;
+    const refDateLine = `${quotationRefHeader} | ${quotationDateHeader}`;
     const attachedFileName = isCustom
       ? (customTender.uploadedFileName || '')
       : (wmoUploadedFile?.name || '');
@@ -1181,6 +1232,7 @@ export default function ETenderSystemPage() {
     .salutation-row {
       display: flex;
       align-items: baseline;
+      justify-content: space-between;
       gap: 16px;
       margin: 12px 0 12px 0;
     }
@@ -1191,11 +1243,13 @@ export default function ETenderSystemPage() {
     .ref-line {
       flex: 1;
       text-align: center;
-      font-weight: 800;
-      font-size: 14px;
+      font-weight: 900;
+      font-size: 14.5px;
       color: #b91c1c;
-      border-bottom: 1.5px solid #16a34a;
-      padding-bottom: 2px;
+      border: 1.5px solid #16a34a;
+      background: #f0fdf4;
+      border-radius: 8px;
+      padding: 6px 12px;
     }
     .subject {
       margin-left: 28px;
@@ -1274,23 +1328,26 @@ export default function ETenderSystemPage() {
 
     <div class="addr-grid">
       <div class="addr-box">
-        <div class="addr-heading">அனுப்புநர்,</div>
-        <div>மருத்துவ அலுவலர்: ${doctorLine}</div>
-        <div>வார்டு பெயர்: ${wardLine}</div>
-        <div>அரசு மருத்துவமனை,</div>
-        <div>விருத்தாசலம், கடலூர் மாவட்டம்.</div>
+        <div class="addr-heading">அனுப்புநர் (From),</div>
+        <div><strong>${doctorLine}</strong></div>
+        <div>Ward Medical Officer,</div>
+        <div>வார்டு பெயர் (Ward Name): <strong>${wardLine}</strong></div>
+        <div>அரசு மருத்துவமனை, விருத்தாசலம்.</div>
       </div>
       <div class="addr-box">
-        <div class="addr-heading">பெறுநர்,</div>
-        <div>முதன்மைக் குடிமை மருத்துவ அலுவலர்,</div>
+        <div class="addr-heading">பெறுநர் (To),</div>
+        <div>முதன்மைக் குடிமை மருத்துவ அலுவலர் (Chief Civil Surgeon Medical Officer),</div>
         <div>அரசு மருத்துவமனை,</div>
         <div>விருத்தாசலம், கடலூர் மாவட்டம்.</div>
       </div>
     </div>
 
     <div class="salutation-row">
-      <span class="salutation">ஐயா,</span>
-      <span class="ref-line">${refDateLine}</span>
+      <span class="salutation">மதிப்பிற்குரிய ஐயா,</span>
+      <div class="ref-line">
+        <div>${quotationRefHeader}</div>
+        <div style="color: #166534; font-size: 13.5px; margin-top: 2px;">${quotationDateHeader}</div>
+      </div>
     </div>
 
     <div class="subject">
@@ -1327,8 +1384,8 @@ export default function ETenderSystemPage() {
 
       <div class="sign-block">
         <div>இப்படிக்கு,</div>
-        <div style="margin-top: 24px;">மருத்துவ அலுவலர்: ${doctorLine}</div>
-        <div style="margin-top: 4px;">வார்டு பெயர்: ${wardLine}</div>
+        <div style="margin-top: 24px;"><strong>${doctorLine}</strong></div>
+        <div style="margin-top: 4px;">Ward Medical Officer (${wardLine})</div>
       </div>
     </div>
   </div>
@@ -1355,7 +1412,225 @@ export default function ETenderSystemPage() {
       a.click();
       URL.revokeObjectURL(url);
     }
-    showToast(`Official Letter generated for "${targetCategory}"!`);
+    showToast(`Official Quotation Letter generated (${quotationRefHeader} | ${quotationDateHeader})!`);
+  };
+
+  // Official Indent Letter – Local Purchase (உள்ளூர் கொள்முதல் கடிதம்) for Indent Preparation Side
+  // Format: R.No:001/Indent/<Ward Name>/2026 | Dated: DD-MM-YYYY (with Approved Rate & Estimated Amount)
+  const handleDownloadIndentLocalPurchaseLetter = (customItems = null) => {
+    const itemsList = Array.isArray(customItems) && customItems.length > 0 ? customItems : indentCartItems;
+    const wardLine = indentSelectedWard || wmoWardName || 'General Ward';
+    const wardShort = extractWardCode(wardLine);
+    const latestStoredDoctor = (() => {
+      try {
+        return localStorage.getItem('ghvdm_wmo_doctor_name') || '';
+      } catch {
+        return '';
+      }
+    })();
+    const doctorLine = wmoDoctorName.trim() || latestStoredDoctor.trim() || 'Dr. R. Karthikeyan, MBBS, MD';
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const seqNum = generatedIndentSeqNo || getNextIndentSerialNumber(wardShort, tenders);
+    const paddedSeq = String(seqNum || '001').padStart(3, '0');
+    const indentRefHeader = `R.No:${paddedSeq}/Indent/${wardShort}/${yyyy}`;
+    const indentDateHeader = `Dated: ${dd}-${mm}-${yyyy}`;
+    const totalAmt = (itemsList || []).reduce(
+      (s, it) => s + Number(it.approvedRate || 0) * Number(it.requiredQty || 1),
+      0
+    );
+
+    const htmlContent = `<!DOCTYPE html>
+<html lang="ta">
+<head>
+  <meta charset="UTF-8" />
+  <title>Indent Letter (Local Purchase) - ${indentRefHeader}</title>
+  <style>
+    @page { size: A4; margin: 16mm; }
+    body {
+      font-family: 'Noto Sans Tamil', 'Latha', 'Arial Unicode MS', sans-serif;
+      color: #0f172a;
+      line-height: 1.65;
+      margin: 0;
+      padding: 20px;
+      background: #f8fafc;
+    }
+    .page-box {
+      max-width: 800px;
+      margin: 0 auto;
+      background: #ffffff;
+      border: 2px solid #1e3a8a;
+      padding: 28px 34px;
+      box-sizing: border-box;
+    }
+    .top-badge {
+      display: block;
+      width: fit-content;
+      margin: 0 auto 10px auto;
+      padding: 6px 24px;
+      border-radius: 8px;
+      background: #dbeafe;
+      color: #1e3a8a;
+      font-weight: 900;
+      font-size: 17px;
+      text-align: center;
+    }
+    .addr-grid {
+      display: flex;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 16px;
+      font-size: 14px;
+    }
+    .addr-box { width: 48%; }
+    .ref-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #f0fdf4;
+      border: 1.5px solid #16a34a;
+      border-radius: 8px;
+      padding: 8px 14px;
+      margin: 14px 0;
+      font-weight: 900;
+      font-size: 14.5px;
+      color: #14532d;
+    }
+    table.items-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      margin-top: 12px;
+    }
+    table.items-table th, table.items-table td {
+      border: 1px solid #475569;
+      padding: 7px 10px;
+    }
+    table.items-table th {
+      background: #eff6ff;
+      color: #1e3a8a;
+      font-weight: 800;
+    }
+    .action-bar {
+      max-width: 800px;
+      margin: 0 auto 12px auto;
+      display: flex;
+      justify-content: flex-end;
+    }
+    .btn-print {
+      padding: 8px 18px;
+      border-radius: 6px;
+      border: none;
+      background: #1d4ed8;
+      color: #fff;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .action-bar { display: none !important; }
+      .page-box { border: 1.5px solid #000; max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="action-bar">
+    <button class="btn-print" onclick="window.print()">Print / Save Indent Letter as PDF</button>
+  </div>
+  <div class="page-box">
+    <div class="top-badge">WARD INDENT REQUISITION LETTER – LOCAL PURCHASE (உள்ளூர் கொள்முதல் கடிதம்)</div>
+    <div style="text-align:center; font-weight:800; font-size:16px; margin-bottom:16px;">அரசு மருத்துவமனை, விருத்தாசலம் (Government Hospital, Vridhachalam)</div>
+    <div class="addr-grid">
+      <div class="addr-box">
+        <div style="font-weight:800; margin-bottom:4px;">From:</div>
+        <div><strong>${doctorLine}</strong></div>
+        <div>Ward Medical Officer,</div>
+        <div>Ward Name: <strong>${wardLine}</strong>,</div>
+        <div>Government Hospital, Vridhachalam.</div>
+      </div>
+      <div class="addr-box">
+        <div style="font-weight:800; margin-bottom:4px;">To:</div>
+        <div>The Chief Civil Surgeon Medical Officer,</div>
+        <div>Government Hospital,</div>
+        <div>Vridhachalam.</div>
+      </div>
+    </div>
+    <div class="ref-row">
+      <span>${indentRefHeader}</span>
+      <span>${indentDateHeader}</span>
+    </div>
+    <div style="font-weight:800; font-size:14.5px; margin-bottom:12px;">
+      பொருள்: அரசு மருத்துவமனை, விருத்தாசலம் – உள்ளூர் கொள்முதல் (Local Purchase) – மருந்துகள் மற்றும் தேவையான மருத்துவ உபகரணங்களை உள்ளூர் கொள்முதல் மூலம் வாங்குதல் – தொடர்பாக.
+    </div>
+    <div style="font-weight:800; font-size:14px; margin-bottom:8px;">மதிப்பிற்குரிய ஐயா,</div>
+    <p style="text-indent:32px; font-size:14px; text-align:justify; margin:0 0 10px 0;">
+      விருத்தாசலம் அரசு மருத்துவமனையில் உள்ள <strong>${wardLine}</strong> வார்டில், நோயாளிகளின் சிகிச்சைக்குத் தேவையான கீழ்க்கண்ட மருந்துகள் மற்றும் மருத்துவ உபகரணங்கள் மிகவும் அவசரமாகத் தேவைப்படுகின்றன.
+    </p>
+    <p style="text-indent:32px; font-size:14px; text-align:justify; margin:0 0 12px 0;">
+      மேற்கண்ட பொருட்கள் TNMSC மற்றும் இதர மருத்துவமனைகளில் கிடைக்காத காரணத்தால், நோயாளிகளின் சிகிச்சை பாதிக்கப்படாமல் இருக்கவும், மருத்துவமனையின் அவசரத் தேவையைக் கருத்தில் கொண்டும், ஏற்கனவே டெண்டர் மூலம் விலை நிர்ணயம் செய்யப்பட்ட பட்டியலிலுள்ள பொருட்களை உள்ளூர் கொள்முதல் (Local Purchase) மூலம் உடனடியாக வாங்கிட அனுமதி வழங்குமாறு பணிவுடன் கேட்டுக்கொள்கிறேன்.
+    </p>
+    <div style="font-weight:800; font-size:14px;">இணைப்பு: தேவையான பொருட்களின் பட்டியல் (Auto-Matched Current Quarter Approved Rate).</div>
+    <table class="items-table">
+      <thead>
+        <tr>
+          <th style="width:50px; text-align:center;">Sl.No.</th>
+          <th>Item Name</th>
+          <th style="width:90px; text-align:center;">Unit</th>
+          <th style="width:110px; text-align:right;">Required Qty</th>
+          <th style="width:130px; text-align:right;">Approved Rate (₹)</th>
+          <th style="width:140px; text-align:right;">Estimated Amount (₹)</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${
+          (itemsList || []).length === 0
+            ? `<tr><td colspan="6" style="text-align:center; padding:12px;">No items selected yet.</td></tr>`
+            : (itemsList || [])
+                .map((it, i) => {
+                  const rate = Number(it.approvedRate || 0);
+                  const qty = Number(it.requiredQty || 1);
+                  const amt = rate * qty;
+                  return `<tr>
+              <td style="text-align:center; font-weight:800;">${i + 1}</td>
+              <td style="font-weight:700;">${it.itemName}</td>
+              <td style="text-align:center;">${it.unit || 'Box'}</td>
+              <td style="text-align:right; font-weight:800;">${qty}</td>
+              <td style="text-align:right; font-weight:800;">₹${rate.toFixed(2)}</td>
+              <td style="text-align:right; font-weight:900; color:#14532d;">₹${amt.toFixed(2)}</td>
+            </tr>`;
+                })
+                .join('')
+        }
+        <tr style="background:#f0fdf4; font-weight:900;">
+          <td colspan="5" style="text-align:right;">Total Estimated Amount (₹):</td>
+          <td style="text-align:right; color:#14532d;">₹${totalAmt.toFixed(2)}</td>
+        </tr>
+      </tbody>
+    </table>
+    <div style="display:flex; justify-content:flex-end; margin-top:28px;">
+      <div style="text-align:center; font-size:14px; font-weight:800;">
+        <div>இப்படிக்கு,</div>
+        <div style="margin-top:26px;"><strong>${doctorLine}</strong></div>
+        <div>Ward Medical Officer (${wardLine})</div>
+        <div>Government Hospital, Vridhachalam.</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    window.onload = function() { setTimeout(function() { window.print(); }, 250); };
+  </script>
+</body>
+</html>`;
+
+    const printWin = window.open('', '_blank', 'width=900,height=800');
+    if (printWin) {
+      printWin.document.open();
+      printWin.document.write(htmlContent);
+      printWin.document.close();
+    }
+    showToast(`✓ Official Indent Letter (Local Purchase) generated: ${indentRefHeader} | ${indentDateHeader}`);
   };
 
   // Vendor Quotation Form State & Per-Company OTP Entry State
@@ -2215,12 +2490,12 @@ export default function ETenderSystemPage() {
         itemName: '',
         unit: 'Box',
         availableStock: 0,
-        requiredQty: 100,
+        requiredQty: 1,
         tnmscRate: 0,
         marketRate: 0,
       },
     ]);
-    showToast(`✓ New Requirement Entry ready (Next Auto Serial Number: ${nextSeq})`);
+    showToast(`✓ New Blank Requirement Entry ready (Next Auto Serial Number: R ${nextSeq})`);
   };
 
   const handleCreateRequirement = (e) => {
@@ -2243,6 +2518,9 @@ export default function ETenderSystemPage() {
       alert('Please enter the Doctor Name before saving.');
       return;
     }
+    try {
+      localStorage.setItem('ghvdm_wmo_doctor_name', wmoDoctorName.trim());
+    } catch {}
     const validRows = (wmoRows || []).filter((r) => r.itemName && r.itemName.trim() !== '');
     if (validRows.length === 0) {
       alert('Please enter at least 1 Item Name and Required Quantity.');
@@ -2267,6 +2545,7 @@ export default function ETenderSystemPage() {
     }
     const { seqNum, formattedRef, tenderObj } = buildNewWmoTender(false);
     try {
+      localStorage.setItem('ghvdm_etender_quotation_serial_v1', String(parseInt(seqNum, 10) || 1));
       localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
     } catch {}
     setGeneratedSeqNo(seqNum);
@@ -2313,22 +2592,21 @@ export default function ETenderSystemPage() {
         }
       }
 
-      setWmoFormLocked(true);
-      setTenders((prev) =>
-        prev.map((t) =>
-          t.id === idToForward
-            ? {
-                ...t,
-                status: 'PENDING_PHARMACIST',
-                workflowStatus: 'PHARMACIST_PENDING',
-                forwardedToPharmacist: true,
-                chiefPharmacistForwarded: false,
-                isWmoLocked: true,
-                dateRequestWMO: new Date().toISOString(),
-              }
-            : t
-        )
+      const nextList = tenders.map((t) =>
+        t.id === idToForward
+          ? {
+              ...t,
+              doctorName: wmoDoctorName.trim() || t.doctorName,
+              status: 'PENDING_PHARMACIST',
+              workflowStatus: 'PHARMACIST_PENDING',
+              forwardedToPharmacist: true,
+              chiefPharmacistForwarded: false,
+              isWmoLocked: true,
+              dateRequestWMO: new Date().toISOString(),
+            }
+          : t
       );
+      setTenders(nextList);
       setSelectedTenderId(idToForward);
       setEmailLogs((prev) => [
         {
@@ -2343,7 +2621,25 @@ export default function ETenderSystemPage() {
         },
         ...prev,
       ]);
-      showToast(`🔒 Locked & Forwarded directly to Chief Pharmacist Dashboard: ${target?.tenderFileNo || ''}`);
+      // Reset form to a blank page for the next entry while keeping forwarded record intact
+      const nextSeqAfter = getNextWardSerialNumber(wmoWardName || indentSelectedWard || 'Cemonce Center', nextList);
+      setWmoFormLocked(false);
+      setWmoLastSavedId(null);
+      setGeneratedAutoNo('');
+      setGeneratedSeqNo(nextSeqAfter);
+      setWmoRows([
+        {
+          batchNo: `B-${nextSeqAfter}-01`,
+          itemId: '',
+          itemName: '',
+          unit: 'Box',
+          availableStock: 0,
+          requiredQty: 1,
+          tnmscRate: 0,
+          marketRate: 0,
+        },
+      ]);
+      showToast(`✓ Forwarded to Chief Pharmacist (${target?.tenderFileNo || ''})! Form reset to Blank Page for next entry.`);
       return;
     }
 
@@ -2352,6 +2648,9 @@ export default function ETenderSystemPage() {
       alert('Please select Ward Name and enter Doctor Name before forwarding to the Chief Pharmacist.');
       return;
     }
+    try {
+      localStorage.setItem('ghvdm_wmo_doctor_name', wmoDoctorName.trim());
+    } catch {}
     const validRows = (wmoRows || []).filter((r) => r.itemName && r.itemName.trim() !== '');
     if (validRows.length === 0) {
       alert('Please enter at least 1 Item Name and Required Quantity before forwarding.');
@@ -2368,13 +2667,11 @@ export default function ETenderSystemPage() {
 
     const { seqNum, formattedRef, autoTitle, now, tenderObj } = buildNewWmoTender(true);
     try {
+      localStorage.setItem('ghvdm_etender_quotation_serial_v1', String(parseInt(seqNum, 10) || 1));
       localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
     } catch {}
-    setGeneratedSeqNo(seqNum);
-    setGeneratedAutoNo(formattedRef);
-    setWmoLastSavedId(tenderObj.id);
-    setWmoFormLocked(true);
-    setTenders([{ ...tenderObj, isWmoLocked: true }, ...tenders]);
+    const updatedList = [{ ...tenderObj, isWmoLocked: true }, ...tenders];
+    setTenders(updatedList);
     setSelectedTenderId(tenderObj.id);
     fetch('/api/tenders/etender/requirements', {
       method: 'POST',
@@ -2402,7 +2699,25 @@ export default function ETenderSystemPage() {
       },
       ...prev,
     ]);
-    showToast(`🔒 Saved, Locked & Forwarded to Chief Pharmacist Dashboard: ${formattedRef}`);
+    // Reset form to a blank page for the next entry while keeping forwarded record intact
+    const nextSeqAfter = getNextWardSerialNumber(wmoWardName || indentSelectedWard || 'Cemonce Center', updatedList);
+    setWmoFormLocked(false);
+    setWmoLastSavedId(null);
+    setGeneratedAutoNo('');
+    setGeneratedSeqNo(nextSeqAfter);
+    setWmoRows([
+      {
+        batchNo: `B-${nextSeqAfter}-01`,
+        itemId: '',
+        itemName: '',
+        unit: 'Box',
+        availableStock: 0,
+        requiredQty: 1,
+        tnmscRate: 0,
+        marketRate: 0,
+      },
+    ]);
+    showToast(`✓ Forwarded to Chief Pharmacist Dashboard (${formattedRef})! Form reset to Blank Page for next entry.`);
   };
 
   // Workflow Status Update Helper (Enforces Centralized Workflow Status, Auto-Lock & Atomic JAO Approval)
@@ -5488,13 +5803,17 @@ export default function ETenderSystemPage() {
               const catKey = resolveCategoryKey(wmoCategory);
               const activeWardCode = extractWardCode(wmoWardName || indentSelectedWard);
               const nextWardSeq = getNextWardSerialNumber(activeWardCode, tenders);
+              const nextIndentSeq = getNextIndentSerialNumber(activeWardCode, tenders);
               const liveRefLine = getFormattedRefLine(nextWardSeq, activeWardCode);
+              const liveIndentRefLine = getFormattedIndentRefLine(nextIndentSeq, activeWardCode);
+              const currentAutoQuarterKey = autoDetectedQuarters?.runningQuarter?.quarterCode || 'Q4';
 
-              // Approved Item List (From Tender) matching exact 10 items & Q1-Q4 columns from specification screenshot
+              // Approved Item List (From Tender) across 4 Categories: 1. Medicines, 2. Surgical Items, 3. Equipment Items, 4. Approved List from Tender Table
               const approvedCatalogItems = [
                 {
                   id: 'cat-1',
                   tenderCode: '001',
+                  itemCategory: 'MEDICINES',
                   itemName: 'Paracetamol Tablets IP 500mg (10×10)',
                   unit: 'Box',
                   approvedCompany: 'MEDI SAGAR',
@@ -5513,6 +5832,7 @@ export default function ETenderSystemPage() {
                 {
                   id: 'cat-2',
                   tenderCode: '001',
+                  itemCategory: 'MEDICINES',
                   itemName: 'Amoxicillin Capsules IP 500mg (10×10)',
                   unit: 'Box',
                   approvedCompany: 'MEDI SAGAR',
@@ -5531,42 +5851,45 @@ export default function ETenderSystemPage() {
                 {
                   id: 'cat-3',
                   tenderCode: '001',
-                  itemName: 'Paracetamol Tablets IP 500mg',
-                  unit: 'Box (10×10)',
+                  itemCategory: 'MEDICINES',
+                  itemName: 'Cefotaxime Injection IP 1g',
+                  unit: 'Vial',
                   approvedCompany: 'MEDI SAGAR',
-                  approvedRate: 19.20,
-                  q1Text: '₹19.20 – MEDI S',
-                  q2Text: '–',
-                  q3Text: '₹18.90 – SRI R',
-                  q4Text: '₹20.00 – VIBHA',
+                  approvedRate: 16.50,
+                  q1Text: '₹16.50 – MEDI S',
+                  q2Text: '₹16.80 – SRI R',
+                  q3Text: '₹16.50 – MEDI S',
+                  q4Text: '₹17.00 – VIBHA',
                   qRates: {
-                    Q1: { rate: 19.20, company: 'MEDI S' },
-                    Q2: { rate: 19.20, company: 'MEDI S' },
-                    Q3: { rate: 18.90, company: 'SRI R' },
-                    Q4: { rate: 20.00, company: 'VIBHA' },
+                    Q1: { rate: 16.50, company: 'MEDI S' },
+                    Q2: { rate: 16.80, company: 'SRI R' },
+                    Q3: { rate: 16.50, company: 'MEDI S' },
+                    Q4: { rate: 17.00, company: 'VIBHA' },
                   },
                 },
                 {
                   id: 'cat-4',
                   tenderCode: '001',
-                  itemName: 'Amoxicillin Capsules IP 500mg',
-                  unit: 'Box (10×10)',
+                  itemCategory: 'MEDICINES',
+                  itemName: 'Pantoprazole Tablets IP 40mg (10×10)',
+                  unit: 'Box',
                   approvedCompany: 'SRI RAJAIYAN AGENCIES',
-                  approvedRate: 54.00,
-                  q1Text: '₹54.00 – SRI R',
-                  q2Text: '₹52.00 – MEDI',
-                  q3Text: '–',
-                  q4Text: '₹55.00 – VIBHA',
+                  approvedRate: 22.00,
+                  q1Text: '₹22.00 – SRI R',
+                  q2Text: '₹21.50 – MEDI',
+                  q3Text: '₹22.00 – SRI R',
+                  q4Text: '₹22.50 – VIBHA',
                   qRates: {
-                    Q1: { rate: 54.00, company: 'MEDI S' },
-                    Q2: { rate: 52.00, company: 'MEDI' },
-                    Q3: { rate: 54.00, company: 'SRI R' },
-                    Q4: { rate: 55.00, company: 'VIBHA' },
+                    Q1: { rate: 22.00, company: 'SRI R' },
+                    Q2: { rate: 21.50, company: 'MEDI' },
+                    Q3: { rate: 22.00, company: 'SRI R' },
+                    Q4: { rate: 22.50, company: 'VIBHA' },
                   },
                 },
                 {
                   id: 'cat-5',
                   tenderCode: '001',
+                  itemCategory: 'MEDICINES',
                   itemName: 'ORS Powder Sachet',
                   unit: 'Box (50)',
                   approvedCompany: 'VIBHA HEALTHCARE',
@@ -5585,7 +5908,8 @@ export default function ETenderSystemPage() {
                 {
                   id: 'cat-6',
                   tenderCode: '001',
-                  itemName: 'Syringe 5ml',
+                  itemCategory: 'SURGICAL',
+                  itemName: 'Syringe 5ml Disposable Sterile',
                   unit: 'Pcs',
                   approvedCompany: 'LAKSHMI AGENCY',
                   approvedRate: 2.50,
@@ -5603,7 +5927,8 @@ export default function ETenderSystemPage() {
                 {
                   id: 'cat-7',
                   tenderCode: '001',
-                  itemName: 'Surgical Gloves (M)',
+                  itemCategory: 'SURGICAL',
+                  itemName: 'Surgical Gloves Sterile (Size 7.0 / M)',
                   unit: 'Box (100)',
                   approvedCompany: 'RELIANCE INSTRUMENTS',
                   approvedRate: 450.00,
@@ -5621,7 +5946,8 @@ export default function ETenderSystemPage() {
                 {
                   id: 'cat-8',
                   tenderCode: '001',
-                  itemName: 'IV Cannula 18G',
+                  itemCategory: 'SURGICAL',
+                  itemName: 'IV Cannula 18G / 20G with Injection Port',
                   unit: 'Pcs',
                   approvedCompany: 'SRI RAJAIYAN AGENCIES',
                   approvedRate: 12.30,
@@ -5639,7 +5965,8 @@ export default function ETenderSystemPage() {
                 {
                   id: 'cat-9',
                   tenderCode: '001',
-                  itemName: 'Normal Saline 100 ml',
+                  itemCategory: 'MEDICINES',
+                  itemName: 'Normal Saline 100 ml / 500 ml IV',
                   unit: 'Bottle',
                   approvedCompany: 'MEDI SAGAR',
                   approvedRate: 28.50,
@@ -5657,7 +5984,8 @@ export default function ETenderSystemPage() {
                 {
                   id: 'cat-10',
                   tenderCode: '001',
-                  itemName: 'Ringer Lactate 500 ml',
+                  itemCategory: 'MEDICINES',
+                  itemName: 'Ringer Lactate 500 ml IV',
                   unit: 'Bottle',
                   approvedCompany: 'VIBHA HEALTHCARE',
                   approvedRate: 32.00,
@@ -5672,57 +6000,199 @@ export default function ETenderSystemPage() {
                     Q4: { rate: 33.00, company: 'LAKSH' },
                   },
                 },
+                {
+                  id: 'cat-11',
+                  tenderCode: '001',
+                  itemCategory: 'EQUIPMENT',
+                  itemName: 'Digital B.P. Apparatus (Heavy Duty Clinical)',
+                  unit: 'No',
+                  approvedCompany: 'RELIANCE INSTRUMENTS',
+                  approvedRate: 1850.00,
+                  q1Text: '₹1850.00 – RELIA',
+                  q2Text: '₹1820.00 – MEDI',
+                  q3Text: '₹1850.00 – RELIA',
+                  q4Text: '₹1850.00 – RELIA',
+                  qRates: {
+                    Q1: { rate: 1850.00, company: 'RELIA' },
+                    Q2: { rate: 1820.00, company: 'MEDI' },
+                    Q3: { rate: 1850.00, company: 'RELIA' },
+                    Q4: { rate: 1850.00, company: 'RELIA' },
+                  },
+                },
+                {
+                  id: 'cat-12',
+                  tenderCode: '001',
+                  itemCategory: 'EQUIPMENT',
+                  itemName: 'Pulse Oximeter Fingertip / Multipara Sensor',
+                  unit: 'No',
+                  approvedCompany: 'VIBHA HEALTHCARE',
+                  approvedRate: 1250.00,
+                  q1Text: '₹1250.00 – VIBHA',
+                  q2Text: '₹1200.00 – SRI R',
+                  q3Text: '₹1250.00 – VIBHA',
+                  q4Text: '₹1250.00 – VIBHA',
+                  qRates: {
+                    Q1: { rate: 1250.00, company: 'VIBHA' },
+                    Q2: { rate: 1200.00, company: 'SRI R' },
+                    Q3: { rate: 1250.00, company: 'VIBHA' },
+                    Q4: { rate: 1250.00, company: 'VIBHA' },
+                  },
+                },
               ];
 
               const filteredIndentCatalog = approvedCatalogItems.filter((it) => {
                 const matchName = !indentSearchName.trim() || it.itemName.toLowerCase().includes(indentSearchName.toLowerCase());
                 const matchComp = indentSearchCompany === 'ALL' || it.approvedCompany === indentSearchCompany;
                 const matchUnit = indentSearchUnit === 'ALL' || it.unit.toLowerCase().includes(indentSearchUnit.toLowerCase());
-                return matchName && matchComp && matchUnit;
+                const matchCat =
+                  indentCategoryFilter === 'ALL' ||
+                  indentCategoryFilter === 'TENDER_TABLE' ||
+                  it.itemCategory === indentCategoryFilter;
+                return matchName && matchComp && matchUnit && matchCat;
               });
               const totalIndentAmount = indentCartItems.reduce((sum, it) => sum + Number(it.approvedRate || 0) * Number(it.requiredQty || 0), 0);
 
               return (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '1.25rem' }}>
-                  {/* Top Mode Switcher: Indent Preparation (From Approved Tender Items) vs New Requirement Entry */}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', backgroundColor: '#0b3558', color: '#fff', padding: '0.75rem 1.15rem', borderRadius: '12px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        onClick={() => setWmoSubTab('INDENT_PREP')}
-                        style={{ backgroundColor: wmoSubTab === 'INDENT_PREP' ? '#2563eb' : 'rgba(255,255,255,0.12)', color: '#fff', border: wmoSubTab === 'INDENT_PREP' ? '2px solid #93c5fd' : '1px solid rgba(255,255,255,0.25)', borderRadius: '8px', padding: '0.45rem 1rem', fontWeight: '800', fontSize: '0.83rem', cursor: 'pointer' }}
-                      >
-                        📋 Indent Preparation – Select Items for Purchase Request
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setWmoSubTab('NEW_REQ')}
-                        style={{ backgroundColor: wmoSubTab === 'NEW_REQ' ? '#2563eb' : 'rgba(255,255,255,0.12)', color: '#fff', border: wmoSubTab === 'NEW_REQ' ? '2px solid #93c5fd' : '1px solid rgba(255,255,255,0.25)', borderRadius: '8px', padding: '0.45rem 1rem', fontWeight: '800', fontSize: '0.83rem', cursor: 'pointer' }}
-                      >
-                        ➕ Quotation Work
-                      </button>
+                  {/* Top Mode Switcher: Indent Preparation (From Approved Tender Items) vs Quotation Work */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', backgroundColor: '#0b3558', color: '#fff', padding: '0.9rem 1.2rem', borderRadius: '12px' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => setWmoSubTab('INDENT_PREP')}
+                          style={{ backgroundColor: wmoSubTab === 'INDENT_PREP' ? '#2563eb' : 'rgba(255,255,255,0.12)', color: '#fff', border: wmoSubTab === 'INDENT_PREP' ? '2px solid #93c5fd' : '1px solid rgba(255,255,255,0.25)', borderRadius: '8px', padding: '0.5rem 1.1rem', fontWeight: '900', fontSize: '0.88rem', cursor: 'pointer' }}
+                        >
+                          📋 1. Indent Preparation – Approved Items (Local Purchase)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setWmoSubTab('NEW_REQ')}
+                          style={{ backgroundColor: wmoSubTab === 'NEW_REQ' ? '#2563eb' : 'rgba(255,255,255,0.12)', color: '#fff', border: wmoSubTab === 'NEW_REQ' ? '2px solid #93c5fd' : '1px solid rgba(255,255,255,0.25)', borderRadius: '8px', padding: '0.5rem 1.1rem', fontWeight: '900', fontSize: '0.88rem', cursor: 'pointer' }}
+                        >
+                          ➕ 2. Quotation Side – New Requirement Entry
+                        </button>
+                      </div>
+
+                      {/* Two Separate Auto Reference Number Badges (Indent Part & Quotation Part) */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                        <span style={{ backgroundColor: '#dcfce7', color: '#14532d', padding: '0.35rem 0.85rem', borderRadius: '8px', fontSize: '0.8rem', fontWeight: '900', border: '1.5px solid #86efac' }}>
+                          Indent Ref: {liveIndentRefLine}
+                        </span>
+                        <span style={{ backgroundColor: '#fef3c7', color: '#92400e', padding: '0.35rem 0.85rem', borderRadius: '8px', fontSize: '0.8rem', fontWeight: '900', border: '1.5px solid #fcd34d' }}>
+                          Quotation Ref: {liveRefLine}
+                        </span>
+                      </div>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-                      <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '0.3rem 0.75rem', borderRadius: '6px', fontSize: '0.78rem', fontWeight: '900', border: '1px solid #86efac' }}>
-                        Next Auto Ref.No: {liveRefLine}
-                      </span>
-                      <span style={{ fontSize: '0.8rem', fontWeight: '700' }}>Ward Name List Box ({HOSPITAL_WARD_MASTER_OPTIONS.length} Wards):</span>
-                      <select
-                        value={indentSelectedWard}
-                        onChange={(e) => { setIndentSelectedWard(e.target.value); setWmoWardName(e.target.value); }}
-                        style={{ padding: '0.35rem 0.65rem', borderRadius: '6px', border: '1px solid #93c5fd', fontWeight: '800', fontSize: '0.8rem', color: '#0b3558' }}
-                      >
-                        {HOSPITAL_WARD_MASTER_OPTIONS.map((wOpt) => (
-                          <option key={wOpt.shortCode} value={wOpt.value}>
-                            {wOpt.label}
-                          </option>
-                        ))}
-                      </select>
+
+                    {/* Common Ward Name List Box (All 15+ Wards) & Medical Officer Name Update Bar */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem', backgroundColor: 'rgba(255,255,255,0.08)', padding: '0.65rem 0.85rem', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.18)' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', color: '#bae6fd', marginBottom: '3px' }}>
+                          Ward Name List Box * ({HOSPITAL_WARD_MASTER_OPTIONS.length} Active Hospital Wards)
+                        </label>
+                        <select
+                          value={indentSelectedWard}
+                          onChange={(e) => {
+                            setIndentSelectedWard(e.target.value);
+                            setWmoWardName(e.target.value);
+                          }}
+                          style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #93c5fd', fontWeight: '800', fontSize: '0.84rem', color: '#0b3558', backgroundColor: '#ffffff' }}
+                        >
+                          {HOSPITAL_WARD_MASTER_OPTIONS.map((wOpt) => (
+                            <option key={wOpt.shortCode} value={wOpt.value}>
+                              {wOpt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', color: '#bae6fd', marginBottom: '3px' }}>
+                          Ward Medical Officer Name (Type &amp; Update to Save in Database &amp; Letters) *
+                        </label>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <input
+                            type="text"
+                            placeholder="Dr. Name (மருத்துவ அலுவலர் பெயர்)"
+                            value={wmoDoctorName}
+                            onChange={(e) => setWmoDoctorName(e.target.value)}
+                            style={{ flex: 1, padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #93c5fd', fontWeight: '800', fontSize: '0.84rem', color: '#0f172a', backgroundColor: '#ffffff' }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateWmoDoctorName(wmoDoctorName)}
+                            style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.45rem 0.85rem', fontWeight: '900', fontSize: '0.78rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                          >
+                            💾 Update Name
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
 
                   {wmoSubTab === 'INDENT_PREP' && (
                     <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.15rem', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+                      {/* Top Indent Banner: Auto Reference Number, Auto-Matched Quarter Rate & Official Local Purchase Letter */}
+                      <div style={{ backgroundColor: '#f0fdf4', border: '2px solid #16a34a', borderRadius: '10px', padding: '0.85rem 1.1rem', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+                        <div>
+                          <div style={{ fontSize: '0.76rem', fontWeight: '900', color: '#166534', textTransform: 'uppercase' }}>
+                            Indent Preparation (Local Purchase) — Auto Reference Number &amp; Current Quarter Rate Match
+                          </div>
+                          <div style={{ fontSize: '1rem', fontWeight: '900', color: '#0f172a', marginTop: '2px' }}>
+                            {liveIndentRefLine} • <span style={{ color: '#1d4ed8' }}>Auto-Matched Quarter: {currentAutoQuarterKey} ({getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)})</span>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIndentCartItems([]);
+                              showToast('✓ Opened Blank Indent Page for New Entry!');
+                            }}
+                            style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                          >
+                            <Plus size={15} /> New Entry (Blank Page)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadIndentLocalPurchaseLetter()}
+                            style={{ backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                          >
+                            <Download size={15} /> Download / Print Indent Letter (Local Purchase)
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* 4 Category Filter Tabs: 1. Medicines, 2. Surgical Items, 3. Equipment Items, 4. Approved List from Tender Table */}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                        {[
+                          { key: 'ALL', label: 'All Approved Items' },
+                          { key: 'MEDICINES', label: '1. Medicines (மருந்துகள்)' },
+                          { key: 'SURGICAL', label: '2. Surgical Items (அறுவை சிகிச்சைப் பொருட்கள்)' },
+                          { key: 'EQUIPMENT', label: '3. Equipment Items (மருத்துவ உபகரணங்கள்)' },
+                          { key: 'TENDER_TABLE', label: '4. Approved List from Tender Table' },
+                        ].map((tab) => (
+                          <button
+                            key={tab.key}
+                            type="button"
+                            onClick={() => setIndentCategoryFilter(tab.key)}
+                            style={{
+                              backgroundColor: indentCategoryFilter === tab.key ? '#1d4ed8' : '#f1f5f9',
+                              color: indentCategoryFilter === tab.key ? '#ffffff' : '#0f172a',
+                              border: `1.5px solid ${indentCategoryFilter === tab.key ? '#1d4ed8' : '#cbd5e1'}`,
+                              borderRadius: '8px',
+                              padding: '0.45rem 0.95rem',
+                              fontWeight: '800',
+                              fontSize: '0.82rem',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+
                       {/* 1. Search Approved Items */}
                       <div style={{ border: '1px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
                         <div style={{ backgroundColor: '#0284c7', color: '#ffffff', padding: '0.55rem 1rem', fontWeight: '900', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -5765,6 +6235,8 @@ export default function ETenderSystemPage() {
                               <option value="Box">Box</option>
                               <option value="Bottle">Bottle</option>
                               <option value="Pcs">Pcs</option>
+                              <option value="Vial">Vial</option>
+                              <option value="No">No</option>
                             </select>
                           </div>
                           <div>
@@ -5779,117 +6251,113 @@ export default function ETenderSystemPage() {
                         </div>
                       </div>
 
-                      {/* 2. Approved Item List (From Tender) — Q1, Q2, Q3, Q4 Columns */}
+                      {/* 2. Approved Item List (From Tender Table) — Auto-Matched Current Quarter Approved Rate */}
                       <div style={{ border: '1px solid #86efac', borderRadius: '10px', overflow: 'hidden' }}>
-                        <div style={{ backgroundColor: '#dcfce7', padding: '0.6rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontWeight: '900', fontSize: '0.92rem', color: '#14532d' }}>📋 Approved Item List (From Tender)</span>
+                        <div style={{ backgroundColor: '#dcfce7', padding: '0.6rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                          <span style={{ fontWeight: '900', fontSize: '0.92rem', color: '#14532d' }}>
+                            📋 Approved Item List (From Tender Table — Auto-Matched {currentAutoQuarterKey} Rate by Letter Date)
+                          </span>
                           <span style={{ backgroundColor: '#ffffff', color: '#166534', border: '1px solid #86efac', borderRadius: '6px', padding: '3px 12px', fontSize: '0.79rem', fontWeight: '800' }}>
                             Total Approved Items: {filteredIndentCatalog.length}
                           </span>
                         </div>
                         <div style={{ overflowX: 'auto' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
                             <thead>
                               <tr style={{ backgroundColor: '#e2e8f0', color: '#0f172a' }}>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '50px' }}>Sl.No.</th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Item Name</th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '55px' }}>Sl.No.</th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Item Name</th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '120px' }}>Category</th>
                                 <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '95px' }}>Unit</th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#fce7f3', color: '#831843' }}>
-                                  <div style={{ fontWeight: '900', fontSize: '0.82rem' }}>Q1</div>
-                                  <div style={{ fontSize: '0.71rem', fontWeight: '700' }}>Approved Rate & Company</div>
-                                  <div style={{ fontSize: '0.68rem', fontWeight: '600' }}>(First 5 Letters)</div>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#dcfce7', color: '#14532d', width: '165px' }}>
+                                  Current Approved Rate (₹)
+                                  <div style={{ fontSize: '0.68rem', fontWeight: '700' }}>(Auto-Matched {currentAutoQuarterKey})</div>
                                 </th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#dbeafe', color: '#1e3a8a' }}>
-                                  <div style={{ fontWeight: '900', fontSize: '0.82rem' }}>Q2</div>
-                                  <div style={{ fontSize: '0.71rem', fontWeight: '700' }}>Approved Rate & Company</div>
-                                  <div style={{ fontSize: '0.68rem', fontWeight: '600' }}>(First 4 Letters)</div>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#eff6ff', color: '#1e3a8a', width: '175px' }}>
+                                  Approved Company
                                 </th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#fef3c7', color: '#78350f' }}>
-                                  <div style={{ fontWeight: '900', fontSize: '0.82rem' }}>Q3</div>
-                                  <div style={{ fontSize: '0.71rem', fontWeight: '700' }}>Approved Rate & Company</div>
-                                  <div style={{ fontSize: '0.68rem', fontWeight: '600' }}>(First 5 Letters)</div>
-                                </th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#dcfce7', color: '#14532d' }}>
-                                  <div style={{ fontWeight: '900', fontSize: '0.82rem' }}>Q4</div>
-                                  <div style={{ fontSize: '0.71rem', fontWeight: '700' }}>Approved Rate & Company</div>
-                                  <div style={{ fontSize: '0.68rem', fontWeight: '600' }}>(First 5 Letters)</div>
-                                </th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '90px' }}>Action</th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '105px' }}>Action</th>
                               </tr>
                             </thead>
                             <tbody>
-                              {filteredIndentCatalog.map((item, idx) => (
-                                <tr key={item.id} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
-                                  <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a' }}>{item.itemName}</td>
-                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '600' }}>{item.unit}</td>
-                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e1b4b', backgroundColor: '#fdf2f8' }}>{item.q1Text}</td>
-                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', backgroundColor: '#eff6ff' }}>{item.q2Text}</td>
-                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', backgroundColor: '#fffbeb' }}>{item.q3Text}</td>
-                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', backgroundColor: '#f0fdf4' }}>{item.q4Text}</td>
-                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        if (indentCartItems.some((c) => c.itemName === item.itemName && c.unit === item.unit)) {
-                                          showToast('Item already in Selected Items for Requisition.');
-                                          return;
-                                        }
-                                        const q1Info = item.qRates?.Q1 || { rate: item.approvedRate, company: (item.approvedCompany || 'MEDI S').slice(0, 6) };
-                                        setIndentCartItems((prev) => [
-                                          ...prev,
-                                          {
-                                            id: `ind-${Date.now()}`,
-                                            itemName: item.itemName,
-                                            unit: item.unit,
-                                            quarter: 'Q1',
-                                            approvedCompany: q1Info.company,
-                                            approvedRate: q1Info.rate,
-                                            requiredQty: 100,
-                                            remarks: 'For ward use',
-                                            batchNo: `B-${nextWardSeq}-${String(prev.length + 1).padStart(2, '0')}`,
-                                            tnmscRate: q1Info.rate,
-                                            qRates: item.qRates,
-                                          },
-                                        ]);
-                                      }}
-                                      style={{ backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '5px 14px', fontSize: '0.76rem', fontWeight: '800', cursor: 'pointer' }}
-                                    >
-                                      + Add
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
+                              {filteredIndentCatalog.map((item, idx) => {
+                                const autoQInfo = item.qRates?.[currentAutoQuarterKey] || item.qRates?.Q1 || { rate: item.approvedRate, company: item.approvedCompany };
+                                return (
+                                  <tr key={item.id} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a' }}>{item.itemName}</td>
+                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', fontSize: '0.75rem', color: '#475569' }}>
+                                      {item.itemCategory}
+                                    </td>
+                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{item.unit}</td>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#14532d', backgroundColor: '#f0fdf4' }}>
+                                      ₹{Number(autoQInfo.rate || item.approvedRate).toFixed(2)}
+                                    </td>
+                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>
+                                      {item.approvedCompany || autoQInfo.company}
+                                    </td>
+                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (indentCartItems.some((c) => c.itemName === item.itemName && c.unit === item.unit)) {
+                                            showToast('Item already in Selected Items for Requisition.');
+                                            return;
+                                          }
+                                          setIndentCartItems((prev) => [
+                                            ...prev,
+                                            {
+                                              id: `ind-${Date.now()}`,
+                                              itemName: item.itemName,
+                                              unit: item.unit,
+                                              quarter: currentAutoQuarterKey,
+                                              approvedCompany: item.approvedCompany || autoQInfo.company,
+                                              approvedRate: Number(autoQInfo.rate || item.approvedRate),
+                                              requiredQty: 100,
+                                              remarks: 'For ward use',
+                                              batchNo: `B-${nextIndentSeq}-${String(prev.length + 1).padStart(2, '0')}`,
+                                              tnmscRate: Number(autoQInfo.rate || item.approvedRate),
+                                              qRates: item.qRates,
+                                            },
+                                          ]);
+                                        }}
+                                        style={{ backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '5px 14px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer' }}
+                                      >
+                                        + Add
+                                      </button>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
                             </tbody>
                           </table>
                         </div>
                       </div>
 
-                      {/* 3. Selected Items for Requisition */}
+                      {/* 3. Selected Items for Requisition (Auto-Matched Approved Rate & Estimated Amount) */}
                       <div style={{ border: '1.5px solid #fde68a', borderRadius: '10px', overflow: 'hidden' }}>
                         <div style={{ backgroundColor: '#fef3c7', padding: '0.65rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                          <span style={{ fontWeight: '900', fontSize: '0.92rem', color: '#92400e' }}>📄 Selected Items for Requisition</span>
+                          <span style={{ fontWeight: '900', fontSize: '0.92rem', color: '#92400e' }}>📄 Selected Items for Requisition (Indent Local Purchase)</span>
                           <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
                             <span style={{ backgroundColor: '#fff', border: '1px solid #fca5a5', padding: '3px 12px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '800', color: '#b91c1c' }}>
                               Total Items : {indentCartItems.length}
                             </span>
                             <span style={{ backgroundColor: '#fff', border: '1px solid #93c5fd', padding: '3px 14px', borderRadius: '6px', fontSize: '0.85rem', fontWeight: '900', color: '#0369a1' }}>
-                              Total Amount : ₹ {totalIndentAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              Total Estimated Amount : ₹ {totalIndentAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </span>
                           </div>
                         </div>
                         <div style={{ overflowX: 'auto' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                             <thead>
                               <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'center', color: '#0f172a' }}>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '50px' }}>Sl.No.</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Item Name</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '105px' }}>Unit</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '95px' }}>Quarter</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '135px' }}>Approved Rate (₹)</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '120px' }}>Company</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '140px' }}>Approved Rate (₹)</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '150px' }}>Approved Company</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '125px' }}>Required Qty *</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '120px' }}>Amount (₹)</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '145px' }}>Estimated Amount (₹)</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Remarks</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '95px' }}>Action</th>
                               </tr>
@@ -5897,8 +6365,8 @@ export default function ETenderSystemPage() {
                             <tbody>
                               {indentCartItems.length === 0 ? (
                                 <tr>
-                                  <td colSpan={10} style={{ padding: '1.25rem', textAlign: 'center', color: '#64748b', fontWeight: '700', backgroundColor: '#f8fafc' }}>
-                                    Selected Items for Requisition பட்டியல் காலியாக உள்ளது. புதிய கோரிக்கைக்கு மேலே உள்ள Approved Item List-லிருந்து "+ Add" அழுத்திப் பொருட்களைச் சேர்க்கவும்.
+                                  <td colSpan={9} style={{ padding: '1.25rem', textAlign: 'center', color: '#64748b', fontWeight: '700', backgroundColor: '#f8fafc' }}>
+                                    Selected Items for Requisition பட்டியல் காலியாக உள்ளது (Blank Page). புதிய கோரிக்கைக்கு மேலே உள்ள Approved Item List-லிருந்து &quot;+ Add&quot; அழுத்திப் பொருட்களைச் சேர்க்கவும்.
                                   </td>
                                 </tr>
                               ) : (
@@ -5907,33 +6375,9 @@ export default function ETenderSystemPage() {
                                     <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
                                     <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a' }}>{cItem.itemName}</td>
                                     <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{cItem.unit}</td>
-                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                      <select
-                                        value={cItem.quarter || 'Q1'}
-                                        onChange={(e) => {
-                                          const selQ = e.target.value;
-                                          setIndentCartItems((prev) =>
-                                            prev.map((p, i) => {
-                                              if (i !== idx) return p;
-                                              const qInfo = p.qRates?.[selQ];
-                                              return {
-                                                ...p,
-                                                quarter: selQ,
-                                                approvedRate: qInfo ? qInfo.rate : p.approvedRate,
-                                                approvedCompany: qInfo ? qInfo.company : p.approvedCompany,
-                                              };
-                                            })
-                                          );
-                                        }}
-                                        style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #cbd5e1', fontWeight: '700', fontSize: '0.78rem' }}
-                                      >
-                                        <option value="Q1">Q1</option>
-                                        <option value="Q2">Q2</option>
-                                        <option value="Q3">Q3</option>
-                                        <option value="Q4">Q4</option>
-                                      </select>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#14532d', backgroundColor: '#f0fdf4' }}>
+                                      ₹{Number(cItem.approvedRate).toFixed(2)}
                                     </td>
-                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{Number(cItem.approvedRate).toFixed(2)}</td>
                                     <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', color: '#1e3a8a' }}>{cItem.approvedCompany}</td>
                                     <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
                                       <input
@@ -5947,8 +6391,8 @@ export default function ETenderSystemPage() {
                                         style={{ width: '100%', padding: '4px 6px', borderRadius: '4px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', boxSizing: 'border-box' }}
                                       />
                                     </td>
-                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a' }}>
-                                      {(Number(cItem.approvedRate) * Number(cItem.requiredQty)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#0f172a' }}>
+                                      ₹{(Number(cItem.approvedRate) * Number(cItem.requiredQty)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                     </td>
                                     <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
                                       <input
@@ -5986,26 +6430,31 @@ export default function ETenderSystemPage() {
                             onClick={() => setIndentCartItems([])}
                             style={{ backgroundColor: '#fff', color: '#0f172a', border: '1.5px solid #cbd5e1', borderRadius: '8px', padding: '0.55rem 1.15rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer' }}
                           >
-                            ↻ Clear All
+                            ↻ Clear All (Blank Page)
                           </button>
                           <button
                             type="button"
                             onClick={() => {
                               if (indentCartItems.length === 0) { alert('Please add at least one item.'); return; }
                               const wardCode = extractWardCode(indentSelectedWard);
-                              const seqNum = getNextWardSerialNumber(wardCode, tenders);
+                              const seqNum = getNextIndentSerialNumber(wardCode, tenders);
                               const dateStr = getBritishDateNow();
-                              const formattedRef = `R.No:${seqNum}/${wardCode}/${new Date().getFullYear()}    Dated:${dateStr}`;
+                              const formattedRef = getFormattedIndentRefLine(seqNum, wardCode);
+                              try {
+                                localStorage.setItem('ghvdm_etender_indent_serial_v1', String(parseInt(seqNum, 10) || 1));
+                              } catch {}
                               const newTender = {
                                 id: `tnd-${Date.now()}`,
                                 refCode: String(seqNum),
+                                isIndentRequisition: true,
+                                indentRefNo: formattedRef,
                                 wardCode,
                                 requisitionDate: dateStr,
                                 tenderFileNo: formattedRef,
                                 originalRefNo: formattedRef,
-                                title: `${indentSelectedWard} (${wardCode}) – Medicine Requisition`,
+                                title: `${indentSelectedWard} (${wardCode}) – Local Purchase Indent Requisition`,
                                 wardName: indentSelectedWard,
-                                doctorName: wmoDoctorName.trim() || 'Dr. R. Kumar (Ward Medical Officer)',
+                                doctorName: wmoDoctorName.trim() || 'Dr. R. Karthikeyan, MBBS, MD',
                                 requirementDate: dateStr.replace(/-/g, '/'),
                                 category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
                                 status: 'WARD_PENDING',
@@ -6017,7 +6466,7 @@ export default function ETenderSystemPage() {
                                 supForwardedToJAO: false,
                                 jaoApproved: false,
                                 itemsIssuedCompleted: false,
-                                quarterPeriod: 'Quarter 4',
+                                quarterPeriod: `Quarter ${currentAutoQuarterKey.replace('Q', '')}`,
                                 tenderOpeningStatus: 'Opened',
                                 tenderOpeningDate: '26/10/2026',
                                 items: indentCartItems.map((it, i) => ({
@@ -6025,7 +6474,7 @@ export default function ETenderSystemPage() {
                                   batchNo: it.batchNo || `B-${seqNum}-0${i + 1}`,
                                   itemName: it.itemName,
                                   unit: it.unit,
-                                  quarter: it.quarter || 'Q1',
+                                  quarter: it.quarter || currentAutoQuarterKey,
                                   availableStock: 0,
                                   requiredQty: Number(it.requiredQty || 1),
                                   issuedQty: Number(it.requiredQty || 1),
@@ -6040,12 +6489,12 @@ export default function ETenderSystemPage() {
                                 quotations: INITIAL_TENDERS[0].quotations,
                                 companyDispatches: INITIAL_TENDERS[0].companyDispatches,
                               };
-                              setGeneratedSeqNo(seqNum);
-                              setGeneratedAutoNo(formattedRef);
+                              setGeneratedIndentSeqNo(seqNum);
+                              setGeneratedIndentAutoNo(formattedRef);
                               setTenders((prev) => [newTender, ...prev]);
                               setSelectedTenderId(newTender.id);
                               setWmoExpandedRefId(newTender.id);
-                              showToast(`✓ Draft Saved with Auto Reference Number: ${formattedRef}`);
+                              showToast(`✓ Indent Draft Saved with Auto Reference Number: ${formattedRef}`);
                             }}
                             style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.25rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer' }}
                           >
@@ -6061,19 +6510,24 @@ export default function ETenderSystemPage() {
                               return;
                             }
                             const wardCode = extractWardCode(indentSelectedWard);
-                            const seqNum = getNextWardSerialNumber(wardCode, tenders);
+                            const seqNum = getNextIndentSerialNumber(wardCode, tenders);
                             const dateStr = getBritishDateNow();
-                            const formattedRef = `R.No:${seqNum}/${wardCode}/${new Date().getFullYear()}    Dated:${dateStr}`;
+                            const formattedRef = getFormattedIndentRefLine(seqNum, wardCode);
+                            try {
+                              localStorage.setItem('ghvdm_etender_indent_serial_v1', String(parseInt(seqNum, 10) || 1));
+                            } catch {}
                             const newTender = {
                               id: `tnd-${Date.now()}`,
                               refCode: String(seqNum),
+                              isIndentRequisition: true,
+                              indentRefNo: formattedRef,
                               wardCode,
                               requisitionDate: dateStr,
                               tenderFileNo: formattedRef,
                               originalRefNo: formattedRef,
-                              title: `${indentSelectedWard} (${wardCode}) – Medicine Requisition`,
+                              title: `${indentSelectedWard} (${wardCode}) – Local Purchase Indent Requisition`,
                               wardName: indentSelectedWard,
-                              doctorName: wmoDoctorName.trim() || 'Dr. R. Kumar (Ward Medical Officer)',
+                              doctorName: wmoDoctorName.trim() || 'Dr. R. Karthikeyan, MBBS, MD',
                               requirementDate: dateStr.replace(/-/g, '/'),
                               category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
                               status: 'PENDING_PHARMACIST',
@@ -6085,7 +6539,7 @@ export default function ETenderSystemPage() {
                               supForwardedToJAO: false,
                               jaoApproved: false,
                               itemsIssuedCompleted: false,
-                              quarterPeriod: 'Quarter 4',
+                              quarterPeriod: `Quarter ${currentAutoQuarterKey.replace('Q', '')}`,
                               tenderOpeningStatus: 'Opened',
                               tenderOpeningDate: '26/10/2026',
                               items: indentCartItems.map((it, i) => ({
@@ -6093,7 +6547,7 @@ export default function ETenderSystemPage() {
                                 batchNo: it.batchNo || `B-${seqNum}-0${i + 1}`,
                                 itemName: it.itemName,
                                 unit: it.unit,
-                                quarter: it.quarter || 'Q1',
+                                quarter: it.quarter || currentAutoQuarterKey,
                                 availableStock: 0,
                                 requiredQty: Number(it.requiredQty || 1),
                                 issuedQty: Number(it.requiredQty || 1),
@@ -6108,12 +6562,12 @@ export default function ETenderSystemPage() {
                               quotations: INITIAL_TENDERS[0].quotations,
                               companyDispatches: INITIAL_TENDERS[0].companyDispatches,
                             };
-                            setGeneratedSeqNo(seqNum);
-                            setGeneratedAutoNo(formattedRef);
+                            setGeneratedIndentSeqNo(seqNum);
+                            setGeneratedIndentAutoNo(formattedRef);
                             setTenders((prev) => [newTender, ...prev]);
                             setSelectedTenderId(newTender.id);
                             setWmoExpandedRefId(newTender.id);
-                            // Requirement 2: Immediately clear Selected Items for Requisition table after forwarding!
+                            // Immediately clear Selected Items for Requisition table to Blank Page after forwarding
                             setIndentCartItems([]);
                             fetch('/api/tenders/etender/requirements', {
                               method: 'POST',
@@ -6128,7 +6582,7 @@ export default function ETenderSystemPage() {
                                 chiefPharmacistForwarded: false,
                               }),
                             }).catch(() => {});
-                            showToast(`✓ Forwarded to Chief Pharmacist under ${formattedRef}! Selected Items table cleared for next requisition.`);
+                            showToast(`✓ Forwarded to Chief Pharmacist under ${formattedRef}! Selected Items table reset to Blank Page.`);
                           }}
                           style={{ backgroundColor: '#6d28d9', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.6rem 1.5rem', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.45rem', boxShadow: '0 4px 10px rgba(109,40,217,0.3)' }}
                         >
@@ -6141,9 +6595,14 @@ export default function ETenderSystemPage() {
                   {wmoSubTab === 'NEW_REQ' && (
                   <form onSubmit={handleCreateRequirement} style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.25rem' }}>
                     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '1rem' }}>
-                      <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: '800', color: '#0f172a' }}>
-                        New Medicine / Equipment Repair Requirement Entry
-                      </h3>
+                      <div>
+                        <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '900', color: '#0f172a' }}>
+                          Quotation Side – New Medicine / Equipment Requirement Entry
+                        </h3>
+                        <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#166534', marginTop: '3px' }}>
+                          Auto Reference No: <strong>R {nextWardSeq} / QUOTATION / {(wmoWardName || 'WARD').toUpperCase()} / {new Date().getFullYear()}</strong> | Dated: <strong>{getBritishDateNow().replace(/-/g, '.')}</strong>
+                        </div>
+                      </div>
 
                       {/* Center: Upload File: pdf/Image */}
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -6188,7 +6647,7 @@ export default function ETenderSystemPage() {
 
                       <button
                         type="button"
-                        onClick={handleDownloadLetter}
+                        onClick={() => handleDownloadLetter()}
                         style={{
                           backgroundColor: '#1d4ed8',
                           color: '#ffffff',
@@ -6204,11 +6663,11 @@ export default function ETenderSystemPage() {
                           boxShadow: '0 2px 6px rgba(29, 78, 216, 0.3)',
                         }}
                       >
-                        <Download size={16} /> Download Letter
+                        <Download size={16} /> Download Quotation Letter
                       </button>
                     </div>
 
-                    {/* Top 3 Fields: Ward Name List Box (All 15+ Wards), Doctor Name, and Category */}
+                    {/* Top 3 Fields: Ward Name List Box (All 15+ Wards), Doctor Name (with Update to DB), and Category */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
                       <div>
                         <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px', color: '#0f172a' }}>
@@ -6235,17 +6694,25 @@ export default function ETenderSystemPage() {
 
                       <div>
                         <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px', color: '#0f172a' }}>
-                          Doctor Name *
+                          Medical Officer Name * (Updates Database &amp; Download Letter)
                         </label>
-                        <input
-                          type="text"
-                          required
-                          disabled={wmoFormLocked}
-                          placeholder="Doctor Name (மருத்துவ அலுவலர் பெயர்)"
-                          value={wmoDoctorName}
-                          onChange={(e) => setWmoDoctorName(e.target.value)}
-                          style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box', fontWeight: '600', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
-                        />
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <input
+                            type="text"
+                            required
+                            placeholder="Doctor Name (மருத்துவ அலுவலர் பெயர்)"
+                            value={wmoDoctorName}
+                            onChange={(e) => setWmoDoctorName(e.target.value)}
+                            style={{ flex: 1, padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box', fontWeight: '700', backgroundColor: '#ffffff' }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateWmoDoctorName(wmoDoctorName)}
+                            style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 0.85rem', fontWeight: '800', fontSize: '0.78rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                          >
+                            Update
+                          </button>
+                        </div>
                       </div>
 
                       <div style={{ position: 'relative' }}>
@@ -6340,236 +6807,91 @@ export default function ETenderSystemPage() {
                       </div>
                     </div>
 
-                    {/* ── QUARTERLY TENDER PREPARATION WARNING BANNER (IST + AUTOMATIC QUARTER DETECTION + DYNAMIC YEAR CALCULATION) ── */}
+                    {/* ── QUOTATION SIDE DATES & QUOTATION 1–4 SELECTION (Quarter 1–4 Selection Removed from Ward MO Quotation Side) ── */}
                     <div
                       style={{
-                        backgroundColor: activePrepValidationStatus.isAllowed ? '#f0fdf4' : '#fffbeb',
-                        border: `2px solid ${activePrepValidationStatus.isAllowed ? '#16a34a' : '#d97706'}`,
+                        backgroundColor: '#ffffff',
+                        border: '2px solid #2563eb',
                         borderRadius: '10px',
                         padding: '0.9rem 1.1rem',
                         marginBottom: '0.9rem',
-                        boxShadow: '0 4px 14px rgba(15, 23, 42, 0.06)',
+                        boxShadow: '0 4px 14px rgba(15, 23, 42, 0.05)',
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' }}>
-                        <div>
-                          <div style={{ fontSize: '0.78rem', fontWeight: '900', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                            Quarterly Tender Preparation
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap', marginTop: '4px' }}>
-                            <span
-                              style={{
-                                backgroundColor: activePrepValidationStatus.isAllowed ? '#16a34a' : '#dc2626',
-                                color: '#ffffff',
-                                padding: '3px 10px',
-                                borderRadius: '999px',
-                                fontSize: '0.78rem',
-                                fontWeight: '900',
-                              }}
-                            >
-                              {activePrepValidationStatus.statusBadge}
-                            </span>
-                            <span style={{ fontSize: '0.98rem', fontWeight: '900', color: '#0f172a' }}>
-                              {activePreparationQuarterConfig.bannerHeading}
-                            </span>
-                            <span
-                              style={{
-                                backgroundColor: '#e0f2fe',
-                                color: '#0369a1',
-                                border: '1px solid #bae6fd',
-                                padding: '2px 8px',
-                                borderRadius: '6px',
-                                fontSize: '0.72rem',
-                                fontWeight: '800',
-                              }}
-                            >
-                              IST Timezone (UTC+5:30) • Dynamic Year Schedule
-                            </span>
-                          </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                        <div style={{ fontSize: '0.86rem', fontWeight: '900', color: '#1e3a8a' }}>
+                          📅 Quotation Dates &amp; Tender Assistant Assigned Quotation Selection (Date Format: DD-MM-YYYY)
                         </div>
-
-                        {/* Quarter Selector + IST Date Validation Controls */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#334155' }}>Quarter:</label>
-                            <select
-                              value={activePreparationQuarterConfig.id}
-                              onChange={(e) => {
-                                const nextId = e.target.value;
-                                setSelectedPrepQuarterId(nextId);
-                                const found = dynamicQuarterlySchedule.find((q) => q.id === nextId);
-                                if (found) {
-                                  setWmoIstValidationDateStr(found.prepStart);
-                                  setWmoPrepPeriodWarning(null);
-                                  setWmoDuplicateItemWarning(null);
-                                }
-                              }}
-                              style={{
-                                padding: '4px 8px',
-                                borderRadius: '6px',
-                                border: '1.5px solid #2563eb',
-                                fontSize: '0.76rem',
-                                fontWeight: '800',
-                                backgroundColor: '#ffffff',
-                                color: '#0f172a',
-                              }}
-                            >
-                              {dynamicQuarterlySchedule.map((qItem) => (
-                                <option key={qItem.id} value={qItem.id}>
-                                  {qItem.shortTitle} ({qItem.tenderPeriodShort})
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#334155' }}>IST Check Date:</label>
-                            <input
-                              type="date"
-                              value={toIsoDateFormat(wmoIstValidationDateStr)}
-                              onChange={(e) => {
-                                if (e.target.value) {
-                                  const nextDash = toDashFormat(e.target.value);
-                                  setWmoIstValidationDateStr(nextDash);
-                                  const nextStatus = validateQuarterlyPreparationPeriod(activePreparationQuarterConfig, nextDash);
-                                  if (!nextStatus.isAllowed) {
-                                    setWmoPrepPeriodWarning(nextStatus);
-                                  } else {
-                                    setWmoPrepPeriodWarning(null);
-                                  }
-                                }
-                              }}
-                              style={{
-                                padding: '3px 6px',
-                                borderRadius: '6px',
-                                border: '1px solid #94a3b8',
-                                fontSize: '0.75rem',
-                                fontWeight: '800',
-                                backgroundColor: '#ffffff',
-                                color: '#0f172a',
-                              }}
-                            />
-                            <span style={{ fontSize: '0.73rem', fontWeight: '900', color: '#1e3a8a', backgroundColor: '#dbeafe', padding: '2px 6px', borderRadius: '4px' }}>
-                              {wmoIstValidationDateStr}
-                            </span>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => setShowQuarterlyScheduleTable((prev) => !prev)}
-                            style={{
-                              backgroundColor: '#eff6ff',
-                              color: '#1d4ed8',
-                              border: '1px solid #93c5fd',
-                              borderRadius: '6px',
-                              padding: '4px 10px',
-                              fontSize: '0.74rem',
-                              fontWeight: '800',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            {showQuarterlyScheduleTable ? '▲ Hide Schedule' : '📅 View 5-Quarter Schedule'}
-                          </button>
-                        </div>
+                        <span style={{ backgroundColor: '#dcfce7', color: '#166534', border: '1px solid #86efac', borderRadius: '999px', padding: '2px 10px', fontSize: '0.74rem', fontWeight: '800' }}>
+                          Assignment Date (Auto): {getBritishDateNow()}
+                        </span>
                       </div>
 
-                      {/* Exact 5 Bullet Points Required in UI Warning Banner */}
-                      <ul
-                        style={{
-                          margin: '0.6rem 0 0 1.2rem',
-                          padding: 0,
-                          fontSize: '0.82rem',
-                          fontWeight: '800',
-                          color: '#0f172a',
-                          lineHeight: 1.65,
-                          display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-                          gap: '0.25rem 1.2rem',
-                        }}
-                      >
-                        <li>
-                          <span style={{ color: '#475569' }}>Preparation Start: </span>
-                          <span style={{ color: '#1d4ed8', fontWeight: '900' }}>{activePreparationQuarterConfig.prepStart}</span>
-                        </li>
-                        <li>
-                          <span style={{ color: '#475569' }}>Preparation End: </span>
-                          <span style={{ color: '#b45309', fontWeight: '900' }}>{activePreparationQuarterConfig.prepEnd}</span>
-                        </li>
-                        <li>
-                          <span style={{ color: '#475569' }}>Tender Period: </span>
-                          <span style={{ color: '#0f172a', fontWeight: '900' }}>{activePreparationQuarterConfig.tenderPeriodRange}</span>
-                        </li>
-                        <li>
-                          <span style={{ color: '#475569' }}>Duplicate Item Restriction Until: </span>
-                          <span style={{ color: '#dc2626', fontWeight: '900' }}>{activePreparationQuarterConfig.restrictionUntil}</span>
-                        </li>
-                        <li>
-                          <span style={{ color: '#475569' }}>Eligible Again: </span>
-                          <span style={{ color: '#15803d', fontWeight: '900', backgroundColor: '#dcfce7', padding: '1px 6px', borderRadius: '4px' }}>
-                            {activePreparationQuarterConfig.eligibleAgainFrom}
-                          </span>
-                        </li>
-                      </ul>
-
-                      {/* Warning Message when Outside Preparation Work Period (Before Start or After End) */}
-                      {(!activePrepValidationStatus.isAllowed || wmoPrepPeriodWarning) && (
-                        <div
-                          style={{
-                            marginTop: '0.65rem',
-                            backgroundColor: '#fef2f2',
-                            border: '1.5px solid #dc2626',
-                            borderRadius: '8px',
-                            padding: '0.6rem 0.85rem',
-                            fontSize: '0.81rem',
-                            fontWeight: '800',
-                            color: '#991b1b',
-                          }}
-                        >
-                          <div>⚠️ {(wmoPrepPeriodWarning || activePrepValidationStatus).messageTa}</div>
-                          <div style={{ fontSize: '0.75rem', color: '#7f1d1d', marginTop: '2px' }}>
-                            {(wmoPrepPeriodWarning || activePrepValidationStatus).messageEn}
-                          </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '0.75rem' }}>
+                        <div style={{ backgroundColor: '#f0fdf4', border: '1px solid #86efac', borderRadius: '8px', padding: '0.5rem 0.7rem' }}>
+                          <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '900', color: '#166534', marginBottom: '3px' }}>
+                            Assignment Date (Auto Date)
+                          </label>
+                          <input
+                            type="text"
+                            readOnly
+                            value={getBritishDateNow()}
+                            style={{ width: '100%', padding: '0.4rem 0.55rem', borderRadius: '6px', border: '1px solid #86efac', fontWeight: '900', fontSize: '0.84rem', color: '#14532d', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
+                          />
                         </div>
-                      )}
 
-                      {/* Collapsible Final Quarterly Schedule Table (Dynamic Year Calculation) */}
-                      {showQuarterlyScheduleTable && (
-                        <div style={{ marginTop: '0.75rem', overflowX: 'auto' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.77rem', backgroundColor: '#ffffff', borderRadius: '8px', overflow: 'hidden' }}>
-                            <thead>
-                              <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff', textAlign: 'left' }}>
-                                <th style={{ padding: '6px 10px', border: '1px solid #cbd5e1' }}>Quarter</th>
-                                <th style={{ padding: '6px 10px', border: '1px solid #cbd5e1' }}>Preparation Work Period</th>
-                                <th style={{ padding: '6px 10px', border: '1px solid #cbd5e1' }}>Tender Period</th>
-                                <th style={{ padding: '6px 10px', border: '1px solid #cbd5e1' }}>Duplicate Restriction Until</th>
-                                <th style={{ padding: '6px 10px', border: '1px solid #cbd5e1' }}>Eligible Again</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {dynamicQuarterlySchedule.map((rowQ) => {
-                                const isSelectedRow = rowQ.id === activePreparationQuarterConfig.id;
-                                return (
-                                  <tr
-                                    key={rowQ.id}
-                                    style={{
-                                      backgroundColor: isSelectedRow ? '#eff6ff' : '#ffffff',
-                                      fontWeight: isSelectedRow ? '900' : '700',
-                                    }}
-                                  >
-                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', color: '#1e3a8a' }}>{rowQ.shortTitle}</td>
-                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', color: '#0f172a' }}>{rowQ.prepPeriodRange}</td>
-                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', color: '#334155' }}>
-                                      {rowQ.tenderPeriodShort} ({rowQ.tenderPeriodRange})
-                                    </td>
-                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', color: '#dc2626' }}>{rowQ.restrictionUntil}</td>
-                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', color: '#15803d', fontWeight: '900' }}>{rowQ.eligibleAgainFrom}</td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
+                        <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.5rem 0.7rem' }}>
+                          <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '900', color: '#1e3a8a', marginBottom: '3px' }}>
+                            Tender Open Date (Manual)
+                          </label>
+                          <input
+                            type="date"
+                            value={toIsoDateFormat(wmoTenderOpenDate)}
+                            onChange={(e) => e.target.value && setWmoTenderOpenDate(toDashFormat(e.target.value))}
+                            style={{ width: '100%', padding: '0.4rem 0.55rem', borderRadius: '6px', border: '1px solid #93c5fd', fontWeight: '800', fontSize: '0.82rem', color: '#0f172a', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
+                          />
                         </div>
-                      )}
+
+                        <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.5rem 0.7rem' }}>
+                          <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '900', color: '#92400e', marginBottom: '3px' }}>
+                            Quotation Submission Date
+                          </label>
+                          <input
+                            type="date"
+                            value={toIsoDateFormat(wmoQuotationSubDate)}
+                            onChange={(e) => e.target.value && setWmoQuotationSubDate(toDashFormat(e.target.value))}
+                            style={{ width: '100%', padding: '0.4rem 0.55rem', borderRadius: '6px', border: '1px solid #fcd34d', fontWeight: '800', fontSize: '0.82rem', color: '#0f172a', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
+                          />
+                        </div>
+
+                        <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.5rem 0.7rem' }}>
+                          <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '900', color: '#4c1d95', marginBottom: '3px' }}>
+                            Quotation Received Date
+                          </label>
+                          <input
+                            type="date"
+                            value={toIsoDateFormat(wmoQuotationRecDate)}
+                            onChange={(e) => e.target.value && setWmoQuotationRecDate(toDashFormat(e.target.value))}
+                            style={{ width: '100%', padding: '0.4rem 0.55rem', borderRadius: '6px', border: '1px solid #c4b5fd', fontWeight: '800', fontSize: '0.82rem', color: '#0f172a', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
+                          />
+                        </div>
+
+                        <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #2563eb', borderRadius: '8px', padding: '0.5rem 0.7rem' }}>
+                          <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '900', color: '#1e3a8a', marginBottom: '3px' }}>
+                            Quotation Selection (Assigned)
+                          </label>
+                          <select
+                            value={wmoSelectedQuotationSlot}
+                            onChange={(e) => setWmoSelectedQuotationSlot(e.target.value)}
+                            style={{ width: '100%', padding: '0.4rem 0.55rem', borderRadius: '6px', border: '1.5px solid #2563eb', fontWeight: '900', fontSize: '0.82rem', color: '#1e3a8a', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
+                          >
+                            <option value="Quotation 1">Quotation 1</option>
+                            <option value="Quotation 2">Quotation 2</option>
+                            <option value="Quotation 3">Quotation 3</option>
+                            <option value="Quotation 4">Quotation 4</option>
+                          </select>
+                        </div>
+                      </div>
                     </div>
 
                     {/* Mandatory Quarterly Duplicate Tender Item Warning Banner / Modal */}
@@ -7778,7 +8100,7 @@ export default function ETenderSystemPage() {
                       </select>
                     </div>
 
-                    {/* 3. Send Quotation Emails (opens Company-Wise Dispatch, OTP & Opening Status modal) */}
+                    {/* 3. Quotation & Email (Opens Quotation & Email Window ONLY – never sends emails immediately) */}
                     <button
                       type="button"
                       disabled={activeTender.isLocked}
@@ -7789,41 +8111,43 @@ export default function ETenderSystemPage() {
                         color: '#ffffff',
                         border: 'none',
                         borderRadius: '8px',
-                        padding: '0.6rem 0.75rem',
-                        fontSize: '0.8rem',
-                        fontWeight: '800',
+                        padding: '0.65rem 0.75rem',
+                        fontSize: '0.84rem',
+                        fontWeight: '900',
                         cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '0.4rem',
-                        boxShadow: '0 2px 5px rgba(29,78,216,0.25)',
+                        justifyContent: 'center',
+                        gap: '0.45rem',
+                        boxShadow: '0 2px 6px rgba(29,78,216,0.28)',
                       }}
+                      title="Open Quotation & Email Window (Select companies individually to Send Mail, then click Proceed to generate Comparative Statement)"
                     >
-                      <Send size={15} /> Send Quotation Emails ({currentSelectedCompIds.length})
+                      <Send size={15} /> Quotation &amp; Email ({currentSelectedCompIds.length})
                     </button>
 
-                    {/* 4. Generate Comparative Statement */}
+                    {/* 4. 16-Column Approved Rate List & Backup Storage */}
                     <button
                       type="button"
-                      disabled={activeTender.isLocked}
-                      onClick={() => handleCalculateComparative(activeTender.id)}
+                      onClick={() => setShowApprovedItemModal(true)}
                       style={{
                         width: '100%',
-                        backgroundColor: activeTender.isLocked ? '#94a3b8' : '#059669',
+                        backgroundColor: '#7c3aed',
                         color: '#ffffff',
                         border: 'none',
                         borderRadius: '8px',
                         padding: '0.6rem 0.75rem',
                         fontSize: '0.8rem',
                         fontWeight: '800',
-                        cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                        cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
+                        justifyContent: 'center',
                         gap: '0.4rem',
-                        boxShadow: '0 2px 5px rgba(5,150,105,0.25)',
+                        boxShadow: '0 2px 5px rgba(124,58,237,0.25)',
                       }}
                     >
-                      <BarChart3 size={15} /> Generate Comparative Statement
+                      <FileSpreadsheet size={15} /> Approved Rate List (16-Col Excel)
                     </button>
 
                     {/* 5. Forward to Superintendent Dashboard */}
@@ -8113,7 +8437,7 @@ export default function ETenderSystemPage() {
                     </div>
                   )}
 
-                  {/* ── MANDATORY REFERENCE NUMBER LIST BOX & WARD MEDICAL OFFICER REQUIREMENT DETAILS ── */}
+                  {/* ── MANDATORY REFERENCE NUMBER LIST BOX & TENDER DATE ENTRY (5 DATES + QUARTER LIST BOX) ── */}
                   <div
                     style={{
                       backgroundColor: '#fffbeb',
@@ -8161,172 +8485,298 @@ export default function ETenderSystemPage() {
                       </select>
                     </div>
 
-                    {/* ── TENDER ASSISTANT DASHBOARD – TENDER DATE ENTRY & SYNCHRONISATION ── */}
-                    <div
-                      style={{
-                        backgroundColor: '#ffffff',
-                        border: '1.5px solid #2563eb',
-                        borderRadius: '10px',
-                        padding: '0.8rem 1rem',
-                        marginBottom: '0.65rem',
-                        boxShadow: '0 2px 8px rgba(37, 99, 235, 0.08)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.6rem' }}>
-                        <div style={{ fontSize: '0.84rem', fontWeight: '900', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span>📅 Tender Date Entry &amp; Synchronisation (Linked with EXCEPT GHVDM – LOGIN PAGE)</span>
-                        </div>
-                        <span
+                    {/* ── TENDER ASSISTANT DASHBOARD – 5-DATE ENTRY & SYNCHRONISATION + TENDER QUOTATION QUARTER ── */}
+                    {(() => {
+                      const autoWmoLetterDate = toDashFormat(
+                        activeTender.requisitionDate || activeTender.requirementDate || activeTender.dateRequestWMO || getBritishDateNow()
+                      );
+                      const autoCpForwardedDate = toDashFormat(
+                        (activeTender.pharmacistVerifiedDate || activeTender.dateForwardedByPharmacist || activeTender.requisitionDate || getBritishDateNow()).split(' ')[0]
+                      );
+                      const sentDatesList = (quarterQuotes || [])
+                        .filter((q) => q.emailDispatchStatus === 'Sent' && q.emailSentDate)
+                        .map((q) => toDashFormat(String(q.emailSentDate).split(' ')[0]));
+                      const autoQuotationEmailSentDate =
+                        sentDatesList[0] ||
+                        (activeTender.quotationEmailSentDate ? toDashFormat(activeTender.quotationEmailSentDate) : 'Pending Email Send');
+                      return (
+                        <div
                           style={{
-                            backgroundColor: '#eff6ff',
-                            color: '#1d4ed8',
-                            border: '1px solid #bfdbfe',
-                            borderRadius: '999px',
-                            padding: '2px 10px',
-                            fontSize: '0.73rem',
-                            fontWeight: '800',
+                            backgroundColor: '#ffffff',
+                            border: '1.5px solid #2563eb',
+                            borderRadius: '10px',
+                            padding: '0.85rem 1rem',
+                            marginBottom: '0.65rem',
+                            boxShadow: '0 2px 8px rgba(37, 99, 235, 0.08)',
                           }}
                         >
-                          Format: DD-MM-YYYY | Rate Submission Last Date = Tender Last Date − 1 Day
-                        </span>
-                      </div>
-
-                      <div
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                          gap: '0.75rem',
-                          alignItems: 'end',
-                        }}
-                      >
-                        {/* 1. Tender Open Date (Date Picker) */}
-                        <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.55rem 0.75rem' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                            <label style={{ fontSize: '0.75rem', fontWeight: '900', color: '#1e3a8a', textTransform: 'uppercase' }}>
-                              Tender Open Date <span style={{ color: '#dc2626' }}>*</span>
-                            </label>
-                            <span style={{ fontSize: '0.75rem', fontWeight: '900', color: '#1d4ed8', backgroundColor: '#dbeafe', padding: '1px 7px', borderRadius: '4px' }}>
-                              {taOpenDateStr || '30-10-2026'}
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.65rem' }}>
+                            <div style={{ fontSize: '0.86rem', fontWeight: '900', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <span>📅 Tender Date Entry &amp; Synchronisation (5 Sequential Workflow Dates + Tender Quotation Quarter)</span>
+                            </div>
+                            <span
+                              style={{
+                                backgroundColor: '#eff6ff',
+                                color: '#1d4ed8',
+                                border: '1px solid #bfdbfe',
+                                borderRadius: '999px',
+                                padding: '2px 10px',
+                                fontSize: '0.73rem',
+                                fontWeight: '800',
+                              }}
+                            >
+                              Date Format: DD-MM-YYYY
                             </span>
                           </div>
-                          <input
-                            type="date"
-                            value={toIsoDateFormat(taOpenDateStr || '30-10-2026')}
-                            onChange={(e) => {
-                              if (e.target.value) {
-                                setTaOpenDateStr(toDashFormat(e.target.value));
-                              }
-                            }}
-                            style={{
-                              width: '100%',
-                              padding: '0.45rem 0.6rem',
-                              borderRadius: '6px',
-                              border: '1.5px solid #93c5fd',
-                              fontWeight: '800',
-                              fontSize: '0.84rem',
-                              color: '#0f172a',
-                              backgroundColor: '#ffffff',
-                              boxSizing: 'border-box',
-                            }}
-                          />
-                        </div>
 
-                        {/* 2. Tender Last Date (Date Picker) */}
-                        <div style={{ backgroundColor: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', padding: '0.55rem 0.75rem' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                            <label style={{ fontSize: '0.75rem', fontWeight: '900', color: '#92400e', textTransform: 'uppercase' }}>
-                              Tender Last Date <span style={{ color: '#dc2626' }}>*</span>
-                            </label>
-                            <span style={{ fontSize: '0.75rem', fontWeight: '900', color: '#b45309', backgroundColor: '#fef3c7', padding: '1px 7px', borderRadius: '4px' }}>
-                              {taLastDateStr || '05-11-2026'}
-                            </span>
-                          </div>
-                          <input
-                            type="date"
-                            value={toIsoDateFormat(taLastDateStr || '05-11-2026')}
-                            onChange={(e) => {
-                              if (e.target.value) {
-                                setTaLastDateStr(toDashFormat(e.target.value));
-                              }
-                            }}
+                          <div
                             style={{
-                              width: '100%',
-                              padding: '0.45rem 0.6rem',
-                              borderRadius: '6px',
-                              border: '1.5px solid #f59e0b',
-                              fontWeight: '800',
-                              fontSize: '0.84rem',
-                              color: '#0f172a',
-                              backgroundColor: '#ffffff',
-                              boxSizing: 'border-box',
-                            }}
-                          />
-                        </div>
-
-                        {/* 3. Rate Submission Last Date (Auto-Calculated Read-Only = Tender Last Date - 1 Day) */}
-                        <div style={{ backgroundColor: '#fef2f2', border: '1.5px solid #fca5a5', borderRadius: '8px', padding: '0.55rem 0.75rem' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                            <label style={{ fontSize: '0.75rem', fontWeight: '900', color: '#991b1b', textTransform: 'uppercase' }}>
-                              Rate Submission Last Date
-                            </label>
-                            <span style={{ fontSize: '0.68rem', fontWeight: '900', color: '#b91c1c', backgroundColor: '#fee2e2', padding: '1px 6px', borderRadius: '4px' }}>
-                              Auto (1 Day Prior)
-                            </span>
-                          </div>
-                          <input
-                            type="text"
-                            readOnly
-                            value={taAutoRateSubmissionLastDate}
-                            style={{
-                              width: '100%',
-                              padding: '0.45rem 0.6rem',
-                              borderRadius: '6px',
-                              border: '1.5px solid #f87171',
-                              fontWeight: '900',
-                              fontSize: '0.88rem',
-                              color: '#dc2626',
-                              backgroundColor: '#fff5f5',
-                              boxSizing: 'border-box',
-                            }}
-                          />
-                        </div>
-
-                        {/* 4. Save Tender Dates Button */}
-                        <div style={{ display: 'flex', alignItems: 'stretch' }}>
-                          <button
-                            type="button"
-                            onClick={handleSaveTenderDatesInAssistant}
-                            style={{
-                              width: '100%',
-                              padding: '0.65rem 1rem',
-                              backgroundColor: '#1d4ed8',
-                              color: '#ffffff',
-                              border: 'none',
-                              borderRadius: '8px',
-                              fontWeight: '900',
-                              fontSize: '0.84rem',
-                              cursor: 'pointer',
-                              boxShadow: '0 4px 10px rgba(29, 78, 216, 0.25)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              gap: '6px',
+                              display: 'grid',
+                              gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))',
+                              gap: '0.7rem',
+                              alignItems: 'stretch',
                             }}
                           >
-                            <span>💾 Save Tender Dates</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
+                            {/* 1. Ward Medical Officer Requirement Letter Date (Automatic Date) */}
+                            <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '8px', padding: '0.55rem 0.75rem' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                                <label style={{ fontSize: '0.72rem', fontWeight: '900', color: '#14532d' }}>
+                                  1. WMO Requirement Letter Date
+                                </label>
+                                <span style={{ fontSize: '0.66rem', fontWeight: '900', color: '#166534', backgroundColor: '#dcfce7', padding: '1px 6px', borderRadius: '4px' }}>
+                                  Auto
+                                </span>
+                              </div>
+                              <input
+                                type="text"
+                                readOnly
+                                value={autoWmoLetterDate}
+                                style={{
+                                  width: '100%',
+                                  padding: '0.42rem 0.6rem',
+                                  borderRadius: '6px',
+                                  border: '1.5px solid #4ade80',
+                                  fontWeight: '900',
+                                  fontSize: '0.84rem',
+                                  color: '#14532d',
+                                  backgroundColor: '#ffffff',
+                                  boxSizing: 'border-box',
+                                }}
+                              />
+                            </div>
 
-                    {/* Reference-Number-Scoped Read-Only Company Mapping Strip for Tender Assistant (Add/Remove Strictly Restricted to Company Management Dashboard) */}
+                            {/* 2. Chief Pharmacist Requirement Forwarded Date (Automatic Date) */}
+                            <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '8px', padding: '0.55rem 0.75rem' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                                <label style={{ fontSize: '0.72rem', fontWeight: '900', color: '#14532d' }}>
+                                  2. CP Forwarded Date
+                                </label>
+                                <span style={{ fontSize: '0.66rem', fontWeight: '900', color: '#166534', backgroundColor: '#dcfce7', padding: '1px 6px', borderRadius: '4px' }}>
+                                  Auto
+                                </span>
+                              </div>
+                              <input
+                                type="text"
+                                readOnly
+                                value={autoCpForwardedDate}
+                                style={{
+                                  width: '100%',
+                                  padding: '0.42rem 0.6rem',
+                                  borderRadius: '6px',
+                                  border: '1.5px solid #4ade80',
+                                  fontWeight: '900',
+                                  fontSize: '0.84rem',
+                                  color: '#14532d',
+                                  backgroundColor: '#ffffff',
+                                  boxSizing: 'border-box',
+                                }}
+                              />
+                            </div>
+
+                            {/* 3. Quotation Email Sent Date (Automatic Date from real Email Dispatch) */}
+                            <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '8px', padding: '0.55rem 0.75rem' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                                <label style={{ fontSize: '0.72rem', fontWeight: '900', color: '#1e3a8a' }}>
+                                  3. Quotation Email Sent Date
+                                </label>
+                                <span style={{ fontSize: '0.66rem', fontWeight: '900', color: '#1d4ed8', backgroundColor: '#dbeafe', padding: '1px 6px', borderRadius: '4px' }}>
+                                  Auto (Email Sent)
+                                </span>
+                              </div>
+                              <input
+                                type="text"
+                                readOnly
+                                value={autoQuotationEmailSentDate}
+                                style={{
+                                  width: '100%',
+                                  padding: '0.42rem 0.6rem',
+                                  borderRadius: '6px',
+                                  border: '1.5px solid #60a5fa',
+                                  fontWeight: '900',
+                                  fontSize: '0.84rem',
+                                  color: autoQuotationEmailSentDate === 'Pending Email Send' ? '#b45309' : '#1e3a8a',
+                                  backgroundColor: '#ffffff',
+                                  boxSizing: 'border-box',
+                                }}
+                              />
+                            </div>
+
+                            {/* 4. Quotation Submission Last Date (Manual Date Selection) */}
+                            <div style={{ backgroundColor: '#fffbeb', border: '1.5px solid #fcd34d', borderRadius: '8px', padding: '0.55rem 0.75rem' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                                <label style={{ fontSize: '0.72rem', fontWeight: '900', color: '#92400e' }}>
+                                  4. Quotation Submission Last Date *
+                                </label>
+                                <span style={{ fontSize: '0.7rem', fontWeight: '900', color: '#b45309', backgroundColor: '#fef3c7', padding: '1px 6px', borderRadius: '4px' }}>
+                                  {taLastDateStr || '05-11-2026'}
+                                </span>
+                              </div>
+                              <input
+                                type="date"
+                                value={toIsoDateFormat(taLastDateStr || '05-11-2026')}
+                                onChange={(e) => {
+                                  if (e.target.value) {
+                                    setTaLastDateStr(toDashFormat(e.target.value));
+                                  }
+                                }}
+                                style={{
+                                  width: '100%',
+                                  padding: '0.4rem 0.55rem',
+                                  borderRadius: '6px',
+                                  border: '1.5px solid #f59e0b',
+                                  fontWeight: '800',
+                                  fontSize: '0.82rem',
+                                  color: '#0f172a',
+                                  backgroundColor: '#ffffff',
+                                  boxSizing: 'border-box',
+                                }}
+                              />
+                            </div>
+
+                            {/* 5. Tender Open Date (Manual Date Selection) */}
+                            <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #93c5fd', borderRadius: '8px', padding: '0.55rem 0.75rem' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                                <label style={{ fontSize: '0.72rem', fontWeight: '900', color: '#1e3a8a' }}>
+                                  5. Tender Open Date *
+                                </label>
+                                <span style={{ fontSize: '0.7rem', fontWeight: '900', color: '#1d4ed8', backgroundColor: '#dbeafe', padding: '1px 6px', borderRadius: '4px' }}>
+                                  {taOpenDateStr || '30-10-2026'}
+                                </span>
+                              </div>
+                              <input
+                                type="date"
+                                value={toIsoDateFormat(taOpenDateStr || '30-10-2026')}
+                                onChange={(e) => {
+                                  if (e.target.value) {
+                                    setTaOpenDateStr(toDashFormat(e.target.value));
+                                  }
+                                }}
+                                style={{
+                                  width: '100%',
+                                  padding: '0.4rem 0.55rem',
+                                  borderRadius: '6px',
+                                  border: '1.5px solid #3b82f6',
+                                  fontWeight: '800',
+                                  fontSize: '0.82rem',
+                                  color: '#0f172a',
+                                  backgroundColor: '#ffffff',
+                                  boxSizing: 'border-box',
+                                }}
+                              />
+                            </div>
+
+                            {/* 6. Tender Quotation Quarter (Manual List Box next to Tender Open Date) */}
+                            <div style={{ backgroundColor: '#f5f3ff', border: '1.5px solid #a78bfa', borderRadius: '8px', padding: '0.55rem 0.75rem' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                                <label style={{ fontSize: '0.72rem', fontWeight: '900', color: '#4c1d95' }}>
+                                  Tender Quotation Quarter *
+                                </label>
+                                <span style={{ fontSize: '0.66rem', fontWeight: '900', color: '#5b21b6', backgroundColor: '#ede9fe', padding: '1px 6px', borderRadius: '4px' }}>
+                                  Manual
+                                </span>
+                              </div>
+                              <select
+                                disabled={activeTender.isLocked}
+                                value={activeQuarter}
+                                onChange={(e) => {
+                                  const selectedQ = e.target.value;
+                                  updateActiveTender((t) => {
+                                    const qQuotes = getQuarterQuotations(t, selectedQ);
+                                    const qDispatches = getQuarterDispatches(t, selectedQ);
+                                    return {
+                                      ...t,
+                                      quarterPeriod: selectedQ,
+                                      quotations: qQuotes,
+                                      companyDispatches: qDispatches,
+                                    };
+                                  });
+                                  fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}`, {
+                                    method: 'PUT',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ quarterPeriod: selectedQ }),
+                                  }).catch(() => {});
+                                  if (selectedQ) {
+                                    showToast(`Selected ${selectedQ} (${getQuarterDisplayName(selectedQ)}).`);
+                                  }
+                                }}
+                                style={{
+                                  width: '100%',
+                                  padding: '0.42rem 0.55rem',
+                                  borderRadius: '6px',
+                                  border: '1.5px solid #7c3aed',
+                                  fontWeight: '900',
+                                  fontSize: '0.82rem',
+                                  color: '#4c1d95',
+                                  backgroundColor: '#ffffff',
+                                  boxSizing: 'border-box',
+                                }}
+                              >
+                                <option value="">-- Select Quarter --</option>
+                                {QUARTER_PERIOD_OPTIONS.map((opt) => (
+                                  <option key={opt.quarter} value={opt.quarter}>
+                                    {opt.quarter} ({opt.displayName})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            {/* Save Tender Dates Button */}
+                            <div style={{ display: 'flex', alignItems: 'stretch' }}>
+                              <button
+                                type="button"
+                                onClick={handleSaveTenderDatesInAssistant}
+                                style={{
+                                  width: '100%',
+                                  padding: '0.6rem 1rem',
+                                  backgroundColor: '#1d4ed8',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  borderRadius: '8px',
+                                  fontWeight: '900',
+                                  fontSize: '0.84rem',
+                                  cursor: 'pointer',
+                                  boxShadow: '0 4px 10px rgba(29, 78, 216, 0.25)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: '6px',
+                                }}
+                              >
+                                <span>💾 Save Tender Dates</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* Reference-Number-Scoped Read-Only Company Mapping Strip for Tender Assistant */}
                     <div
                       style={{
                         backgroundColor: '#ffffff',
                         border: '1.5px solid #93c5fd',
                         borderRadius: '8px',
                         padding: '0.65rem 0.85rem',
-                        marginBottom: '0.65rem',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: '0.5rem',
@@ -8382,49 +8832,6 @@ export default function ETenderSystemPage() {
                         </div>
                       )}
                     </div>
-                    <div style={{ fontSize: '0.82rem', fontWeight: '900', color: '#92400e', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                      <span>📋 Ward Medical Officer Requirement &amp; Chief Pharmacist Verification</span>
-                      <span style={{ backgroundColor: '#dcfce7', color: '#166534', border: '1px solid #86efac', padding: '2px 8px', borderRadius: '6px', fontSize: '0.76rem', fontWeight: '800' }}>
-                        Reference No: {(activeTender.originalRefNo || activeTender.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:')} | Ward: {activeTender.wardName} | Doctor: {activeTender.doctorName || 'Duty Medical Officer'}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={activeTender.isLocked}
-                        onClick={() => {
-                          updateTenderStatus(
-                            activeTender.id,
-                            'PENDING_SUPERINTENDENT',
-                            'Comparative Statement prepared and forwarded by Tender Assistant to Hospital Superintendent',
-                            'TA_FORWARD_SUPERINTENDENT'
-                          );
-                          showToast('✓ Forwarded to Hospital Superintendent Dashboard!');
-                        }}
-                        style={{
-                          backgroundColor:
-                            activeTender.taForwardedToSuperintendent || ['PENDING_SUPERINTENDENT', 'PENDING_JAO', 'PO_GENERATED', 'APPROVED', 'COMPLETED'].includes(activeTender.status)
-                              ? '#15803d'
-                              : '#d97706',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '8px',
-                          padding: '0.42rem 1rem',
-                          fontSize: '0.8rem',
-                          fontWeight: '800',
-                          cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.4rem',
-                          marginLeft: 'auto',
-                          boxShadow: '0 2px 5px rgba(217,119,6,0.28)',
-                        }}
-                      >
-                        <ArrowRight size={15} />{' '}
-                        {activeTender.taForwardedToSuperintendent || ['PENDING_SUPERINTENDENT', 'PENDING_JAO', 'PO_GENERATED', 'APPROVED', 'COMPLETED'].includes(activeTender.status)
-                          ? '✓ Forwarded to Superintendent'
-                          : 'Forward to Superintendent →'}
-                      </button>
-                    </div>
-
                   </div>
 
                   {/* ── SECTION 3: COMPARATIVE STATEMENT WITH ITEM CHECKBOXES & STRICT RATE CONFIDENTIALITY ── */}
@@ -9532,7 +9939,7 @@ export default function ETenderSystemPage() {
                                 <div>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
                                     <h3 style={{ margin: 0, color: '#0b3558', fontSize: '1.12rem', fontWeight: '900' }}>
-                                      Send Quotation Emails – Company-Wise Display, OTP Verification & Rate Disclosure
+                                      Quotation &amp; Email – Linked Companies, Individual Send Mail, OTP Verification &amp; Proceed to Comparative Statement
                                     </h3>
                                     <span
                                       style={{
@@ -10134,7 +10541,32 @@ export default function ETenderSystemPage() {
                                       gap: '5px',
                                     }}
                                   >
-                                    <Send size={13} /> Send Quotation Emails ({checkedEligibleCount} Selected)
+                                    <Send size={13} /> Send Mail ({checkedEligibleCount} Selected)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={activeTender.isLocked}
+                                    onClick={() => {
+                                      handleCalculateComparative(activeTender.id);
+                                      setTaEmailConfirmModalOpen(false);
+                                      setTaOtpModalOpen(false);
+                                    }}
+                                    style={{
+                                      padding: '0.55rem 1.25rem',
+                                      borderRadius: '8px',
+                                      border: 'none',
+                                      backgroundColor: activeTender.isLocked ? '#94a3b8' : '#15803d',
+                                      color: '#ffffff',
+                                      fontWeight: '900',
+                                      fontSize: '0.82rem',
+                                      cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '6px',
+                                      boxShadow: '0 3px 8px rgba(21,128,61,0.3)',
+                                    }}
+                                  >
+                                    <BarChart3 size={14} /> Proceed (Generate Comparative Statement)
                                   </button>
                                   <button
                                     type="button"
@@ -10153,7 +10585,7 @@ export default function ETenderSystemPage() {
                                       cursor: 'pointer',
                                     }}
                                   >
-                                    Done & Return to Comparative Statement
+                                    Close Window
                                   </button>
                                 </div>
                               </div>
@@ -10428,295 +10860,81 @@ export default function ETenderSystemPage() {
                 (s, it) => s + Number(it.tnmscRate || it.lowestRate || 19.2) * Number(it.requiredQty || 1),
                 0
               );
+              const wardForRef = activeTender.wardName || 'General Ward';
+              const dateForRef = toDashFormat(activeTender.requisitionDate || activeTender.requirementDate || getBritishDateNow());
+              const indentAutoRefDisplay =
+                activeTender.indentRefNo ||
+                (String(refNumberDisplay || '').includes('/Indent/')
+                  ? refNumberDisplay
+                  : `R.No:001/Indent/${wardForRef}/2026 Dated:${dateForRef}`);
+              const quotationAutoRefDisplay =
+                activeTender.quotationRefNo ||
+                (String(refNumberDisplay || '').includes('/QUOTATION/')
+                  ? refNumberDisplay
+                  : `R.No:001/QUOTATION/${wardForRef}/2026 Dated:${dateForRef}`);
+
               return (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                  {isPharmacistStageLocked && (
-                    <div
-                      style={{
-                        backgroundColor: '#fef2f2',
-                        border: '2px solid #dc2626',
-                        borderRadius: '10px',
-                        padding: '0.75rem 1.15rem',
-                        color: '#991b1b',
-                        fontWeight: '900',
-                        fontSize: '0.86rem',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: '0.5rem',
-                      }}
-                    >
-                      <span>🔒 LOCKED – FORWARDED TO TENDER ASSISTANT (Chief Pharmacist Table Dimmed & Editing Disabled)</span>
-                      <span style={{ backgroundColor: '#fee2e2', padding: '3px 10px', borderRadius: '6px', fontSize: '0.78rem' }}>
-                        Workflow Status: {getCentralWorkflowStatusCode(activeTender)}
-                      </span>
-                    </div>
-                  )}
-                  {/* Section 4: Chief Pharmacist – Ward Medicine Requisition Issue & Completion Panel */}
-                  <div
-                    style={{
-                      backgroundColor: '#ffffff',
-                      border: '2px solid #16a34a',
-                      borderRadius: '12px',
-                      overflow: 'hidden',
-                      boxShadow: '0 4px 12px rgba(22, 101, 52, 0.08)',
-                    }}
-                  >
-                    <div
-                      style={{
-                        backgroundColor: '#166534',
-                        color: '#ffffff',
-                        padding: '0.75rem 1.25rem',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: '0.5rem',
-                      }}
-                    >
-                      <div style={{ fontWeight: '900', fontSize: '0.95rem' }}>
-                        💊 Chief Pharmacist – Ward Medicine Requisition Issue (Reference Number: {refNumberDisplay})
-                      </div>
-                      <span
-                        style={{
-                          backgroundColor: activeTender.itemsIssuedCompleted ? '#dcfce7' : '#fef3c7',
-                          color: activeTender.itemsIssuedCompleted ? '#14532d' : '#92400e',
-                          padding: '4px 12px',
-                          borderRadius: '999px',
-                          fontSize: '0.78rem',
-                          fontWeight: '900',
-                        }}
-                      >
-                        Requisition Status: {activeTender.itemsIssuedCompleted ? '✓ COMPLETED (Items Issued)' : 'PENDING ISSUE'}
-                      </span>
-                    </div>
-
-                    <div style={{ padding: '1rem 1.25rem' }}>
-                      <div style={{ overflowX: 'auto', marginBottom: '0.9rem' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
-                          <thead>
-                            <tr style={{ backgroundColor: '#f0fdf4', color: '#0f172a', textAlign: 'left' }}>
-                              <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', width: '60px', textAlign: 'center' }}>Sl.No.</th>
-                              <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>Item Name</th>
-                              <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', width: '110px' }}>Unit</th>
-                              <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'right', width: '130px' }}>Required Qty</th>
-                              <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'right', width: '140px' }}>Approved Rate</th>
-                              <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', width: '150px', backgroundColor: '#dcfce7', color: '#14532d' }}>Issued Qty *</th>
-                              <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', width: '140px' }}>Status</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {(activeTender.items || []).map((it, idx) => {
-                              const isIssued = Boolean(activeTender.itemsIssuedCompleted) || it.issueStatus === 'Issued';
-                              const currentIssuedQty = it.issuedQty !== undefined && it.issuedQty !== null ? it.issuedQty : it.requiredQty;
-                              const rateVal = Number(it.approvedRate || it.lowestRate || it.tnmscRate || 19.2);
-                              return (
-                                <tr key={it.id || idx} style={{ backgroundColor: isIssued ? '#f0fdf4' : idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                                  <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
-                                  <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a' }}>{it.itemName}</td>
-                                  <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '600' }}>{it.unit}</td>
-                                  <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800' }}>{it.requiredQty}</td>
-                                  <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', color: '#1e3a8a' }}>₹{rateVal.toFixed(2)}</td>
-                                  <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', backgroundColor: '#f0fdf4', textAlign: 'center' }}>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      disabled={Boolean(activeTender.itemsIssuedCompleted)}
-                                      value={currentIssuedQty}
-                                      onChange={(e) => {
-                                        const val = Number(e.target.value || 0);
-                                        updateActiveTender((t) => ({
-                                          ...t,
-                                          items: t.items.map((row, rIdx) => (rIdx === idx ? { ...row, issuedQty: val } : row)),
-                                        }));
-                                      }}
-                                      style={{
-                                        width: '110px',
-                                        padding: '5px 8px',
-                                        borderRadius: '6px',
-                                        border: '1.5px solid #16a34a',
-                                        textAlign: 'center',
-                                        fontWeight: '900',
-                                        color: '#14532d',
-                                        backgroundColor: activeTender.itemsIssuedCompleted ? '#dcfce7' : '#ffffff',
-                                      }}
-                                    />
-                                  </td>
-                                  <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                    <span
-                                      style={{
-                                        display: 'inline-block',
-                                        padding: '3px 10px',
-                                        borderRadius: '999px',
-                                        fontSize: '0.75rem',
-                                        fontWeight: '900',
-                                        backgroundColor: isIssued ? '#dcfce7' : '#fef3c7',
-                                        color: isIssued ? '#166534' : '#92400e',
-                                        border: isIssued ? '1px solid #86efac' : '1px solid #fcd34d',
-                                      }}
-                                    >
-                                      {isIssued ? '✓ Issued' : 'Pending'}
-                                    </span>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-                        <div style={{ fontSize: '0.8rem', color: '#475569', fontWeight: '700' }}>
-                          {activeTender.itemsIssuedCompleted
-                            ? `✓ Items Issued on ${activeTender.itemsIssuedAt || getBritishDateTimeNow()} by ${activeTender.itemsIssuedBy || 'Chief Pharmacist'} — Requisition Status: COMPLETED`
-                            : 'Enter Issued Qty for each medicine and click "Items Issued" to mark this Ward Requisition as COMPLETED.'}
-                        </div>
-
-                        <button
-                          type="button"
-                          disabled={Boolean(activeTender.itemsIssuedCompleted)}
-                          onClick={() => {
-                            const issuedTimestamp = getBritishDateTimeNow();
-                            updateActiveTender((t) => ({
-                              ...t,
-                              itemsIssuedCompleted: true,
-                              itemsIssuedAt: issuedTimestamp,
-                              itemsIssuedBy: loginEmail || 'Chief Pharmacist',
-                              requisitionWorkflowStatus: 'COMPLETED',
-                              items: (t.items || []).map((row) => ({
-                                ...row,
-                                issuedQty: row.issuedQty !== undefined && row.issuedQty !== null ? Number(row.issuedQty) : Number(row.requiredQty || 0),
-                                issueStatus: 'Issued',
-                              })),
-                            }));
-                            showToast(`✓ Items Issued recorded! Requisition ${refNumberDisplay} is now marked as COMPLETED.`);
-                          }}
-                          style={{
-                            backgroundColor: activeTender.itemsIssuedCompleted ? '#94a3b8' : '#16a34a',
-                            color: '#ffffff',
-                            border: 'none',
-                            borderRadius: '8px',
-                            padding: '0.65rem 1.6rem',
-                            fontSize: '0.88rem',
-                            fontWeight: '900',
-                            cursor: activeTender.itemsIssuedCompleted ? 'not-allowed' : 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.5rem',
-                            boxShadow: activeTender.itemsIssuedCompleted ? 'none' : '0 4px 12px rgba(22, 163, 74, 0.3)',
-                          }}
-                        >
-                          <CheckCircle2 size={16} />
-                          {activeTender.itemsIssuedCompleted ? '✓ Items Issued (COMPLETED)' : 'Items Issued'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 1. Requirement Selector & Status Header */}
-                  <div
-                    style={{
-                      backgroundColor: '#fffbeb',
-                      border: '1.5px solid #fde68a',
-                      borderRadius: '12px',
-                      padding: '1rem 1.25rem',
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '1rem',
-                    }}
-                  >
-                    <div style={{ flex: 1, minWidth: '280px' }}>
-                      <label style={{ fontSize: '0.84rem', fontWeight: '900', color: '#1e3a8a', display: 'block', marginBottom: '4px' }}>
-                        → Reference Number List Box * (Select Requirement Forwarded by Ward Medical Officer):
-                      </label>
-                      <select
-                        value={activeTender.id}
-                        onChange={(e) => {
-                          if (!e.target.value) {
-                            alert('Please Select a Requirement Reference Number');
-                            return;
-                          }
-                          setSelectedTenderId(e.target.value);
-                        }}
-                        style={{
-                          width: '100%',
-                          padding: '0.55rem 0.85rem',
-                          borderRadius: '8px',
-                          border: '2px solid #2563eb',
-                          fontWeight: '800',
-                          fontSize: '0.86rem',
-                          backgroundColor: '#eff6ff',
-                          color: '#1e3a8a',
-                        }}
-                      >
-                        <option value="">-- Select Requirement Reference Number --</option>
-                        {activeTendersList.map((t) => {
-                          const rLabel = (t.originalRefNo || t.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
-                          const dLabel = t.requisitionDate || toDashFormat(t.requirementDate);
-                          return (
-                            <option key={t.id} value={t.id}>
-                              {`${rLabel} — Ward: ${t.wardName || 'Ward'} | Date: ${dLabel} | Items: ${(t.items || []).length} | Status: ${getCentralWorkflowStatusCode(t)}`}
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-                      <span
-                        style={{
-                          backgroundColor: '#dcfce7',
-                          border: '1.5px solid #16a34a',
-                          color: '#166534',
-                          padding: '0.4rem 0.9rem',
-                          borderRadius: '8px',
-                          fontSize: '0.82rem',
-                          fontWeight: '800',
-                        }}
-                      >
-                        ✓ {refNumberDisplay} (Immutable Ref.No)
-                      </span>
-                      <span
-                        style={{
-                          backgroundColor: '#eff6ff',
-                          border: '1px solid #93c5fd',
-                          color: '#1e3a8a',
-                          padding: '0.4rem 0.85rem',
-                          borderRadius: '8px',
-                          fontSize: '0.78rem',
-                          fontWeight: '800',
-                        }}
-                      >
-                        Linked Companies: {getMappedCompaniesForTender(activeTender).length}
-                      </span>
-                      <span
-                        style={{
-                          backgroundColor: activeTender.status === 'QUOTATION_CALL' ? '#dbeafe' : '#fef3c7',
-                          border: '1px solid #93c5fd',
-                          color: activeTender.status === 'QUOTATION_CALL' ? '#1e40af' : '#92400e',
-                          padding: '0.4rem 0.85rem',
-                          borderRadius: '8px',
-                          fontSize: '0.78rem',
-                          fontWeight: '800',
-                        }}
-                      >
-                        Status: {activeTender.status === 'PENDING_PHARMACIST' ? 'Pending Chief Pharmacist Verification' : activeTender.status === 'QUOTATION_CALL' ? 'Forwarded to Tender Assistant' : activeTender.status}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* 2. Exact Ward Medical Officer Requirement Details (Preserved Unchanged) */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                  {/* Compact Top Bar: 2 Separate Auto Reference Numbers (Indent Preparation & Quotation Side) + Requirement Switcher + Letter Actions */}
                   <div
                     style={{
                       backgroundColor: '#f8fafc',
-                      border: '1px solid #cbd5e1',
+                      border: '1.5px solid #cbd5e1',
                       borderRadius: '12px',
-                      padding: '1.15rem 1.25rem',
+                      padding: '1rem 1.25rem',
                     }}
                   >
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
+                        gap: '0.75rem',
+                        marginBottom: '0.85rem',
+                      }}
+                    >
+                      <div
+                        style={{
+                          backgroundColor: '#f0fdf4',
+                          border: '1.5px solid #16a34a',
+                          borderRadius: '10px',
+                          padding: '0.55rem 0.9rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '0.5rem',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span style={{ fontSize: '0.75rem', fontWeight: '900', color: '#14532d', textTransform: 'uppercase' }}>
+                          1. Indent Preparation Auto Ref.No:
+                        </span>
+                        <span style={{ fontSize: '0.84rem', fontWeight: '900', color: '#166534', backgroundColor: '#dcfce7', padding: '3px 10px', borderRadius: '6px' }}>
+                          {indentAutoRefDisplay}
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          backgroundColor: '#eff6ff',
+                          border: '1.5px solid #2563eb',
+                          borderRadius: '10px',
+                          padding: '0.55rem 0.9rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '0.5rem',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span style={{ fontSize: '0.75rem', fontWeight: '900', color: '#1e3a8a', textTransform: 'uppercase' }}>
+                          2. Quotation Side Auto Ref.No:
+                        </span>
+                        <span style={{ fontSize: '0.84rem', fontWeight: '900', color: '#1d4ed8', backgroundColor: '#dbeafe', padding: '3px 10px', borderRadius: '6px' }}>
+                          {quotationAutoRefDisplay}
+                        </span>
+                      </div>
+                    </div>
+
                     <div
                       style={{
                         display: 'flex',
@@ -10726,12 +10944,37 @@ export default function ETenderSystemPage() {
                         gap: '0.75rem',
                         borderBottom: '1px solid #e2e8f0',
                         paddingBottom: '0.75rem',
-                        marginBottom: '0.9rem',
+                        marginBottom: '0.85rem',
                       }}
                     >
-                      <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: '900', color: '#0b3558' }}>
-                        Ward Medical Officer Requirement Details (வார்டு மருத்துவ அலுவலர் பதிவு செய்த விவரங்கள்)
-                      </h3>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flex: 1, minWidth: '260px' }}>
+                        <select
+                          value={activeTender.id}
+                          onChange={(e) => {
+                            if (e.target.value) setSelectedTenderId(e.target.value);
+                          }}
+                          style={{
+                            flex: 1,
+                            padding: '0.45rem 0.75rem',
+                            borderRadius: '8px',
+                            border: '1.5px solid #2563eb',
+                            fontWeight: '800',
+                            fontSize: '0.82rem',
+                            backgroundColor: '#ffffff',
+                            color: '#0f172a',
+                          }}
+                        >
+                          {activeTendersList.map((t) => {
+                            const rLabel = (t.originalRefNo || t.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
+                            return (
+                              <option key={t.id} value={t.id}>
+                                {`${rLabel} — Ward: ${t.wardName || 'Ward'}`}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+
                       <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
                         <button
                           type="button"
@@ -10741,8 +10984,8 @@ export default function ETenderSystemPage() {
                             color: '#ffffff',
                             border: 'none',
                             borderRadius: '8px',
-                            padding: '0.48rem 0.95rem',
-                            fontSize: '0.8rem',
+                            padding: '0.46rem 0.9rem',
+                            fontSize: '0.79rem',
                             fontWeight: '800',
                             cursor: 'pointer',
                           }}
@@ -10757,8 +11000,8 @@ export default function ETenderSystemPage() {
                             color: '#ffffff',
                             border: 'none',
                             borderRadius: '8px',
-                            padding: '0.48rem 0.95rem',
-                            fontSize: '0.8rem',
+                            padding: '0.46rem 0.9rem',
+                            fontSize: '0.79rem',
                             fontWeight: '800',
                             cursor: 'pointer',
                             display: 'inline-flex',
@@ -10768,43 +11011,6 @@ export default function ETenderSystemPage() {
                         >
                           <Download size={14} /> Download / Print Original Requirement Letter
                         </button>
-                      </div>
-                    </div>
-
-                    {/* Metadata Grid: Reference Number, Requirement Date, Ward Name, Doctor Name, Category, Attached Documents */}
-                    <div
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                        gap: '0.85rem',
-                        marginBottom: '1rem',
-                      }}
-                    >
-                      <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.65rem 0.85rem' }}>
-                        <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>Reference Number</div>
-                        <div style={{ fontSize: '0.85rem', fontWeight: '900', color: '#166534', marginTop: '2px' }}>{refNumberDisplay}</div>
-                      </div>
-                      <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.65rem 0.85rem' }}>
-                        <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>Requirement Date</div>
-                        <div style={{ fontSize: '0.85rem', fontWeight: '800', color: '#0f172a', marginTop: '2px' }}>{reqDateDisplay}</div>
-                      </div>
-                      <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.65rem 0.85rem' }}>
-                        <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>Ward Name</div>
-                        <div style={{ fontSize: '0.85rem', fontWeight: '800', color: '#0f172a', marginTop: '2px' }}>{activeTender.wardName || 'General Ward'}</div>
-                      </div>
-                      <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.65rem 0.85rem' }}>
-                        <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>Doctor Name</div>
-                        <div style={{ fontSize: '0.85rem', fontWeight: '800', color: '#0f172a', marginTop: '2px' }}>{activeTender.doctorName || 'Medical Officer'}</div>
-                      </div>
-                      <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.65rem 0.85rem' }}>
-                        <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>Category</div>
-                        <div style={{ fontSize: '0.85rem', fontWeight: '800', color: '#1d4ed8', marginTop: '2px' }}>{activeTender.category}</div>
-                      </div>
-                      <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.65rem 0.85rem' }}>
-                        <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>இணைக்கப்பட்ட ஆவணங்கள் (Attached Documents)</div>
-                        <div style={{ fontSize: '0.83rem', fontWeight: '800', color: '#b91c1c', marginTop: '2px' }}>
-                          {activeTender.uploadedFileName ? `📎 ${activeTender.uploadedFileName}` : '📎 Official Requirement Letter Attached'}
-                        </div>
                       </div>
                     </div>
 
@@ -11538,109 +11744,204 @@ export default function ETenderSystemPage() {
               );
             })()}
 
-            {/* ===== APPROVED ITEM LIST MODAL (6. TENDER APPROVED LIST) ===== */}
-            {showApprovedItemModal && (
-              <div style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', backgroundColor: 'rgba(0,0,0,0.55)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-                <div style={{ backgroundColor: '#fff', borderRadius: '14px', width: '100%', maxWidth: '960px', maxHeight: '88vh', display: 'flex', flexDirection: 'column', boxShadow: '0 20px 60px rgba(0,0,0,0.3)', overflow: 'hidden' }}>
-                  {/* Modal Header */}
-                  <div style={{ backgroundColor: '#7c3aed', color: '#fff', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <h2 style={{ margin: 0, fontSize: '1.02rem', fontWeight: '900' }}>🏆 Approved Item List (Tender Approved List)</h2>
-                    <button type="button" onClick={() => { setShowApprovedItemModal(false); setApprovedItemSearch(''); }} style={{ backgroundColor: 'transparent', border: '2px solid rgba(255,255,255,0.5)', color: '#fff', borderRadius: '8px', padding: '4px 12px', fontWeight: '800', cursor: 'pointer', fontSize: '0.9rem' }}>✕ Close</button>
-                  </div>
-                  {/* Modal Toolbar */}
-                  <div style={{ padding: '0.75rem 1.25rem', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', backgroundColor: '#f8fafc' }}>
-                    <input
-                      type="text"
-                      placeholder="🔍 Search by Item Name / Ref No / Company..."
-                      value={approvedItemSearch}
-                      onChange={(e) => setApprovedItemSearch(e.target.value)}
-                      style={{ flex: 1, minWidth: '220px', padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.83rem' }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const allRows = approvedTendersList.flatMap((t) =>
-                          (t.jaoApprovedRates && t.jaoApprovedRates.length ? t.jaoApprovedRates : (t.items || [])).map((item) => ({
-                            tenderCode: t.refCode || '',
-                            refNo: t.originalRefNo || t.tenderFileNo || '',
-                            itemName: item.itemName || '',
-                            company: item.lowestCompany || '',
-                            approvedRate: item.lowestRate || item.approvedRate || '',
-                            approvedDate: t.jaoApprovedDate || '',
-                            status: 'APPROVED',
-                          }))
-                        );
-                        const header = ['Sl.No', 'Tender Code', 'Ref. No.', 'Item Name', 'Company', 'Approved Rate', 'Approval Date', 'Action'];
-                        const rows = allRows.map((r, i) => [i + 1, r.tenderCode, r.refNo, r.itemName, r.company, r.approvedRate, r.approvedDate, r.status]);
-                        const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
-                        const wb = XLSX.utils.book_new();
-                        XLSX.utils.book_append_sheet(wb, ws, 'Approved Item List');
-                        XLSX.writeFile(wb, 'Approved_Item_List.xlsx');
-                      }}
-                      style={{ backgroundColor: '#166534', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.45rem 1rem', fontWeight: '800', cursor: 'pointer', fontSize: '0.82rem', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                    >
-                      📥 Download Excel
-                    </button>
-                  </div>
-                  {/* Modal Body — Table */}
-                  <div style={{ overflowY: 'auto', flex: 1, padding: '1rem 1.25rem' }}>
-                    {(() => {
-                      const allRows = approvedTendersList.flatMap((t, tIdx) =>
-                        (t.jaoApprovedRates && t.jaoApprovedRates.length ? t.jaoApprovedRates : (t.items || [])).map((item, iIdx) => ({
-                          slNo: tIdx * 100 + iIdx + 1,
-                          tenderCode: t.refCode || '—',
-                          refNo: t.originalRefNo || t.tenderFileNo || '—',
-                          itemName: item.itemName || '—',
-                          company: item.lowestCompany || 'MEDI SAGAR',
-                          approvedRate: item.lowestRate || item.approvedRate || '—',
-                          approvedDate: t.jaoApprovedDate || getBritishDateNow(),
-                          status: 'APPROVED',
-                        }))
-                      );
-                      const q = approvedItemSearch.toLowerCase();
-                      const filtered = q ? allRows.filter((r) => r.itemName.toLowerCase().includes(q) || r.refNo.toLowerCase().includes(q) || r.company.toLowerCase().includes(q) || r.tenderCode.toLowerCase().includes(q)) : allRows;
-                      if (filtered.length === 0) return (
-                        <p style={{ color: '#6b7280', fontStyle: 'italic', textAlign: 'center', marginTop: '2rem' }}>
-                          {approvedItemSearch ? 'Search result-ல் பதிவு இல்லை.' : 'இன்னும் எந்த Tender File-உம் JAO Approved செய்யப்படவில்லை.'}
-                        </p>
-                      );
-                      return (
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
-                          <thead style={{ position: 'sticky', top: 0 }}>
-                            <tr style={{ backgroundColor: '#f3e8ff', color: '#4c1d95' }}>
-                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd', whiteSpace: 'nowrap' }}>Sl.No</th>
-                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd', whiteSpace: 'nowrap' }}>Tender Code</th>
-                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd' }}>Ref.No</th>
-                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd' }}>Item Name</th>
-                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd' }}>Company</th>
-                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd', textAlign: 'right', whiteSpace: 'nowrap' }}>Approved Rate</th>
-                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd', whiteSpace: 'nowrap' }}>Approval Date</th>
-                              <th style={{ padding: '8px 10px', border: '1px solid #c4b5fd', whiteSpace: 'nowrap' }}>Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {filtered.map((r, i) => (
-                              <tr key={i} style={{ backgroundColor: i % 2 === 0 ? '#faf5ff' : '#fff' }}>
-                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd', textAlign: 'center', fontWeight: '800' }}>{i + 1}</td>
-                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd', fontWeight: '800', color: '#b91c1c', textAlign: 'center' }}>{r.tenderCode}</td>
-                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd', fontSize: '0.76rem', color: '#166534', fontWeight: '700' }}>{r.refNo}</td>
-                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd', fontWeight: '700' }}>{r.itemName}</td>
-                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd', fontWeight: '700' }}>{r.company}</td>
-                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd', textAlign: 'right', fontWeight: '900', color: '#15803d' }}>₹{r.approvedRate}</td>
-                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd', whiteSpace: 'nowrap', textAlign: 'center' }}>{r.approvedDate}</td>
-                                <td style={{ padding: '7px 10px', border: '1px solid #c4b5fd', textAlign: 'center' }}>
-                                  <span style={{ backgroundColor: '#dcfce7', color: '#166534', borderRadius: '6px', padding: '2px 10px', fontWeight: '800', fontSize: '0.75rem' }}>Approved</span>
-                                </td>
-                              </tr>
+            {/* ===== 16-COLUMN APPROVED RATE LIST EXCEL & QUARTER-WISE BACKUP STORAGE MODAL ===== */}
+            {showApprovedItemModal && (() => {
+              const build16ColRows = () => {
+                let savedBackup = [];
+                try {
+                  const raw = localStorage.getItem('ghvdm_16col_approved_rate_backup_v1');
+                  if (raw) savedBackup = JSON.parse(raw) || [];
+                } catch {}
+
+                const liveRows = (tenders || []).flatMap((t) =>
+                  (t.items || []).map((item) => {
+                    const qKey = t.quarterPeriod || 'Quarter 4';
+                    const isQ1 = qKey.includes('1');
+                    const isQ2 = qKey.includes('2');
+                    const isQ3 = qKey.includes('3');
+                    const isQ4 = !isQ1 && !isQ2 && !isQ3;
+                    const tnmscVal = Number(item.tnmscRate || 18.5).toFixed(2);
+                    const oldVal = Number(item.oldRate || item.marketRate || 24.0).toFixed(2);
+                    const compVal = Number(item.lowestRate || item.approvedRate || item.tnmscRate || 19.2).toFixed(2);
+                    return {
+                      itemName: item.itemName || '—',
+                      unit: item.unit || 'Box',
+                      approvedRate: compVal,
+                      tnmscQ1: item.tnmscRateQ1 || (isQ1 ? tnmscVal : tnmscVal),
+                      tnmscQ2: item.tnmscRateQ2 || (isQ2 ? tnmscVal : tnmscVal),
+                      tnmscQ3: item.tnmscRateQ3 || (isQ3 ? tnmscVal : tnmscVal),
+                      tnmscQ4: item.tnmscRateQ4 || (isQ4 ? tnmscVal : tnmscVal),
+                      oldQ1: item.oldRateQ1 || (isQ1 ? oldVal : oldVal),
+                      oldQ2: item.oldRateQ2 || (isQ2 ? oldVal : oldVal),
+                      oldQ3: item.oldRateQ3 || (isQ3 ? oldVal : oldVal),
+                      oldQ4: item.oldRateQ4 || (isQ4 ? oldVal : oldVal),
+                      compQ1: item.compRateQ1 || (isQ1 ? compVal : compVal),
+                      compQ2: item.compRateQ2 || (isQ2 ? compVal : compVal),
+                      compQ3: item.compRateQ3 || (isQ3 ? compVal : compVal),
+                      compQ4: item.compRateQ4 || (isQ4 ? compVal : compVal),
+                    };
+                  })
+                );
+
+                const map = new Map();
+                [...savedBackup, ...liveRows].forEach((r) => {
+                  if (r && r.itemName) map.set(r.itemName.toLowerCase(), r);
+                });
+                return Array.from(map.values());
+              };
+
+              const all16Rows = build16ColRows();
+              const q = approvedItemSearch.toLowerCase();
+              const filtered16Rows = q
+                ? all16Rows.filter((r) => r.itemName.toLowerCase().includes(q) || String(r.unit || '').toLowerCase().includes(q))
+                : all16Rows;
+
+              const header16 = [
+                '1. Sl.No.',
+                '2. Item Name',
+                '3. Unit',
+                '4. Approved Rate',
+                '5. TNMSC Rate Q1',
+                '6. TNMSC Rate Q2',
+                '7. TNMSC Rate Q3',
+                '8. TNMSC Rate Q4',
+                '9. Old Rate Q1',
+                '10. Old Rate Q2',
+                '11. Old Rate Q3',
+                '12. Old Rate Q4',
+                '13. Company Rate Q1',
+                '14. Company Rate Q2',
+                '15. Company Rate Q3',
+                '16. Company Rate Q4',
+              ];
+
+              return (
+                <div style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', backgroundColor: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+                  <div style={{ backgroundColor: '#fff', borderRadius: '14px', width: '98vw', maxWidth: '1440px', maxHeight: '90vh', display: 'flex', flexDirection: 'column', boxShadow: '0 20px 60px rgba(0,0,0,0.35)', overflow: 'hidden' }}>
+                    {/* Modal Header */}
+                    <div style={{ backgroundColor: '#4c1d95', color: '#fff', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      <div>
+                        <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '900' }}>
+                          🏆 Approved Rate List – 16-Column Excel Table &amp; Quarter-Wise Backup Storage (Q1–Q4)
+                        </h2>
+                        <div style={{ fontSize: '0.76rem', color: '#ddd6fe', marginTop: '2px' }}>
+                          TNMSC Rate (Q1–Q4) | Old Rate (Q1–Q4) | Company Rate (Q1–Q4) — Permanent Quarter-Wise Backup &amp; Excel Export
+                        </div>
+                      </div>
+                      <button type="button" onClick={() => { setShowApprovedItemModal(false); setApprovedItemSearch(''); }} style={{ backgroundColor: 'transparent', border: '2px solid rgba(255,255,255,0.6)', color: '#fff', borderRadius: '8px', padding: '4px 12px', fontWeight: '800', cursor: 'pointer', fontSize: '0.88rem' }}>✕ Close</button>
+                    </div>
+
+                    {/* Modal Toolbar */}
+                    <div style={{ padding: '0.75rem 1.25rem', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', backgroundColor: '#f8fafc' }}>
+                      <input
+                        type="text"
+                        placeholder="🔍 Search by Item Name or Unit..."
+                        value={approvedItemSearch}
+                        onChange={(e) => setApprovedItemSearch(e.target.value)}
+                        style={{ flex: 1, minWidth: '220px', padding: '0.48rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.83rem' }}
+                      />
+                      <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            try {
+                              localStorage.setItem('ghvdm_16col_approved_rate_backup_v1', JSON.stringify(all16Rows));
+                              showToast(`✓ Quarter-Wise 16-Column Backup Saved Permanently (${all16Rows.length} items)!`);
+                            } catch {}
+                          }}
+                          style={{ backgroundColor: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.48rem 1rem', fontWeight: '800', cursor: 'pointer', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
+                        >
+                          💾 Save Quarter-Wise Backup
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const rowsAoa = all16Rows.map((r, i) => [
+                              i + 1,
+                              r.itemName,
+                              r.unit,
+                              r.approvedRate,
+                              r.tnmscQ1,
+                              r.tnmscQ2,
+                              r.tnmscQ3,
+                              r.tnmscQ4,
+                              r.oldQ1,
+                              r.oldQ2,
+                              r.oldQ3,
+                              r.oldQ4,
+                              r.compQ1,
+                              r.compQ2,
+                              r.compQ3,
+                              r.compQ4,
+                            ]);
+                            const ws = XLSX.utils.aoa_to_sheet([header16, ...rowsAoa]);
+                            const wb = XLSX.utils.book_new();
+                            XLSX.utils.book_append_sheet(wb, ws, 'Approved_Rate_16Col_Q1_Q4');
+                            XLSX.writeFile(wb, 'Approved_Rate_List_16_Column_Quarter_Wise.xlsx');
+                            showToast('✓ 16-Column Approved Rate List Excel Downloaded!');
+                          }}
+                          style={{ backgroundColor: '#166534', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.48rem 1rem', fontWeight: '800', cursor: 'pointer', fontSize: '0.8rem', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        >
+                          📥 Download 16-Column Excel (.xlsx)
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Modal Body — 16-Column Table */}
+                    <div style={{ overflow: 'auto', flex: 1, padding: '1rem 1.25rem' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                        <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
+                          <tr style={{ backgroundColor: '#f3e8ff', color: '#4c1d95' }}>
+                            {header16.map((h, idx) => (
+                              <th
+                                key={idx}
+                                style={{
+                                  padding: '8px 7px',
+                                  border: '1px solid #c4b5fd',
+                                  whiteSpace: 'nowrap',
+                                  backgroundColor:
+                                    idx >= 4 && idx <= 7
+                                      ? '#e0f2fe'
+                                      : idx >= 8 && idx <= 11
+                                      ? '#fef3c7'
+                                      : idx >= 12
+                                      ? '#dcfce7'
+                                      : '#f3e8ff',
+                                }}
+                              >
+                                {h}
+                              </th>
                             ))}
-                          </tbody>
-                        </table>
-                      );
-                    })()}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filtered16Rows.map((r, i) => (
+                            <tr key={i} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{i + 1}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a' }}>{r.itemName}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{r.unit}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#15803d', backgroundColor: '#f0fdf4' }}>₹{r.approvedRate}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#f0f9ff' }}>₹{r.tnmscQ1}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#f0f9ff' }}>₹{r.tnmscQ2}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#f0f9ff' }}>₹{r.tnmscQ3}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#f0f9ff' }}>₹{r.tnmscQ4}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#fffbeb' }}>₹{r.oldQ1}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#fffbeb' }}>₹{r.oldQ2}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#fffbeb' }}>₹{r.oldQ3}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#fffbeb' }}>₹{r.oldQ4}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', backgroundColor: '#f0fdf4', color: '#166534' }}>₹{r.compQ1}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', backgroundColor: '#f0fdf4', color: '#166534' }}>₹{r.compQ2}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', backgroundColor: '#f0fdf4', color: '#166534' }}>₹{r.compQ3}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', backgroundColor: '#f0fdf4', color: '#166534' }}>₹{r.compQ4}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         )}
       </div>
