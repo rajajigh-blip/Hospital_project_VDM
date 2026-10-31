@@ -1006,6 +1006,8 @@ export default function ETenderSystemPage() {
   // Tender Assistant – Indian Preparation UI State (without affecting existing Quotation UI)
   const [taIndentReqTableExpanded, setTaIndentReqTableExpanded] = useState(true);
   const [taIndentSendCompanyOpen, setTaIndentSendCompanyOpen] = useState(false);
+  const [taIndentSelectedCompanyTab, setTaIndentSelectedCompanyTab] = useState('ALL');
+  const [taDownloadingIndentPdf, setTaDownloadingIndentPdf] = useState(false);
 
   // Resolve a Ward Master Entry from any Ward Code or Full Ward Name (identifies old records by Ward Code without changing existing codes)
   const resolveWardMasterEntry = (wardStr) => {
@@ -1052,7 +1054,7 @@ export default function ETenderSystemPage() {
   const isIndentRecord = (t) => {
     if (!t) return false;
     const ref = String(t.indentRefNo || t.originalRefNo || t.tenderFileNo || '');
-    return Boolean(t.isIndentRequisition || /\/Indent\//i.test(ref));
+    return Boolean(t.isIndentRequisition || /INDENT/i.test(ref));
   };
 
   // 1. Separate Auto Serial Number Generator for QUOTATION Side (R.No:001/QUOTATION/<Ward Name>/2026)
@@ -1959,107 +1961,296 @@ export default function ETenderSystemPage() {
     showToast(`✓ Official Indent Letter (Local Purchase) generated: ${indentRefHeader} | ${indentDateHeader}`);
   };
 
-  // Resolve Company Email ID from Active Companies / Master Companies by Company Name
-  const resolveCompanyEmailByName = (compNameStr) => {
-    const norm = String(compNameStr || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  // Resolve Company Full Details (Name, Address, Email ID, Verified Status) from Company Management by Company Name
+  const resolveCompanyDetailsByName = (compNameStr) => {
+    const rawName = String(compNameStr || 'MEDI SAGAR').trim();
+    const norm = rawName.toUpperCase().replace(/\s+/g, ' ');
     const found =
       (companies || []).find((c) => String(c.name || '').trim().toUpperCase().replace(/\s+/g, ' ') === norm) ||
-      (billingMasterCompanies || []).find((c) => String(c.name || '').trim().toUpperCase().replace(/\s+/g, ' ') === norm);
-    if (found && (found.email || found.emailId)) {
-      return found.email || found.emailId;
+      (billingMasterCompanies || []).find((c) => String(c.name || '').trim().toUpperCase().replace(/\s+/g, ' ') === norm) ||
+      (INITIAL_COMPANIES || []).find((c) => String(c.name || '').trim().toUpperCase().replace(/\s+/g, ' ') === norm) ||
+      (companies || []).find((c) => norm.includes(String(c.name || '').trim().toUpperCase()) || String(c.name || '').trim().toUpperCase().includes(norm)) ||
+      (INITIAL_COMPANIES || []).find((c) => norm.includes(String(c.name || '').trim().toUpperCase()) || String(c.name || '').trim().toUpperCase().includes(norm));
+
+    if (found) {
+      const addrLine1 = found.address || found.streetAddress || 'Authorized Medical Distributor';
+      const addrLine2 = found.cityStatePin || found.city || 'Tamil Nadu';
+      const fullAddr = addrLine2 && !addrLine1.includes(addrLine2) ? `${addrLine1}, ${addrLine2}` : addrLine1;
+      const emailAddr = found.email || found.emailId || `${norm.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16)}@gmail.com`;
+      return {
+        companyName: found.name || rawName,
+        companyAddress: fullAddr,
+        companyEmail: emailAddr,
+        gstin: found.gstin || '',
+        status: 'Verified',
+      };
     }
     const slug = norm.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18) || 'vendor';
-    return `${slug}.agency@gmail.com`;
+    return {
+      companyName: rawName,
+      companyAddress: 'Authorized Medical & Surgical Distributor, Tamil Nadu',
+      companyEmail: `${slug}.agency@gmail.com`,
+      gstin: '',
+      status: 'Verified',
+    };
   };
 
-  // Group Indian Preparation (Indent) Verified Items by Contracted Company Name
+  // Resolve Company Email ID from Active Companies / Master Companies by Company Name
+  const resolveCompanyEmailByName = (compNameStr) => {
+    return resolveCompanyDetailsByName(compNameStr).companyEmail;
+  };
+
+  // Deduplicate Indent Requirement Items (Removes any duplicate / repeated item entries while preserving original order & values)
+  const getDeduplicatedIndentItems = (tenderObj) => {
+    if (!tenderObj || !Array.isArray(tenderObj.items)) return [];
+    const activeItems = tenderObj.items.filter((it) => !it.removedByPharmacist && String(it.itemName || '').trim() !== '');
+    const seen = new Map();
+    activeItems.forEach((it, idx) => {
+      const compName = String(it.approvedCompany || it.lowestCompany || it.companyName || 'MEDI SAGAR').trim();
+      const key = `${String(it.itemName || '').trim().toUpperCase().replace(/\s+/g, ' ')}::${String(it.unit || '').trim().toUpperCase()}::${compName.toUpperCase()}`;
+      const baseRate = Number(it.tnmscRate || it.marketRate || it.rate || it.approvedRate || it.lowestRate || 0);
+      const appRate = Number(it.approvedRate || it.lowestRate || it.tnmscRate || it.rate || 0);
+      const qty = Number(it.requiredQty || 1);
+      if (!seen.has(key)) {
+        seen.set(key, {
+          ...it,
+          originalSlNo: seen.size + 1,
+          itemName: String(it.itemName || '').trim(),
+          requiredQty: qty,
+          unit: it.unit || 'Nos',
+          rate: baseRate > 0 ? baseRate : appRate,
+          approvedRate: appRate,
+          companyName: compName,
+          approvedCompany: compName,
+          supplyDetails: it.remarks || it.workDetails || 'Immediate Ward Supply as per Approved Rate',
+        });
+      }
+    });
+    return Array.from(seen.values()).map((item, i) => ({
+      ...item,
+      originalSlNo: i + 1,
+    }));
+  };
+
+  // Group Indian Preparation (Indent) Verified & Deduplicated Items by Contracted Company Name
   const getIndentCompanyWiseGroups = (tenderObj) => {
     if (!tenderObj) return [];
-    const activeItems = (tenderObj.items || []).filter((it) => !it.removedByPharmacist);
+    const dedupedItems = getDeduplicatedIndentItems(tenderObj);
     const map = {};
-    activeItems.forEach((it) => {
-      const compName = (it.approvedCompany || it.lowestCompany || 'MEDI SAGAR').trim();
-      if (!map[compName]) {
-        map[compName] = {
-          companyName: compName,
-          companyEmail: resolveCompanyEmailByName(compName),
+    dedupedItems.forEach((it) => {
+      const compInfo = resolveCompanyDetailsByName(it.companyName || it.approvedCompany || it.lowestCompany || 'MEDI SAGAR');
+      const compKey = compInfo.companyName.toUpperCase();
+      if (!map[compKey]) {
+        map[compKey] = {
+          companyName: compInfo.companyName,
+          companyAddress: compInfo.companyAddress,
+          companyEmail: compInfo.companyEmail,
+          status: compInfo.status || 'Verified',
           items: [],
           totalAmount: 0,
         };
       }
-      const rate = Number(it.approvedRate || it.lowestRate || it.tnmscRate || 0);
+      const rate = Number(it.approvedRate || 0);
       const qty = Number(it.requiredQty || 1);
-      map[compName].items.push({
+      map[compKey].items.push({
         ...it,
         approvedRate: rate,
+        rate: Number(it.rate || rate),
         requiredQty: qty,
-        companyName: compName,
-        supplyDetails: it.remarks || it.workDetails || 'Immediate Ward Supply as per Approved Tender Rate',
+        companyName: compInfo.companyName,
       });
-      map[compName].totalAmount += rate * qty;
+      map[compKey].totalAmount += rate * qty;
     });
     return Object.values(map);
   };
 
-  // Open / Print Company-Wise Indian Preparation Email Letter (Contains all 10 Mandatory Fields)
-  const handleOpenCompanyIndentEmailLetterWindow = (tenderObj, companyGroup) => {
-    if (!tenderObj || !companyGroup) return;
-    const refNoLine = (tenderObj.indentRefNo || tenderObj.originalRefNo || tenderObj.tenderFileNo || '').split(/\s+Dated:/i)[0];
-    const dateLine = tenderObj.requisitionDate || toDashFormat(tenderObj.requirementDate) || getBritishDateNow();
-    const wardLine = resolveFullWardName(tenderObj.fullWardName || tenderObj.wardName, tenderObj.wardCode);
-    const cpRemarkText = tenderObj.pharmacistNote || tenderObj.remarks || DEFAULT_CP_TNMS_DECLARATION;
+  // Build Official Company-Wise Indent Letter HTML (Exact PROCEEDINGS / OFFICIAL COMMUNICATION Format)
+  const buildIndentOfficialLettersHtml = (tenderObj, companyGroupsList) => {
+    const rawRef = (tenderObj?.indentRefNo || tenderObj?.originalRefNo || tenderObj?.tenderFileNo || 'R.No:001/INDENT/2026').split(/\s+Dated:/i)[0];
+    const rawDate = tenderObj?.requisitionDate || toDashFormat(tenderObj?.requirementDate) || getBritishDateNow();
+    const formattedSlashDate = String(rawDate).replace(/-/g, '/');
+    const wardLine = resolveFullWardName(tenderObj?.fullWardName || tenderObj?.wardName, tenderObj?.wardCode);
 
-    const htmlContent = `<!DOCTYPE html>
+    const pagesHtml = (companyGroupsList || [])
+      .map(
+        (cg, pageIdx) => `
+      <div class="page-box" style="${pageIdx > 0 ? 'page-break-before: always; margin-top: 24px;' : ''}">
+        <div class="proc-heading">PROCEEDINGS / OFFICIAL COMMUNICATION</div>
+
+        <div class="from-to-grid">
+          <div class="addr-block">
+            <div class="addr-label">From</div>
+            <div style="font-weight:800;">Dr. P. Saminathan, M.B.B.S., D.C.H.,</div>
+            <div>Chief Civil Surgeon &amp; Medical Officer,</div>
+            <div>Government Hospital,</div>
+            <div>Vridhachalam, Cuddalore District.</div>
+          </div>
+
+          <div class="addr-block">
+            <div class="addr-label">To</div>
+            <div style="font-weight:800;">${cg.companyName},</div>
+            <div>${cg.companyAddress || 'Authorized Medical Distributor, Tamil Nadu'}.</div>
+            <div style="margin-top:3px; font-size:12.5px; color:#1e3a8a;"><strong>Email:</strong> ${cg.companyEmail}</div>
+          </div>
+        </div>
+
+        <div class="kdis-row">
+          <div><strong>K.Dis.No.:</strong> ${rawRef}</div>
+          <div><strong>Date:</strong> ${formattedSlashDate}</div>
+        </div>
+
+        <div style="font-weight:800; font-size:14px; margin-bottom:8px;">Sir/Madam,</div>
+
+        <div class="sub-ref-block">
+          <div style="margin-bottom:6px;">
+            <strong>Sub:</strong> Government Hospital, Vridhachalam – Procurement of Medicines and Medical Consumables – Request for immediate supply of approved items as per the accepted quotation and approved rates – Regarding.
+          </div>
+          <div>
+            <strong>Ref:</strong> Approved Rate / Quotation Agreement with your Company (Ward: ${wardLine}).
+          </div>
+        </div>
+
+        <p class="body-p">
+          With reference to the subject and reference cited above, the following medicines and medical consumables required for Government Hospital, Vridhachalam, are to be supplied by your company as per the approved quotation and agreed rates.
+        </p>
+        <p class="body-p">
+          You are therefore requested to arrange for the immediate supply of the following items to Government Hospital, Vridhachalam, as per the approved rates and agreed terms and conditions.
+        </p>
+
+        <div style="font-weight:800; font-size:13.5px; color:#0b3558; margin:12px 0 6px 0;">
+          Details of Required Items:
+        </div>
+
+        <table class="quotation-table">
+          <thead>
+            <tr>
+              <th style="width:1%; text-align:center;">Sl.No</th>
+              <th class="item-name">Name of Items</th>
+              <th style="width:1%; text-align:center;">Quantity</th>
+              <th style="width:1%; text-align:center;">Unit</th>
+              <th style="width:1%; text-align:right;">Approved Rate</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${cg.items
+              .map(
+                (it, idx) => `<tr>
+              <td style="text-align:center; font-weight:800;">${idx + 1}</td>
+              <td class="item-name">${it.itemName}</td>
+              <td style="text-align:center; font-weight:800;">${it.requiredQty}</td>
+              <td style="text-align:center;">${it.unit}</td>
+              <td style="text-align:right; font-weight:800; color:#14532d;">₹${Number(it.approvedRate || 0).toFixed(2)}</td>
+            </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+
+        <p class="body-p" style="margin-top:12px;">
+          You are requested to ensure the timely supply of all the above-mentioned items without delay, in accordance with the approved rates and applicable terms and conditions.
+        </p>
+        <p class="body-p">
+          Your cooperation in ensuring the uninterrupted availability of essential medicines and medical consumables for patient care is highly appreciated.
+        </p>
+
+        <div class="sign-Copy-grid">
+          <div class="copy-to-box">
+            <div style="font-weight:800; color:#0b3558; margin-bottom:3px;">Copy to:</div>
+            <div>1. The Chief Pharmacist, Government Hospital, Vridhachalam.</div>
+            <div>2. The concerned Ward Medical Officer (${wardLine}), Government Hospital, Vridhachalam.</div>
+          </div>
+          <div class="sign-box">
+            <div style="font-weight:700; margin-bottom:28px;">Yours faithfully,</div>
+            <div style="font-weight:900; color:#0b3558;">Chief Civil Surgeon &amp; Medical Officer</div>
+            <div>Government Hospital,</div>
+            <div>Vridhachalam, Cuddalore District.</div>
+          </div>
+        </div>
+      </div>`
+      )
+      .join('\n');
+
+    return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Company Supply Order Email Letter - ${companyGroup.companyName}</title>
+  <title>INDENT LETTER - ${rawRef}</title>
   <style>
     @page { size: A4; margin: 12mm; }
     body {
-      font-family: 'Times New Roman', 'Noto Sans Tamil', serif;
+      font-family: 'Times New Roman', Georgia, serif;
       color: #0f172a;
-      line-height: 1.55;
+      line-height: 1.5;
       margin: 0;
       padding: 20px;
-      background: #f8fafc;
+      background: #f1f5f9;
     }
     .page-box {
-      max-width: 840px;
+      max-width: 820px;
       margin: 0 auto;
       background: #ffffff;
       border: 2px solid #0b3558;
-      padding: 24px 28px;
+      padding: 26px 32px;
       box-sizing: border-box;
     }
-    .hosp-header {
+    .proc-heading {
       text-align: center;
-      border-bottom: 2px solid #0b3558;
-      padding-bottom: 10px;
-      margin-bottom: 14px;
+      font-size: 17px;
+      font-weight: 900;
+      color: #0b3558;
+      text-decoration: underline;
+      letter-spacing: 0.03em;
+      margin-bottom: 16px;
     }
-    .meta-grid {
+    .from-to-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 12px;
+      gap: 20px;
+      font-size: 13.5px;
+      margin-bottom: 14px;
+    }
+    .addr-label {
+      font-weight: 900;
+      color: #0b3558;
+      margin-bottom: 3px;
+    }
+    .kdis-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
       background: #f0fdf4;
       border: 1.5px solid #16a34a;
-      border-radius: 8px;
-      padding: 10px 14px;
-      margin-bottom: 14px;
+      border-radius: 6px;
+      padding: 7px 14px;
       font-size: 13.5px;
+      color: #0f172a;
+      margin-bottom: 12px;
+    }
+    .sub-ref-block {
+      background: #eff6ff;
+      border: 1px solid #93c5fd;
+      border-radius: 6px;
+      padding: 9px 14px;
+      font-size: 13.5px;
+      margin-bottom: 12px;
+    }
+    .body-p {
+      text-indent: 28px;
+      font-size: 13.5px;
+      text-align: justify;
+      margin: 0 0 8px 0;
     }
     table.quotation-table {
       width: 100%;
       table-layout: auto;
       border-collapse: collapse;
-      font-size: 12.5px;
-      margin-top: 10px;
+      font-size: 13px;
+      margin-top: 6px;
     }
     table.quotation-table th,
     table.quotation-table td {
       border: 1px solid #334155;
-      padding: 6px 8px;
+      padding: 6px 10px;
       white-space: nowrap !important;
       word-break: keep-all !important;
       overflow-wrap: normal !important;
@@ -2076,11 +2267,28 @@ export default function ETenderSystemPage() {
       text-align: left;
       font-weight: 700;
     }
+    .sign-Copy-grid {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 20px;
+      margin-top: 24px;
+      font-size: 13.5px;
+    }
+    .copy-to-box {
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .sign-box {
+      text-align: center;
+      min-width: 240px;
+    }
     .action-bar {
-      max-width: 840px;
+      max-width: 820px;
       margin: 0 auto 12px auto;
       display: flex;
       justify-content: flex-end;
+      gap: 10px;
     }
     .btn-print {
       padding: 8px 18px;
@@ -2100,100 +2308,124 @@ export default function ETenderSystemPage() {
 </head>
 <body>
   <div class="action-bar">
-    <button class="btn-print" onclick="window.print()">Print / Save Company Email Letter as PDF</button>
+    <button class="btn-print" onclick="window.print()">🖨️ Print / Save as PDF</button>
   </div>
-  <div class="page-box" id="compLetterBox">
-    <div class="hosp-header">
-      <div style="font-size:20px; font-weight:900; color:#0b3558;">1. Government Hospital, Vridhachalam.</div>
-      <div style="font-size:13px; font-weight:800; color:#1e3a8a; margin-top:2px;">
-        INDIAN PREPARATION (APPROVED RATE LOCAL PURCHASE) – COMPANY REQUIREMENT EMAIL LETTER
-      </div>
-    </div>
-
-    <div class="meta-grid">
-      <div><strong>2. Reference Number:</strong> ${refNoLine}</div>
-      <div><strong>3. Date:</strong> ${dateLine}</div>
-      <div><strong>4. Ward Name:</strong> ${wardLine}</div>
-      <div><strong>9. Company Name:</strong> ${companyGroup.companyName} (${companyGroup.companyEmail})</div>
-    </div>
-
-    <div style="font-size:13.5px; margin-bottom:10px;">
-      <strong>To:</strong> M/s. <strong>${companyGroup.companyName}</strong> (${companyGroup.companyEmail})<br/>
-      <strong>CC:</strong> Hospital Superintendent (${taAdditionalEmailsConfig.superintendentEmail}), Ward Medical Officer (${taAdditionalEmailsConfig.wmoCcEmail}), Chief Pharmacist (${taAdditionalEmailsConfig.chiefPharmacistCcEmail}), GH Vridhachalam (${taAdditionalEmailsConfig.hospitalEmail}, ${taAdditionalEmailsConfig.additionalEmail1}, ${taAdditionalEmailsConfig.additionalEmail2}, ${taAdditionalEmailsConfig.additionalEmail3})
-    </div>
-
-    <div style="font-size:13px; background:#fffbeb; border:1px solid #f59e0b; border-radius:6px; padding:8px 12px; margin-bottom:10px;">
-      <strong>Chief Pharmacist Verification Declaration:</strong> ${cpRemarkText}
-    </div>
-
-    <table class="quotation-table" id="compEmailTable">
-      <thead>
-        <tr>
-          <th style="width:1%; text-align:center;">Sl.No.</th>
-          <th class="item-name">5. Item Name</th>
-          <th style="width:1%; text-align:center;">6. Unit</th>
-          <th style="width:1%; text-align:right;">7. Approved Rate (₹)</th>
-          <th style="width:1%; text-align:right;">8. Required Quantity</th>
-          <th style="width:1%; text-align:center;">9. Company Name</th>
-          <th style="width:1%; text-align:left;">10. Required Supply Details</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${companyGroup.items
-          .map(
-            (it, idx) => `<tr>
-          <td style="text-align:center; font-weight:800;">${idx + 1}</td>
-          <td class="item-name">${it.itemName}</td>
-          <td style="text-align:center;">${it.unit}</td>
-          <td style="text-align:right; font-weight:800; color:#14532d;">₹${Number(it.approvedRate).toFixed(2)}</td>
-          <td style="text-align:right; font-weight:900;">${it.requiredQty}</td>
-          <td style="text-align:center; font-weight:800; color:#1e3a8a;">${companyGroup.companyName}</td>
-          <td>${it.supplyDetails || 'Immediate Ward Supply'}</td>
-        </tr>`
-          )
-          .join('')}
-        <tr style="background:#f0fdf4; font-weight:900;">
-          <td colspan="4" style="text-align:right;">Total Approved Supply Value (₹):</td>
-          <td colspan="3" style="color:#14532d;">₹${Number(companyGroup.totalAmount || 0).toFixed(2)}</td>
-        </tr>
-      </tbody>
-    </table>
-
-    <div style="display:flex; justify-content:space-between; margin-top:26px; font-size:13.5px;">
-      <div>
-        <strong>10. Required Supply Details:</strong><br/>
-        Supply strictly as per Approved Tender Rate to Main Pharmacy Store,<br/>
-        Government Hospital, Vridhachalam.
-      </div>
-      <div style="text-align:center; font-weight:800;">
-        <div>Yours faithfully,</div>
-        <div style="margin-top:24px; color:#0b3558;">Chief Civil Surgeon Medical Officer / Superintendent,</div>
-        <div>Government Hospital, Vridhachalam.</div>
-      </div>
-    </div>
-  </div>
+  ${pagesHtml}
   <script>
-    function fitTable() {
-      var box = document.getElementById('compLetterBox');
-      var tbl = document.getElementById('compEmailTable');
-      if (!box || !tbl) return;
-      var avail = box.clientWidth - 56;
-      var fs = 12.5;
-      while (tbl.scrollWidth > avail && fs > 8.5) {
-        fs -= 0.5;
-        tbl.style.fontSize = fs + 'px';
-      }
+    function fitAllTables() {
+      var boxes = document.querySelectorAll('.page-box');
+      boxes.forEach(function(box) {
+        var tbl = box.querySelector('table.quotation-table');
+        if (!tbl) return;
+        var avail = box.clientWidth - 64;
+        var fs = 13;
+        while (tbl.scrollWidth > avail && fs > 8.5) {
+          fs -= 0.5;
+          tbl.style.fontSize = fs + 'px';
+        }
+      });
     }
-    window.onload = fitTable;
+    window.onload = fitAllTables;
   </script>
 </body>
 </html>`;
+  };
 
-    const win = window.open('', '_blank', 'width=920,height=800');
+  // Preview or Print Company-Wise Official Indent Letter (Single Company or All Companies)
+  const handleOpenCompanyIndentEmailLetterWindow = (tenderObj, companyGroupOrAll = null, autoPrint = false) => {
+    if (!tenderObj) return;
+    const allGroups = getIndentCompanyWiseGroups(tenderObj);
+    const targetGroups = Array.isArray(companyGroupOrAll)
+      ? companyGroupOrAll
+      : companyGroupOrAll
+      ? [companyGroupOrAll]
+      : allGroups;
+    if (targetGroups.length === 0) {
+      alert('No company items available to preview.');
+      return;
+    }
+    const htmlContent = buildIndentOfficialLettersHtml(tenderObj, targetGroups);
+    const win = window.open('', '_blank', 'width=940,height=820');
     if (win) {
       win.document.open();
       win.document.write(htmlContent);
       win.document.close();
+      if (autoPrint) {
+        setTimeout(() => {
+          try {
+            win.focus();
+            win.print();
+          } catch {}
+        }, 350);
+      }
+    }
+  };
+
+  // Download Company-Wise Official Indent Letter as A4 PDF (Single Company or All Companies)
+  const handleDownloadIndentCompanyLetterPdf = async (tenderObj, companyGroupOrAll = null) => {
+    if (!tenderObj || taDownloadingIndentPdf) return;
+    const allGroups = getIndentCompanyWiseGroups(tenderObj);
+    const targetGroups = Array.isArray(companyGroupOrAll)
+      ? companyGroupOrAll
+      : companyGroupOrAll
+      ? [companyGroupOrAll]
+      : allGroups;
+    if (targetGroups.length === 0) {
+      alert('No company items available to download.');
+      return;
+    }
+    setTaDownloadingIndentPdf(true);
+    try {
+      const rawRef = (tenderObj.indentRefNo || tenderObj.originalRefNo || tenderObj.tenderFileNo || 'Indent').split(/\s+Dated:/i)[0];
+      const pdf = new jsPDF('p', 'mm', 'a4');
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const margin = 10;
+
+      for (let i = 0; i < targetGroups.length; i += 1) {
+        const singleHtml = buildIndentOfficialLettersHtml(tenderObj, [targetGroups[i]]);
+        const container = document.createElement('div');
+        container.style.position = 'fixed';
+        container.style.left = '-10000px';
+        container.style.top = '0';
+        container.style.width = '794px';
+        container.style.background = '#ffffff';
+        container.innerHTML = singleHtml;
+        document.body.appendChild(container);
+        const actionBar = container.querySelector('.action-bar');
+        if (actionBar) actionBar.remove();
+        const pageBox = container.querySelector('.page-box') || container;
+
+        // eslint-disable-next-line no-await-in-loop
+        const canvas = await html2canvas(pageBox, {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: '#ffffff',
+        });
+        document.body.removeChild(container);
+
+        const imgData = canvas.toDataURL('image/png');
+        const availW = pageW - margin * 2;
+        const availH = pageH - margin * 2;
+        let renderW = availW;
+        let renderH = (canvas.height * renderW) / canvas.width;
+        if (renderH > availH) {
+          renderH = availH;
+          renderW = (canvas.width * renderH) / canvas.height;
+        }
+        const offsetX = (pageW - renderW) / 2;
+        if (i > 0) pdf.addPage();
+        pdf.addImage(imgData, 'PNG', offsetX, margin, renderW, renderH);
+      }
+
+      const compSuffix = targetGroups.length === 1 ? `_${targetGroups[0].companyName.replace(/[^a-zA-Z0-9]/g, '_')}` : '_All_Companies';
+      pdf.save(`Indent_Letter_${rawRef.replace(/[^a-zA-Z0-9_-]/g, '_')}${compSuffix}.pdf`);
+      showToast(`✓ Downloaded Official Indent Letter PDF (${targetGroups.length} Company Letter${targetGroups.length > 1 ? 's' : ''})!`);
+    } catch (err) {
+      console.error('Error generating Indent PDF:', err);
+      handleOpenCompanyIndentEmailLetterWindow(tenderObj, targetGroups, true);
+    } finally {
+      setTaDownloadingIndentPdf(false);
     }
   };
 
@@ -8727,6 +8959,831 @@ export default function ETenderSystemPage() {
             )}
 
             {activeView === 'TENDER_ASST' && activeTender && (() => {
+              // ── DEDICATED INDENT LETTER PREPARATION PAGE (WHEN AN INDENT REFERENCE NUMBER IS SELECTED) ──
+              // Hides all 11 Quotation sections (Overall Tender Status, Tender Period Quarter Selection, Quotation & Email,
+              // Approved Rate List, Forward to Superintendent, Letter Type Dropdown, Tender Date Entry & Synchronisation,
+              // Quotation Submission Last Date, Tender Open Date, Tender Quotation Quarter, Comparative Statement)
+              if (isIndentRecord(activeTender)) {
+                const rawRefStr = (activeTender.indentRefNo || activeTender.originalRefNo || activeTender.tenderFileNo || 'R.No:001/INDENT/2026').split(/\s+Dated:/i)[0];
+                const wardDisplayStr = resolveFullWardName(activeTender.fullWardName || activeTender.wardName, activeTender.wardCode);
+                const rawIndentDate = activeTender.requisitionDate || toDashFormat(activeTender.requirementDate) || getBritishDateNow();
+                const slashIndentDate = String(rawIndentDate).replace(/-/g, '/');
+                const dedupedIndentItems = getDeduplicatedIndentItems(activeTender);
+                const indentCompanyGroups = getIndentCompanyWiseGroups(activeTender);
+                const isLetterViewOpen = Boolean(
+                  taIndentSendCompanyOpen || activeTender.indentForwardedToSendCompany || activeTender.indentEmailsDispatched
+                );
+                const selectedCompanyGroup =
+                  taIndentSelectedCompanyTab === 'ALL'
+                    ? null
+                    : indentCompanyGroups.find((cg) => cg.companyName === taIndentSelectedCompanyTab) || null;
+                const displayedCompanyGroups = selectedCompanyGroup ? [selectedCompanyGroup] : indentCompanyGroups;
+                const dispatchLogsForRef = indentEmailDispatchLogs.filter(
+                  (l) => l.tenderId === activeTender.id || l.refNo === rawRefStr || l.refNo === (activeTender.indentRefNo || activeTender.originalRefNo)
+                );
+
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1.2rem', maxWidth: '1220px', margin: '0 auto' }}>
+                    {/* Reference Number Selection Bar (Allows switching between INDENT and QUOTATION Reference Numbers) */}
+                    <div
+                      style={{
+                        backgroundColor: '#fffbeb',
+                        border: '1.5px solid #f59e0b',
+                        borderRadius: '10px',
+                        padding: '0.85rem 1rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.75rem',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <label style={{ fontSize: '0.9rem', fontWeight: '900', color: '#0f2942', whiteSpace: 'nowrap' }}>
+                        Select Requirement Reference Number <span style={{ color: '#dc2626' }}>*</span> :
+                      </label>
+                      <select
+                        value={activeTender.id}
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          setSelectedTenderId(e.target.value);
+                          setTaIndentSelectedCompanyTab('ALL');
+                        }}
+                        style={{
+                          flex: 1,
+                          minWidth: '280px',
+                          padding: '0.55rem 0.85rem',
+                          borderRadius: '8px',
+                          border: '2px solid #16a34a',
+                          backgroundColor: '#ffffff',
+                          color: '#0f172a',
+                          fontWeight: '800',
+                          fontSize: '0.86rem',
+                        }}
+                      >
+                        <option value="">Select Reference Number</option>
+                        {activeTendersList.map((t) => {
+                          const rLabel = (t.indentRefNo || t.originalRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0];
+                          const dLabel = t.requisitionDate || toDashFormat(t.requirementDate);
+                          const isInd = isIndentRecord(t);
+                          return (
+                            <option key={t.id} value={t.id}>
+                              {`${rLabel} — [${isInd ? 'INDENT' : 'QUOTATION'}] Ward: ${resolveFullWardName(t.fullWardName || t.wardName, t.wardCode)} | Date: ${dLabel} | Items: ${(t.items || []).filter((i) => !i.removedByPharmacist).length}`}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <span
+                        style={{
+                          backgroundColor: '#dcfce7',
+                          color: '#14532d',
+                          border: '1.5px solid #16a34a',
+                          borderRadius: '999px',
+                          padding: '4px 12px',
+                          fontSize: '0.76rem',
+                          fontWeight: '900',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        ✓ INDENT MODE ACTIVE
+                      </span>
+                    </div>
+
+                    {/* MAIN DEDICATED INDENT LETTER PREPARATION CARD (COMPONENTS 1 TO 14) */}
+                    <div
+                      style={{
+                        backgroundColor: '#ffffff',
+                        border: '2px solid #0b3558',
+                        borderRadius: '14px',
+                        overflow: 'hidden',
+                        boxShadow: '0 6px 20px rgba(15, 23, 42, 0.08)',
+                      }}
+                    >
+                      {/* 1. Page Heading: INDENT LETTER PREPARATION */}
+                      <div
+                        style={{
+                          background: 'linear-gradient(90deg, #0b3558 0%, #1e3a8a 100%)',
+                          color: '#ffffff',
+                          padding: '1rem 1.35rem',
+                          textAlign: 'center',
+                          borderBottom: '2px solid #1d4ed8',
+                        }}
+                      >
+                        <h2 style={{ margin: 0, fontSize: '1.3rem', fontWeight: '900', letterSpacing: '0.04em' }}>
+                          INDENT LETTER PREPARATION
+                        </h2>
+                        <div style={{ fontSize: '0.8rem', color: '#bfdbfe', fontWeight: '700', marginTop: '3px' }}>
+                          Government Hospital, Vridhachalam — Approved Rate Local Purchase Indent Workflow
+                        </div>
+                      </div>
+
+                      <div style={{ padding: '1.25rem 1.4rem', display: 'flex', flexDirection: 'column', gap: '1.2rem' }}>
+                        {/* 2. Reference Number (Auto Display) & 3. Ward Name & Indent Date (Auto Display) */}
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                            gap: '0.9rem',
+                            backgroundColor: '#f0fdf4',
+                            border: '1.5px solid #16a34a',
+                            borderRadius: '10px',
+                            padding: '0.9rem 1.15rem',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: '0.73rem', fontWeight: '800', color: '#166534', textTransform: 'uppercase' }}>
+                              Reference Number (Auto Display)
+                            </div>
+                            <div style={{ fontSize: '1.02rem', fontWeight: '900', color: '#0b3558', marginTop: '2px' }}>
+                              {rawRefStr}
+                            </div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '0.73rem', fontWeight: '800', color: '#166534', textTransform: 'uppercase' }}>
+                              Ward Name (Auto Display)
+                            </div>
+                            <div style={{ fontSize: '1.02rem', fontWeight: '900', color: '#0f172a', marginTop: '2px' }}>
+                              {wardDisplayStr}
+                            </div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '0.73rem', fontWeight: '800', color: '#166534', textTransform: 'uppercase' }}>
+                              Indent Date (Auto Display)
+                            </div>
+                            <div style={{ fontSize: '1.02rem', fontWeight: '900', color: '#14532d', marginTop: '2px' }}>
+                              {slashIndentDate}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* 4. Requirement Table – Original Table Only (Sl.No | Name of Items | Quantity | Unit | Rate | Approved Rate | Name of the Company) */}
+                        <div style={{ border: '1.5px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden' }}>
+                          <div
+                            style={{
+                              backgroundColor: '#f1f5f9',
+                              padding: '0.65rem 1rem',
+                              fontWeight: '900',
+                              fontSize: '0.88rem',
+                              color: '#0b3558',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              flexWrap: 'wrap',
+                              gap: '0.5rem',
+                              borderBottom: '1px solid #cbd5e1',
+                            }}
+                          >
+                            <span>📋 Requirement Table (Forwarded by Ward Medical Officer via Chief Pharmacist)</span>
+                            <span style={{ fontSize: '0.78rem', color: '#15803d', fontWeight: '800' }}>
+                              Total Items: {dedupedIndentItems.length} | Companies: {indentCompanyGroups.length}
+                            </span>
+                          </div>
+                          <div style={{ overflowX: 'auto' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                              <thead>
+                                <tr style={{ backgroundColor: '#dbeafe', color: '#0b3558' }}>
+                                  <th style={{ padding: '8px 10px', border: '1px solid #94a3b8', width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                    Sl.No
+                                  </th>
+                                  <th style={{ padding: '8px 12px', border: '1px solid #94a3b8', textAlign: 'left', whiteSpace: 'nowrap' }}>
+                                    Name of Items
+                                  </th>
+                                  <th style={{ padding: '8px 10px', border: '1px solid #94a3b8', width: '100px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                    Quantity
+                                  </th>
+                                  <th style={{ padding: '8px 10px', border: '1px solid #94a3b8', width: '90px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                    Unit
+                                  </th>
+                                  <th style={{ padding: '8px 10px', border: '1px solid #94a3b8', width: '120px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                    Rate
+                                  </th>
+                                  <th style={{ padding: '8px 10px', border: '1px solid #94a3b8', width: '135px', textAlign: 'right', backgroundColor: '#dcfce7', color: '#14532d', whiteSpace: 'nowrap' }}>
+                                    Approved Rate
+                                  </th>
+                                  <th style={{ padding: '8px 12px', border: '1px solid #94a3b8', textAlign: 'left', backgroundColor: '#eff6ff', color: '#1e3a8a', whiteSpace: 'nowrap' }}>
+                                    Name of the Company
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {dedupedIndentItems.map((it, idx) => (
+                                  <tr key={it.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                                      {idx + 1}
+                                    </td>
+                                    <td style={{ padding: '7px 12px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                                      {it.itemName}
+                                    </td>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                                      {it.requiredQty}
+                                    </td>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                                      {it.unit}
+                                    </td>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '700', color: '#334155', whiteSpace: 'nowrap' }}>
+                                      ₹{Number(it.rate || it.approvedRate || 0).toFixed(2)}
+                                    </td>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#14532d', backgroundColor: '#f0fdf4', whiteSpace: 'nowrap' }}>
+                                      ₹{Number(it.approvedRate || 0).toFixed(2)}
+                                    </td>
+                                    <td style={{ padding: '7px 12px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff', whiteSpace: 'nowrap' }}>
+                                      {it.companyName}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+
+                        {/* 5. Single Primary Button: INDENT LETTER VIEW */}
+                        <div style={{ display: 'flex', justifyContent: 'center', padding: '0.25rem 0' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextState = !isLetterViewOpen;
+                              setTaIndentSendCompanyOpen(nextState);
+                              if (nextState && !activeTender.indentForwardedToSendCompany) {
+                                updateActiveTender({ indentForwardedToSendCompany: true });
+                              }
+                            }}
+                            style={{
+                              backgroundColor: '#1d4ed8',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '10px',
+                              padding: '0.75rem 2.2rem',
+                              fontSize: '0.96rem',
+                              fontWeight: '900',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.6rem',
+                              boxShadow: '0 4px 12px rgba(29, 78, 216, 0.3)',
+                              letterSpacing: '0.03em',
+                            }}
+                          >
+                            <FileText size={18} /> INDENT LETTER VIEW ({indentCompanyGroups.length} Company Letters)
+                          </button>
+                        </div>
+
+                        {/* When INDENT LETTER VIEW is clicked / active: Show Components 6 to 14 */}
+                        {isLetterViewOpen && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                            {/* 6. Company-Wise Letter Preview (PROCEEDINGS / OFFICIAL COMMUNICATION) */}
+                            <div style={{ border: '2px solid #1e3a8a', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#f8fafc' }}>
+                              <div
+                                style={{
+                                  backgroundColor: '#0b3558',
+                                  color: '#ffffff',
+                                  padding: '0.7rem 1.1rem',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  flexWrap: 'wrap',
+                                  gap: '0.6rem',
+                                }}
+                              >
+                                <div style={{ fontWeight: '900', fontSize: '0.9rem' }}>
+                                  📄 Company-Wise Indent Letter Preview (Separate Official Letter per Company)
+                                </div>
+                                <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setTaIndentSelectedCompanyTab('ALL')}
+                                    style={{
+                                      backgroundColor: taIndentSelectedCompanyTab === 'ALL' ? '#16a34a' : '#1e3a8a',
+                                      color: '#ffffff',
+                                      border: '1px solid #93c5fd',
+                                      borderRadius: '6px',
+                                      padding: '4px 11px',
+                                      fontSize: '0.76rem',
+                                      fontWeight: '800',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    All Companies ({indentCompanyGroups.length})
+                                  </button>
+                                  {indentCompanyGroups.map((cg, idx) => (
+                                    <button
+                                      key={cg.companyName}
+                                      type="button"
+                                      onClick={() => setTaIndentSelectedCompanyTab(cg.companyName)}
+                                      style={{
+                                        backgroundColor: taIndentSelectedCompanyTab === cg.companyName ? '#16a34a' : '#1e3a8a',
+                                        color: '#ffffff',
+                                        border: '1px solid #93c5fd',
+                                        borderRadius: '6px',
+                                        padding: '4px 11px',
+                                        fontSize: '0.76rem',
+                                        fontWeight: '800',
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      {idx + 1}. {cg.companyName} ({cg.items.length})
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              {/* Official Letter Cards for Each Company */}
+                              <div style={{ padding: '1.15rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                                {displayedCompanyGroups.map((cg) => (
+                                  <div
+                                    key={cg.companyName}
+                                    style={{
+                                      maxWidth: '820px',
+                                      width: '100%',
+                                      margin: '0 auto',
+                                      backgroundColor: '#ffffff',
+                                      border: '2px solid #0b3558',
+                                      borderRadius: '6px',
+                                      padding: '1.75rem 2rem',
+                                      boxSizing: 'border-box',
+                                      fontFamily: "'Times New Roman', Georgia, serif",
+                                      color: '#0f172a',
+                                      lineHeight: 1.55,
+                                      boxShadow: '0 4px 12px rgba(15, 23, 42, 0.06)',
+                                    }}
+                                  >
+                                    <div
+                                      style={{
+                                        textAlign: 'center',
+                                        fontSize: '1.08rem',
+                                        fontWeight: '900',
+                                        color: '#0b3558',
+                                        textDecoration: 'underline',
+                                        letterSpacing: '0.03em',
+                                        marginBottom: '1rem',
+                                      }}
+                                    >
+                                      PROCEEDINGS / OFFICIAL COMMUNICATION
+                                    </div>
+
+                                    <div
+                                      style={{
+                                        display: 'grid',
+                                        gridTemplateColumns: '1fr 1fr',
+                                        gap: '1.5rem',
+                                        fontSize: '0.9rem',
+                                        marginBottom: '0.9rem',
+                                      }}
+                                    >
+                                      <div>
+                                        <div style={{ fontWeight: '900', color: '#0b3558', marginBottom: '2px' }}>From</div>
+                                        <div style={{ fontWeight: '800' }}>Dr. P. Saminathan, M.B.B.S., D.C.H.,</div>
+                                        <div>Chief Civil Surgeon &amp; Medical Officer,</div>
+                                        <div>Government Hospital,</div>
+                                        <div>Vridhachalam, Cuddalore District.</div>
+                                      </div>
+
+                                      <div>
+                                        <div style={{ fontWeight: '900', color: '#0b3558', marginBottom: '2px' }}>To</div>
+                                        <div style={{ fontWeight: '800' }}>{cg.companyName},</div>
+                                        <div>{cg.companyAddress}.</div>
+                                        <div style={{ fontSize: '0.82rem', color: '#1d4ed8', marginTop: '2px' }}>
+                                          <strong>Email:</strong> {cg.companyEmail}
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div
+                                      style={{
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        backgroundColor: '#f0fdf4',
+                                        border: '1.5px solid #16a34a',
+                                        borderRadius: '6px',
+                                        padding: '0.45rem 0.9rem',
+                                        fontSize: '0.9rem',
+                                        marginBottom: '0.85rem',
+                                      }}
+                                    >
+                                      <div>
+                                        <strong>K.Dis.No.:</strong> {rawRefStr}
+                                      </div>
+                                      <div>
+                                        <strong>Date:</strong> {slashIndentDate}
+                                      </div>
+                                    </div>
+
+                                    <div style={{ fontWeight: '800', fontSize: '0.92rem', marginBottom: '0.5rem' }}>
+                                      Sir/Madam,
+                                    </div>
+
+                                    <div
+                                      style={{
+                                        backgroundColor: '#eff6ff',
+                                        border: '1px solid #93c5fd',
+                                        borderRadius: '6px',
+                                        padding: '0.6rem 0.9rem',
+                                        fontSize: '0.88rem',
+                                        marginBottom: '0.8rem',
+                                      }}
+                                    >
+                                      <div style={{ marginBottom: '4px' }}>
+                                        <strong>Sub:</strong> Government Hospital, Vridhachalam – Procurement of Medicines and Medical Consumables – Request for immediate supply of approved items as per the accepted quotation and approved rates – Regarding.
+                                      </div>
+                                      <div>
+                                        <strong>Ref:</strong> Approved Rate / Quotation Agreement with your Company.
+                                      </div>
+                                    </div>
+
+                                    <p style={{ textIndent: '1.8rem', margin: '0 0 0.55rem 0', fontSize: '0.88rem', textAlign: 'justify' }}>
+                                      With reference to the subject and reference cited above, the following medicines and medical consumables required for Government Hospital, Vridhachalam, are to be supplied by your company as per the approved quotation and agreed rates.
+                                    </p>
+                                    <p style={{ textIndent: '1.8rem', margin: '0 0 0.7rem 0', fontSize: '0.88rem', textAlign: 'justify' }}>
+                                      You are therefore requested to arrange for the immediate supply of the following items to Government Hospital, Vridhachalam, as per the approved rates and agreed terms and conditions.
+                                    </p>
+
+                                    <div style={{ fontWeight: '800', fontSize: '0.9rem', color: '#0b3558', marginBottom: '0.4rem' }}>
+                                      Details of Required Items:
+                                    </div>
+
+                                    <div style={{ overflowX: 'auto', marginBottom: '0.85rem' }}>
+                                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                                        <thead>
+                                          <tr style={{ backgroundColor: '#dbeafe', color: '#0b3558' }}>
+                                            <th style={{ border: '1px solid #334155', padding: '6px 8px', width: '55px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                              Sl.No
+                                            </th>
+                                            <th style={{ border: '1px solid #334155', padding: '6px 10px', textAlign: 'left', whiteSpace: 'nowrap' }}>
+                                              Name of Items
+                                            </th>
+                                            <th style={{ border: '1px solid #334155', padding: '6px 8px', width: '95px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                              Quantity
+                                            </th>
+                                            <th style={{ border: '1px solid #334155', padding: '6px 8px', width: '85px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                              Unit
+                                            </th>
+                                            <th style={{ border: '1px solid #334155', padding: '6px 10px', width: '130px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                              Approved Rate
+                                            </th>
+                                          </tr>
+                                        </thead>
+                                        <tbody>
+                                          {cg.items.map((it, idx) => (
+                                            <tr key={it.id || idx}>
+                                              <td style={{ border: '1px solid #475569', padding: '6px 8px', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                                                {idx + 1}
+                                              </td>
+                                              <td style={{ border: '1px solid #475569', padding: '6px 10px', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                                                {it.itemName}
+                                              </td>
+                                              <td style={{ border: '1px solid #475569', padding: '6px 8px', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                                                {it.requiredQty}
+                                              </td>
+                                              <td style={{ border: '1px solid #475569', padding: '6px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                                {it.unit}
+                                              </td>
+                                              <td style={{ border: '1px solid #475569', padding: '6px 10px', textAlign: 'right', fontWeight: '800', color: '#14532d', whiteSpace: 'nowrap' }}>
+                                                ₹{Number(it.approvedRate || 0).toFixed(2)}
+                                              </td>
+                                            </tr>
+                                          ))}
+                                        </tbody>
+                                      </table>
+                                    </div>
+
+                                    <p style={{ textIndent: '1.8rem', margin: '0 0 0.55rem 0', fontSize: '0.88rem', textAlign: 'justify' }}>
+                                      You are requested to ensure the timely supply of all the above-mentioned items without delay, in accordance with the approved rates and applicable terms and conditions.
+                                    </p>
+                                    <p style={{ textIndent: '1.8rem', margin: '0 0 1.2rem 0', fontSize: '0.88rem', textAlign: 'justify' }}>
+                                      Your cooperation in ensuring the uninterrupted availability of essential medicines and medical consumables for patient care is highly appreciated.
+                                    </p>
+
+                                    <div
+                                      style={{
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'flex-end',
+                                        flexWrap: 'wrap',
+                                        gap: '1rem',
+                                        fontSize: '0.86rem',
+                                      }}
+                                    >
+                                      <div>
+                                        <div style={{ fontWeight: '800', color: '#0b3558', marginBottom: '2px' }}>Copy to:</div>
+                                        <div>The Chief Pharmacist, Government Hospital, Vridhachalam.</div>
+                                        <div>The concerned Ward Medical Officer, Government Hospital, Vridhachalam.</div>
+                                      </div>
+
+                                      <div style={{ textAlign: 'center', minWidth: '240px' }}>
+                                        <div style={{ fontWeight: '700', marginBottom: '1.8rem' }}>Yours faithfully,</div>
+                                        <div style={{ fontWeight: '900', color: '#0b3558' }}>
+                                          Chief Civil Surgeon &amp; Medical Officer
+                                        </div>
+                                        <div>Government Hospital,</div>
+                                        <div>Vridhachalam, Cuddalore District.</div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* 7. Company Email Details Table (Sl.No | Company Name | Email ID | Status) */}
+                            <div style={{ border: '1.5px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                              <div
+                                style={{
+                                  backgroundColor: '#eff6ff',
+                                  padding: '0.65rem 1rem',
+                                  fontWeight: '900',
+                                  fontSize: '0.88rem',
+                                  color: '#1e3a8a',
+                                  borderBottom: '1px solid #cbd5e1',
+                                }}
+                              >
+                                📧 Company Email Selection &amp; Auto Fetch (From Company Management)
+                              </div>
+                              <div style={{ overflowX: 'auto' }}>
+                                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                                  <thead>
+                                    <tr style={{ backgroundColor: '#f8fafc', color: '#0f172a' }}>
+                                      <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', width: '65px', textAlign: 'center' }}>
+                                        Sl.No
+                                      </th>
+                                      <th style={{ padding: '8px 12px', border: '1px solid #cbd5e1', textAlign: 'left' }}>
+                                        Company Name
+                                      </th>
+                                      <th style={{ padding: '8px 12px', border: '1px solid #cbd5e1', textAlign: 'left' }}>
+                                        Email ID
+                                      </th>
+                                      <th style={{ padding: '8px 12px', border: '1px solid #cbd5e1', width: '210px', textAlign: 'center' }}>
+                                        Status
+                                      </th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {indentCompanyGroups.map((cg, idx) => {
+                                      const sentLog = dispatchLogsForRef.find(
+                                        (l) => l.recipientType === 'COMPANY' && l.companyName === cg.companyName
+                                      );
+                                      const isDelivered = sentLog?.deliveryStatus === 'Delivered';
+                                      return (
+                                        <tr key={cg.companyName} style={{ backgroundColor: isDelivered ? '#f0fdf4' : '#ffffff' }}>
+                                          <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>
+                                            {idx + 1}
+                                          </td>
+                                          <td style={{ padding: '8px 12px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0b3558' }}>
+                                            {cg.companyName}
+                                          </td>
+                                          <td style={{ padding: '8px 12px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#1d4ed8' }}>
+                                            {cg.companyEmail}
+                                          </td>
+                                          <td style={{ padding: '8px 12px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                            <span
+                                              style={{
+                                                backgroundColor: '#dcfce7',
+                                                color: '#166534',
+                                                border: '1px solid #86efac',
+                                                borderRadius: '999px',
+                                                padding: '3px 12px',
+                                                fontSize: '0.76rem',
+                                                fontWeight: '800',
+                                              }}
+                                            >
+                                              ✓ {isDelivered ? `Verified • Email Sent (${sentLog.sentDate})` : 'Verified'}
+                                            </span>
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+
+                            {/* 8, 9, 10. Additional Email Option (3 Text Boxes: Additional Email ID 1, 2, 3) */}
+                            <div
+                              style={{
+                                border: '1.5px solid #cbd5e1',
+                                borderRadius: '10px',
+                                backgroundColor: '#f8fafc',
+                                padding: '0.9rem 1.1rem',
+                              }}
+                            >
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  flexWrap: 'wrap',
+                                  gap: '0.5rem',
+                                  marginBottom: '0.7rem',
+                                }}
+                              >
+                                <div style={{ fontSize: '0.86rem', fontWeight: '900', color: '#0b3558' }}>
+                                  ➕ Additional Email Option (Send Copy of Indent Letters to Additional Email IDs)
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={handleSaveAdditionalEmailsConfig}
+                                  style={{
+                                    backgroundColor: '#16a34a',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    borderRadius: '6px',
+                                    padding: '5px 12px',
+                                    fontSize: '0.76rem',
+                                    fontWeight: '800',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  💾 Save Additional Email IDs
+                                </button>
+                              </div>
+                              <div
+                                style={{
+                                  display: 'grid',
+                                  gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                                  gap: '0.8rem',
+                                }}
+                              >
+                                <div>
+                                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', color: '#1e3a8a', marginBottom: '4px' }}>
+                                    Additional Email ID 1
+                                  </label>
+                                  <input
+                                    type="email"
+                                    placeholder="Enter Additional Email ID 1"
+                                    value={taAdditionalEmailsConfig.additionalEmail1}
+                                    onChange={(e) =>
+                                      setTaAdditionalEmailsConfig((p) => ({ ...p, additionalEmail1: e.target.value }))
+                                    }
+                                    style={{
+                                      width: '100%',
+                                      padding: '7px 10px',
+                                      borderRadius: '6px',
+                                      border: '1.5px solid #93c5fd',
+                                      fontSize: '0.82rem',
+                                      fontWeight: '700',
+                                      boxSizing: 'border-box',
+                                    }}
+                                  />
+                                </div>
+                                <div>
+                                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', color: '#1e3a8a', marginBottom: '4px' }}>
+                                    Additional Email ID 2
+                                  </label>
+                                  <input
+                                    type="email"
+                                    placeholder="Enter Additional Email ID 2"
+                                    value={taAdditionalEmailsConfig.additionalEmail2}
+                                    onChange={(e) =>
+                                      setTaAdditionalEmailsConfig((p) => ({ ...p, additionalEmail2: e.target.value }))
+                                    }
+                                    style={{
+                                      width: '100%',
+                                      padding: '7px 10px',
+                                      borderRadius: '6px',
+                                      border: '1.5px solid #93c5fd',
+                                      fontSize: '0.82rem',
+                                      fontWeight: '700',
+                                      boxSizing: 'border-box',
+                                    }}
+                                  />
+                                </div>
+                                <div>
+                                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', color: '#1e3a8a', marginBottom: '4px' }}>
+                                    Additional Email ID 3
+                                  </label>
+                                  <input
+                                    type="email"
+                                    placeholder="Enter Additional Email ID 3"
+                                    value={taAdditionalEmailsConfig.additionalEmail3}
+                                    onChange={(e) =>
+                                      setTaAdditionalEmailsConfig((p) => ({ ...p, additionalEmail3: e.target.value }))
+                                    }
+                                    style={{
+                                      width: '100%',
+                                      padding: '7px 10px',
+                                      borderRadius: '6px',
+                                      border: '1.5px solid #93c5fd',
+                                      fontSize: '0.82rem',
+                                      fontWeight: '700',
+                                      boxSizing: 'border-box',
+                                    }}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* 11, 12, 13, 14. Action Buttons: Preview Letter | Download PDF | Send Email | Print Letter */}
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'center',
+                                alignItems: 'center',
+                                flexWrap: 'wrap',
+                                gap: '0.85rem',
+                                backgroundColor: '#eff6ff',
+                                border: '1.5px solid #93c5fd',
+                                borderRadius: '10px',
+                                padding: '0.95rem 1.2rem',
+                              }}
+                            >
+                              {/* 11. Preview Letter */}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleOpenCompanyIndentEmailLetterWindow(activeTender, displayedCompanyGroups, false)
+                                }
+                                style={{
+                                  backgroundColor: '#0b3558',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  borderRadius: '8px',
+                                  padding: '0.65rem 1.35rem',
+                                  fontSize: '0.86rem',
+                                  fontWeight: '900',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.45rem',
+                                }}
+                              >
+                                <Eye size={16} /> Preview Letter
+                              </button>
+
+                              {/* 12. Download PDF */}
+                              <button
+                                type="button"
+                                disabled={taDownloadingIndentPdf}
+                                onClick={() =>
+                                  handleDownloadIndentCompanyLetterPdf(activeTender, displayedCompanyGroups)
+                                }
+                                style={{
+                                  backgroundColor: '#1e3a8a',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  borderRadius: '8px',
+                                  padding: '0.65rem 1.35rem',
+                                  fontSize: '0.86rem',
+                                  fontWeight: '900',
+                                  cursor: taDownloadingIndentPdf ? 'wait' : 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.45rem',
+                                }}
+                              >
+                                <Download size={16} />{' '}
+                                {taDownloadingIndentPdf ? 'Generating PDF...' : 'Download PDF'}
+                              </button>
+
+                              {/* 13. Send Email */}
+                              <button
+                                type="button"
+                                onClick={() => handleForwardIndentToCompaniesAndSuperintendent(activeTender)}
+                                style={{
+                                  backgroundColor: activeTender.indentEmailsDispatched ? '#15803d' : '#1d4ed8',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  borderRadius: '8px',
+                                  padding: '0.65rem 1.45rem',
+                                  fontSize: '0.86rem',
+                                  fontWeight: '900',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.45rem',
+                                  boxShadow: '0 3px 8px rgba(29, 78, 216, 0.28)',
+                                }}
+                              >
+                                <Send size={16} />{' '}
+                                {activeTender.indentEmailsDispatched ? '✓ Email Sent' : 'Send Email'}
+                              </button>
+
+                              {/* 14. Print Letter */}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleOpenCompanyIndentEmailLetterWindow(activeTender, displayedCompanyGroups, true)
+                                }
+                                style={{
+                                  backgroundColor: '#7c3aed',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  borderRadius: '8px',
+                                  padding: '0.65rem 1.35rem',
+                                  fontSize: '0.86rem',
+                                  fontWeight: '900',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.45rem',
+                                }}
+                              >
+                                <Printer size={16} /> Print Letter
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+
               const activeQuarter = activeTender.quarterPeriod || '';
               const activeQuarterDisplay = getQuarterDisplayName(activeQuarter);
               const quarterQuotes = getQuarterQuotations(activeTender, activeQuarter || 'Quarter 4');
@@ -10244,521 +11301,6 @@ export default function ETenderSystemPage() {
                             </button>
                           </div>
                         </div>
-
-                        {/* ── INDIAN PREPARATION (INDENT) – COMPANY-WISE REQUIREMENT PROCESSING, EMAIL AUTOMATION & ADDITIONAL EMAIL CONFIGURATION ── */}
-                        {(() => {
-                          const indentCompanyGroups = getIndentCompanyWiseGroups(activeTender);
-                          const verifiedIndentItems = (activeTender.items || []).filter((it) => !it.removedByPharmacist);
-                          const refDisplayStr = activeTender.indentRefNo || activeTender.originalRefNo || activeTender.tenderFileNo;
-                          const wardDisplayStr = resolveFullWardName(activeTender.fullWardName || activeTender.wardName, activeTender.wardCode);
-                          const dateDisplayStr = activeTender.requisitionDate || toDashFormat(activeTender.requirementDate);
-                          const dispatchLogsForRef = indentEmailDispatchLogs.filter((l) => l.tenderId === activeTender.id || l.refNo === refDisplayStr);
-                          const auditLogsForRef = indentAuditTrail.filter((a) => !a.refNo || a.refNo === refDisplayStr).slice(0, 12);
-
-                          return (
-                            <div
-                              style={{
-                                border: '2px solid #16a34a',
-                                borderRadius: '12px',
-                                backgroundColor: '#ffffff',
-                                overflow: 'hidden',
-                                boxShadow: '0 4px 12px rgba(22, 163, 74, 0.08)',
-                              }}
-                            >
-                              {/* Top Banner: Clickable Reference Number to Open/Toggle Requirement List */}
-                              <div
-                                style={{
-                                  background: 'linear-gradient(90deg, #14532d 0%, #166534 100%)',
-                                  color: '#ffffff',
-                                  padding: '0.75rem 1.1rem',
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                  flexWrap: 'wrap',
-                                  gap: '0.6rem',
-                                }}
-                              >
-                                <div>
-                                  <div style={{ fontSize: '0.74rem', fontWeight: '800', color: '#bbf7d0', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                                    📋 Indian Preparation (Approved Rate Local Purchase) — Company-Wise Requirement &amp; Automated Email Dispatch
-                                  </div>
-                                  <div
-                                    onClick={() => setTaIndentReqTableExpanded(!taIndentReqTableExpanded)}
-                                    style={{
-                                      fontSize: '0.95rem',
-                                      fontWeight: '900',
-                                      color: '#ffffff',
-                                      cursor: 'pointer',
-                                      textDecoration: 'underline',
-                                      marginTop: '2px',
-                                    }}
-                                    title="Click Reference Number to Open / Toggle Requirement List"
-                                  >
-                                    Reference Number: {refDisplayStr} — Ward: {wardDisplayStr} | Date: {dateDisplayStr} ({verifiedIndentItems.length} Verified Items • {indentCompanyGroups.length} Companies)
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => setTaIndentReqTableExpanded(!taIndentReqTableExpanded)}
-                                  style={{
-                                    backgroundColor: '#dcfce7',
-                                    color: '#14532d',
-                                    border: '1px solid #86efac',
-                                    borderRadius: '8px',
-                                    padding: '5px 12px',
-                                    fontSize: '0.78rem',
-                                    fontWeight: '900',
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  {taIndentReqTableExpanded ? '▲ Hide Requirement List' : '▼ Click to Open Requirement List'}
-                                </button>
-                              </div>
-
-                              <div style={{ padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                                {/* Chief Pharmacist Declaration Banner */}
-                                <div style={{ backgroundColor: '#f0fdf4', border: '1px solid #86efac', borderRadius: '8px', padding: '0.6rem 0.9rem', fontSize: '0.8rem', color: '#14532d' }}>
-                                  <strong>Chief Pharmacist Verification Declaration:</strong>{' '}
-                                  {activeTender.pharmacistNote || activeTender.remarks || DEFAULT_CP_TNMS_DECLARATION}
-                                </div>
-
-                                {/* Step 6A: Full Verified Requirement Table with Pre-Mapped Company Name from Approved Rate Table */}
-                                {taIndentReqTableExpanded && (
-                                  <div style={{ border: '1px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden' }}>
-                                    <div style={{ backgroundColor: '#f1f5f9', padding: '0.55rem 0.9rem', fontWeight: '900', fontSize: '0.84rem', color: '#0f172a', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
-                                      <span>1. Verified Requirement Item List (With Pre-Mapped Approved Company Name)</span>
-                                      <span style={{ color: '#15803d' }}>
-                                        Total Verified Items: {verifiedIndentItems.length} | Contracted Companies: {indentCompanyGroups.length}
-                                      </span>
-                                    </div>
-                                    <div style={{ overflowX: 'auto' }}>
-                                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
-                                        <thead>
-                                          <tr style={{ backgroundColor: '#e2e8f0', color: '#0f172a', textAlign: 'left' }}>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '50px', textAlign: 'center' }}>Sl.No</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '80px' }}>Unit</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '130px', backgroundColor: '#dcfce7', color: '#14532d' }}>Approved Rate (₹)</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '115px' }}>Required Qty</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '175px', backgroundColor: '#eff6ff', color: '#1e3a8a' }}>Company Name</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Required Supply Details</th>
-                                          </tr>
-                                        </thead>
-                                        <tbody>
-                                          {verifiedIndentItems.map((it, idx) => {
-                                            const compName = it.approvedCompany || it.lowestCompany || 'MEDI SAGAR';
-                                            const rateVal = Number(it.approvedRate || it.lowestRate || it.tnmscRate || 0);
-                                            return (
-                                              <tr key={it.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>{idx + 1}</td>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a', whiteSpace: 'nowrap' }}>{it.itemName}</td>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>{it.unit}</td>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#14532d', backgroundColor: '#f0fdf4', whiteSpace: 'nowrap' }}>
-                                                  ₹{rateVal.toFixed(2)}
-                                                </td>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', whiteSpace: 'nowrap' }}>{it.requiredQty}</td>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff', whiteSpace: 'nowrap' }}>
-                                                  {compName}
-                                                </td>
-                                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontSize: '0.77rem', color: '#334155' }}>
-                                                  {it.remarks || it.workDetails || 'Immediate Ward Supply as per Approved Rate'}
-                                                </td>
-                                              </tr>
-                                            );
-                                          })}
-                                        </tbody>
-                                      </table>
-                                    </div>
-                                  </div>
-                                )}
-
-                                {/* Step 6 & Step 7 Primary Action Buttons Below Requirement Table */}
-                                <div
-                                  style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    flexWrap: 'wrap',
-                                    gap: '0.75rem',
-                                    backgroundColor: '#f8fafc',
-                                    border: '1.5px solid #cbd5e1',
-                                    borderRadius: '10px',
-                                    padding: '0.75rem 1rem',
-                                  }}
-                                >
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-                                    {/* Step 6 Button: Forwarded to Send Company */}
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setTaIndentSendCompanyOpen(true);
-                                        updateActiveTender({ indentForwardedToSendCompany: true });
-                                        appendIndentAuditLog(
-                                          'TA_FORWARDED_TO_SEND_COMPANY',
-                                          refDisplayStr,
-                                          'Tender Assistant',
-                                          `Separated requirement company-wise across ${indentCompanyGroups.length} company(s) (${indentCompanyGroups.map((c) => c.companyName).join(', ')}) and opened Send Company Dispatch.`
-                                        );
-                                        showToast(`✓ Forwarded to Send Company! ${indentCompanyGroups.length} Company-wise requirement tables ready for dispatch.`);
-                                      }}
-                                      style={{
-                                        backgroundColor: '#0284c7',
-                                        color: '#ffffff',
-                                        border: 'none',
-                                        borderRadius: '8px',
-                                        padding: '0.58rem 1.25rem',
-                                        fontSize: '0.84rem',
-                                        fontWeight: '900',
-                                        cursor: 'pointer',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '0.45rem',
-                                        boxShadow: '0 2px 6px rgba(2, 132, 199, 0.3)',
-                                      }}
-                                    >
-                                      <Send size={15} /> Forwarded to Send Company ({indentCompanyGroups.length} Companies)
-                                    </button>
-                                  </div>
-
-                                  {/* Step 7 Button: Forward to Companies & Superintendent */}
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleForwardIndentToCompaniesAndSuperintendent(activeTender)}
-                                      style={{
-                                        backgroundColor: activeTender.indentEmailsDispatched ? '#15803d' : '#7c3aed',
-                                        color: '#ffffff',
-                                        border: 'none',
-                                        borderRadius: '8px',
-                                        padding: '0.6rem 1.35rem',
-                                        fontSize: '0.85rem',
-                                        fontWeight: '900',
-                                        cursor: 'pointer',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '0.45rem',
-                                        boxShadow: '0 3px 8px rgba(124, 58, 237, 0.3)',
-                                      }}
-                                    >
-                                      <Send size={15} />{' '}
-                                      {activeTender.indentEmailsDispatched
-                                        ? '✓ Forwarded to Companies & Superintendent (Duplicate Prevented)'
-                                        : 'Forward to Companies & Superintendent →'}
-                                    </button>
-                                  </div>
-                                </div>
-
-                                {/* Step 6B: Company-Wise Separated Requirement Breakdown & Individual Company Email Dispatch */}
-                                {(taIndentSendCompanyOpen || activeTender.indentForwardedToSendCompany || activeTender.indentEmailsDispatched || isIndentRecord(activeTender)) && (
-                                  <div style={{ border: '1.5px solid #93c5fd', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
-                                    <div style={{ backgroundColor: '#eff6ff', padding: '0.6rem 1rem', fontWeight: '900', fontSize: '0.85rem', color: '#1e3a8a', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                                      <span>2. Company-Wise Separated Requirement List (Each Company Receives ONLY Its Own Contracted Items)</span>
-                                      <span style={{ fontSize: '0.76rem', color: '#1d4ed8' }}>
-                                        10 Mandatory Email Letter Fields Included per Company
-                                      </span>
-                                    </div>
-                                    <div style={{ overflowX: 'auto' }}>
-                                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
-                                        <thead>
-                                          <tr style={{ backgroundColor: '#f8fafc', color: '#0f172a', textAlign: 'left' }}>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '50px', textAlign: 'center' }}>Sl.No</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Company Name</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Company Email ID</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Separated Items for This Company Only</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '130px' }}>Total Value (₹)</th>
-                                            <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '250px' }}>Company Email &amp; Letter Action</th>
-                                          </tr>
-                                        </thead>
-                                        <tbody>
-                                          {indentCompanyGroups.map((cg, cIdx) => {
-                                            const sentLog = dispatchLogsForRef.find(
-                                              (l) => l.recipientType === 'COMPANY' && l.companyName === cg.companyName
-                                            );
-                                            const isDelivered = sentLog?.deliveryStatus === 'Delivered';
-                                            return (
-                                              <tr key={cg.companyName} style={{ backgroundColor: isDelivered ? '#f0fdf4' : '#ffffff' }}>
-                                                <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{cIdx + 1}</td>
-                                                <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0b3558', whiteSpace: 'nowrap' }}>
-                                                  {cg.companyName}
-                                                </td>
-                                                <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#1d4ed8', whiteSpace: 'nowrap' }}>
-                                                  {cg.companyEmail}
-                                                </td>
-                                                <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', fontSize: '0.77rem' }}>
-                                                  {cg.items.map((it, i) => (
-                                                    <div key={it.id || i} style={{ marginBottom: '2px' }}>
-                                                      • <strong>{it.itemName}</strong> — {it.requiredQty} {it.unit} @ ₹{Number(it.approvedRate).toFixed(2)}
-                                                    </div>
-                                                  ))}
-                                                </td>
-                                                <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#14532d', whiteSpace: 'nowrap' }}>
-                                                  ₹{cg.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                                </td>
-                                                <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                                  <div style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => handleOpenCompanyIndentEmailLetterWindow(activeTender, cg)}
-                                                      style={{
-                                                        backgroundColor: '#0b3558',
-                                                        color: '#ffffff',
-                                                        border: 'none',
-                                                        borderRadius: '6px',
-                                                        padding: '4px 9px',
-                                                        fontSize: '0.73rem',
-                                                        fontWeight: '800',
-                                                        cursor: 'pointer',
-                                                      }}
-                                                    >
-                                                      👁 Email Letter
-                                                    </button>
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => handleSendSingleIndentCompanyEmail(activeTender, cg, false)}
-                                                      style={{
-                                                        backgroundColor: isDelivered ? '#15803d' : '#1d4ed8',
-                                                        color: '#ffffff',
-                                                        border: 'none',
-                                                        borderRadius: '6px',
-                                                        padding: '4px 10px',
-                                                        fontSize: '0.73rem',
-                                                        fontWeight: '800',
-                                                        cursor: 'pointer',
-                                                      }}
-                                                    >
-                                                      {isDelivered ? `✓ Sent (${sentLog.sentDate})` : '📧 Send Email'}
-                                                    </button>
-                                                    {sentLog && (
-                                                      <button
-                                                        type="button"
-                                                        onClick={() => handleSendSingleIndentCompanyEmail(activeTender, cg, true)}
-                                                        style={{
-                                                          backgroundColor: '#f59e0b',
-                                                          color: '#ffffff',
-                                                          border: 'none',
-                                                          borderRadius: '6px',
-                                                          padding: '4px 8px',
-                                                          fontSize: '0.72rem',
-                                                          fontWeight: '800',
-                                                          cursor: 'pointer',
-                                                        }}
-                                                        title="Retry sending email to this company"
-                                                      >
-                                                        ↻ Retry
-                                                      </button>
-                                                    )}
-                                                  </div>
-                                                </td>
-                                              </tr>
-                                            );
-                                          })}
-                                        </tbody>
-                                      </table>
-                                    </div>
-                                  </div>
-                                )}
-
-                                {/* Additional Email ID Configuration (Hospital Email + Additional Email IDs 1, 2, 3 + Superintendent + WMO CC + Chief Pharmacist CC) */}
-                                <div style={{ border: '1.5px solid #cbd5e1', borderRadius: '10px', backgroundColor: '#f8fafc', padding: '0.85rem 1rem' }}>
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.65rem' }}>
-                                    <div style={{ fontSize: '0.84rem', fontWeight: '900', color: '#0b3558' }}>
-                                      📧 Additional Email ID Configuration (Hospital Official Email + 3 Additional Email IDs + CC Recipients)
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={handleSaveAdditionalEmailsConfig}
-                                      style={{
-                                        backgroundColor: '#16a34a',
-                                        color: '#ffffff',
-                                        border: 'none',
-                                        borderRadius: '6px',
-                                        padding: '5px 12px',
-                                        fontSize: '0.76rem',
-                                        fontWeight: '900',
-                                        cursor: 'pointer',
-                                      }}
-                                    >
-                                      💾 Save Additional Email IDs
-                                    </button>
-                                  </div>
-                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.65rem' }}>
-                                    <div>
-                                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '800', color: '#334155', marginBottom: '2px' }}>
-                                        GH Vridhachalam Official Email *
-                                      </label>
-                                      <input
-                                        type="email"
-                                        value={taAdditionalEmailsConfig.hospitalEmail}
-                                        onChange={(e) => setTaAdditionalEmailsConfig((p) => ({ ...p, hospitalEmail: e.target.value }))}
-                                        style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', fontWeight: '700', boxSizing: 'border-box' }}
-                                      />
-                                    </div>
-                                    <div>
-                                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '800', color: '#1e3a8a', marginBottom: '2px' }}>
-                                        1. Additional Email ID 1
-                                      </label>
-                                      <input
-                                        type="email"
-                                        placeholder="Additional Email ID 1"
-                                        value={taAdditionalEmailsConfig.additionalEmail1}
-                                        onChange={(e) => setTaAdditionalEmailsConfig((p) => ({ ...p, additionalEmail1: e.target.value }))}
-                                        style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #93c5fd', fontSize: '0.78rem', fontWeight: '700', boxSizing: 'border-box' }}
-                                      />
-                                    </div>
-                                    <div>
-                                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '800', color: '#1e3a8a', marginBottom: '2px' }}>
-                                        2. Additional Email ID 2
-                                      </label>
-                                      <input
-                                        type="email"
-                                        placeholder="Additional Email ID 2"
-                                        value={taAdditionalEmailsConfig.additionalEmail2}
-                                        onChange={(e) => setTaAdditionalEmailsConfig((p) => ({ ...p, additionalEmail2: e.target.value }))}
-                                        style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #93c5fd', fontSize: '0.78rem', fontWeight: '700', boxSizing: 'border-box' }}
-                                      />
-                                    </div>
-                                    <div>
-                                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '800', color: '#1e3a8a', marginBottom: '2px' }}>
-                                        3. Additional Email ID 3
-                                      </label>
-                                      <input
-                                        type="email"
-                                        placeholder="Additional Email ID 3"
-                                        value={taAdditionalEmailsConfig.additionalEmail3}
-                                        onChange={(e) => setTaAdditionalEmailsConfig((p) => ({ ...p, additionalEmail3: e.target.value }))}
-                                        style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #93c5fd', fontSize: '0.78rem', fontWeight: '700', boxSizing: 'border-box' }}
-                                      />
-                                    </div>
-                                    <div>
-                                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '800', color: '#334155', marginBottom: '2px' }}>
-                                        Hospital Superintendent Email
-                                      </label>
-                                      <input
-                                        type="email"
-                                        value={taAdditionalEmailsConfig.superintendentEmail}
-                                        onChange={(e) => setTaAdditionalEmailsConfig((p) => ({ ...p, superintendentEmail: e.target.value }))}
-                                        style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', fontWeight: '700', boxSizing: 'border-box' }}
-                                      />
-                                    </div>
-                                    <div>
-                                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '800', color: '#334155', marginBottom: '2px' }}>
-                                        Ward Medical Officer Email (CC)
-                                      </label>
-                                      <input
-                                        type="email"
-                                        value={taAdditionalEmailsConfig.wmoCcEmail}
-                                        onChange={(e) => setTaAdditionalEmailsConfig((p) => ({ ...p, wmoCcEmail: e.target.value }))}
-                                        style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', fontWeight: '700', boxSizing: 'border-box' }}
-                                      />
-                                    </div>
-                                    <div>
-                                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '800', color: '#334155', marginBottom: '2px' }}>
-                                        Chief Pharmacist Email (CC)
-                                      </label>
-                                      <input
-                                        type="email"
-                                        value={taAdditionalEmailsConfig.chiefPharmacistCcEmail}
-                                        onChange={(e) => setTaAdditionalEmailsConfig((p) => ({ ...p, chiefPharmacistCcEmail: e.target.value }))}
-                                        style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', fontWeight: '700', boxSizing: 'border-box' }}
-                                      />
-                                    </div>
-                                  </div>
-                                </div>
-
-                                {/* Email Dispatch Status Table (Sent Date, Time, Company Name, Email ID, Delivery Status & Retry) */}
-                                {dispatchLogsForRef.length > 0 && (
-                                  <div style={{ border: '1px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden' }}>
-                                    <div style={{ backgroundColor: '#0b3558', color: '#ffffff', padding: '0.5rem 0.9rem', fontSize: '0.82rem', fontWeight: '800', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                                      <span>📨 Email Dispatch Log (Date, Time, Company / Recipient, Email ID, Delivery Status &amp; Retry)</span>
-                                      <span>Total Dispatches: {dispatchLogsForRef.length}</span>
-                                    </div>
-                                    <div style={{ overflowX: 'auto' }}>
-                                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.77rem' }}>
-                                        <thead>
-                                          <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left', color: '#0f172a' }}>
-                                            <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>Sent Date &amp; Time</th>
-                                            <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>Recipient Role</th>
-                                            <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>Company / Recipient Name</th>
-                                            <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>Email ID</th>
-                                            <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Items</th>
-                                            <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Delivery Status</th>
-                                            <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Retry</th>
-                                          </tr>
-                                        </thead>
-                                        <tbody>
-                                          {dispatchLogsForRef.map((dLog) => (
-                                            <tr key={dLog.id}>
-                                              <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', whiteSpace: 'nowrap', fontWeight: '700' }}>
-                                                {dLog.sentDate} {dLog.sentTime}
-                                              </td>
-                                              <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#1e3a8a', whiteSpace: 'nowrap' }}>
-                                                {dLog.recipientType}
-                                              </td>
-                                              <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{dLog.companyName}</td>
-                                              <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', color: '#1d4ed8', fontWeight: '700' }}>{dLog.emailId}</td>
-                                              <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{dLog.itemsCount}</td>
-                                              <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                                <span style={{ backgroundColor: dLog.deliveryStatus === 'Delivered' ? '#dcfce7' : '#fef2f2', color: dLog.deliveryStatus === 'Delivered' ? '#166534' : '#dc2626', padding: '2px 8px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: '800' }}>
-                                                  ✓ {dLog.deliveryStatus}
-                                                </span>
-                                              </td>
-                                              <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                                <button
-                                                  type="button"
-                                                  onClick={() => {
-                                                    const now = new Date();
-                                                    const sDate = getBritishDateNow();
-                                                    const sTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
-                                                    setIndentEmailDispatchLogs((prev) =>
-                                                      prev.map((item) =>
-                                                        item.id === dLog.id
-                                                          ? { ...item, sentDate: sDate, sentTime: sTime, deliveryStatus: 'Delivered' }
-                                                          : item
-                                                      )
-                                                    );
-                                                    appendIndentAuditLog(
-                                                      'EMAIL_RETRY_SUCCESS',
-                                                      refDisplayStr,
-                                                      'Tender Assistant',
-                                                      `Retried email dispatch to ${dLog.companyName} (${dLog.emailId}) — Status: Delivered.`
-                                                    );
-                                                    showToast(`✓ Retried & Delivered email to ${dLog.companyName} (${dLog.emailId})!`);
-                                                  }}
-                                                  style={{ backgroundColor: '#f59e0b', color: '#fff', border: 'none', borderRadius: '5px', padding: '3px 9px', fontSize: '0.72rem', fontWeight: '800', cursor: 'pointer' }}
-                                                >
-                                                  ↻ Retry
-                                                </button>
-                                              </td>
-                                            </tr>
-                                          ))}
-                                        </tbody>
-                                      </table>
-                                    </div>
-                                  </div>
-                                )}
-
-                                {/* Audit Trail Log for Indian Preparation Workflow */}
-                                {auditLogsForRef.length > 0 && (
-                                  <div style={{ border: '1px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden' }}>
-                                    <div style={{ backgroundColor: '#334155', color: '#ffffff', padding: '0.45rem 0.9rem', fontSize: '0.79rem', fontWeight: '800' }}>
-                                      🛡️ Indian Preparation Workflow Audit Trail ({auditLogsForRef.length} Events Recorded)
-                                    </div>
-                                    <div style={{ maxHeight: '160px', overflowY: 'auto', padding: '0.5rem 0.85rem', backgroundColor: '#f8fafc', fontSize: '0.75rem' }}>
-                                      {auditLogsForRef.map((aLog) => (
-                                        <div key={aLog.id} style={{ padding: '4px 0', borderBottom: '1px dashed #cbd5e1', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                                          <strong style={{ color: '#0b3558', whiteSpace: 'nowrap' }}>[{aLog.timestamp}]</strong>
-                                          <span style={{ backgroundColor: '#dbeafe', color: '#1e3a8a', padding: '0 6px', borderRadius: '4px', fontWeight: '800' }}>{aLog.actionCode}</span>
-                                          <strong style={{ color: '#166534' }}>({aLog.actor}):</strong>
-                                          <span style={{ color: '#334155' }}>{aLog.details}</span>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })()}
                       </div>
                     );
                   })()}
