@@ -402,6 +402,96 @@ const INITIAL_TENDERS = [
     dispatchesByQuarter: {},
     purchaseOrder: null,
   },
+  {
+    id: 'tnd-indent-1',
+    refCode: '001',
+    isIndentRequisition: true,
+    indentRefNo: 'R.No:001/INDENT/M1/2026',
+    tenderFileNo: 'R.No:001/INDENT/M1/2026 Dated:01-11-2026',
+    originalRefNo: 'R.No:001/INDENT/M1/2026 Dated:01-11-2026',
+    wardCode: 'M1',
+    fullWardName: 'Male Ward – 1',
+    wardName: 'Male Ward – 1 (M1)',
+    requisitionDate: '01-11-2026',
+    requirementDate: '01/11/2026',
+    title: 'Male Ward – 1 – Approved Rate Indent Requisition (Local Purchase)',
+    doctorName: 'Dr. R. Karthikeyan, MBBS, MD',
+    category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
+    status: 'QUOTATION_CALL',
+    workflowStatus: 'FORWARDED_TO_TA',
+    chiefPharmacistForwarded: true,
+    forwardedByPharmacistAt: '01-11-2026 10:15:00',
+    forwardedByPharmacistUser: 'Chief Pharmacist (GH Virudhachalam)',
+    quarterPeriod: 'Quarter 4',
+    tenderOpeningStatus: 'Opened',
+    pharmacistNote:
+      'The above-mentioned medicines and medical consumables are not available in TNMS (Tamil Nadu Medical Services) on the date of verification and cannot be procured or supplied through any other available source.',
+    remarks:
+      'The above-mentioned medicines and medical consumables are not available in TNMS (Tamil Nadu Medical Services) on the date of verification and cannot be procured or supplied through any other available source.',
+    items: [
+      {
+        id: 'ind-item-1',
+        batchNo: 'IND-001-01',
+        itemCode: 'MED-001',
+        itemName: 'Paracetamol Tablets IP 500mg (10×10)',
+        unit: 'Box',
+        requiredQty: 200,
+        rate: 24.0,
+        tnmscRate: 24.0,
+        approvedRate: 19.2,
+        lowestRate: 19.2,
+        approvedCompany: 'MEDI SAGAR',
+        lowestCompany: 'MEDI SAGAR',
+      },
+      {
+        id: 'ind-item-2',
+        batchNo: 'IND-001-02',
+        itemCode: 'MED-002',
+        itemName: 'Amoxicillin Capsules IP 500mg (10×10)',
+        unit: 'Box',
+        requiredQty: 100,
+        rate: 68.0,
+        tnmscRate: 68.0,
+        approvedRate: 54.0,
+        lowestRate: 54.0,
+        approvedCompany: 'MEDI SAGAR',
+        lowestCompany: 'MEDI SAGAR',
+      },
+      {
+        id: 'ind-item-3',
+        batchNo: 'IND-001-03',
+        itemCode: 'SUR-001',
+        itemName: 'Disposable Syringe with Needle 5ml (Sterile)',
+        unit: 'Box',
+        requiredQty: 150,
+        rate: 320.0,
+        tnmscRate: 320.0,
+        approvedRate: 265.0,
+        lowestRate: 265.0,
+        approvedCompany: 'SANJAY MEDICAL AGENCY VRIDHACHALAM',
+        lowestCompany: 'SANJAY MEDICAL AGENCY VRIDHACHALAM',
+      },
+      {
+        id: 'ind-item-4',
+        batchNo: 'IND-001-04',
+        itemCode: 'EQP-001',
+        itemName: 'Pulse Oximeter Fingertip / Multipara Sensor',
+        unit: 'Nos',
+        requiredQty: 25,
+        rate: 1450.0,
+        tnmscRate: 1450.0,
+        approvedRate: 1250.0,
+        lowestRate: 1250.0,
+        approvedCompany: 'RELIANCE INSTRUMENTS CORPORATION',
+        lowestCompany: 'RELIANCE INSTRUMENTS CORPORATION',
+      },
+    ],
+    quotations: [],
+    companyDispatches: {},
+    quotationsByQuarter: {},
+    dispatchesByQuarter: {},
+    purchaseOrder: null,
+  },
 ];
 
 export default function ETenderSystemPage() {
@@ -516,7 +606,7 @@ export default function ETenderSystemPage() {
       const saved = localStorage.getItem('ghvdm_etender_files');
       if (!saved) return INITIAL_TENDERS;
       const parsed = JSON.parse(saved);
-      return parsed.map((t, idx) => {
+      const mappedList = parsed.map((t, idx) => {
         // Migrate any legacy PENDING_CMO status directly to PENDING_PHARMACIST without losing data
         const migratedStatus = t.status === 'PENDING_CMO' ? 'PENDING_PHARMACIST' : (t.status || 'PENDING_PHARMACIST');
         const isForwardedByPharmacist =
@@ -609,6 +699,11 @@ export default function ETenderSystemPage() {
               String(126 + idx)),
         };
       });
+      const hasIndentSeed = mappedList.some(
+        (t) => t && (t.isIndentRequisition || /INDENT/i.test(String(t.indentRefNo || t.originalRefNo || t.tenderFileNo || '')))
+      );
+      const defaultIndentSeed = INITIAL_TENDERS.find((t) => t.id === 'tnd-indent-1');
+      return !hasIndentSeed && defaultIndentSeed ? [...mappedList, defaultIndentSeed] : mappedList;
     } catch {
       return INITIAL_TENDERS;
     }
@@ -10324,6 +10419,7 @@ export default function ETenderSystemPage() {
                             return;
                           }
                           setSelectedTenderId(e.target.value);
+                          setTaIndentSelectedCompanyTab('ALL');
                         }}
                         style={{
                           flex: 1,
@@ -10339,12 +10435,13 @@ export default function ETenderSystemPage() {
                       >
                         <option value="">Select Reference Number</option>
                         {activeTendersList.map((t) => {
-                          const rLabel = (t.originalRefNo || t.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
+                          const rLabel = (t.indentRefNo || t.originalRefNo || t.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
                           const dLabel = t.requisitionDate || toDashFormat(t.requirementDate);
-                          const mappedCount = getMappedCompaniesForTender(t).length;
+                          const isInd = isIndentRecord(t);
+                          const mappedCount = isInd ? getIndentCompanyWiseGroups(t).length : getMappedCompaniesForTender(t).length;
                           return (
                             <option key={t.id} value={t.id}>
-                              {`${rLabel} — Ward: ${t.wardName || 'Cemonce Center'} | Date: ${dLabel} | Items: ${(t.items || []).length} | Companies: ${mappedCount} | Status: ${getCentralWorkflowStatusCode(t)}`}
+                              {`${rLabel} — [${isInd ? 'INDENT' : 'QUOTATION'}] Ward: ${t.wardName || 'Cemonce Center'} | Date: ${dLabel} | Items: ${(t.items || []).length} | Companies: ${mappedCount} | Status: ${getCentralWorkflowStatusCode(t)}`}
                             </option>
                           );
                         })}
