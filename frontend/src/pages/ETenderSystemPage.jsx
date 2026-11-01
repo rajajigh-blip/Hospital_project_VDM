@@ -8053,33 +8053,75 @@ export default function ETenderSystemPage() {
                         </div>
                       </div>
 
-                      {/* 4 Category Filter Tabs: 1. Medicines, 2. Surgical Items, 3. Equipment Items, 4. Approved List from Tender Table */}
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-                        {[
-                          { key: 'ALL', label: 'All Approved Items' },
-                          { key: 'MEDICINES', label: '1. Medicines (மருந்துகள்)' },
-                          { key: 'SURGICAL', label: '2. Surgical Items (அறுவை சிகிச்சைப் பொருட்கள்)' },
-                          { key: 'EQUIPMENT', label: '3. Equipment Items (மருத்துவ உபகரணங்கள்)' },
-                          { key: 'TENDER_TABLE', label: '4. Approved List from Tender Table' },
-                        ].map((tab) => (
-                          <button
-                            key={tab.key}
-                            type="button"
-                            onClick={() => setIndentCategoryFilter(tab.key)}
-                            style={{
-                              backgroundColor: indentCategoryFilter === tab.key ? '#1d4ed8' : '#f1f5f9',
-                              color: indentCategoryFilter === tab.key ? '#ffffff' : '#0f172a',
-                              border: `1.5px solid ${indentCategoryFilter === tab.key ? '#1d4ed8' : '#cbd5e1'}`,
-                              borderRadius: '8px',
-                              padding: '0.45rem 0.95rem',
-                              fontWeight: '800',
-                              fontSize: '0.82rem',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            {tab.label}
-                          </button>
-                        ))}
+                      {/* Category Selection (5 Options + Others Custom Typing Box) */}
+                      <div style={{ maxWidth: '580px' }}>
+                        <div style={{ position: 'relative' }}>
+                          <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px', color: '#0f172a' }}>
+                            Category * <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: '600' }}>(Select or Type)</span>
+                          </label>
+                          <div style={{ display: 'flex', position: 'relative' }}>
+                            <select
+                              value={
+                                CATEGORY_OPTIONS.includes(wmoCategory)
+                                  ? wmoCategory
+                                  : isOthersCategorySelected(wmoCategory) || Boolean(wmoCustomCategory)
+                                  ? 'Others (மற்றவை)'
+                                  : CATEGORY_OPTIONS[0]
+                              }
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setWmoCategory(val);
+                                if (!isOthersCategorySelected(val)) {
+                                  setWmoCustomCategory('');
+                                }
+                              }}
+                              style={{
+                                width: '100%',
+                                padding: '0.55rem 0.75rem',
+                                borderRadius: '8px',
+                                border: '1.5px solid #cbd5e1',
+                                boxSizing: 'border-box',
+                                fontWeight: '700',
+                                fontSize: '0.84rem',
+                                color: '#0f172a',
+                                backgroundColor: '#ffffff',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {CATEGORY_OPTIONS.map((opt, idx) => (
+                                <option key={opt} value={opt}>
+                                  {idx + 1}. {opt}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          {isOthersCategorySelected(wmoCategory) && (
+                            <div style={{ marginTop: '0.55rem' }}>
+                              <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', marginBottom: '4px', color: '#1e3a8a' }}>
+                                Enter Custom Category Name (Others – மற்றவை) *
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                placeholder="Type required Category name here..."
+                                value={wmoCustomCategory}
+                                onChange={(e) => setWmoCustomCategory(e.target.value)}
+                                style={{
+                                  width: '100%',
+                                  padding: '0.55rem 0.75rem',
+                                  borderRadius: '8px',
+                                  border: '1.5px solid #2563eb',
+                                  boxSizing: 'border-box',
+                                  fontWeight: '700',
+                                  fontSize: '0.84rem',
+                                  color: '#0f172a',
+                                  backgroundColor: '#ffffff',
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
                       </div>
 
                       {/* 1. Search Approved Items */}
@@ -8335,6 +8377,11 @@ export default function ETenderSystemPage() {
                             type="button"
                             onClick={() => {
                               if (indentCartItems.length === 0) { alert('Please add at least one item.'); return; }
+                              if (isOthersCategorySelected(wmoCategory) && !String(wmoCustomCategory || '').trim()) {
+                                alert('தயவுசெய்து "Others (மற்றவை)" பிரிவுக்கான Category பெயரைத் தட்டச்சு செய்யவும் (Please type the Custom Category Name).');
+                                return;
+                              }
+                              const effectiveIndentCategory = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
                               const wardCode = extractWardCode(indentSelectedWard);
                               const fullWardName = resolveFullWardName(indentSelectedWard, wardCode);
                               const lockedInd =
@@ -8361,7 +8408,7 @@ export default function ETenderSystemPage() {
                                 wardName: fullWardName,
                                 doctorName: wmoDoctorName.trim() || 'Dr. R. Karthikeyan, MBBS, MD',
                                 requirementDate: dateStr.replace(/-/g, '/'),
-                                category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
+                                category: effectiveIndentCategory,
                                 status: 'WARD_PENDING',
                                 workflowStatus: 'WARD_PENDING',
                                 requisitionWorkflowStatus: 'DRAFT',
@@ -8424,6 +8471,11 @@ export default function ETenderSystemPage() {
                               alert('Selected Items for Requisition பட்டியல் காலியாக உள்ளது. முதலில் பொருட்களை "+ Add" மூலம் சேர்க்கவும்.');
                               return;
                             }
+                            if (isOthersCategorySelected(wmoCategory) && !String(wmoCustomCategory || '').trim()) {
+                              alert('தயவுசெய்து "Others (மற்றவை)" பிரிவுக்கான Category பெயரைத் தட்டச்சு செய்யவும் (Please type the Custom Category Name).');
+                              return;
+                            }
+                            const effectiveIndentCategory = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
                             const wardCode = extractWardCode(indentSelectedWard);
                             const fullWardName = resolveFullWardName(indentSelectedWard, wardCode);
                             const lockedInd =
@@ -8450,7 +8502,7 @@ export default function ETenderSystemPage() {
                               wardName: fullWardName,
                               doctorName: wmoDoctorName.trim() || 'Dr. R. Karthikeyan, MBBS, MD',
                               requirementDate: dateStr.replace(/-/g, '/'),
-                              category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
+                              category: effectiveIndentCategory,
                               status: 'PENDING_PHARMACIST',
                               workflowStatus: 'PHARMACIST_PENDING',
                               requisitionWorkflowStatus: 'FORWARDED',
