@@ -213,7 +213,6 @@ export default async function handler(req, res) {
         });
       }
 
-      // Verify that this OTP challenge was issued for THIS exact company_id and company_email
       if (challengeToken) {
         const expectedChallenge = computeChallengeHmac(otpHash, salt, normalizedCompanyId, registeredEmail, expiresAt);
         if (challengeToken !== expectedChallenge) {
@@ -239,11 +238,11 @@ export default async function handler(req, res) {
       const verifiedAt = new Date().toISOString();
       const verificationProof = computeVerificationProofHmac(normalizedCompanyId, registeredEmail, verifiedAt);
 
-      // Sync verified status to Backend Database
       try {
         await fetch(`${BACKEND_API_URL}/api/companies/email-otp/verify`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(3000),
           body: JSON.stringify({
             companyId: rawCompanyId,
             company_id: normalizedCompanyId,
@@ -271,24 +270,6 @@ export default async function handler(req, res) {
     const expiresAt = Date.now() + OTP_EXPIRY_MS; // 5 minutes validity
     const otpHash = computeEmailOtpSha256(otpCode, salt, registeredEmail, expiresAt, normalizedCompanyId);
     const challengeToken = computeChallengeHmac(otpHash, salt, normalizedCompanyId, registeredEmail, expiresAt);
-
-    // Sync PENDING status + otp_hash + otp_salt + otp_expiry to Backend Database
-    try {
-      await fetch(`${BACKEND_API_URL}/api/companies/email-otp/send`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          companyId: rawCompanyId,
-          company_id: normalizedCompanyId,
-          companyEmail: registeredEmail,
-          companyName,
-          stage,
-          salt,
-          otpHash,
-          expiresAt,
-        }),
-      });
-    } catch {}
 
     const stageTitle =
       stage.toUpperCase() === 'EMAIL_REGISTRATION_OTP'
@@ -361,12 +342,32 @@ export default async function handler(req, res) {
       </div>
     `;
 
-    await sendGmailSmtpOverTls({
-      to: registeredEmail,
-      subject,
-      textBody,
-      htmlBody,
-    });
+    // Dispatch SMTP email immediately & sync DB in parallel with a short timeout so slow backend wakeups never block email delivery
+    const dbSyncPromise = fetch(`${BACKEND_API_URL}/api/companies/email-otp/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(3000),
+      body: JSON.stringify({
+        companyId: rawCompanyId,
+        company_id: normalizedCompanyId,
+        companyEmail: registeredEmail,
+        companyName,
+        stage,
+        salt,
+        otpHash,
+        expiresAt,
+      }),
+    }).catch(() => null);
+
+    await Promise.all([
+      sendGmailSmtpOverTls({
+        to: registeredEmail,
+        subject,
+        textBody,
+        htmlBody,
+      }),
+      dbSyncPromise,
+    ]);
 
     // Return ONLY the salted SHA-256 hash, salt, challengeToken, and expiry timestamp — NEVER return otpCode!
     return res.status(200).json({

@@ -189,7 +189,10 @@ export default async function handler(req, res) {
       const statusUrl = `${BACKEND_API_URL}/api/companies/email-otp/status?companyId=${encodeURIComponent(
         String(rawCompanyId)
       )}&companyEmail=${encodeURIComponent(registeredEmail)}`;
-      const dbRes = await fetch(statusUrl, { method: 'GET' });
+      const dbRes = await fetch(statusUrl, {
+        method: 'GET',
+        signal: AbortSignal.timeout(3000),
+      });
       if (dbRes.ok) {
         const dbData = await dbRes.json().catch(() => null);
         if (dbData && dbData.found) {

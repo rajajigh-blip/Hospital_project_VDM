@@ -323,11 +323,17 @@ const ExceptGhLoginPage = () => {
     }
   });
 
-  const saveSameOtpStore = (nextStore) => {
-    setSameOtpStore(nextStore);
-    try {
-      localStorage.setItem(COMPANY_SAME_OTP_STORAGE_KEY, JSON.stringify(nextStore));
-    } catch {}
+  const saveSameOtpStore = (updaterOrNextStore) => {
+    setSameOtpStore((prev) => {
+      const nextStore =
+        typeof updaterOrNextStore === 'function'
+          ? updaterOrNextStore(prev)
+          : { ...(prev || {}), ...(updaterOrNextStore || {}) };
+      try {
+        localStorage.setItem(COMPANY_SAME_OTP_STORAGE_KEY, JSON.stringify(nextStore));
+      } catch {}
+      return nextStore;
+    });
   };
 
   // Audit Logs for Login OTP Verification & Rate Submission OTP Verification
@@ -737,25 +743,27 @@ const ExceptGhLoginPage = () => {
       matchedCompany.id
     ).then((otpMeta) => {
       if (cancelled) return;
-      const nextOtpEntry = {
-        ...(sameOtpStore[draftKey] || {}),
-        company_id: matchedCompany.id,
-        company_name: matchedCompany.name,
-        registered_email: matchedCompany.email,
-        tender_id: activeTender.id,
-        tender_reference_no: activeTender.originalRefNo || activeTender.tenderFileNo,
-        otp_hash: otpMeta?.otpHash || '',
-        otp_salt: otpMeta?.salt || '',
-        login_otp_sent_at: nowStr,
-        login_otp_expires_at: otpMeta?.expiresAt || fallbackExpiresAtMs,
-        login_otp_used: false,
-        login_otp_verified: false,
-        login_otp_verified_at: null
-      };
-      delete nextOtpEntry.otp_code;
-      saveSameOtpStore({
-        ...sameOtpStore,
-        [draftKey]: nextOtpEntry
+      saveSameOtpStore((prevStore) => {
+        const nextOtpEntry = {
+          ...(prevStore?.[draftKey] || {}),
+          company_id: matchedCompany.id,
+          company_name: matchedCompany.name,
+          registered_email: matchedCompany.email,
+          tender_id: activeTender.id,
+          tender_reference_no: activeTender.originalRefNo || activeTender.tenderFileNo,
+          otp_hash: otpMeta?.otpHash || '',
+          otp_salt: otpMeta?.salt || '',
+          login_otp_sent_at: nowStr,
+          login_otp_expires_at: otpMeta?.expiresAt || fallbackExpiresAtMs,
+          login_otp_used: false,
+          login_otp_verified: false,
+          login_otp_verified_at: null
+        };
+        delete nextOtpEntry.otp_code;
+        return {
+          ...(prevStore || {}),
+          [draftKey]: nextOtpEntry
+        };
       });
     });
 

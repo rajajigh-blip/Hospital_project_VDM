@@ -1,6 +1,9 @@
 {
   "buildCommand": "npm install && npm run build",
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/api/send-vendor-otp", "destination": "/api/send-vendor-otp" },
+    { "source": "/api/tenders/etender/send-vendor-otp", "destination": "/api/send-vendor-otp" },
+    { "source": "/api/send-etender-email", "destination": "/api/send-etender-email" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }
