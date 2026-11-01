@@ -2907,10 +2907,27 @@ export default function ETenderSystemPage() {
   const isForwardedByChiefPharmacist = (t) =>
     Boolean(t && !t.isDeleted && (t.chiefPharmacistForwarded || t.isPlaceholderTender || t.status !== 'PENDING_PHARMACIST'));
 
+  // Mandatory Rule: Records can enter the Approved Rate Table ONLY after:
+  // 1. Tender is Opened (tenderOpeningStatus === 'Opened')
+  // 2. Tender Assistant has clicked "Comparative Statement Approved" (comparativeStatementApproved === true)
+  // 3. Superintendent work is completed (supForwardedToJAO === true)
+  // 4. JAO work is completed (jaoApproved === true / status === 'APPROVED')
+  const isTenderFullyCompletedForApprovedRateTable = (t) => {
+    if (!t || t.isDeleted || t.isIndentRequisition) return false;
+    const isOpened = t.tenderOpeningStatus === 'Opened';
+    const isCompApproved = Boolean(t.comparativeStatementApproved);
+    const isSupDone = Boolean(t.supForwardedToJAO);
+    const isJaoDone =
+      Boolean(t.jaoApproved) ||
+      ['APPROVED', 'PO_GENERATED', 'COMPLETED'].includes(String(t.status || '').toUpperCase()) ||
+      String(t.workflowStatus || '').toUpperCase() === 'APPROVED';
+    return isOpened && isCompApproved && isSupDone && isJaoDone;
+  };
+
   // Centralized Workflow Stage (1 = WARD_PENDING, 2 = PHARMACIST_PENDING, 3 = ASSISTANT_PENDING, 4 = SUPERINTENDENT_PENDING, 5 = JAO_PENDING, 6 = APPROVED)
   const getCentralWorkflowStage = (t) => {
     if (!t) return 1;
-    if (Boolean(t.jaoApproved) || ['APPROVED', 'PO_GENERATED', 'COMPLETED'].includes(t.status) || t.workflowStatus === 'APPROVED') return 6;
+    if (isTenderFullyCompletedForApprovedRateTable(t) || (Boolean(t.isIndentRequisition) && Boolean(t.jaoApproved))) return 6;
     if (Boolean(t.supForwardedToJAO) || ['PENDING_JAO', 'JAO_PENDING'].includes(t.status) || t.workflowStatus === 'JAO_PENDING') return 5;
     if (Boolean(t.taForwardedToSuperintendent) || ['PENDING_SUPERINTENDENT', 'SUPERINTENDENT_PENDING'].includes(t.status) || t.workflowStatus === 'SUPERINTENDENT_PENDING') return 4;
     if (Boolean(t.chiefPharmacistForwarded) || ['QUOTATION_CALL', 'ASSISTANT_PENDING'].includes(t.status) || t.workflowStatus === 'ASSISTANT_PENDING') return 3;
@@ -2936,7 +2953,7 @@ export default function ETenderSystemPage() {
   const forwardedTendersList = nonApprovedActiveTenders.filter((t) => getCentralWorkflowStage(t) >= 3);
   const superintendentTendersList = nonApprovedActiveTenders.filter((t) => getCentralWorkflowStage(t) >= 4);
   const jaoTendersList = nonApprovedActiveTenders.filter((t) => getCentralWorkflowStage(t) === 5);
-  const approvedTendersList = allNonDeletedTenders.filter((t) => getCentralWorkflowStage(t) === 6);
+  const approvedTendersList = allNonDeletedTenders.filter((t) => isTenderFullyCompletedForApprovedRateTable(t));
 
   const defaultTemplateDate = getBritishDateNow();
   const defaultTemplateRef =
@@ -3123,14 +3140,18 @@ export default function ETenderSystemPage() {
 
     const qQuotes = getQuarterQuotations(tender, canonicalQ);
     const qDispatches = getQuarterDispatches(tender, canonicalQ);
+    const isComparativeStatementApproved =
+      tender.tenderOpeningStatus === 'Opened' && Boolean(tender.comparativeStatementApproved);
 
-    // Check if Tender Assistant has explicitly approved a rate for this item in this specific quarter
-    const approvedQuotesWithRate = qQuotes.filter((q) => {
-      const isSub = q.quotationReceivedStatus === 'Received' || Boolean(q.isSubmitted);
-      const isApp = q.taVerificationStatus === 'APPROVED';
-      const rVal = Number(q.rates?.[item.id]);
-      return isSub && isApp && !isNaN(rVal) && rVal > 0;
-    });
+    // Check if Tender is Opened AND Comparative Statement is Approved AND Tender Assistant has approved a rate for this item in this specific quarter
+    const approvedQuotesWithRate = isComparativeStatementApproved
+      ? qQuotes.filter((q) => {
+          const isSub = q.quotationReceivedStatus === 'Received' || Boolean(q.isSubmitted);
+          const isApp = q.taVerificationStatus === 'APPROVED';
+          const rVal = Number(q.rates?.[item.id]);
+          return isSub && isApp && !isNaN(rVal) && rVal > 0;
+        })
+      : [];
 
     if (approvedQuotesWithRate.length > 0) {
       let minQ = approvedQuotesWithRate[0];
@@ -3166,8 +3187,8 @@ export default function ETenderSystemPage() {
       };
     }
 
-    // Also check item-level approvedRatesByQuarter map if present for this exact quarterCode
-    const itemQuarterApproved = item.approvedRatesByQuarter?.[qCode];
+    // Also check item-level approvedRatesByQuarter map ONLY if Tender is Opened AND Comparative Statement is Approved
+    const itemQuarterApproved = isComparativeStatementApproved ? item.approvedRatesByQuarter?.[qCode] : null;
     if (
       itemQuarterApproved &&
       itemQuarterApproved.taVerificationStatus === 'APPROVED' &&
@@ -3690,13 +3711,169 @@ export default function ETenderSystemPage() {
         return {
           ...t,
           tenderOpeningStatus: 'Opened',
-          comparativeStatementCompleted: true,
           quotationsByQuarter: nextQuotationsByQuarter,
           quotations: currQQuotes,
         };
       })
     );
-    showToast(`✓ Comparative Statement Completed & Tender Opened! Quoted Rates and Lowest Rate (L1) are now revealed.`);
+    showToast(`✓ Tender Opened! Quoted Rates are now revealed. Click "✓ Comparative Statement Approved" to approve the Comparative Statement.`);
+  };
+
+  // Explicit Button Handler: "Comparative Statement Approved" for the Active Reference Number in Tender Assistant Dashboard
+  const handleApproveComparativeStatement = () => {
+    if (!activeTender) return;
+    if (getCentralWorkflowStage(activeTender) >= 4) {
+      alert('🔒 This Reference Number has already been forwarded to the Superintendent and is locked.');
+      return;
+    }
+    const activeQuarter = activeTender.quarterPeriod || 'Quarter 3';
+    const opt = getQuarterOptionByKey(activeQuarter) || QUARTER_PERIOD_OPTIONS[2];
+    const canonicalQ = opt ? opt.quarter : activeQuarter;
+    const qCode = opt ? opt.quarterCode : 'Q3';
+    const periodFrom = opt ? opt.periodFrom : activeTender.tenderPeriodFrom || '01/10/2026';
+    const periodTo = opt ? opt.periodTo : activeTender.tenderPeriodTo || '31/12/2026';
+
+    const qQuotes = getQuarterQuotations(activeTender, canonicalQ);
+    const receivedQuotes = qQuotes.filter(
+      (q) =>
+        !q.isZeroPlaceholder &&
+        (q.isSubmitted || q.quotationReceivedStatus === 'Received' || q.submissionStatus === 'SUBMITTED')
+    );
+
+    if (receivedQuotes.length === 0) {
+      alert(
+        `⚠️ Cannot Approve Comparative Statement:\nNo company quotations have been received yet for Reference Number "${
+          activeTender.originalRefNo || activeTender.tenderFileNo
+        }" in ${opt?.quarterLabel || canonicalQ}.\n\nPlease receive and verify at least one company quotation before approving the Comparative Statement.`
+      );
+      return;
+    }
+
+    const approvalDateStr = getBritishDateNow();
+    const approvedByStr = loginEmail || 'Tender Assistant';
+
+    const nextTenders = tenders.map((t) => {
+      if (t.id !== activeTender.id) return t;
+      const currQQuotes = getQuarterQuotations(t, canonicalQ);
+      const nextQQuotes = currQQuotes.map((q) => {
+        const isSub =
+          !q.isZeroPlaceholder &&
+          (q.isSubmitted || q.quotationReceivedStatus === 'Received' || q.submissionStatus === 'SUBMITTED');
+        if (!isSub) return q;
+        const vEntry = readVaultEntry(t.id, canonicalQ, q.companyId);
+        const draftForComp = taSealedRateDraftInputs[q.companyId] || {};
+        const unlockedRates = {
+          ...(vEntry?.rates || {}),
+          ...(q.rates || {}),
+          ...draftForComp,
+        };
+        return {
+          ...q,
+          quarterPeriod: canonicalQ,
+          quotationPeriodFrom: periodFrom,
+          quotationPeriodTo: periodTo,
+          isSubmitted: true,
+          quotationReceivedStatus: 'Received',
+          submissionStatus: 'SUBMITTED',
+          otpVerificationStatus: 'Verified',
+          participationStatus: 'OTP_VERIFIED',
+          quotationRateVisibility: 'Available',
+          taVerificationStatus: 'APPROVED',
+          approvalDate: q.approvalDate || approvalDateStr,
+          approvedBy: q.approvedBy || approvedByStr,
+          isZeroPlaceholder: false,
+          rates: unlockedRates,
+        };
+      });
+
+      const approvedForQ = nextQQuotes.filter(
+        (q) =>
+          (q.isSubmitted || q.quotationReceivedStatus === 'Received') &&
+          q.taVerificationStatus === 'APPROVED' &&
+          q.quotationRateVisibility === 'Available'
+      );
+
+      const nextItems = (t.items || []).map((item) => {
+        let minRate = null;
+        let minComp = null;
+        let winners = [];
+        approvedForQ.forEach((q) => {
+          const r = Number(q.rates?.[item.id]);
+          if (!isNaN(r) && r > 0) {
+            if (minRate === null || r < minRate) {
+              minRate = r;
+              minComp = q;
+              winners = [q.companyName];
+            } else if (r === minRate) {
+              winners.push(q.companyName);
+            }
+          }
+        });
+
+        const nextApprovedRatesByQuarter = { ...(item.approvedRatesByQuarter || {}) };
+        if (minRate !== null && minComp) {
+          nextApprovedRatesByQuarter[qCode] = {
+            itemId: item.itemCode || item.id,
+            companyId: minComp.companyId,
+            companyName: winners.length > 1 ? `TIE: ${winners.join(' & ')}` : minComp.companyName,
+            quarterId: qCode,
+            quotationPeriodFrom: periodFrom,
+            quotationPeriodTo: periodTo,
+            quotedRate: minRate,
+            companySubmissionDate: minComp.companySubmissionDate || minComp.emailSentDate || approvalDateStr,
+            submissionStatus: 'SUBMITTED',
+            taVerificationStatus: 'APPROVED',
+            approvalDate: approvalDateStr,
+            approvedBy: approvedByStr,
+          };
+        }
+
+        const winLabel =
+          minRate !== null
+            ? winners.length > 1
+              ? `TIE: ${winners.join(' & ')}`
+              : winners[0]
+            : null;
+
+        return {
+          ...item,
+          approvedRatesByQuarter: nextApprovedRatesByQuarter,
+          lowestRate: minRate,
+          lowestCompany: winLabel,
+          isTie: winners.length > 1,
+        };
+      });
+
+      const nextQuotationsByQuarter = {
+        ...(t.quotationsByQuarter || {}),
+        [canonicalQ]: nextQQuotes,
+      };
+
+      return {
+        ...t,
+        quarterPeriod: t.quarterPeriod || canonicalQ,
+        quotationPeriodRange: t.quotationPeriodRange || opt.periodDisplay,
+        tenderOpeningStatus: 'Opened',
+        comparativeStatementCompleted: true,
+        comparativeStatementApproved: true,
+        comparativeStatementApprovedAt: approvalDateStr,
+        comparativeStatementApprovedBy: approvedByStr,
+        items: nextItems,
+        quotationsByQuarter: nextQuotationsByQuarter,
+        quotations: nextQQuotes,
+      };
+    });
+
+    setTenders(nextTenders);
+    try {
+      localStorage.setItem('ghvdm_etender_files', JSON.stringify(nextTenders));
+    } catch {}
+
+    showToast(
+      `✓ Comparative Statement Approved for ${
+        activeTender.originalRefNo || activeTender.tenderFileNo
+      }! Now forward to Superintendent & JAO (Approved Rate Table updates only after JAO Approval).`
+    );
   };
 
   // Section 6: Tender Assistant Explicitly Verifies & Accepts a Company's Quotation Rate for the Selected Quarter ONLY
@@ -3763,74 +3940,68 @@ export default function ETenderSystemPage() {
           [canonicalQ]: nextQQuotes,
         };
 
-        // Recompute Accepted L1 per item for this specific Quarter ONLY (excluding non-submitted / ₹0.00 companies)
-        const approvedForQ = nextQQuotes.filter(
-          (q) =>
-            (q.isSubmitted || q.quotationReceivedStatus === 'Received') &&
-            q.taVerificationStatus === 'APPROVED' &&
-            q.quotationRateVisibility === 'Available'
-        );
+        // Only update item lowestRate / lowestCompany if Comparative Statement is already Approved
+        const nextItems = Boolean(t.comparativeStatementApproved)
+          ? (t.items || []).map((item) => {
+              let minRate = null;
+              let minComp = null;
+              let winners = [];
+              const approvedForQ = nextQQuotes.filter(
+                (q) =>
+                  (q.isSubmitted || q.quotationReceivedStatus === 'Received') &&
+                  q.taVerificationStatus === 'APPROVED' &&
+                  q.quotationRateVisibility === 'Available'
+              );
+              approvedForQ.forEach((q) => {
+                const r = Number(q.rates?.[item.id]);
+                if (!isNaN(r) && r > 0) {
+                  if (minRate === null || r < minRate) {
+                    minRate = r;
+                    minComp = q;
+                    winners = [q.companyName];
+                  } else if (r === minRate) {
+                    winners.push(q.companyName);
+                  }
+                }
+              });
 
-        const nextItems = (t.items || []).map((item) => {
-          let minRate = null;
-          let minComp = null;
-          let winners = [];
-          approvedForQ.forEach((q) => {
-            const r = Number(q.rates?.[item.id]);
-            if (!isNaN(r) && r > 0) {
-              if (minRate === null || r < minRate) {
-                minRate = r;
-                minComp = q;
-                winners = [q.companyName];
-              } else if (r === minRate) {
-                winners.push(q.companyName);
+              const nextApprovedRatesByQuarter = { ...(item.approvedRatesByQuarter || {}) };
+              if (minRate !== null && minComp) {
+                nextApprovedRatesByQuarter[qCode] = {
+                  itemId: item.itemCode || item.id,
+                  companyId: minComp.companyId,
+                  companyName: winners.length > 1 ? `TIE: ${winners.join(' & ')}` : minComp.companyName,
+                  quarterId: qCode,
+                  quotationPeriodFrom: periodFrom,
+                  quotationPeriodTo: periodTo,
+                  quotedRate: minRate,
+                  companySubmissionDate: minComp.companySubmissionDate || minComp.emailSentDate || approvalDateStr,
+                  submissionStatus: 'SUBMITTED',
+                  taVerificationStatus: 'APPROVED',
+                  approvalDate: approvalDateStr,
+                  approvedBy: approvedByStr,
+                };
               }
-            }
-          });
 
-          const nextApprovedRatesByQuarter = { ...(item.approvedRatesByQuarter || {}) };
-          if (minRate !== null && minComp) {
-            nextApprovedRatesByQuarter[qCode] = {
-              itemId: item.itemCode || item.id,
-              companyId: minComp.companyId,
-              companyName: winners.length > 1 ? `TIE: ${winners.join(' & ')}` : minComp.companyName,
-              quarterId: qCode,
-              quotationPeriodFrom: periodFrom,
-              quotationPeriodTo: periodTo,
-              quotedRate: minRate,
-              companySubmissionDate: minComp.companySubmissionDate || minComp.emailSentDate || approvalDateStr,
-              submissionStatus: 'SUBMITTED',
-              taVerificationStatus: 'APPROVED',
-              approvalDate: approvalDateStr,
-              approvedBy: approvedByStr,
-            };
-          }
-
-          return {
-            ...item,
-            approvedRatesByQuarter: nextApprovedRatesByQuarter,
-            lowestRate: minRate !== null ? minRate : item.lowestRate,
-            lowestCompany:
-              minRate !== null
-                ? winners.length > 1
-                  ? `TIE: ${winners.join(' & ')}`
-                  : winners[0]
-                : item.lowestCompany,
-            isTie: winners.length > 1,
-          };
-        });
-
-        // Automatically mark Comparative Statement Completed & Tender Opened when all received quotations are accepted
-        const receivedForQ = nextQQuotes.filter((q) => q.isSubmitted || q.quotationReceivedStatus === 'Received');
-        const allReceivedAccepted =
-          receivedForQ.length > 0 && receivedForQ.every((q) => q.taVerificationStatus === 'APPROVED');
+              return {
+                ...item,
+                approvedRatesByQuarter: nextApprovedRatesByQuarter,
+                lowestRate: minRate !== null ? minRate : item.lowestRate,
+                lowestCompany:
+                  minRate !== null
+                    ? winners.length > 1
+                      ? `TIE: ${winners.join(' & ')}`
+                      : winners[0]
+                    : item.lowestCompany,
+                isTie: winners.length > 1,
+              };
+            })
+          : t.items;
 
         return {
           ...t,
           quarterPeriod: t.quarterPeriod || canonicalQ,
           quotationPeriodRange: t.quotationPeriodRange || opt.periodDisplay,
-          comparativeStatementCompleted: approvedForQ.length > 0 ? true : t.comparativeStatementCompleted,
-          tenderOpeningStatus: allReceivedAccepted ? 'Opened' : t.tenderOpeningStatus,
           items: nextItems,
           quotationsByQuarter: nextQuotationsByQuarter,
           quotations: nextQQuotes,
@@ -3839,7 +4010,7 @@ export default function ETenderSystemPage() {
     );
 
     showToast(
-      `✓ Verified & Accepted ${comp.name}'s Quotation Rate for ${opt?.quarterLabel || canonicalQ} (${periodFrom} to ${periodTo})! Added to Comparative Statement.`
+      `✓ Verified & Accepted ${comp.name}'s Quotation Rate for ${opt?.quarterLabel || canonicalQ}! Next: Open Tender & click "✓ Comparative Statement Approved".`
     );
   };
 
@@ -4229,25 +4400,10 @@ export default function ETenderSystemPage() {
       };
     }
 
-    // 2. Check dynamic tenders in state (Cross-Ward; ONLY Approved / PO Generated / Supplied tenders; strictly ignore Draft or Rejected tenders)
+    // 2. Check dynamic tenders in state (Cross-Ward; ONLY Fully Approved / PO Generated / Supplied tenders; strictly ignore Draft, Unopened, or Unapproved tenders)
     for (const t of tenders || []) {
       if (!t || t.isDeleted) continue;
-      const st = String(t.status || '').toUpperCase();
-      const wf = String(t.workflowStatus || '').toUpperCase();
-      // Do NOT restrict items that are in Draft (WARD_PENDING) or Rejected/Cancelled status
-      if (st === 'WARD_PENDING' || st === 'DRAFT' || st === 'REJECTED' || st === 'CANCELLED') continue;
-      if (wf === 'WARD_PENDING' || wf === 'DRAFT' || wf === 'REJECTED' || wf === 'CANCELLED') continue;
-
-      const isApprovedOrPoOrSupplied =
-        st === 'APPROVED' ||
-        st === 'PO_GENERATED' ||
-        st === 'COMPLETED' ||
-        wf === 'APPROVED' ||
-        Boolean(t.jaoApproved) ||
-        Boolean(t.purchaseOrder) ||
-        Boolean(t.itemsIssuedCompleted);
-
-      if (!isApprovedOrPoOrSupplied) continue;
+      if (!isTenderFullyCompletedForApprovedRateTable(t)) continue;
 
       const matchedItem = (t.items || []).find((it) => resolveCanonicalItemId(it) === resolvedId);
       if (matchedItem) {
@@ -4691,6 +4847,38 @@ export default function ETenderSystemPage() {
       return;
     }
 
+    // Strict Workflow Gates for Quotation Tenders before Superintendent, JAO, and Approved Rate Table
+    if (!targetTender.isIndentRequisition) {
+      if (nextStatus === 'PENDING_SUPERINTENDENT' || nextStatus === 'SUPERINTENDENT_PENDING') {
+        if (targetTender.tenderOpeningStatus !== 'Opened' || !targetTender.comparativeStatementApproved) {
+          alert(
+            '⚠️ Workflow Incomplete: Please open the tender and click the "✓ Comparative Statement Approved" button in the Tender Assistant Dashboard before forwarding to the Hospital Superintendent.'
+          );
+          return;
+        }
+      }
+      if (nextStatus === 'PENDING_JAO' || nextStatus === 'JAO_PENDING') {
+        if (targetTender.tenderOpeningStatus !== 'Opened' || !targetTender.comparativeStatementApproved) {
+          alert(
+            '⚠️ Workflow Incomplete: Tender Opening and Comparative Statement Approval in the Tender Assistant Dashboard must be completed before forwarding to JAO.'
+          );
+          return;
+        }
+      }
+      if (nextStatus === 'PO_GENERATED' || nextStatus === 'APPROVED') {
+        if (
+          targetTender.tenderOpeningStatus !== 'Opened' ||
+          !targetTender.comparativeStatementApproved ||
+          !targetTender.supForwardedToJAO
+        ) {
+          alert(
+            '⚠️ Workflow Incomplete: Tender Opening, Comparative Statement Approval (Tender Assistant), and Superintendent Verification must all be completed before JAO Approval.'
+          );
+          return;
+        }
+      }
+    }
+
     const nowFormatted = getBritishDateTimeNow();
     const forwardingUser = loginEmail || 'Chief Pharmacist (GH Virudhachalam)';
 
@@ -4755,7 +4943,13 @@ export default function ETenderSystemPage() {
           updated.jaoApproved = true;
           updated.jaoApprovedDate = getBritishDateNow();
           updated.jaoApprovedBy = loginEmail || 'JAO (GH Virudhachalam)';
-          const activeItems = (t.items || []).filter((it) => !it.removedByPharmacist);
+          // Finalize approvedRate & approvedCompany on items ONLY upon JAO Approval
+          updated.items = (t.items || []).map((it) => ({
+            ...it,
+            approvedRate: it.lowestRate ?? it.approvedRate ?? null,
+            approvedCompany: it.lowestCompany || it.approvedCompany || null,
+          }));
+          const activeItems = (updated.items || []).filter((it) => !it.removedByPharmacist);
           updated.jaoApprovedRates = activeItems.map((it) => ({
             itemId: it.id,
             batchNo: it.batchNo,
@@ -4769,7 +4963,7 @@ export default function ETenderSystemPage() {
           updated.dateTenderApproved = new Date().toISOString();
           updated.purchaseOrder = {
             poNumber: `GHVDM/PO/${new Date().getFullYear()}/${String(prev.length).padStart(3, '0')}`,
-            awardedCompany: t.items[0]?.lowestCompany || t.items[0]?.approvedCompany || 'Approved Vendor',
+            awardedCompany: updated.items[0]?.lowestCompany || updated.items[0]?.approvedCompany || 'Approved Vendor',
             orderType: t.category?.includes('Repair') ? 'REPAIR_WORK_ORDER' : 'PURCHASE_ORDER',
             issuedAt: getBritishDateNow(),
           };
@@ -8170,15 +8364,13 @@ export default function ETenderSystemPage() {
                 (wmoSubTab === 'NEW_REQ' ? getFormattedRefLine(nextWardSeq, activeWardCode) : '');
               const currentAutoQuarterKey = autoDetectedQuarters?.runningQuarter?.quarterCode || 'Q4';
 
-              // Approved Item List (From Tender) dynamically populated ONLY from actually approved tenders in database (Empty after Trial Data Reset)
+              // Approved Item List (From Tender) dynamically populated ONLY after:
+              // 1. Tender Opened, 2. Comparative Statement Approved (TA), 3. Superintendent Completed, 4. JAO Approved
               const approvedCatalogItems = (() => {
                 const map = new Map();
                 (tenders || []).forEach((t) => {
                   if (!t || t.isDeleted || t.isIndentRequisition) return;
-                  const isApprovedTender =
-                    Boolean(t.jaoApproved) ||
-                    ['APPROVED', 'PO_GENERATED', 'COMPLETED'].includes(String(t.status || '').toUpperCase()) ||
-                    String(t.workflowStatus || '').toUpperCase() === 'APPROVED';
+                  if (!isTenderFullyCompletedForApprovedRateTable(t)) return;
                   (t.items || []).forEach((it, idx) => {
                     if (!it || !it.itemName) return;
                     const q1Stat = resolveItemQuarterRateStatus(t, it, 'Quarter 1');
@@ -8195,7 +8387,7 @@ export default function ETenderSystemPage() {
                       activeStat.isApproved && activeStat.companyName && activeStat.companyName !== '—'
                         ? activeStat.companyName
                         : it.approvedCompany || it.lowestCompany || '';
-                    if (!isApprovedTender && !activeStat.isApproved && effectiveRate <= 0) return;
+                    if (effectiveRate <= 0 || !effectiveComp) return;
                     const key = `${String(it.itemName).trim().toLowerCase()}::${String(it.unit || 'Box').trim().toLowerCase()}`;
                     const catRaw = String(t.category || '').toUpperCase();
                     const itemCategory = catRaw.includes('SURGICAL')
@@ -11709,11 +11901,8 @@ export default function ETenderSystemPage() {
                           Boolean(quote.isSubmitted)) &&
                         quote.taVerificationStatus === 'APPROVED'
                     ).length;
-                    const isComparativeCompleted =
-                      Boolean(activeTender.comparativeStatementCompleted) || acceptedCompaniesCount > 0;
-                    const isTenderOpenedForComparison =
-                      activeTender.tenderOpeningStatus === 'Opened' ||
-                      (openingEligible && acceptedCompaniesCount > 0);
+                    const isComparativeCompleted = Boolean(activeTender.comparativeStatementApproved);
+                    const isTenderOpenedForComparison = activeTender.tenderOpeningStatus === 'Opened';
 
                     return (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
@@ -11776,26 +11965,7 @@ export default function ETenderSystemPage() {
 
                           <span style={{ color: '#64748b', fontWeight: '900' }}>→</span>
 
-                          {/* 3. Comparative Statement Completed */}
-                          <span
-                            style={{
-                              backgroundColor: isComparativeCompleted ? '#15803d' : '#64748b',
-                              color: '#ffffff',
-                              padding: '4px 11px',
-                              borderRadius: '999px',
-                              fontWeight: '800',
-                              fontSize: '0.74rem',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                            }}
-                          >
-                            ✓ Comparative Statement Completed
-                          </span>
-
-                          <span style={{ color: '#64748b', fontWeight: '900' }}>→</span>
-
-                          {/* 4. Tender Opened */}
+                          {/* 3. Tender Opened */}
                           <button
                             type="button"
                             onClick={handleOpenTenderForComparison}
@@ -11814,7 +11984,32 @@ export default function ETenderSystemPage() {
                             }}
                             title="Click to Open Tender & Reveal Quoted Rates after verifying company quotations"
                           >
-                            ✓ Tender Opened
+                            {isTenderOpenedForComparison ? '✓ Tender Opened' : '🔒 Open Tender'}
+                          </button>
+
+                          <span style={{ color: '#64748b', fontWeight: '900' }}>→</span>
+
+                          {/* 4. Comparative Statement Approved */}
+                          <button
+                            type="button"
+                            onClick={handleApproveComparativeStatement}
+                            style={{
+                              backgroundColor: isComparativeCompleted ? '#15803d' : '#b45309',
+                              color: '#ffffff',
+                              border: 'none',
+                              padding: '4px 12px',
+                              borderRadius: '999px',
+                              fontWeight: '800',
+                              fontSize: '0.74rem',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              boxShadow: isComparativeCompleted ? '0 2px 6px rgba(21,128,61,0.3)' : '0 2px 6px rgba(180,83,9,0.25)',
+                            }}
+                            title="Click to approve the Comparative Statement for this Reference Number"
+                          >
+                            ✓ Comparative Statement Approved
                           </button>
 
                           {/* Opening Date Badge */}
@@ -11834,7 +12029,7 @@ export default function ETenderSystemPage() {
                           </span>
                         </div>
 
-                        {/* 5 Action Buttons Bar */}
+                        {/* Action Buttons Bar */}
                         <div
                           style={{
                             display: 'flex',
@@ -11888,6 +12083,34 @@ export default function ETenderSystemPage() {
                           >
                             <Check size={15} />
                             <span>Verify &amp; Accept Rate</span>
+                          </button>
+
+                          {/* NEW MANDATORY BUTTON: Comparative Statement Approved */}
+                          <button
+                            type="button"
+                            disabled={activeTender.isLocked}
+                            onClick={handleApproveComparativeStatement}
+                            style={{
+                              backgroundColor: activeTender.comparativeStatementApproved ? '#047857' : '#0284c7',
+                              color: '#ffffff',
+                              border: `1.5px solid ${activeTender.comparativeStatementApproved ? '#065f46' : '#0369a1'}`,
+                              borderRadius: '8px',
+                              padding: '0.5rem 1.15rem',
+                              fontSize: '0.81rem',
+                              fontWeight: '900',
+                              cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              boxShadow: '0 2px 6px rgba(2,132,199,0.28)',
+                            }}
+                          >
+                            <Check size={15} />
+                            <span>
+                              {activeTender.comparativeStatementApproved
+                                ? '✓ Comparative Statement Approved'
+                                : 'Comparative Statement Approved'}
+                            </span>
                           </button>
 
                           {/* 3. Company-wise Quotation Letter */}
@@ -11988,9 +12211,36 @@ export default function ETenderSystemPage() {
                         <span style={{ fontSize: '0.94rem', fontWeight: '900' }}>
                           Comparative Statement – {activeTender.tenderFileNo} ({activeTender.title})
                         </span>
-                        <span style={{ backgroundColor: '#6d28d9', color: '#ffffff', padding: '4px 12px', borderRadius: '999px', fontWeight: '800', fontSize: '0.77rem' }}>
-                          {activeQuarter ? `${getQuarterFullLabel(activeQuarter)} (${getQuarterPeriodRange(activeQuarter)})` : 'Quarter Not Selected'}
-                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            disabled={activeTender.isLocked}
+                            onClick={handleApproveComparativeStatement}
+                            style={{
+                              backgroundColor: activeTender.comparativeStatementApproved ? '#16a34a' : '#f59e0b',
+                              color: '#ffffff',
+                              border: '1.5px solid #ffffff',
+                              borderRadius: '999px',
+                              padding: '4px 14px',
+                              fontSize: '0.77rem',
+                              fontWeight: '900',
+                              cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                            }}
+                          >
+                            <Check size={14} />
+                            <span>
+                              {activeTender.comparativeStatementApproved
+                                ? '✓ Comparative Statement Approved'
+                                : 'Comparative Statement Approved'}
+                            </span>
+                          </button>
+                          <span style={{ backgroundColor: '#6d28d9', color: '#ffffff', padding: '4px 12px', borderRadius: '999px', fontWeight: '800', fontSize: '0.77rem' }}>
+                            {activeQuarter ? `${getQuarterFullLabel(activeQuarter)} (${getQuarterPeriodRange(activeQuarter)})` : 'Quarter Not Selected'}
+                          </span>
+                        </div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', fontSize: '0.77rem', flexWrap: 'wrap' }}>
                         <span style={{ backgroundColor: 'rgba(255,255,255,0.15)', padding: '3px 10px', borderRadius: '999px', fontWeight: '800' }}>
@@ -11998,6 +12248,19 @@ export default function ETenderSystemPage() {
                         </span>
                         <span style={{ color: '#fde047', fontWeight: '800' }}>
                           Opening Date: {toSlashFormat(activeTender.tenderOpeningDate)} ({activeTender.tenderOpeningStatus || 'Not Opened'})
+                        </span>
+                        <span
+                          style={{
+                            backgroundColor: activeTender.comparativeStatementApproved ? '#16a34a' : '#dc2626',
+                            color: '#ffffff',
+                            padding: '2px 10px',
+                            borderRadius: '999px',
+                            fontWeight: '800',
+                          }}
+                        >
+                          {activeTender.comparativeStatementApproved
+                            ? `✓ Comparative Statement Approved (${activeTender.comparativeStatementApprovedAt || 'Verified'})`
+                            : '⚠️ Comparative Statement Not Approved Yet'}
                         </span>
                       </div>
                     </div>
@@ -12936,19 +13199,27 @@ export default function ETenderSystemPage() {
                   {/* ── SECTION 3B: COMPANY-WISE LETTER LIST (DRAFT) & SECTION 4: FORWARD TO SUPERINTENDENT ── */}
                   {(() => {
                     const isTaStageLocked = activeTender.isLocked || getCentralWorkflowStage(activeTender) >= 4;
+                    const isCompApproved =
+                      activeTender.tenderOpeningStatus === 'Opened' && Boolean(activeTender.comparativeStatementApproved);
                     const groupedByCompany = {};
-                    (activeTender.items || []).forEach((it) => {
-                      if (!currentSelectedItemIds.includes(it.id)) return;
-                      const compName = it.lowestCompany && !it.lowestCompany.includes('Pending') ? it.lowestCompany : 'MEDI SAGAR';
-                      if (!groupedByCompany[compName]) {
-                        groupedByCompany[compName] = { companyName: compName, itemsCount: 0, totalAmount: 0, items: [] };
-                      }
-                      const unitRate = Number(it.lowestRate || it.tnmscRate || 19.2);
-                      const qty = Number(it.requiredQty || 1);
-                      groupedByCompany[compName].itemsCount += 1;
-                      groupedByCompany[compName].totalAmount += unitRate * qty;
-                      groupedByCompany[compName].items.push(it);
-                    });
+                    if (isCompApproved) {
+                      (activeTender.items || []).forEach((it) => {
+                        if (!currentSelectedItemIds.includes(it.id)) return;
+                        const compName =
+                          it.lowestCompany && !it.lowestCompany.includes('Pending') && !it.lowestCompany.includes('No Verified')
+                            ? it.lowestCompany
+                            : '';
+                        const unitRate = Number(it.lowestRate || 0);
+                        if (!compName || unitRate <= 0) return;
+                        if (!groupedByCompany[compName]) {
+                          groupedByCompany[compName] = { companyName: compName, itemsCount: 0, totalAmount: 0, items: [] };
+                        }
+                        const qty = Number(it.requiredQty || 1);
+                        groupedByCompany[compName].itemsCount += 1;
+                        groupedByCompany[compName].totalAmount += unitRate * qty;
+                        groupedByCompany[compName].items.push(it);
+                      });
+                    }
                     const companyDraftRows = Object.values(groupedByCompany);
 
                     return (
@@ -12968,7 +13239,7 @@ export default function ETenderSystemPage() {
                             <span style={{ fontSize: '0.76rem', fontWeight: '800', color: '#b45309' }}>
                               {isTaStageLocked
                                 ? '🔒 LOCKED – FORWARDED TO SUPERINTENDENT'
-                                : 'Letters will be in PENDING status until approval from Superintendent & JAO'}
+                                : 'Letters will be in PENDING status until Comparative Statement Approval, Superintendent & JAO Approval'}
                             </span>
                           </div>
                           <div style={{ overflowX: 'auto' }}>
@@ -12984,65 +13255,105 @@ export default function ETenderSystemPage() {
                                 </tr>
                               </thead>
                               <tbody>
-                                {companyDraftRows.map((cRow, idx) => (
-                                  <tr key={cRow.companyName}>
-                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
-                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a' }}>{cRow.companyName}</td>
-                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{cRow.itemsCount}</td>
-                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#15803d' }}>
-                                      {cRow.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                    </td>
-                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                      <span style={{ backgroundColor: isTaStageLocked ? '#fee2e2' : '#fef3c7', color: isTaStageLocked ? '#991b1b' : '#92400e', border: '1px solid #fde68a', padding: '2px 10px', borderRadius: '6px', fontSize: '0.74rem', fontWeight: '800' }}>
-                                        {isTaStageLocked ? '🔒 Forwarded' : 'Pending for Approval'}
-                                      </span>
-                                    </td>
-                                    <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                      <div style={{ display: 'inline-flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                                        <button
-                                          type="button"
-                                          onClick={() => setTaShowQuotationLetter(true)}
-                                          style={{ backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #93c5fd', borderRadius: '6px', padding: '4px 10px', fontSize: '0.74rem', fontWeight: '800', cursor: 'pointer' }}
-                                        >
-                                          👁 Preview (Pending)
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={handleDownloadLetterPdf}
-                                          style={{ backgroundColor: '#fef2f2', color: '#b91c1c', border: '1px solid #fca5a5', borderRadius: '6px', padding: '4px 10px', fontSize: '0.74rem', fontWeight: '800', cursor: 'pointer' }}
-                                        >
-                                          📄 Draft PDF (Pending)
-                                        </button>
-                                      </div>
+                                {companyDraftRows.length === 0 ? (
+                                  <tr>
+                                    <td colSpan={6} style={{ padding: '12px', textAlign: 'center', fontWeight: '800', color: '#92400e', backgroundColor: '#fffbeb' }}>
+                                      ⚠️ Comparative Statement not yet approved. Please Open Tender and click &quot;✓ Comparative Statement Approved&quot; first.
                                     </td>
                                   </tr>
-                                ))}
+                                ) : (
+                                  companyDraftRows.map((cRow, idx) => (
+                                    <tr key={cRow.companyName}>
+                                      <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                                      <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a' }}>{cRow.companyName}</td>
+                                      <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{cRow.itemsCount}</td>
+                                      <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#15803d' }}>
+                                        {cRow.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                      </td>
+                                      <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                        <span style={{ backgroundColor: isTaStageLocked ? '#fee2e2' : '#fef3c7', color: isTaStageLocked ? '#991b1b' : '#92400e', border: '1px solid #fde68a', padding: '2px 10px', borderRadius: '6px', fontSize: '0.74rem', fontWeight: '800' }}>
+                                          {isTaStageLocked ? '🔒 Forwarded' : 'Pending for Approval'}
+                                        </span>
+                                      </td>
+                                      <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                        <div style={{ display: 'inline-flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                          <button
+                                            type="button"
+                                            onClick={() => setTaShowQuotationLetter(true)}
+                                            style={{ backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #93c5fd', borderRadius: '6px', padding: '4px 10px', fontSize: '0.74rem', fontWeight: '800', cursor: 'pointer' }}
+                                          >
+                                            👁 Preview (Pending)
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={handleDownloadLetterPdf}
+                                            style={{ backgroundColor: '#fef2f2', color: '#b91c1c', border: '1px solid #fca5a5', borderRadius: '6px', padding: '4px 10px', fontSize: '0.74rem', fontWeight: '800', cursor: 'pointer' }}
+                                          >
+                                            📄 Draft PDF (Pending)
+                                          </button>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  ))
+                                )}
                               </tbody>
                             </table>
                           </div>
                         </div>
 
-                        {/* 4. Forward to Superintendent Bar */}
+                        {/* 4. Comparative Statement Approval & Forward to Superintendent Bar */}
                         <div style={{ backgroundColor: '#fef2f2', border: '1.5px solid #fca5a5', borderRadius: '12px', padding: '0.85rem 1.15rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
                           <span style={{ fontWeight: '900', fontSize: '0.92rem', color: '#991b1b' }}>
-                            ④ Forward to Superintendent
+                            ④ Comparative Statement Approval &amp; Forward to Superintendent
                           </span>
                           <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
                             <button
                               type="button"
                               disabled={isTaStageLocked}
+                              onClick={handleApproveComparativeStatement}
+                              style={{
+                                backgroundColor: activeTender.comparativeStatementApproved ? '#047857' : '#0284c7',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '8px',
+                                padding: '0.55rem 1.25rem',
+                                fontSize: '0.83rem',
+                                fontWeight: '900',
+                                cursor: isTaStageLocked ? 'not-allowed' : 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.4rem',
+                              }}
+                            >
+                              {activeTender.comparativeStatementApproved
+                                ? '✓ Comparative Statement Approved'
+                                : '✓ Comparative Statement Approved'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isTaStageLocked}
                               onClick={() => {
+                                if (activeTender.tenderOpeningStatus !== 'Opened' || !activeTender.comparativeStatementApproved) {
+                                  alert(
+                                    '⚠️ Please open the tender and click "✓ Comparative Statement Approved" first before forwarding to the Hospital Superintendent.'
+                                  );
+                                  return;
+                                }
                                 updateTenderStatus(
                                   activeTender.id,
                                   'PENDING_SUPERINTENDENT',
-                                  'Comparative Statement & Company-wise Draft Letters forwarded to Hospital Superintendent',
+                                  'Comparative Statement Approved & Company-wise Draft Letters forwarded to Hospital Superintendent',
                                   'TA_FORWARD_SUPERINTENDENT'
                                 );
                                 showToast('🔒 Forwarded to Superintendent & Auto-Locked in Tender Assistant Dashboard!');
                               }}
                               style={{
-                                backgroundColor: isTaStageLocked ? '#94a3b8' : '#dc2626',
-                                color: '#ffffff',
+                                backgroundColor: isTaStageLocked
+                                  ? '#94a3b8'
+                                  : activeTender.comparativeStatementApproved
+                                  ? '#dc2626'
+                                  : '#cbd5e1',
+                                color: isTaStageLocked || !activeTender.comparativeStatementApproved ? '#475569' : '#ffffff',
                                 border: 'none',
                                 borderRadius: '8px',
                                 padding: '0.55rem 1.25rem',
@@ -17921,8 +18232,10 @@ export default function ETenderSystemPage() {
                   if (raw) savedBackup = JSON.parse(raw) || [];
                 } catch {}
 
-                const liveRows = (tenders || []).flatMap((t) =>
-                  (t.items || []).map((item) => {
+                const liveRows = (tenders || [])
+                  .filter((t) => isTenderFullyCompletedForApprovedRateTable(t))
+                  .flatMap((t) =>
+                    (t.items || []).map((item) => {
                     const qKey = t.quarterPeriod || 'Quarter 3';
                     const q1Stat = resolveItemQuarterRateStatus(t, item, 'Quarter 1');
                     const q2Stat = resolveItemQuarterRateStatus(t, item, 'Quarter 2');

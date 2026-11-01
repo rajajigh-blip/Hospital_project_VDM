@@ -1393,7 +1393,8 @@ const ExceptGhLoginPage = () => {
         submissionStatus: 'OTP VERIFIED – RATE SUBMITTED',
         quotationStatus: 'OTP VERIFIED – RATE SUBMITTED',
         submittedAt: verifiedAtStr,
-        quotationRateVisibility: 'Available',
+        quotationRateVisibility: 'Locked',
+        taVerificationStatus: 'PENDING',
         lockedStatus: true,
         draftRates: verifiedRates,
         rates: verifiedRates
@@ -1405,32 +1406,8 @@ const ExceptGhLoginPage = () => {
         existingQuotes.push(verifiedQuoteObj);
       }
 
-      // Recompute Lowest Rate (L1) ONLY among OTP-VERIFIED companies
-      const updatedItems = (t.items || []).map((it) => {
-        const validVerifiedQuotes = existingQuotes
-          .filter(
-            (q) =>
-              (q.otpVerificationStatus === 'Verified' || q.participationStatus === 'OTP_VERIFIED') &&
-              (q.isSubmitted || q.quotationReceivedStatus === 'Received') &&
-              q.quotationRateVisibility === 'Available'
-          )
-          .map((q) => ({ rate: Number(q.rates?.[it.id]), name: q.companyName }))
-          .filter((q) => !isNaN(q.rate) && q.rate > 0);
-
-        if (validVerifiedQuotes.length > 0) {
-          validVerifiedQuotes.sort((a, b) => a.rate - b.rate);
-          const minR = validVerifiedQuotes[0].rate;
-          const winners = validVerifiedQuotes.filter((vq) => vq.rate === minR).map((vq) => vq.name);
-          return {
-            ...it,
-            lowestRate: minR,
-            lowestCompany: winners.length > 1 ? `TIE: ${winners.join(' & ')}` : winners[0],
-            isTie: winners.length > 1
-          };
-        }
-        return it;
-      });
-
+      // Strictly DO NOT populate lowestRate / lowestCompany / approvedRate on t.items here.
+      // Rates must remain sealed until Tender Assistant opens the tender, approves Comparative Statement, and Superintendent & JAO complete approval.
       const activeQ = t.quarterPeriod || 'Quarter 4';
       const nextQuotationsByQuarter = {
         ...(t.quotationsByQuarter || {}),
@@ -1442,8 +1419,7 @@ const ExceptGhLoginPage = () => {
         tenderPeriodFrom: periodFrom,
         tenderPeriodTo: periodTo,
         quotations: existingQuotes,
-        quotationsByQuarter: nextQuotationsByQuarter,
-        items: updatedItems
+        quotationsByQuarter: nextQuotationsByQuarter
       };
     });
 
