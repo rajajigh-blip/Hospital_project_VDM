@@ -10788,6 +10788,24 @@ export default function ETenderSystemPage() {
               const quarterDispatches = getQuarterDispatches(activeTender, activeQuarter || 'Quarter 4');
               const openingEligible = isTenderEligibleForOpening(activeTender);
 
+              const wmoRequirementLetterDate = toDashFormat(
+                activeTender.requirementDate || activeTender.dateRequestWMO || getBritishDateNow()
+              );
+              const cpForwardedDate = toDashFormat(
+                activeTender.dateForwardedCP || activeTender.requirementDate || getBritishDateNow()
+              );
+              const sentDispatchesList = Object.values(quarterDispatches || {}).filter(
+                (d) => d && d.status === 'Sent' && d.sentDate
+              );
+              const sentQuotesList = (quarterQuotes || []).filter((q) => q && q.emailSentDate);
+              const quotationEmailSentDate = activeTender.quotationEmailSentDate
+                ? toDashFormat(activeTender.quotationEmailSentDate)
+                : sentDispatchesList.length > 0
+                ? toDashFormat(sentDispatchesList[0].sentDate)
+                : sentQuotesList.length > 0
+                ? toDashFormat(sentQuotesList[0].emailSentDate)
+                : 'Pending Email Send';
+
               const selectedItems = getSelectedItemsForTender(activeTender);
               const allItemIds = activeTender.items.map((it) => it.id);
               const currentSelectedItemIds = Array.isArray(activeTender.selectedItemIds)
@@ -13081,14 +13099,14 @@ export default function ETenderSystemPage() {
                                       <div style={{ fontSize: '0.73rem', fontWeight: '800', color: '#1e3a8a', marginBottom: '5px', display: 'flex', justifyContent: 'space-between' }}>
                                         <span>4. Quotation Submission Last Date *</span>
                                         <span style={{ backgroundColor: '#dbeafe', padding: '1px 6px', borderRadius: '4px', fontSize: '0.65rem' }}>
-                                          {fromInputDateToBritish(taLastDateStr) || '-'}
+                                          {toDashFormat(taLastDateStr) || '-'}
                                         </span>
                                       </div>
                                       <input
                                         type="date"
                                         disabled={activeTender.isLocked}
-                                        value={taLastDateStr}
-                                        onChange={(e) => setTaLastDateStr(e.target.value)}
+                                        value={toIsoDateFormat(taLastDateStr)}
+                                        onChange={(e) => setTaLastDateStr(toDashFormat(e.target.value))}
                                         style={{
                                           width: '100%',
                                           boxSizing: 'border-box',
@@ -13115,14 +13133,14 @@ export default function ETenderSystemPage() {
                                       <div style={{ fontSize: '0.73rem', fontWeight: '800', color: '#1e3a8a', marginBottom: '5px', display: 'flex', justifyContent: 'space-between' }}>
                                         <span>5. Tender Open Date *</span>
                                         <span style={{ backgroundColor: '#dbeafe', padding: '1px 6px', borderRadius: '4px', fontSize: '0.65rem' }}>
-                                          {fromInputDateToBritish(taOpenDateStr) || '-'}
+                                          {toDashFormat(taOpenDateStr) || '-'}
                                         </span>
                                       </div>
                                       <input
                                         type="date"
                                         disabled={activeTender.isLocked}
-                                        value={taOpenDateStr}
-                                        onChange={(e) => setTaOpenDateStr(e.target.value)}
+                                        value={toIsoDateFormat(taOpenDateStr)}
+                                        onChange={(e) => setTaOpenDateStr(toDashFormat(e.target.value))}
                                         style={{
                                           width: '100%',
                                           boxSizing: 'border-box',
@@ -13265,7 +13283,7 @@ export default function ETenderSystemPage() {
                                     </div>
                                   </div>
 
-                                  {taDateNotice && (
+                                  {taQuarterMismatchError && (
                                     <div
                                       style={{
                                         marginTop: '0.9rem',
@@ -13273,12 +13291,12 @@ export default function ETenderSystemPage() {
                                         borderRadius: '8px',
                                         fontSize: '0.8rem',
                                         fontWeight: '800',
-                                        backgroundColor: taDateNotice.type === 'success' ? '#dcfce7' : '#fef2f2',
-                                        color: taDateNotice.type === 'success' ? '#166534' : '#991b1b',
-                                        border: `1px solid ${taDateNotice.type === 'success' ? '#86efac' : '#fecaca'}`,
+                                        backgroundColor: '#fef2f2',
+                                        color: '#991b1b',
+                                        border: '1px solid #fecaca',
                                       }}
                                     >
-                                      {taDateNotice.text}
+                                      {taQuarterMismatchError}
                                     </div>
                                   )}
 
