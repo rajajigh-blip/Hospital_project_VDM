@@ -5,9 +5,21 @@ const SMTP_HOST = process.env.SMTP_HOST || 'smtp.gmail.com';
 const SMTP_PORT = Number(process.env.SMTP_PORT || 465);
 const SMTP_USER = process.env.SMTP_USER || process.env.MAIL_USERNAME || 'rajaji.gh@gmail.com';
 const SMTP_PASS = (process.env.SMTP_PASS || process.env.MAIL_PASSWORD || 'qmph qclv cmle voww').replace(/\s+/g, '');
+const BACKEND_API_URL = process.env.VITE_API_BASE_URL || process.env.BACKEND_API_URL || 'https://api.ghvdm.org';
+const SERVER_HMAC_SECRET = process.env.OTP_HMAC_SECRET || `ghvdm-etender-otp-secret-${SMTP_PASS}`;
 
 // 5 Minutes OTP Expiry (in milliseconds)
 const OTP_EXPIRY_MS = 5 * 60 * 1000;
+
+export function normalizeCompanyIdKey(companyId) {
+  const raw = String(companyId ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/^comp-0*/, '')
+    .replace(/^comp-/, '')
+    .replace(/^0+/, '');
+  return raw || 'new';
+}
 
 function generateSecureSixDigitOtp() {
   let code = String(crypto.randomInt(100000, 1000000));
@@ -15,10 +27,25 @@ function generateSecureSixDigitOtp() {
   return code;
 }
 
-function computeEmailOtpSha256(otpCode, salt, email, expiresAt) {
+export function computeEmailOtpSha256(otpCode, salt, email, expiresAt, companyId = 'new') {
   const normalizedEmail = String(email || '').trim().toLowerCase();
-  const payload = `${String(otpCode).trim()}:${salt}:${normalizedEmail}:${expiresAt}`;
+  const normalizedCompanyId = normalizeCompanyIdKey(companyId);
+  const payload = `${String(otpCode).trim()}:${salt}:${normalizedCompanyId}:${normalizedEmail}:${expiresAt}`;
   return crypto.createHash('sha256').update(payload, 'utf8').digest('hex');
+}
+
+export function computeChallengeHmac(otpHash, salt, companyId, email, expiresAt) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const normalizedCompanyId = normalizeCompanyIdKey(companyId);
+  const data = `CHALLENGE:${otpHash}:${salt}:${normalizedCompanyId}:${normalizedEmail}:${expiresAt}`;
+  return crypto.createHmac('sha256', SERVER_HMAC_SECRET).update(data, 'utf8').digest('hex');
+}
+
+export function computeVerificationProofHmac(companyId, email, verifiedAt) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const normalizedCompanyId = normalizeCompanyIdKey(companyId);
+  const data = `VERIFIED_EMAIL_PROOF:${normalizedCompanyId}:${normalizedEmail}:${verifiedAt}`;
+  return crypto.createHmac('sha256', SERVER_HMAC_SECRET).update(data, 'utf8').digest('hex');
 }
 
 function sendGmailSmtpOverTls({ to, subject, textBody, htmlBody }) {
@@ -148,7 +175,10 @@ export default async function handler(req, res) {
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
-    const registeredEmail = String(body.registeredEmail || body.email || '').trim().toLowerCase();
+    const action = String(body.action || 'SEND_OTP').trim().toUpperCase();
+    const registeredEmail = String(body.registeredEmail || body.companyEmail || body.email || '').trim().toLowerCase();
+    const rawCompanyId = body.companyId ?? body.company_id ?? 'new';
+    const normalizedCompanyId = normalizeCompanyIdKey(rawCompanyId);
     const companyName = String(body.companyName || 'Registered Vendor').trim();
     const tenderReferenceNo = String(body.tenderReferenceNo || 'E-Tender Email Verification').trim();
     const stage = String(body.stage || 'EMAIL_REGISTRATION_OTP').trim();
@@ -157,11 +187,108 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'A valid registeredEmail is required.' });
     }
 
-    // Generate fresh 6-digit OTP strictly on the server (never exposed in API response)
+    // ── ACTION 2: SERVER-SIDE OTP VERIFICATION (Salted SHA-256 + Company ID + Email ID Binding) ──
+    if (action === 'VERIFY_OTP') {
+      const enteredOtp = String(body.enteredOtp || '').replace(/\D/g, '').trim();
+      const salt = String(body.salt || '').trim();
+      const otpHash = String(body.otpHash || '').trim();
+      const expiresAt = Number(body.expiresAt || 0);
+      const challengeToken = String(body.challengeToken || '').trim();
+
+      if (enteredOtp.length !== 6 || !salt || !otpHash || !expiresAt) {
+        return res.status(400).json({
+          verified: false,
+          email_verified: false,
+          verification_status: 'PENDING',
+          error: 'Invalid verification request parameters.',
+        });
+      }
+
+      if (Date.now() > expiresAt) {
+        return res.status(400).json({
+          verified: false,
+          email_verified: false,
+          verification_status: 'PENDING',
+          error: 'OTP has expired (5-minute limit). Please click Resend OTP.',
+        });
+      }
+
+      // Verify that this OTP challenge was issued for THIS exact company_id and company_email
+      if (challengeToken) {
+        const expectedChallenge = computeChallengeHmac(otpHash, salt, normalizedCompanyId, registeredEmail, expiresAt);
+        if (challengeToken !== expectedChallenge) {
+          return res.status(403).json({
+            verified: false,
+            email_verified: false,
+            verification_status: 'PENDING',
+            error: 'OTP Company ID or Email ID mismatch! An OTP generated for one company/email cannot be used for another.',
+          });
+        }
+      }
+
+      const computedHash = computeEmailOtpSha256(enteredOtp, salt, registeredEmail, expiresAt, normalizedCompanyId);
+      if (computedHash !== otpHash) {
+        return res.status(400).json({
+          verified: false,
+          email_verified: false,
+          verification_status: 'PENDING',
+          error: 'Invalid OTP! Email verification failed.',
+        });
+      }
+
+      const verifiedAt = new Date().toISOString();
+      const verificationProof = computeVerificationProofHmac(normalizedCompanyId, registeredEmail, verifiedAt);
+
+      // Sync verified status to Backend Database
+      try {
+        await fetch(`${BACKEND_API_URL}/api/companies/email-otp/verify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            companyId: rawCompanyId,
+            company_id: normalizedCompanyId,
+            companyEmail: registeredEmail,
+            enteredOtp,
+            verifiedByServer: true,
+          }),
+        });
+      } catch {}
+
+      return res.status(200).json({
+        verified: true,
+        company_id: normalizedCompanyId,
+        company_email: registeredEmail,
+        email_verified: true,
+        verification_status: 'VERIFIED',
+        verified_at: verifiedAt,
+        verificationProof,
+      });
+    }
+
+    // ── ACTION 1: GENERATE & SEND 6-DIGIT OTP (Bound to Company ID & Email ID) ──
     const otpCode = generateSecureSixDigitOtp();
     const salt = crypto.randomBytes(16).toString('hex');
     const expiresAt = Date.now() + OTP_EXPIRY_MS; // 5 minutes validity
-    const otpHash = computeEmailOtpSha256(otpCode, salt, registeredEmail, expiresAt);
+    const otpHash = computeEmailOtpSha256(otpCode, salt, registeredEmail, expiresAt, normalizedCompanyId);
+    const challengeToken = computeChallengeHmac(otpHash, salt, normalizedCompanyId, registeredEmail, expiresAt);
+
+    // Sync PENDING status + otp_hash + otp_salt + otp_expiry to Backend Database
+    try {
+      await fetch(`${BACKEND_API_URL}/api/companies/email-otp/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          companyId: rawCompanyId,
+          company_id: normalizedCompanyId,
+          companyEmail: registeredEmail,
+          companyName,
+          stage,
+          salt,
+          otpHash,
+          expiresAt,
+        }),
+      });
+    } catch {}
 
     const stageTitle =
       stage.toUpperCase() === 'EMAIL_REGISTRATION_OTP'
@@ -183,8 +310,9 @@ export default async function handler(req, res) {
       ``,
       `Purpose: ${stageTitle}`,
       `Reference: ${tenderReferenceNo}`,
+      `Company ID: ${normalizedCompanyId}`,
       `Email ID: ${registeredEmail}`,
-      `OTP Validity: 5 Minutes (One-Time Use Only)`,
+      `OTP Validity: 5 Minutes (One-Time Use Only | Max 5 Attempts)`,
       ``,
       `Please enter this 6-digit OTP in the E-Tender Dashboard to verify your Email ID. Do not share this OTP with anyone.`,
       ``,
@@ -207,7 +335,11 @@ export default async function handler(req, res) {
           </div>
           <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin: 14px 0;">
             <tr>
-              <td style="padding: 6px 8px; border: 1px solid #cbd5e1; background: #f8fafc; font-weight: bold; width: 40%;">Reference</td>
+              <td style="padding: 6px 8px; border: 1px solid #cbd5e1; background: #f8fafc; font-weight: bold; width: 40%;">Company ID</td>
+              <td style="padding: 6px 8px; border: 1px solid #cbd5e1;"><strong>${normalizedCompanyId}</strong></td>
+            </tr>
+            <tr>
+              <td style="padding: 6px 8px; border: 1px solid #cbd5e1; background: #f8fafc; font-weight: bold;">Reference</td>
               <td style="padding: 6px 8px; border: 1px solid #cbd5e1;"><strong>${tenderReferenceNo}</strong></td>
             </tr>
             <tr>
@@ -216,11 +348,11 @@ export default async function handler(req, res) {
             </tr>
             <tr>
               <td style="padding: 6px 8px; border: 1px solid #cbd5e1; background: #f8fafc; font-weight: bold;">OTP Validity</td>
-              <td style="padding: 6px 8px; border: 1px solid #cbd5e1; color: #dc2626; font-weight: bold;">5 Minutes (Single Use Only)</td>
+              <td style="padding: 6px 8px; border: 1px solid #cbd5e1; color: #dc2626; font-weight: bold;">5 Minutes (Single Use Only | Max 5 Attempts)</td>
             </tr>
           </table>
           <p style="font-size: 12.5px; color: #475569; margin-top: 14px;">
-            Please enter this 6-digit OTP in the E-Tender Dashboard to complete verification. This OTP expires in 5 minutes, can be used only once, and is never displayed on the screen.
+            Please enter this 6-digit OTP in the E-Tender Dashboard to complete verification. This OTP is bound strictly to Company ID <strong>${normalizedCompanyId}</strong> and Email ID <strong>${registeredEmail}</strong>.
           </p>
         </div>
         <div style="background: #f1f5f9; padding: 10px 20px; text-align: center; font-size: 12px; color: #475569; border-top: 1px solid #cbd5e1;">
@@ -236,19 +368,25 @@ export default async function handler(req, res) {
       htmlBody,
     });
 
-    // Return ONLY the salted SHA-256 hash and expiry timestamp — NEVER return otpCode!
+    // Return ONLY the salted SHA-256 hash, salt, challengeToken, and expiry timestamp — NEVER return otpCode!
     return res.status(200).json({
       sent: true,
+      company_id: normalizedCompanyId,
+      company_email: registeredEmail,
       registeredEmail,
+      email_verified: false,
+      verification_status: 'PENDING',
+      otp_attempt_count: 0,
       stage,
       salt,
       otpHash,
       expiresAt,
+      challengeToken,
       validitySeconds: 300,
       message: `6-Digit OTP sent to ${registeredEmail} (Valid for 5 minutes)`,
     });
   } catch (err) {
-    console.error('Failed to send vendor OTP email:', err);
+    console.error('Failed to process vendor OTP request:', err.message);
     return res.status(500).json({
       sent: false,
       error: err.message || 'Failed to send OTP email',

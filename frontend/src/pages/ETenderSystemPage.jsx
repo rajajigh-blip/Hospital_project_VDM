@@ -66,7 +66,9 @@ import {
   isEtenderEmailVerified,
   getEtenderEmailOtpSession,
   sendEtenderEmailVerificationOtp,
-  verifyEtenderEmailOtp
+  verifyEtenderEmailOtp,
+  invalidateCompanyEmailVerification,
+  getCompanyEmailVerificationRecord
 } from '../utils/companyMasterIntegration';
 
 // Government Hospital, Vridhachalam – Complete 23 Ward Name List (Existing Ward Code + Full Ward Name)
@@ -5384,20 +5386,21 @@ export default function ETenderSystemPage() {
     );
   };
 
-  // Dashboard – Email Registration & 6-Digit OTP Verification Handlers (5-Min Expiry, Single-Use, Hashed)
+  // Dashboard – Email Registration & 6-Digit OTP Verification Handlers (5-Min Expiry, Single-Use, Hashed, Bound to Company ID + Email ID)
   const handleTaSelectCompanyForEmailOtp = (comp) => {
     if (!comp) return;
     const emailNorm = String(comp.email || comp.emailId || '').trim().toLowerCase();
-    setTaEmailRegCompanyId(String(comp.id));
+    const cid = String(comp.id || comp.code || 'global');
+    setTaEmailRegCompanyId(cid);
     setTaEmailRegInput(emailNorm);
     setTaEmailRegOtpInput('');
     setTaEmailRegStatusMsg(null);
-    const sess = getEtenderEmailOtpSession(emailNorm);
+    const sess = getEtenderEmailOtpSession(emailNorm, cid);
     setTaEmailRegRemainingSec(sess ? sess.remainingSeconds : 0);
   };
 
-  const handleTaSendEmailVerificationOtp = async (isResend = false) => {
-    const emailNorm = String(taEmailRegInput || '').trim().toLowerCase();
+  const handleTaSendEmailVerificationOtp = async (isResend = false, overrideEmail = null, overrideCompId = null) => {
+    const emailNorm = String(overrideEmail !== null ? overrideEmail : (taEmailRegInput || '')).trim().toLowerCase();
     if (!emailNorm || !emailNorm.includes('@')) {
       setTaEmailRegStatusMsg({
         type: 'error',
@@ -5406,13 +5409,17 @@ export default function ETenderSystemPage() {
       return;
     }
     const mappedComps = activeTender ? getMappedCompaniesForTender(activeTender) : companies;
+    const effectiveCompId = String(overrideCompId !== null ? overrideCompId : (taEmailRegCompanyId || mappedComps[0]?.id || 'global'));
     const targetComp =
-      mappedComps.find((c) => String(c.id) === String(taEmailRegCompanyId)) ||
-      companies.find((c) => String(c.id) === String(taEmailRegCompanyId));
+      mappedComps.find((c) => String(c.id) === effectiveCompId) ||
+      companies.find((c) => String(c.id) === effectiveCompId);
     setTaEmailRegOtpSending(true);
     setTaEmailRegStatusMsg(null);
     try {
+      // Condition 1 & 2: Reset verification status to PENDING (email_verified = false) before dispatching OTP
+      invalidateCompanyEmailVerification(effectiveCompId, emailNorm);
       const result = await sendEtenderEmailVerificationOtp({
+        companyId: effectiveCompId,
         email: emailNorm,
         companyName: targetComp?.name || 'E-Tender Vendor',
         companyCode: targetComp?.companyCode || formatCompanyCode(targetComp?.id),
@@ -5424,8 +5431,8 @@ export default function ETenderSystemPage() {
       setTaEmailRegStatusMsg({
         type: 'info',
         text: isResend
-          ? `🔄 New 6-Digit OTP sent to ${emailNorm} (Valid for 5 minutes). Please open the email inbox and enter the 6-digit OTP below.`
-          : `📧 6-Digit OTP sent to ${emailNorm} (Valid for 5 minutes). Please open the email inbox and enter the 6-digit OTP below.`,
+          ? `🔄 New 6-Digit OTP sent to ${emailNorm} for ${targetComp?.name || effectiveCompId} (Valid for 5 minutes, Max 5 attempts). Verification Status: PENDING (email_verified = false).`
+          : `📧 6-Digit OTP sent to ${emailNorm} for ${targetComp?.name || effectiveCompId} (Valid for 5 minutes, Max 5 attempts). Verification Status: PENDING (email_verified = false).`,
       });
       showToast(`📧 6-Digit OTP sent to ${emailNorm} (Valid for 5 minutes).`);
     } catch (err) {
@@ -5440,19 +5447,22 @@ export default function ETenderSystemPage() {
 
   const handleTaVerifyEmailOtp = async () => {
     const emailNorm = String(taEmailRegInput || '').trim().toLowerCase();
-    const result = await verifyEtenderEmailOtp(emailNorm, taEmailRegOtpInput);
+    const mappedComps = activeTender ? getMappedCompaniesForTender(activeTender) : companies;
+    const effectiveCompId = String(taEmailRegCompanyId || mappedComps[0]?.id || 'global');
+    const result = await verifyEtenderEmailOtp(emailNorm, taEmailRegOtpInput, effectiveCompId);
+    setTaVerifiedEmailTick((t) => t + 1);
     if (!result.verified) {
       setTaEmailRegStatusMsg({
         type: 'error',
-        text: `❌ ${result.error} — Email ID change is NOT allowed when OTP is invalid or expired.`,
+        text: `❌ ${result.error} — Email ID change & E-Tender Email Sending are BLOCKED when OTP is invalid or expired.`,
       });
       showToast(`❌ ${result.error}`);
       return;
     }
 
-    // OTP Verified -> update company email if a company is selected
-    if (taEmailRegCompanyId) {
-      const compIdStr = String(taEmailRegCompanyId);
+    // OTP Verified -> update company email for this exact Company ID
+    if (effectiveCompId && effectiveCompId !== 'global') {
+      const compIdStr = String(effectiveCompId);
       setCompanies((prev) =>
         prev.map((c) =>
           String(c.id) === compIdStr ? { ...c, email: emailNorm, emailId: emailNorm } : c
@@ -5476,14 +5486,6 @@ export default function ETenderSystemPage() {
           email: emailNorm,
           emailId: emailNorm,
         });
-        fetch(`/api/companies/${encodeURIComponent(existingComp.id)}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...existingComp,
-            emailId: emailNorm,
-          }),
-        }).catch(() => {});
       }
     }
 
@@ -5492,13 +5494,13 @@ export default function ETenderSystemPage() {
     setTaVerifiedEmailTick((t) => t + 1);
     setTaEmailRegStatusMsg({
       type: 'success',
-      text: `✅ Email Verified (${emailNorm})! Email Sending is now Enabled for this Verified Email ID.`,
+      text: `✅ Email Verified (${emailNorm}) for Company ID ${effectiveCompId}! verification_status = VERIFIED, email_verified = true. Email Sending is now Enabled.`,
     });
     showToast(`✅ Email Verified (${emailNorm})! E-Tender Email Sending is now Enabled.`);
   };
 
   // Section 3 & Step 1: Send Quotation Email to a SINGLE Company (NEVER auto-fills rates; includes Quotation Quarter & Quotation Period)
-  // Enforces: Verified Email ID-க்கு மட்டுமே E-Tender Emails அனுப்பப்பட வேண்டும்
+  // Final Mandatory Rule: IF email_verified = TRUE AND verified email matches the current Company Email ID (for that exact Company ID) -> ALLOW EMAIL SENDING. ELSE -> BLOCK EMAIL SENDING.
   const handleSendSingleCompanyQuotationEmail = (comp) => {
     if (!activeTender || !comp) return;
     if (!isForwardedByChiefPharmacist(activeTender)) {
@@ -5506,21 +5508,33 @@ export default function ETenderSystemPage() {
       return;
     }
     const recipientEmail = String(comp.email || comp.emailId || '').trim().toLowerCase();
+    const compIdNorm = String(comp.id || comp.code || '').trim().toLowerCase();
     if (!recipientEmail || !recipientEmail.includes('@')) {
       handleTaSelectCompanyForEmailOtp(comp);
       setTaQuotationEmailTab('EMAIL');
       alert(`Cannot send E-Tender Email to "${comp.name}": Please register a valid Email ID and complete 6-Digit OTP Verification first.`);
       return;
     }
-    if (!isEtenderEmailVerified(recipientEmail)) {
+
+    const verRec = getCompanyEmailVerificationRecord(comp.id, recipientEmail);
+    const isStrictlyVerifiedForCompanyAndEmail = Boolean(
+      verRec &&
+      verRec.email_verified === true &&
+      verRec.verification_status === 'VERIFIED' &&
+      String(verRec.company_id || '').trim().toLowerCase() === compIdNorm &&
+      String(verRec.company_email || '').trim().toLowerCase() === recipientEmail &&
+      isEtenderEmailVerified(recipientEmail, comp.id)
+    );
+
+    if (!isStrictlyVerifiedForCompanyAndEmail) {
       handleTaSelectCompanyForEmailOtp(comp);
       setTaQuotationEmailTab('EMAIL');
       setTaEmailRegStatusMsg({
         type: 'error',
-        text: `⚠️ E-Tender Emails can ONLY be sent to a Verified Email ID. Please click "Send 6-Digit OTP" for ${comp.name} (${recipientEmail}), enter the 6-digit OTP within 5 minutes, and click "Verify OTP" to Enable Email Sending.`,
+        text: `⚠️ E-Tender Email Sending BLOCKED: Company "${comp.name}" (ID: ${comp.id}) with Email "${recipientEmail}" has verification_status = PENDING (email_verified = false). Click "Send 6-Digit OTP", enter the 6-digit OTP within 5 minutes, and click "Verify OTP" to Enable Email Sending.`,
       });
       alert(
-        `⚠️ Email Not Verified (${recipientEmail}):\n\nVerified Email ID-க்கு மட்டுமே E-Tender Emails அனுப்பப்பட வேண்டும்.\n\nPlease send the 6-Digit OTP to ${recipientEmail}, enter the OTP in the "Dashboard – Email Registration & OTP Verification" panel, and click "Verify OTP" to Enable Email Sending.`
+        `⚠️ Email Not Verified for Company "${comp.name}" (${recipientEmail}):\n\nMandatory Rule: IF email_verified = TRUE AND verified email matches the current Company Email ID → ALLOW EMAIL SENDING. ELSE → BLOCK EMAIL SENDING.\n\nPlease click "Send 6-Digit OTP" for ${comp.name} (${recipientEmail}), enter the 6-digit OTP, and click "Verify OTP".`
       );
       return;
     }
@@ -5595,7 +5609,11 @@ export default function ETenderSystemPage() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        companyId: comp.id,
+        company_id: comp.id,
         toEmail: recipientEmail,
+        companyEmail: recipientEmail,
+        company_email: recipientEmail,
         companyName: comp.name,
         subject: emailSubjectToUse,
         content: emailContentToUse,
@@ -5603,6 +5621,10 @@ export default function ETenderSystemPage() {
         quarterLabel: qOpt.quarterLabel,
         quotationPeriod: qOpt.periodDisplay,
         emailVerified: true,
+        email_verified: true,
+        verification_status: 'VERIFIED',
+        verified_at: verRec?.verified_at || null,
+        verificationProof: verRec?.verificationProof || null,
       }),
     }).catch(() => {});
 
@@ -6052,22 +6074,33 @@ export default function ETenderSystemPage() {
       alert('Please select at least one company linked to this Reference Number with a valid email address.');
       return;
     }
-    const verifiedCompanies = eligibleCompanies.filter((c) => isEtenderEmailVerified(c.email));
-    const unverifiedCompanies = eligibleCompanies.filter((c) => !isEtenderEmailVerified(c.email));
+    // Final Mandatory Rule: IF email_verified = TRUE AND verified email matches the current Company Email ID (for that exact Company ID) -> ALLOW EMAIL SENDING. ELSE -> BLOCK EMAIL SENDING.
+    const verifiedCompanies = eligibleCompanies.filter((c) => {
+      const rec = getCompanyEmailVerificationRecord(c.id, c.email);
+      return Boolean(
+        rec &&
+        rec.email_verified === true &&
+        rec.verification_status === 'VERIFIED' &&
+        String(rec.company_id || '').trim().toLowerCase() === String(c.id || '').trim().toLowerCase() &&
+        String(rec.company_email || '').trim().toLowerCase() === String(c.email || '').trim().toLowerCase() &&
+        isEtenderEmailVerified(c.email, c.id)
+      );
+    });
+    const unverifiedCompanies = eligibleCompanies.filter((c) => !verifiedCompanies.includes(c));
     if (verifiedCompanies.length === 0) {
       if (unverifiedCompanies[0]) {
         handleTaSelectCompanyForEmailOtp(unverifiedCompanies[0]);
       }
       setTaQuotationEmailTab('EMAIL');
       alert(
-        `⚠️ Verified Email ID-க்கு மட்டுமே E-Tender Emails அனுப்பப்பட வேண்டும்.\n\nNone of the selected companies have a Verified Email ID yet. Please use "Send 6-Digit OTP" → "Enter OTP" → "Verify OTP" to verify their Email ID first.`
+        `⚠️ Verified Email ID-க்கு மட்டுமே E-Tender Emails அனுப்பப்பட வேண்டும்.\n\nFinal Mandatory Rule: IF email_verified = TRUE AND verified email matches the current Company Email ID → ALLOW EMAIL SENDING. ELSE → BLOCK EMAIL SENDING.\n\nNone of the selected companies have a Verified Email ID for their current Company ID & Email ID. Please use "Send 6-Digit OTP" → "Enter OTP" → "Verify OTP" first.`
       );
       return;
     }
     verifiedCompanies.forEach((comp) => handleSendSingleCompanyQuotationEmail(comp));
     if (unverifiedCompanies.length > 0) {
       showToast(
-        `✓ Sent to ${verifiedCompanies.length} Verified Email ID(s). Skipped ${unverifiedCompanies.length} unverified email(s) (${unverifiedCompanies.map((u) => u.name).join(', ')}) — verify their 6-Digit OTP to enable sending.`
+        `✓ Sent to ${verifiedCompanies.length} Verified Email ID(s). Blocked ${unverifiedCompanies.length} unverified email(s) (${unverifiedCompanies.map((u) => u.name).join(', ')}) — verify their 6-Digit OTP to enable sending.`
       );
     }
   };
@@ -13886,13 +13919,13 @@ export default function ETenderSystemPage() {
                                         <span style={{ fontSize: '0.72rem', fontWeight: '800', backgroundColor: '#dbeafe', color: '#1e40af', padding: '3px 8px', borderRadius: '999px', border: '1px solid #93c5fd' }}>
                                           1. Email Registration → 2. Send 6-Digit OTP → 3. Enter OTP → 4. Verify OTP → 5. Email Verified → 6. Enable Email Sending
                                         </span>
-                                        {taEmailRegInput && isEtenderEmailVerified(taEmailRegInput) ? (
+                                        {taEmailRegInput && isEtenderEmailVerified(taEmailRegInput, taEmailRegCompanyId || displayedModalCompanies[0]?.id || 'global') ? (
                                           <span style={{ fontSize: '0.73rem', fontWeight: '900', backgroundColor: '#dcfce7', color: '#166534', padding: '3px 9px', borderRadius: '999px', border: '1px solid #86efac' }}>
-                                            ✓ Email Verified (Email Sending Enabled)
+                                            ✓ Email Verified (VERIFIED • Email Sending Enabled)
                                           </span>
                                         ) : taEmailRegInput ? (
                                           <span style={{ fontSize: '0.73rem', fontWeight: '900', backgroundColor: '#fef3c7', color: '#92400e', padding: '3px 9px', borderRadius: '999px', border: '1px solid #fcd34d' }}>
-                                            ⚠️ OTP Verification Required
+                                            ⚠️ Status: PENDING (OTP Verification Required)
                                           </span>
                                         ) : null}
                                       </div>
@@ -13901,7 +13934,7 @@ export default function ETenderSystemPage() {
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.65rem', alignItems: 'end' }}>
                                       <div>
                                         <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '800', color: '#1e293b', marginBottom: '4px' }}>
-                                          Select Company (Optional)
+                                          Select Company *
                                         </label>
                                         <select
                                           value={taEmailRegCompanyId}
@@ -13927,7 +13960,7 @@ export default function ETenderSystemPage() {
                                           <option value="">-- Select Company or Enter New Email ID --</option>
                                           {displayedModalCompanies.map((c) => (
                                             <option key={c.id} value={c.id}>
-                                              {c.name} ({c.email || 'No Email'}) {isEtenderEmailVerified(c.email) ? '✓ Verified' : '⚠️ Unverified'}
+                                              {c.name} ({c.email || 'No Email'}) {isEtenderEmailVerified(c.email, c.id) ? '✓ VERIFIED' : '⚠️ PENDING'}
                                             </option>
                                           ))}
                                         </select>
@@ -13942,9 +13975,15 @@ export default function ETenderSystemPage() {
                                           value={taEmailRegInput}
                                           onChange={(e) => {
                                             const val = e.target.value.trim().toLowerCase();
+                                            const cid = taEmailRegCompanyId || displayedModalCompanies[0]?.id || 'global';
+                                            if (val !== String(taEmailRegInput || '').trim().toLowerCase()) {
+                                              // Condition 2: Email ID Modification resets previous verification status to PENDING
+                                              invalidateCompanyEmailVerification(cid, val);
+                                              setTaVerifiedEmailTick((t) => t + 1);
+                                            }
                                             setTaEmailRegInput(val);
                                             setTaEmailRegStatusMsg(null);
-                                            const sess = getEtenderEmailOtpSession(val);
+                                            const sess = getEtenderEmailOtpSession(val, cid);
                                             setTaEmailRegRemainingSec(sess ? sess.remainingSeconds : 0);
                                           }}
                                           placeholder="Enter Company Email ID (e.g. vendor@gmail.com)"
@@ -14390,7 +14429,7 @@ export default function ETenderSystemPage() {
                                                 >
                                                   <div>{comp.email}</div>
                                                   <div style={{ marginTop: '3px' }}>
-                                                    {isEtenderEmailVerified(comp.email) ? (
+                                                    {isEtenderEmailVerified(comp.email, comp.id) ? (
                                                       <span
                                                         style={{
                                                           display: 'inline-block',
@@ -14403,7 +14442,7 @@ export default function ETenderSystemPage() {
                                                           fontWeight: '800',
                                                         }}
                                                       >
-                                                        ✓ Email Verified (Email Sending Enabled)
+                                                        ✓ Email Verified (VERIFIED • Sending Enabled)
                                                       </span>
                                                     ) : (
                                                       <button
@@ -14420,7 +14459,7 @@ export default function ETenderSystemPage() {
                                                           cursor: 'pointer',
                                                         }}
                                                       >
-                                                        🔑 Verify 6-Digit OTP to Enable Email
+                                                        🔑 Status: PENDING — Verify 6-Digit OTP
                                                       </button>
                                                     )}
                                                   </div>
@@ -14442,15 +14481,15 @@ export default function ETenderSystemPage() {
                                                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                                       <button
                                                         type="button"
-                                                        disabled={activeTender.isLocked || !isEtenderEmailVerified(comp.email)}
+                                                        disabled={activeTender.isLocked || !isEtenderEmailVerified(comp.email, comp.id)}
                                                         onClick={() => handleSendSingleCompanyQuotationEmail(comp)}
                                                         title={
-                                                          isEtenderEmailVerified(comp.email)
+                                                          isEtenderEmailVerified(comp.email, comp.id)
                                                             ? 'Send E-Tender Quotation Email to Verified Email ID'
-                                                            : 'Verify 6-Digit OTP for this Email ID first to Enable Email Sending'
+                                                            : 'Verify 6-Digit OTP for this Company ID & Email ID first to Enable Email Sending'
                                                         }
                                                         style={{
-                                                          backgroundColor: !isEtenderEmailVerified(comp.email)
+                                                          backgroundColor: !isEtenderEmailVerified(comp.email, comp.id)
                                                             ? '#94a3b8'
                                                             : emailDispatchStatus === 'Sent'
                                                             ? '#15803d'
@@ -14462,7 +14501,7 @@ export default function ETenderSystemPage() {
                                                           fontSize: '0.75rem',
                                                           fontWeight: '800',
                                                           cursor:
-                                                            activeTender.isLocked || !isEtenderEmailVerified(comp.email)
+                                                            activeTender.isLocked || !isEtenderEmailVerified(comp.email, comp.id)
                                                               ? 'not-allowed'
                                                               : 'pointer',
                                                           display: 'inline-flex',
@@ -14471,7 +14510,7 @@ export default function ETenderSystemPage() {
                                                         }}
                                                       >
                                                         <Send size={12} />{' '}
-                                                        {!isEtenderEmailVerified(comp.email)
+                                                        {!isEtenderEmailVerified(comp.email, comp.id)
                                                           ? 'Verify OTP First'
                                                           : emailDispatchStatus === 'Sent'
                                                           ? 'Send Again'

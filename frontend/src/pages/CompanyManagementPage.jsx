@@ -25,7 +25,9 @@ import {
   sendEtenderEmailVerificationOtp,
   verifyEtenderEmailOtp,
   isEtenderEmailVerified,
-  getEtenderEmailOtpSession
+  getEtenderEmailOtpSession,
+  invalidateCompanyEmailVerification,
+  getCompanyEmailVerificationRecord
 } from '../utils/companyMasterIntegration';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -222,10 +224,11 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
   const handleOpenEdit = (company) => {
     const norm = normalizeCompanyRecord(company);
     const emailNorm = (norm.emailId || '').trim().toLowerCase();
+    const cid = norm.id || norm.companyCode || 'new';
     setOriginalEditEmail(emailNorm);
     setEmailOtpInput('');
     setEmailOtpStatusMsg(null);
-    const existingSession = getEtenderEmailOtpSession(emailNorm);
+    const existingSession = getEtenderEmailOtpSession(emailNorm, cid);
     setEmailOtpRemainingSec(existingSession ? existingSession.remainingSeconds : 0);
     setFormData({
       id: norm.id,
@@ -272,8 +275,9 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
     return () => clearInterval(timer);
   }, [emailOtpRemainingSec]);
 
-  const handleSendEmailOtp = async (isResend = false) => {
-    const email = (formData.emailId || '').trim().toLowerCase();
+  const handleSendEmailOtp = async (isResend = false, overrideEmail = null) => {
+    const email = (overrideEmail !== null ? overrideEmail : (formData.emailId || '')).trim().toLowerCase();
+    const cid = formData.id || formData.companyCode || 'new';
     if (!email || !email.includes('@')) {
       setEmailOtpStatusMsg({
         type: 'error',
@@ -284,7 +288,10 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
     setEmailOtpSending(true);
     setEmailOtpStatusMsg(null);
     try {
+      // Condition 1 & 2: Reset verification status to PENDING (email_verified = false) before sending new OTP
+      invalidateCompanyEmailVerification(cid, email);
       const result = await sendEtenderEmailVerificationOtp({
+        companyId: cid,
         email,
         companyName: formData.name || 'Vendor Company',
         companyCode: formData.companyCode || (formData.id ? formatCompanyCode(formData.id) : ''),
@@ -296,8 +303,8 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
       setEmailOtpStatusMsg({
         type: 'info',
         text: isResend
-          ? `🔄 New 6-Digit OTP sent to ${email} (Valid for 5 minutes). Please open your email inbox and enter the 6-digit OTP below.`
-          : `📧 6-Digit OTP sent to ${email} (Valid for 5 minutes). Please open your email inbox and enter the 6-digit OTP below.`
+          ? `🔄 New 6-Digit OTP sent to ${email} (Valid for 5 minutes, Max 5 attempts). Verification Status: PENDING (email_verified = false).`
+          : `📧 6-Digit OTP sent to ${email} (Valid for 5 minutes, Max 5 attempts). Verification Status: PENDING (email_verified = false).`
       });
     } catch (err) {
       setEmailOtpStatusMsg({
@@ -311,7 +318,9 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
 
   const handleVerifyEmailOtp = async () => {
     const email = (formData.emailId || '').trim().toLowerCase();
-    const result = await verifyEtenderEmailOtp(email, emailOtpInput);
+    const cid = formData.id || formData.companyCode || 'new';
+    const result = await verifyEtenderEmailOtp(email, emailOtpInput, cid);
+    setVerifiedEmailTick((t) => t + 1);
     if (!result.verified) {
       setEmailOtpStatusMsg({
         type: 'error',
@@ -319,34 +328,38 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
       });
       setBanner({
         type: 'error',
-        text: `❌ ${result.error} — Email ID change/registration is blocked until valid OTP is verified.`
+        text: `❌ ${result.error} — Email ID change/registration & E-Tender Email Sending are blocked until valid OTP is verified.`
       });
       return;
     }
     setEmailOtpRemainingSec(0);
     setEmailOtpInput('');
-    setVerifiedEmailTick((t) => t + 1);
     setEmailOtpStatusMsg({
       type: 'success',
-      text: `✅ Email Verified (${email})! Email Sending is now Enabled for this Email ID.`
+      text: `✅ Email Verified (${email})! verification_status = VERIFIED, email_verified = true. Email Sending is now Enabled for Company ID ${cid}.`
     });
     setBanner({
       type: 'success',
-      text: `✅ Email ID "${email}" OTP Verified! You can now save the record and send E-Tender Emails.`
+      text: `✅ Email ID "${email}" OTP Verified for Company ID ${cid}! You can now save the record and send E-Tender Emails.`
     });
   };
 
   const handleAppendGmail = () => {
     setFormData(prev => {
       const cur = (prev.emailId || '').trim().toLowerCase();
+      let nextEmail = cur;
       if (!cur) {
         const slug = (prev.name || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20);
-        return { ...prev, emailId: slug ? `${slug}@gmail.com` : '@gmail.com' };
+        nextEmail = slug ? `${slug}@gmail.com` : '@gmail.com';
+      } else if (!cur.includes('@')) {
+        nextEmail = `${cur}@gmail.com`;
       }
-      if (!cur.includes('@')) {
-        return { ...prev, emailId: `${cur}@gmail.com` };
+      if (nextEmail !== cur) {
+        const cid = prev.id || prev.companyCode || 'new';
+        invalidateCompanyEmailVerification(cid, nextEmail);
+        setVerifiedEmailTick((t) => t + 1);
       }
-      return prev;
+      return { ...prev, emailId: nextEmail };
     });
   };
 
@@ -358,10 +371,16 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
     }
 
     const candidateEmail = (formData.emailId || '').trim().toLowerCase();
+    const cid = formData.id || formData.companyCode || 'new';
     const emailChanged = candidateEmail !== (originalEditEmail || '').trim().toLowerCase();
-    if (candidateEmail && (emailChanged || !isEtenderEmailVerified(candidateEmail))) {
-      if (!isEtenderEmailVerified(candidateEmail)) {
-        const msg = `⚠️ Email OTP Verification Required: Please click "Send 6-Digit OTP", check the inbox for "${candidateEmail}", and click "Verify OTP" before saving. Email ID change/registration is not allowed without valid OTP verification.`;
+    if (candidateEmail && (emailChanged || !isEtenderEmailVerified(candidateEmail, cid))) {
+      if (!isEtenderEmailVerified(candidateEmail, cid)) {
+        // Condition 1 & 2: Automatically send OTP if not already active in session, and keep status PENDING
+        const activeSess = getEtenderEmailOtpSession(candidateEmail, cid);
+        if (!activeSess && !emailOtpSending) {
+          handleSendEmailOtp(false, candidateEmail);
+        }
+        const msg = `⚠️ Mandatory Email OTP Verification Required (verification_status = PENDING, email_verified = false): A 6-digit OTP is required for "${candidateEmail}" (Company ID: ${cid}). Please enter the 6-digit OTP and click "Verify OTP" before saving.`;
         setEmailOtpStatusMsg({ type: 'error', text: msg });
         setBanner({ type: 'error', text: msg });
         return;
@@ -1206,9 +1225,9 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                         <td style={{ padding: '0.85rem 1rem', color: '#2563eb', fontWeight: '600' }} data-tick={verifiedEmailTick}>
                           <div>{c.emailId || '—'}</div>
                           {c.emailId ? (
-                            isEtenderEmailVerified(c.emailId) ? (
+                            isEtenderEmailVerified(c.emailId, c.id) ? (
                               <span style={{ display: 'inline-block', marginTop: '0.25rem', backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '0.12rem 0.45rem', borderRadius: '9999px', fontSize: '0.7rem', fontWeight: '800' }}>
-                                ✓ Email Verified (Email Sending Enabled)
+                                ✓ Email Verified (VERIFIED • Email Sending Enabled)
                               </span>
                             ) : (
                               <button
@@ -1216,7 +1235,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                                 onClick={() => handleOpenEdit(c)}
                                 style={{ marginTop: '0.25rem', backgroundColor: '#fef3c7', color: '#b45309', border: '1px solid #fcd34d', padding: '0.15rem 0.5rem', borderRadius: '0.35rem', fontSize: '0.7rem', fontWeight: '800', cursor: 'pointer' }}
                               >
-                                ⚠️ OTP Unverified — Click to Verify 6-Digit OTP
+                                ⚠️ Status: PENDING — Click to Verify 6-Digit OTP
                               </button>
                             )
                           ) : null}
@@ -1333,13 +1352,13 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                       <Mail size={16} color="#dc2626" /> Dashboard – Email Registration & 6-Digit OTP Verification *
                     </label>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                      {formData.emailId && isEtenderEmailVerified(formData.emailId) ? (
+                      {formData.emailId && isEtenderEmailVerified(formData.emailId, formData.id || formData.companyCode || 'new') ? (
                         <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '0.2rem 0.65rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '800' }}>
-                          ✓ Email Verified (Email Sending Enabled)
+                          ✓ Email Verification Status: VERIFIED (email_verified = true)
                         </span>
                       ) : formData.emailId ? (
                         <span style={{ backgroundColor: '#fef3c7', color: '#b45309', border: '1px solid #fcd34d', padding: '0.2rem 0.65rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '800' }}>
-                          ⚠️ OTP Verification Required
+                          ⚠️ Email Verification Status: PENDING (email_verified = false)
                         </span>
                       ) : null}
                       <button
@@ -1357,9 +1376,15 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                       value={formData.emailId}
                       onChange={(e) => {
                         const nextEmail = e.target.value.trim().toLowerCase();
+                        const cid = formData.id || formData.companyCode || 'new';
+                        if (nextEmail !== (formData.emailId || '').trim().toLowerCase()) {
+                          // Condition 2: Email ID Modification immediately resets verification status to PENDING
+                          invalidateCompanyEmailVerification(cid, nextEmail);
+                          setVerifiedEmailTick((t) => t + 1);
+                        }
                         setFormData({ ...formData, emailId: nextEmail });
                         setEmailOtpStatusMsg(null);
-                        const sess = getEtenderEmailOtpSession(nextEmail);
+                        const sess = getEtenderEmailOtpSession(nextEmail, cid);
                         setEmailOtpRemainingSec(sess ? sess.remainingSeconds : 0);
                       }}
                       placeholder="e.g. vendorname@gmail.com"
@@ -1384,11 +1409,11 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                   </div>
 
                   {/* Step 2 & 3: Enter 6-Digit OTP & Verify */}
-                  {formData.emailId && !isEtenderEmailVerified(formData.emailId) && (
+                  {formData.emailId && !isEtenderEmailVerified(formData.emailId, formData.id || formData.companyCode || 'new') && (
                     <div style={{ backgroundColor: '#ffffff', border: '1.5px dashed #3b82f6', borderRadius: '0.55rem', padding: '0.85rem', marginBottom: '0.75rem' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', flexWrap: 'wrap', gap: '0.4rem' }}>
                         <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#1e3a8a' }}>
-                          🔐 Enter 6-Digit OTP (Sent only to {formData.emailId} — One-Time Use Only)
+                          🔐 Enter 6-Digit OTP (Sent only to {formData.emailId} — Single-Use, Max 5 Attempts)
                         </span>
                         <span style={{ fontSize: '0.78rem', fontWeight: '800', color: emailOtpRemainingSec > 0 ? '#dc2626' : '#64748b' }}>
                           {emailOtpRemainingSec > 0

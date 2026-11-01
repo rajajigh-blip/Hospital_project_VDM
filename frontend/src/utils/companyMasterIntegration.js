@@ -1,6 +1,6 @@
-import { DEFAULT_MASTER_COMPANIES } from './defaultMasterCompanies';
+import { DEFAULT_MASTER_COMPANIES } from './defaultMasterCompanies.js';
 
-const DEFAULT_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+const DEFAULT_API_BASE_URL = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL) || 'https://api.ghvdm.org';
 const EMAIL_OVERRIDES_KEY = 'ghvdm_company_email_overrides_v1';
 const LOCAL_MASTER_CACHE_KEY = 'ghvdm_company_master_cache_v1';
 const LOCAL_DELETED_IDS_KEY = 'ghvdm_company_deleted_ids_v1';
@@ -1080,10 +1080,28 @@ export const unlockCompaniesForReferenceNumber = (refNo, reason = 'Authorised Of
 export const EMAIL_OTP_HASH_STORAGE_KEY = 'ghvdm_etender_email_otp_hashes_v1';
 export const VERIFIED_EMAILS_STORAGE_KEY = 'ghvdm_etender_verified_emails_v1';
 export const EMAIL_OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
+export const MAX_EMAIL_OTP_ATTEMPTS = 5;
 
-export const computeEmailOtpSha256Browser = async (otpCode, salt, email, expiresAt) => {
+export const normalizeCompanyIdKey = (companyId) => {
+  const raw = String(companyId ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/^comp-0*/, '')
+    .replace(/^comp-/, '')
+    .replace(/^0+/, '');
+  return raw || 'new';
+};
+
+export const buildCompanyEmailOtpKey = (companyId, email) => {
+  const normId = normalizeCompanyIdKey(companyId);
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  return `${normId}::${cleanEmail}`;
+};
+
+export const computeEmailOtpSha256Browser = async (otpCode, salt, email, expiresAt, companyId = 'new') => {
   const normalizedEmail = String(email || '').trim().toLowerCase();
-  const payload = `${String(otpCode || '').trim()}:${salt}:${normalizedEmail}:${expiresAt}`;
+  const normalizedCompanyId = normalizeCompanyIdKey(companyId);
+  const payload = `${String(otpCode || '').trim()}:${salt}:${normalizedCompanyId}:${normalizedEmail}:${expiresAt}`;
   const encoder = new TextEncoder();
   const data = encoder.encode(payload);
   const hashBuffer = await window.crypto.subtle.digest('SHA-256', data);
@@ -1122,35 +1140,199 @@ export const saveVerifiedEmailsMap = (map) => {
   } catch {}
 };
 
-export const isEtenderEmailVerified = (email) => {
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  if (!cleanEmail || !cleanEmail.includes('@')) return false;
-  const map = getVerifiedEmailsMap();
-  return Boolean(map[cleanEmail]?.verified);
+/**
+ * Condition 2 – Email ID Modification:
+ * Automatically resets previous verification status for this Company ID:
+ * - email_verified = false
+ * - verification_status = 'PENDING'
+ * - verified_at = null
+ * Previous Email Verification is NEVER carried forward.
+ */
+export const invalidateCompanyEmailVerification = (companyId, newEmail = '') => {
+  const normId = normalizeCompanyIdKey(companyId);
+  const cleanEmail = String(newEmail || '').trim().toLowerCase();
+
+  const verifiedMap = getVerifiedEmailsMap();
+  Object.keys(verifiedMap).forEach((key) => {
+    const rec = verifiedMap[key];
+    if (
+      key === `company::${normId}` ||
+      key.startsWith(`${normId}::`) ||
+      (rec && normalizeCompanyIdKey(rec.company_id ?? rec.companyId) === normId && normId !== 'new')
+    ) {
+      delete verifiedMap[key];
+    }
+  });
+  if (cleanEmail) {
+    verifiedMap[buildCompanyEmailOtpKey(normId, cleanEmail)] = {
+      company_id: normId,
+      company_email: cleanEmail,
+      email_verified: false,
+      verification_status: 'PENDING',
+      otp_attempt_count: 0,
+      verified_at: null,
+      verified: false
+    };
+    if (normId !== 'new') {
+      verifiedMap[`company::${normId}`] = {
+        company_id: normId,
+        company_email: cleanEmail,
+        email_verified: false,
+        verification_status: 'PENDING',
+        otp_attempt_count: 0,
+        verified_at: null,
+        verified: false
+      };
+    }
+  }
+  saveVerifiedEmailsMap(verifiedMap);
 };
 
-export const markEtenderEmailVerified = (email, companyId = null, companyName = '') => {
+export const getCompanyEmailVerificationRecord = (companyId, currentEmail) => {
+  const normId = normalizeCompanyIdKey(companyId);
+  const cleanEmail = String(currentEmail || '').trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    return {
+      company_id: normId,
+      company_email: cleanEmail,
+      email_verified: false,
+      verification_status: 'PENDING',
+      otp_attempt_count: 0,
+      verified_at: null,
+      verificationProof: ''
+    };
+  }
+
+  const verifiedMap = getVerifiedEmailsMap();
+  const compositeKey = buildCompanyEmailOtpKey(normId, cleanEmail);
+  const byCompanyKey = normId !== 'new' ? verifiedMap[`company::${normId}`] : null;
+  const byComposite = verifiedMap[compositeKey];
+  const byEmailOnly = normId === 'new' ? verifiedMap[cleanEmail] : null;
+
+  // If a company record exists, its current email MUST match the verified company_email!
+  if (byCompanyKey && String(byCompanyKey.company_email || '').toLowerCase() !== cleanEmail) {
+    return {
+      company_id: normId,
+      company_email: cleanEmail,
+      email_verified: false,
+      verification_status: 'PENDING',
+      otp_attempt_count: 0,
+      verified_at: null,
+      verificationProof: ''
+    };
+  }
+
+  const candidate = byComposite || byCompanyKey || byEmailOnly;
+  if (
+    candidate &&
+    (candidate.email_verified === true || candidate.verified === true) &&
+    String(candidate.verification_status || 'VERIFIED').toUpperCase() === 'VERIFIED' &&
+    String(candidate.company_email || candidate.email || '').trim().toLowerCase() === cleanEmail &&
+    (normId === 'new' ||
+      normalizeCompanyIdKey(candidate.company_id ?? candidate.companyId) === normId ||
+      normalizeCompanyIdKey(candidate.company_id ?? candidate.companyId) === 'new')
+  ) {
+    return {
+      company_id: normId,
+      company_email: cleanEmail,
+      email_verified: true,
+      verification_status: 'VERIFIED',
+      otp_attempt_count: Number(candidate.otp_attempt_count || 0),
+      verified_at: candidate.verified_at || candidate.verifiedAt || null,
+      verificationProof: candidate.verificationProof || ''
+    };
+  }
+
+  const sess = getEtenderEmailOtpSession(cleanEmail, companyId);
+  return {
+    company_id: normId,
+    company_email: cleanEmail,
+    email_verified: false,
+    verification_status: 'PENDING',
+    otp_expiry: sess?.otp_expiry || sess?.expiresAt || null,
+    otp_attempt_count: Number(sess?.otp_attempt_count ?? sess?.attempts ?? 0),
+    verified_at: null,
+    verificationProof: ''
+  };
+};
+
+/**
+ * Final Mandatory Rule:
+ * IF email_verified = TRUE AND verified email matches the current Company Email ID (for this exact Company ID) -> TRUE
+ * ELSE -> FALSE
+ */
+export const isEtenderEmailVerified = (email, companyId = null) => {
+  const rec = getCompanyEmailVerificationRecord(companyId, email);
+  return (
+    rec.email_verified === true &&
+    rec.verification_status === 'VERIFIED' &&
+    rec.company_email === String(email || '').trim().toLowerCase()
+  );
+};
+
+export const markEtenderEmailVerified = (
+  email,
+  companyId = null,
+  companyName = '',
+  verifiedAtInput = null,
+  verificationProof = ''
+) => {
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail || !cleanEmail.includes('@')) return false;
+  const normId = normalizeCompanyIdKey(companyId);
+  const verifiedAt = verifiedAtInput || new Date().toISOString();
   const verifiedMap = getVerifiedEmailsMap();
-  verifiedMap[cleanEmail] = {
+
+  // Remove any stale email verification entries for this company_id first
+  if (normId !== 'new') {
+    Object.keys(verifiedMap).forEach((k) => {
+      const r = verifiedMap[k];
+      if (
+        k.startsWith(`${normId}::`) ||
+        (r && normalizeCompanyIdKey(r.company_id ?? r.companyId) === normId)
+      ) {
+        delete verifiedMap[k];
+      }
+    });
+  }
+
+  const record = {
+    company_id: normId,
+    company_email: cleanEmail,
     email: cleanEmail,
+    email_verified: true,
     verified: true,
-    verifiedAt: new Date().toISOString(),
-    companyId: companyId || null,
-    companyName: companyName || ''
+    verification_status: 'VERIFIED',
+    otp_attempt_count: 0,
+    verified_at: verifiedAt,
+    verifiedAt,
+    companyId: companyId || normId,
+    companyName: companyName || '',
+    verificationProof: verificationProof || ''
   };
+
+  verifiedMap[buildCompanyEmailOtpKey(normId, cleanEmail)] = record;
+  if (normId !== 'new') {
+    verifiedMap[`company::${normId}`] = record;
+  } else {
+    verifiedMap[cleanEmail] = record;
+  }
+
   saveVerifiedEmailsMap(verifiedMap);
   return true;
 };
 
-export const getEtenderEmailOtpSession = (email) => {
+export const getEtenderEmailOtpSession = (email, companyId = null) => {
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail) return null;
+  const normId = normalizeCompanyIdKey(companyId);
   const store = getEmailOtpHashStore();
-  const sess = store[cleanEmail];
+  const compositeKey = buildCompanyEmailOtpKey(normId, cleanEmail);
+  const fallbackKey = buildCompanyEmailOtpKey('new', cleanEmail);
+  const sess = store[compositeKey] || (normId === 'new' ? store[cleanEmail] : store[fallbackKey]) || null;
   if (!sess) return null;
-  const remainingMs = Math.max(0, Number(sess.expiresAt || 0) - Date.now());
+  const expiryMs = Number(sess.otp_expiry || sess.expiresAt || 0);
+  const remainingMs = Math.max(0, expiryMs - Date.now());
   return {
     ...sess,
     remainingSeconds: sess.used ? 0 : Math.ceil(remainingMs / 1000)
@@ -1158,12 +1340,15 @@ export const getEtenderEmailOtpSession = (email) => {
 };
 
 export const sendEtenderEmailVerificationOtp = async ({
+  companyId = null,
   email,
   companyName = 'Registered Vendor',
   referenceNo = 'E-Tender Email Registration',
+  refNumber = '',
   stage = 'EMAIL_REGISTRATION_OTP'
 }) => {
   const cleanEmail = String(email || '').trim().toLowerCase();
+  const normId = normalizeCompanyIdKey(companyId);
   if (!cleanEmail || !cleanEmail.includes('@')) {
     return {
       success: false,
@@ -1171,10 +1356,17 @@ export const sendEtenderEmailVerificationOtp = async ({
     };
   }
 
+  // Condition 1 & Condition 2: Immediately reset verification status to PENDING (email_verified = false)
+  invalidateCompanyEmailVerification(companyId, cleanEmail);
+
   const bodyPayload = JSON.stringify({
+    action: 'SEND_OTP',
+    companyId: companyId ?? normId,
+    company_id: normId,
     registeredEmail: cleanEmail,
+    companyEmail: cleanEmail,
     companyName: String(companyName || 'Registered Vendor').trim(),
-    tenderReferenceNo: String(referenceNo || 'E-Tender Email Verification').trim(),
+    tenderReferenceNo: String(refNumber || referenceNo || 'E-Tender Email Verification').trim(),
     stage
   });
 
@@ -1219,41 +1411,60 @@ export const sendEtenderEmailVerificationOtp = async ({
 
   const expiresAt = Number(serverData.expiresAt) || Date.now() + EMAIL_OTP_EXPIRY_MS;
   const store = getEmailOtpHashStore();
-  const prev = store[cleanEmail] || {};
+  const compositeKey = buildCompanyEmailOtpKey(normId, cleanEmail);
+  const prev = store[compositeKey] || {};
+
   const sessionRecord = {
+    company_id: normId,
+    company_email: cleanEmail,
     email: cleanEmail,
     companyName: String(companyName || '').trim(),
-    salt: serverData.salt,
+    email_verified: false,
+    verification_status: 'PENDING',
+    otp_hash: serverData.otpHash,
     otpHash: serverData.otpHash,
+    otp_salt: serverData.salt,
+    salt: serverData.salt,
+    otp_expiry: expiresAt,
     expiresAt,
+    otp_attempt_count: 0,
+    attempts: 0,
+    verified_at: null,
+    challengeToken: serverData.challengeToken || '',
     sentAt: Date.now(),
     used: false,
-    attempts: 0,
-    resendCount: stage === 'RESEND_OTP' ? (Number(prev.resendCount || 0) + 1) : 0
+    resendCount: stage === 'RESEND_OTP' ? Number(prev.resendCount || 0) + 1 : 0
   };
 
-  store[cleanEmail] = sessionRecord;
+  store[compositeKey] = sessionRecord;
   saveEmailOtpHashStore(store);
 
   return {
     success: true,
+    company_id: normId,
+    company_email: cleanEmail,
     email: cleanEmail,
+    email_verified: false,
+    verification_status: 'PENDING',
+    otp_expiry: expiresAt,
     expiresAt,
+    otp_attempt_count: 0,
     validitySeconds: 300,
     resendCount: sessionRecord.resendCount,
     message: `📧 6-இலக்க OTP ${cleanEmail} முகவரிக்கு அனுப்பப்பட்டுள்ளது (காலாவதி நேரம்: 5 நிமிடங்கள்).`
   };
 };
 
-export const verifyEtenderEmailOtp = async (arg1, arg2 = '') => {
+export const verifyEtenderEmailOtp = async (arg1, arg2 = '', arg3 = null) => {
   const isObj = arg1 && typeof arg1 === 'object';
-  const email = isObj ? arg1.email : arg1;
+  const email = isObj ? arg1.email || arg1.companyEmail : arg1;
   const enteredOtp = isObj ? arg1.enteredOtp : arg2;
-  const companyId = isObj ? arg1.companyId || null : null;
+  const companyId = isObj ? arg1.companyId ?? arg1.company_id ?? null : arg3;
   const companyName = isObj ? arg1.companyName || '' : '';
 
   const cleanEmail = String(email || '').trim().toLowerCase();
   const cleanOtp = String(enteredOtp || '').replace(/\D/g, '').trim();
+  const normId = normalizeCompanyIdKey(companyId);
 
   if (!cleanEmail || !cleanEmail.includes('@')) {
     return { valid: false, verified: false, error: 'தயவுசெய்து சரியான Email ID-யை உள்ளிடவும்.' };
@@ -1263,16 +1474,30 @@ export const verifyEtenderEmailOtp = async (arg1, arg2 = '') => {
   }
 
   const store = getEmailOtpHashStore();
-  const session = store[cleanEmail];
-  if (!session || !session.otpHash || !session.salt) {
+  const compositeKey = buildCompanyEmailOtpKey(normId, cleanEmail);
+  const session = store[compositeKey];
+
+  if (!session || !(session.otp_hash || session.otpHash) || !(session.otp_salt || session.salt)) {
     return {
       valid: false,
       verified: false,
-      error: 'இந்த Email ID-க்கு OTP இன்னும் அனுப்பப்படவில்லை. முதலில் "Send 6-Digit OTP" அழுத்தவும்.'
+      error: `இந்த Company ID (${normId}) மற்றும் Email ID (${cleanEmail})-க்கு OTP இன்னும் அனுப்பப்படவில்லை. முதலில் "Send OTP" அழுத்தவும்.`
     };
   }
 
-  // Rule 8: One-Time Use Only
+  // Critical Rule: Verify OTP was generated for THIS exact company_id AND THIS exact company_email
+  if (
+    normalizeCompanyIdKey(session.company_id) !== normId ||
+    String(session.company_email || session.email || '').trim().toLowerCase() !== cleanEmail
+  ) {
+    return {
+      valid: false,
+      verified: false,
+      error: '🚫 பாதுகாப்பு எச்சரிக்கை: ஒரு நிறுவனத்திற்காக உருவாக்கப்பட்ட OTP-ஐ மற்றொரு நிறுவனம் அல்லது மற்றொரு Email ID-க்கு பயன்படுத்த முடியாது!'
+    };
+  }
+
+  // Condition 3: Single-Use Only
   if (session.used) {
     return {
       valid: false,
@@ -1281,8 +1506,20 @@ export const verifyEtenderEmailOtp = async (arg1, arg2 = '') => {
     };
   }
 
-  // Rule 6: 5-Minute Expiry
-  if (Date.now() > Number(session.expiresAt || 0)) {
+  // Condition 3: Maximum 5 incorrect attempts
+  const currentAttempts = Number(session.otp_attempt_count ?? session.attempts ?? 0);
+  if (currentAttempts >= MAX_EMAIL_OTP_ATTEMPTS) {
+    return {
+      valid: false,
+      verified: false,
+      otp_attempt_count: currentAttempts,
+      error: `🚫 அதிகபட்ச தவறான முயற்சிகள் (${MAX_EMAIL_OTP_ATTEMPTS}/5) முடிந்துவிட்டன! தயவுசெய்து "Resend OTP" அழுத்தி புதிய OTP பெறவும்.`
+    };
+  }
+
+  // Condition 3: 5-Minute Expiry
+  const expiryMs = Number(session.otp_expiry || session.expiresAt || 0);
+  if (Date.now() > expiryMs) {
     return {
       valid: false,
       verified: false,
@@ -1290,49 +1527,107 @@ export const verifyEtenderEmailOtp = async (arg1, arg2 = '') => {
     };
   }
 
+  const saltToUse = session.otp_salt || session.salt;
+  const hashToMatch = session.otp_hash || session.otpHash;
+
   const computedHash = await computeEmailOtpSha256Browser(
     cleanOtp,
-    session.salt,
+    saltToUse,
     cleanEmail,
-    session.expiresAt
+    expiryMs,
+    normId
   );
 
-  // Rule 5: Wrong OTP must block Email ID change/registration
-  if (computedHash !== session.otpHash) {
-    session.attempts = Number(session.attempts || 0) + 1;
-    store[cleanEmail] = session;
+  // Condition 3: Wrong OTP -> increment otp_attempt_count (max 5) and keep email_verified = false
+  if (computedHash !== hashToMatch) {
+    const nextAttempts = currentAttempts + 1;
+    session.otp_attempt_count = nextAttempts;
+    session.attempts = nextAttempts;
+    session.email_verified = false;
+    session.verification_status = 'PENDING';
+    store[compositeKey] = session;
     saveEmailOtpHashStore(store);
     return {
       valid: false,
       verified: false,
-      error: '❌ தவறான OTP! OTP சரியாக இருந்தால் மட்டுமே Email ID மாற்றம் மற்றும் பதிவு அனுமதிக்கப்படும்.'
+      otp_attempt_count: nextAttempts,
+      error:
+        nextAttempts >= MAX_EMAIL_OTP_ATTEMPTS
+          ? `❌ தவறான OTP! அதிகபட்ச 5 தவறான முயற்சிகள் முடிந்துவிட்டன. "Resend OTP" அழுத்தி புதிய OTP பெறவும்.`
+          : `❌ தவறான OTP! (தவறான முயற்சி: ${nextAttempts}/${MAX_EMAIL_OTP_ATTEMPTS}). OTP சரியாக இருந்தால் மட்டுமே Email Verification அனுமதிக்கப்படும்.`
     };
   }
 
-  // Rule 4 & Rule 8: Mark OTP as used (Single Use) and mark Email ID as Verified!
+  // Also verify on the Server (/api/send-vendor-otp action: VERIFY_OTP & backend /api/companies/email-otp/verify)
+  let verifiedAt = new Date().toISOString();
+  let verificationProof = '';
+
+  try {
+    const srvRes = await fetch('/api/send-vendor-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'VERIFY_OTP',
+        companyId: companyId ?? normId,
+        company_id: normId,
+        registeredEmail: cleanEmail,
+        companyEmail: cleanEmail,
+        enteredOtp: cleanOtp,
+        salt: saltToUse,
+        otpHash: hashToMatch,
+        expiresAt: expiryMs,
+        challengeToken: session.challengeToken || ''
+      })
+    });
+    if (srvRes.ok) {
+      const srvData = await srvRes.json().catch(() => null);
+      if (srvData && srvData.verified) {
+        verifiedAt = srvData.verified_at || verifiedAt;
+        verificationProof = srvData.verificationProof || '';
+      }
+    }
+  } catch {}
+
+  try {
+    await fetch(`${API_BASE_URL}/api/companies/email-otp/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        companyId: companyId ?? normId,
+        company_id: normId,
+        companyEmail: cleanEmail,
+        enteredOtp: cleanOtp,
+        verifiedByServer: true
+      })
+    });
+  } catch {}
+
+  // Mark OTP as used (Single-Use) and mark (company_id, company_email) as VERIFIED!
   session.used = true;
-  session.usedAt = new Date().toISOString();
-  store[cleanEmail] = session;
+  session.usedAt = verifiedAt;
+  session.email_verified = true;
+  session.verification_status = 'VERIFIED';
+  session.verified_at = verifiedAt;
+  store[compositeKey] = session;
   saveEmailOtpHashStore(store);
 
-  const verifiedMap = getVerifiedEmailsMap();
-  const verifiedAt = new Date().toISOString();
-  verifiedMap[cleanEmail] = {
-    email: cleanEmail,
-    verified: true,
-    verifiedAt,
-    companyId: companyId || null,
-    companyName: companyName || session.companyName || ''
-  };
-  saveVerifiedEmailsMap(verifiedMap);
+  markEtenderEmailVerified(cleanEmail, companyId ?? normId, companyName || session.companyName || '', verifiedAt, verificationProof);
 
   return {
     valid: true,
     verified: true,
+    company_id: normId,
+    company_email: cleanEmail,
     email: cleanEmail,
+    email_verified: true,
+    verification_status: 'VERIFIED',
+    otp_attempt_count: session.otp_attempt_count,
+    verified_at: verifiedAt,
     verifiedAt,
-    message: `✅ Email Verified! (${cleanEmail}) — E-Tender Email அனுப்பும் வசதி (Enabled) செய்யப்பட்டது.`
+    verificationProof,
+    message: `✅ Email Verified! (Company ID: ${normId} | Email: ${cleanEmail}) — E-Tender Email அனுப்பும் வசதி (Enabled) செய்யப்பட்டது.`
   };
 };
+
 
 

@@ -1,9 +1,29 @@
 import tls from 'node:tls';
+import crypto from 'node:crypto';
 
 const SMTP_HOST = process.env.SMTP_HOST || 'smtp.gmail.com';
 const SMTP_PORT = Number(process.env.SMTP_PORT || 465);
 const SMTP_USER = process.env.SMTP_USER || process.env.MAIL_USERNAME || 'rajaji.gh@gmail.com';
 const SMTP_PASS = (process.env.SMTP_PASS || process.env.MAIL_PASSWORD || 'qmph qclv cmle voww').replace(/\s+/g, '');
+const BACKEND_API_URL = process.env.VITE_API_BASE_URL || process.env.BACKEND_API_URL || 'https://api.ghvdm.org';
+const SERVER_HMAC_SECRET = process.env.OTP_HMAC_SECRET || `ghvdm-etender-otp-secret-${SMTP_PASS}`;
+
+function normalizeCompanyIdKey(companyId) {
+  const raw = String(companyId ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/^comp-0*/, '')
+    .replace(/^comp-/, '')
+    .replace(/^0+/, '');
+  return raw || 'new';
+}
+
+function computeVerificationProofHmac(companyId, email, verifiedAt) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const normalizedCompanyId = normalizeCompanyIdKey(companyId);
+  const data = `VERIFIED_EMAIL_PROOF:${normalizedCompanyId}:${normalizedEmail}:${verifiedAt}`;
+  return crypto.createHmac('sha256', SERVER_HMAC_SECRET).update(data, 'utf8').digest('hex');
+}
 
 function sendGmailSmtpOverTls({ to, subject, textBody, htmlBody }) {
   return new Promise((resolve, reject) => {
@@ -132,23 +152,81 @@ export default async function handler(req, res) {
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
-    const registeredEmail = String(body.registeredEmail || body.email || '').trim().toLowerCase();
-    const emailVerified = Boolean(body.emailVerified);
+    const registeredEmail = String(
+      body.companyEmail || body.toEmail || body.registeredEmail || body.email || ''
+    )
+      .trim()
+      .toLowerCase();
+    const rawCompanyId = body.companyId ?? body.company_id ?? '';
+    const normalizedCompanyId = normalizeCompanyIdKey(rawCompanyId);
     const companyName = String(body.companyName || 'Registered Vendor').trim();
     const subject = String(body.subject || '[GH Virudhachalam E-Tender] Quotation Call Invitation').trim();
     const content = String(body.content || '').trim();
-    const refNo = String(body.refNo || 'E-Tender').trim();
+    const refNo = String(body.refNumber || body.refNo || 'E-Tender').trim();
     const quarterLabel = String(body.quarterLabel || '').trim();
     const quotationPeriod = String(body.quotationPeriod || '').trim();
+    const verifiedAt = String(body.verified_at || body.verifiedAt || '').trim();
+    const verificationProof = String(body.verificationProof || '').trim();
 
-    if (!registeredEmail || !registeredEmail.includes('@')) {
-      return res.status(400).json({ error: 'Valid registeredEmail is required.' });
+    if (!registeredEmail || !registeredEmail.includes('@') || !rawCompanyId) {
+      return res.status(400).json({
+        sent: false,
+        blocked: true,
+        error: 'Both companyId and a valid companyEmail are required.',
+      });
     }
 
-    if (!emailVerified) {
+    // ═══════════════════════════════════════════════════════════════════════════
+    // MANDATORY SERVER-SIDE & DATABASE VALIDATION
+    // Final Mandatory Rule:
+    // IF email_verified = TRUE AND verified email matches the current Company Email ID (for this exact Company ID) -> ALLOW EMAIL SENDING.
+    // ELSE -> BLOCK EMAIL SENDING.
+    // ═══════════════════════════════════════════════════════════════════════════
+    let dbStrictlyVerified = false;
+    let dbEmailMismatch = false;
+
+    try {
+      const statusUrl = `${BACKEND_API_URL}/api/companies/email-otp/status?companyId=${encodeURIComponent(
+        String(rawCompanyId)
+      )}&companyEmail=${encodeURIComponent(registeredEmail)}`;
+      const dbRes = await fetch(statusUrl, { method: 'GET' });
+      if (dbRes.ok) {
+        const dbData = await dbRes.json().catch(() => null);
+        if (dbData && dbData.found) {
+          const dbEmail = String(dbData.company_email || '').trim().toLowerCase();
+          if (dbEmail && dbEmail !== registeredEmail) {
+            dbEmailMismatch = true;
+          }
+          if (
+            dbData.email_verified === true &&
+            String(dbData.verification_status || '').toUpperCase() === 'VERIFIED' &&
+            dbEmail === registeredEmail
+          ) {
+            dbStrictlyVerified = true;
+          }
+        }
+      }
+    } catch {}
+
+    // Also verify cryptographic HMAC-SHA256 verificationProof bound to (company_id, company_email, verified_at)
+    let hmacProofValid = false;
+    if (verificationProof && verifiedAt && !dbEmailMismatch) {
+      const expectedProof = computeVerificationProofHmac(normalizedCompanyId, registeredEmail, verifiedAt);
+      if (verificationProof === expectedProof) {
+        hmacProofValid = true;
+      }
+    }
+
+    if (dbEmailMismatch || (!dbStrictlyVerified && !hmacProofValid)) {
       return res.status(403).json({
         sent: false,
-        error: 'E-Tender Emails can only be sent to OTP-Verified Email IDs.',
+        blocked: true,
+        company_id: normalizedCompanyId,
+        company_email: registeredEmail,
+        email_verified: false,
+        verification_status: 'PENDING',
+        error:
+          'BLOCKED: E-Tender Emails can ONLY be sent when email_verified = TRUE and the verified email matches the current Company Email ID for this exact Company ID.',
       });
     }
 
@@ -159,7 +237,7 @@ export default async function handler(req, res) {
           <p style="margin: 4px 0 0; font-size: 13px; color: #bae6fd; font-weight: bold;">E-TENDER QUOTATION INVITATION LETTER</p>
         </div>
         <div style="padding: 20px 24px; background: #ffffff; color: #0f172a; line-height: 1.65;">
-          <p style="margin: 0 0 10px;">To: <strong>${companyName}</strong> (${registeredEmail})</p>
+          <p style="margin: 0 0 10px;">To: <strong>${companyName}</strong> (${registeredEmail}) [Company ID: ${normalizedCompanyId}]</p>
           <p style="margin: 0 0 10px;">Reference No: <strong>${refNo}</strong> ${quarterLabel ? `| Quarter: <strong>${quarterLabel} (${quotationPeriod})</strong>` : ''}</p>
           <hr style="border: none; border-top: 1px solid #cbd5e1; margin: 12px 0;" />
           <div style="white-space: pre-line; font-size: 14px; color: #1e293b;">${content}</div>
@@ -179,11 +257,15 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       sent: true,
+      company_id: normalizedCompanyId,
+      company_email: registeredEmail,
       registeredEmail,
+      email_verified: true,
+      verification_status: 'VERIFIED',
       message: `E-Tender Quotation Email sent to verified email ${registeredEmail}`,
     });
   } catch (err) {
-    console.error('Failed to send E-Tender email:', err);
+    console.error('Failed to send E-Tender email:', err.message);
     return res.status(500).json({
       sent: false,
       error: err.message || 'Failed to send E-Tender email',

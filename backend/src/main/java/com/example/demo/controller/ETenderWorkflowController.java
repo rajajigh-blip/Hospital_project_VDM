@@ -1,9 +1,11 @@
 package com.example.demo.controller;
 
+import com.example.demo.entity.Company;
 import com.example.demo.entity.ETenderCompanyQuotation;
 import com.example.demo.entity.ETenderEmailLog;
 import com.example.demo.entity.ETenderOtpRecord;
 import com.example.demo.entity.ETenderRequirement;
+import com.example.demo.repository.CompanyRepository;
 import com.example.demo.repository.ETenderCompanyMappingRepository;
 import com.example.demo.repository.ETenderCompanyQuotationRepository;
 import com.example.demo.repository.ETenderEmailLogRepository;
@@ -59,6 +61,7 @@ public class ETenderWorkflowController {
     private final ETenderEmailLogRepository emailLogRepository;
     private final ETenderOtpRecordRepository otpRecordRepository;
     private final ETenderCompanyMappingRepository companyMappingRepository;
+    private final CompanyRepository companyRepository;
     private final IndentRequestRepository indentRequestRepository;
     private final QuotationReceivedRepository quotationReceivedRepository;
     private final SupplyOrderRepository supplyOrderRepository;
@@ -72,6 +75,7 @@ public class ETenderWorkflowController {
             ETenderEmailLogRepository emailLogRepository,
             ETenderOtpRecordRepository otpRecordRepository,
             ETenderCompanyMappingRepository companyMappingRepository,
+            CompanyRepository companyRepository,
             IndentRequestRepository indentRequestRepository,
             QuotationReceivedRepository quotationReceivedRepository,
             SupplyOrderRepository supplyOrderRepository,
@@ -83,12 +87,33 @@ public class ETenderWorkflowController {
         this.emailLogRepository = emailLogRepository;
         this.otpRecordRepository = otpRecordRepository;
         this.companyMappingRepository = companyMappingRepository;
+        this.companyRepository = companyRepository;
         this.indentRequestRepository = indentRequestRepository;
         this.quotationReceivedRepository = quotationReceivedRepository;
         this.supplyOrderRepository = supplyOrderRepository;
         this.cryptoService = cryptoService;
         this.emailService = emailService;
         this.objectMapper = objectMapper;
+    }
+
+    private String normalizeCompanyIdKey(Object rawCompanyId) {
+        if (rawCompanyId == null) return "new";
+        String raw = String.valueOf(rawCompanyId).trim().toLowerCase();
+        raw = raw.replaceFirst("^comp-0*", "").replaceFirst("^comp-", "").replaceFirst("^0+", "");
+        return raw.isEmpty() ? "new" : raw;
+    }
+
+    private Optional<Company> findCompanyByFlexibleId(String rawCompanyId) {
+        if (rawCompanyId == null || rawCompanyId.isBlank()) return Optional.empty();
+        String s = rawCompanyId.trim();
+        try {
+            Long numId = Long.parseLong(s.replaceFirst("(?i)^comp-0*", "").replaceFirst("(?i)^comp-", ""));
+            Optional<Company> byId = companyRepository.findById(numId);
+            if (byId.isPresent()) return byId;
+        } catch (NumberFormatException ignored) {}
+        return companyRepository.findAll().stream()
+                .filter(c -> c != null && (s.equalsIgnoreCase(c.getCompanyCode()) || s.equalsIgnoreCase(c.getName())))
+                .findFirst();
     }
 
     /**
@@ -357,6 +382,36 @@ public class ETenderWorkflowController {
         if (companyId == null || companyId.isBlank() || companyName == null || registeredEmail == null) {
             return ResponseEntity.badRequest().body(Map.of(
                     "error", "companyId, companyName, and registeredEmail are required."));
+        }
+
+        // MANDATORY BACKEND DATABASE VALIDATION:
+        // IF email_verified = TRUE AND verified email matches the current Company Email ID (for this exact Company ID) -> ALLOW EMAIL SENDING.
+        // ELSE -> BLOCK EMAIL SENDING.
+        Optional<Company> dbCompOpt = findCompanyByFlexibleId(companyId);
+        if (dbCompOpt.isPresent()) {
+            Company dbComp = dbCompOpt.get();
+            String dbEmail = dbComp.getEmailId() != null ? dbComp.getEmailId().trim().toLowerCase() : "";
+            boolean isStrictlyVerified = Boolean.TRUE.equals(dbComp.getEmailVerified())
+                    && "VERIFIED".equalsIgnoreCase(dbComp.getVerificationStatus())
+                    && !dbEmail.isEmpty()
+                    && dbEmail.equalsIgnoreCase(registeredEmail.trim());
+            if (!isStrictlyVerified) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                        "sent", false,
+                        "blocked", true,
+                        "company_id", dbComp.getId(),
+                        "company_email", dbEmail,
+                        "email_verified", false,
+                        "verification_status", "PENDING",
+                        "error", "BLOCKED: Company Email ID (" + registeredEmail + ") is not OTP-verified or does not match the verified email in the Database for Company ID " + dbComp.getId()
+                ));
+            }
+        } else {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                    "sent", false,
+                    "blocked", true,
+                    "error", "BLOCKED: Company ID (" + companyId + ") not found or Email ID (" + registeredEmail + ") is not verified in the Database."
+            ));
         }
 
         // Persist Quarter selection on requirement if not yet set
@@ -730,6 +785,7 @@ public class ETenderWorkflowController {
     @PostMapping("/send-vendor-otp")
     public ResponseEntity<?> sendVendorEmailOtp(@RequestBody Map<String, Object> payload) {
         String rawEmail = getString(payload, "registeredEmail", getString(payload, "email", null));
+        String companyId = getString(payload, "companyId", getString(payload, "company_id", null));
         String companyName = getString(payload, "companyName", "Registered Vendor");
         String tenderReferenceNo = getString(payload, "tenderReferenceNo", "E-Tender Email Verification");
         String stage = getString(payload, "stage", "EMAIL_REGISTRATION_OTP");
@@ -740,19 +796,36 @@ public class ETenderWorkflowController {
         }
 
         String registeredEmail = rawEmail.trim().toLowerCase();
+        String normalizedCompanyId = normalizeCompanyIdKey(companyId);
         String otpCode = cryptoService.generateSixDigitOtp();
         if ("123456".equals(otpCode)) {
             otpCode = "654321";
         }
         String salt = UUID.randomUUID().toString().replace("-", "");
         long expiresAt = System.currentTimeMillis() + (5L * 60L * 1000L); // 5 minutes validity
-        String otpHash = computeEmailOtpSha256Hex(otpCode, salt, registeredEmail, expiresAt);
+        String otpHash = computeEmailOtpSha256Hex(otpCode, salt, registeredEmail, expiresAt, normalizedCompanyId);
+
+        // Also update Company Master table (company_details) if companyId matches an existing Company
+        Optional<Company> compOpt = findCompanyByFlexibleId(companyId);
+        if (compOpt.isPresent()) {
+            Company comp = compOpt.get();
+            comp.setEmailId(registeredEmail);
+            comp.setCompanyEmail(registeredEmail);
+            comp.setEmailVerified(false);
+            comp.setVerificationStatus("PENDING");
+            comp.setVerifiedAt(null);
+            comp.setOtpHash(otpHash);
+            comp.setOtpSalt(salt);
+            comp.setOtpExpiry(LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(expiresAt), java.time.ZoneOffset.UTC));
+            comp.setOtpAttemptCount(0);
+            companyRepository.save(comp);
+        }
 
         // Save hashed OTP in SQL database (otpEncrypted is strictly null so OTP is stored ONLY as a cryptographic hash)
         ETenderOtpRecord otpRec = new ETenderOtpRecord();
         otpRec.setTenderRequirementId(tenderReferenceNo);
         otpRec.setQuarterPeriod(stage);
-        otpRec.setCompanyId(companyName);
+        otpRec.setCompanyId(normalizedCompanyId);
         otpRec.setQuotationId("EMAIL-OTP-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
         otpRec.setRegisteredEmail(registeredEmail);
         otpRec.setOtpHash(otpHash);
@@ -781,32 +854,40 @@ public class ETenderWorkflowController {
                 + "OTP: %s\n\n"
                 + "Purpose: %s\n"
                 + "Reference: %s\n"
+                + "Company ID: %s\n"
                 + "Email ID: %s\n"
-                + "OTP Validity: 5 Minutes (One-Time Use Only)\n\n"
+                + "OTP Validity: 5 Minutes (One-Time Use Only | Max 5 Attempts)\n\n"
                 + "Note: Please enter this 6-digit OTP to complete verification. Do not share this OTP with anyone.\n\n"
                 + "Regards,\nGovernment Hospital, Virudhachalam - E-Tender Cell",
                 companyName,
                 otpCode,
                 stageTitle,
                 tenderReferenceNo,
+                normalizedCompanyId,
                 registeredEmail);
 
         boolean dispatched = emailService.sendSimpleEmail(registeredEmail, subject, body);
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("sent", dispatched);
+        resp.put("company_id", normalizedCompanyId);
+        resp.put("company_email", registeredEmail);
         resp.put("registeredEmail", registeredEmail);
+        resp.put("email_verified", false);
+        resp.put("verification_status", "PENDING");
         resp.put("stage", stage);
         resp.put("salt", salt);
         resp.put("otpHash", otpHash);
         resp.put("expiresAt", expiresAt);
+        resp.put("otp_attempt_count", 0);
         resp.put("validitySeconds", 300);
         resp.put("message", "6-Digit OTP sent to " + registeredEmail + " (Valid for 5 minutes)");
         return ResponseEntity.ok(resp);
     }
 
-    private String computeEmailOtpSha256Hex(String otpCode, String salt, String email, long expiresAt) {
+    private String computeEmailOtpSha256Hex(String otpCode, String salt, String email, long expiresAt, String normalizedCompanyId) {
         try {
-            String raw = otpCode.trim() + ":" + salt + ":" + email.trim().toLowerCase() + ":" + expiresAt;
+            String cid = (normalizedCompanyId == null || normalizedCompanyId.isBlank()) ? "new" : normalizedCompanyId.trim().toLowerCase();
+            String raw = otpCode.trim() + ":" + salt + ":" + cid + ":" + email.trim().toLowerCase() + ":" + expiresAt;
             java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
             byte[] bytes = digest.digest(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder(bytes.length * 2);

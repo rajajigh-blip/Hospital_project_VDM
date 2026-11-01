@@ -665,10 +665,12 @@ const ExceptGhLoginPage = () => {
   }, [sameOtpStore, draftKey]);
 
   // Dispatch Email OTP to Registered Email via Vercel Serverless SMTP API (with Backend fallback).
-  // Server generates the 6-digit OTP, emails it, and returns ONLY { salt, otpHash, expiresAt } (5-min expiry, no plaintext OTP).
-  const dispatchOtpToRegisteredEmail = async (registeredEmail, companyName, tenderRefNo, stage) => {
+  // Server generates the 6-digit OTP, emails it, and returns ONLY { salt, otpHash, expiresAt } (5-min expiry, no plaintext OTP, bound to companyId + email).
+  const dispatchOtpToRegisteredEmail = async (registeredEmail, companyName, tenderRefNo, stage, companyId = 'global') => {
     if (!registeredEmail) return null;
     const payload = JSON.stringify({
+      companyId,
+      company_id: companyId,
       registeredEmail,
       companyName,
       tenderReferenceNo: tenderRefNo,
@@ -731,7 +733,8 @@ const ExceptGhLoginPage = () => {
       matchedCompany.email,
       matchedCompany.name,
       activeTender.originalRefNo || activeTender.tenderFileNo,
-      'LOGIN_OTP'
+      'LOGIN_OTP',
+      matchedCompany.id
     ).then((otpMeta) => {
       if (cancelled) return;
       const nextOtpEntry = {
@@ -855,7 +858,8 @@ const ExceptGhLoginPage = () => {
       matchedCompany.email,
       matchedCompany.name,
       activeTender.originalRefNo || activeTender.tenderFileNo,
-      'LOGIN_OTP'
+      'LOGIN_OTP',
+      matchedCompany.id
     );
 
     const nextOtpEntry = {
@@ -930,7 +934,8 @@ const ExceptGhLoginPage = () => {
       enteredCode,
       storedSalt,
       matchedCompany.email,
-      expiresAt
+      expiresAt,
+      matchedCompany.id
     );
 
     if (!computedHash || computedHash !== storedHash) {
@@ -992,7 +997,8 @@ const ExceptGhLoginPage = () => {
         matchedCompany.email,
         matchedCompany.name,
         activeTender.originalRefNo || activeTender.tenderFileNo,
-        'RATE_SUBMISSION_OTP'
+        'RATE_SUBMISSION_OTP',
+        matchedCompany.id
       );
       const updatedDraft = {
         ...currentDraftRecord,
@@ -1035,7 +1041,8 @@ const ExceptGhLoginPage = () => {
       matchedCompany.email,
       matchedCompany.name,
       activeTender.originalRefNo || activeTender.tenderFileNo,
-      'RATE_SUBMISSION_OTP'
+      'RATE_SUBMISSION_OTP',
+      matchedCompany.id
     );
     const expiresAtMs = otpMeta?.expiresAt || Date.now() + EMAIL_OTP_EXPIRY_MS; // 5 minutes validity
 
@@ -1235,7 +1242,8 @@ const ExceptGhLoginPage = () => {
       matchedCompany.email,
       matchedCompany.name,
       activeTender?.originalRefNo || activeTender?.tenderFileNo || 'E-Tender',
-      'RESEND_OTP'
+      'RESEND_OTP',
+      matchedCompany.id
     );
     const nextRecord = {
       ...currentDraftRecord,
@@ -1304,7 +1312,8 @@ const ExceptGhLoginPage = () => {
       trimmedOtp,
       storedSalt,
       matchedCompany.email,
-      expiresAt
+      expiresAt,
+      matchedCompany.id
     );
 
     // Validate OTP match against the salted SHA-256 hash
