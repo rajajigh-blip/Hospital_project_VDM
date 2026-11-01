@@ -209,6 +209,43 @@ export function EtenderPortalAuthView({
     setLoginErrorMsg('');
     setLoginSuccessMsg('');
 
+    // Higher Official (CCSMO) Admin Login via rajaji.gh@gmail.com + Mail OTP
+    if (loginRoleKey === 'HIGHER_OFFICIAL') {
+      const enteredOtp = String(ccsmoOtpInput || '').trim();
+      if (!ccsmoGeneratedOtp) {
+        setLoginErrorMsg(
+          `Please click "Send OTP to Mail" first to receive the login OTP at ${CCSMO_MASTER_EMAIL}.`
+        );
+        return;
+      }
+      if (enteredOtp.length !== 6 || enteredOtp !== ccsmoGeneratedOtp) {
+        setLoginErrorMsg(
+          `Invalid OTP. Please enter the 6-digit OTP received in ${CCSMO_MASTER_EMAIL}.`
+        );
+        return;
+      }
+
+      const res = authenticateEtenderUserLogin({
+        identifier: CCSMO_MASTER_EMAIL,
+        password: 'CCSMO@2026',
+        targetRoleKey: 'HIGHER_OFFICIAL',
+      });
+
+      if (!res.success) {
+        setLoginErrorMsg(res.message);
+        return;
+      }
+
+      setLoginSuccessMsg(`✓ Admin OTP Verified! Opening ${res.session.dashboardRoleLabel}...`);
+      if (showToast) {
+        showToast(`✓ Logged in as ${res.session.staffName} (${res.session.dashboardRoleLabel})`);
+      }
+      if (onLoginSuccess) {
+        onLoginSuccess(res.session, res.redirectView);
+      }
+      return;
+    }
+
     const res = authenticateEtenderUserLogin({
       identifier: loginIdentifier,
       password: loginPassword,
@@ -229,7 +266,7 @@ export function EtenderPortalAuthView({
     }
   };
 
-  // Optional CCSMO Email OTP Login helper
+  // CCSMO Admin Email OTP Sender (rajaji.gh@gmail.com)
   const handleSendCcsmoLoginOtp = async () => {
     const code = String(Math.floor(100000 + Math.random() * 900000));
     setCcsmoGeneratedOtp(code);
@@ -237,37 +274,57 @@ export function EtenderPortalAuthView({
     setCcsmoOtpSent(true);
     setCcsmoOtpSending(true);
     setLoginErrorMsg('');
+    setLoginSuccessMsg('');
+
+    const subject = `[GH Virudhachalam E-Tender] Admin Login OTP (${code}) – Higher Official (CCSMO)`;
+    const plainText = `Respected Higher Official (CCSMO),\n\nYour 6-digit Admin Login OTP for the E-Tender Higher Official Dashboard is: ${code}\n\nAdmin Email: ${CCSMO_MASTER_EMAIL}\nValid for 10 minutes.\n\nGovernment Hospital, Virudhachalam.`;
+    const htmlBody = `
+      <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; border: 2px solid #991b1b; border-radius: 12px; overflow: hidden;">
+        <div style="background: #991b1b; color: #ffffff; padding: 14px 18px;">
+          <h2 style="margin: 0; font-size: 18px;">GOVERNMENT HOSPITAL, VIRUDHACHALAM</h2>
+          <div style="font-size: 12px; color: #fecaca; margin-top: 4px;">Higher Official (CCSMO) – Admin Login OTP Verification</div>
+        </div>
+        <div style="padding: 18px; background: #ffffff; color: #0f172a;">
+          <p style="margin-top: 0; font-size: 14px;">Respected Higher Official (CCSMO),</p>
+          <p style="font-size: 14px;">Use the 6-digit One-Time Password (OTP) below to sign in to the <strong>Higher Official (CCSMO) Dashboard</strong>:</p>
+          <div style="margin: 16px 0; padding: 14px; background: #fef2f2; border: 2px dashed #dc2626; border-radius: 10px; text-align: center;">
+            <div style="font-size: 12px; color: #991b1b; font-weight: bold;">ADMIN LOGIN OTP (PASSWORD)</div>
+            <div style="font-size: 28px; font-weight: 900; letter-spacing: 6px; color: #7f1d1d; margin-top: 4px;">${code}</div>
+          </div>
+          <p style="font-size: 12px; color: #64748b; margin-bottom: 0;">Sent to Compulsory Admin Email: ${CCSMO_MASTER_EMAIL}</p>
+        </div>
+      </div>
+    `;
+
     try {
-      await fetch('/api/send-etender-email', {
+      const resp = await fetch('/api/send-etender-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           to: CCSMO_MASTER_EMAIL,
-          subject: `[GH Virudhachalam] CCSMO Master Login OTP (${code})`,
-          text: `Respected Higher Official (CCSMO),\n\nYour 6-digit Master Login OTP for the E-Tender Higher Official Dashboard is: ${code}\n\nValid for 5 minutes.\nGovernment Hospital, Virudhachalam.`,
+          toEmail: CCSMO_MASTER_EMAIL,
+          companyEmail: CCSMO_MASTER_EMAIL,
+          subject,
+          text: plainText,
+          content: plainText,
+          html: htmlBody,
         }),
       });
-      if (showToast) {
-        showToast(`📧 CCSMO Master Login OTP sent to ${CCSMO_MASTER_EMAIL}`);
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data?.success) {
+        setLoginSuccessMsg(`📧 6-Digit OTP sent to ${CCSMO_MASTER_EMAIL}. Enter the OTP below to sign in.`);
+        if (showToast) {
+          showToast(`📧 Admin Login OTP sent to ${CCSMO_MASTER_EMAIL}`);
+        }
+      } else {
+        setLoginErrorMsg(
+          `Could not send OTP email (${data?.message || data?.error || resp.status}). Please retry "Send OTP to Mail".`
+        );
       }
-    } catch {
+    } catch (err) {
+      setLoginErrorMsg(`Network error sending OTP to ${CCSMO_MASTER_EMAIL}: ${err?.message || 'Failed'}`);
     } finally {
       setCcsmoOtpSending(false);
-    }
-  };
-
-  const handleVerifyCcsmoOtpLogin = () => {
-    if (!ccsmoGeneratedOtp || String(ccsmoOtpInput || '').trim() !== ccsmoGeneratedOtp) {
-      setLoginErrorMsg('Invalid CCSMO Master OTP. Please check the OTP sent to rajaji.gh@gmail.com.');
-      return;
-    }
-    const res = authenticateEtenderUserLogin({
-      identifier: CCSMO_MASTER_EMAIL,
-      password: loginPassword || 'CCSMO@2026',
-      targetRoleKey: 'HIGHER_OFFICIAL',
-    });
-    if (res.success && onLoginSuccess) {
-      onLoginSuccess(res.session, 'HIGHER_OFFICIAL');
     }
   };
 
@@ -321,7 +378,9 @@ export function EtenderPortalAuthView({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+          gridTemplateColumns:
+            loginRoleKey === 'HIGHER_OFFICIAL' ? 'minmax(320px, 520px)' : 'repeat(auto-fit, minmax(360px, 1fr))',
+          justifyContent: loginRoleKey === 'HIGHER_OFFICIAL' ? 'center' : 'stretch',
           gap: '1.5rem',
           alignItems: 'start',
         }}
@@ -346,10 +405,14 @@ export function EtenderPortalAuthView({
             }}
           >
             <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '900', color: '#ffffff' }}>
-              🔐 Dashboard Sign In (Mandatory Password Login)
+              {loginRoleKey === 'HIGHER_OFFICIAL'
+                ? '🛡️ Admin Login – Higher Official (CCSMO)'
+                : '🔐 Dashboard Sign In (Mandatory Password Login)'}
             </h3>
             <div style={{ fontSize: '0.76rem', color: '#dbeafe', marginTop: '3px', fontWeight: '600' }}>
-              Login with 10-Digit Mobile Number &amp; Password
+              {loginRoleKey === 'HIGHER_OFFICIAL'
+                ? `Login with Admin Email (${CCSMO_MASTER_EMAIL}) & Mail OTP`
+                : 'Login with 10-Digit Mobile Number & Password'}
             </div>
           </div>
 
@@ -375,6 +438,7 @@ export function EtenderPortalAuthView({
                   const val = e.target.value;
                   setLoginRoleKey(val);
                   setLoginErrorMsg('');
+                  setLoginSuccessMsg('');
                 }}
                 style={{
                   width: '100%',
@@ -398,111 +462,229 @@ export function EtenderPortalAuthView({
               </select>
             </div>
 
-            {/* 2. Mobile Number (10 digits) */}
-            <div style={{ marginBottom: '0.85rem' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: '4px',
-                }}
-              >
-                <label style={{ fontSize: '0.8rem', fontWeight: '800', color: '#0f172a' }}>
-                  2. Mobile Number (10 digits) *
-                </label>
-                <span
-                  style={{
-                    fontSize: '0.72rem',
-                    fontWeight: '900',
-                    color: loginIdentifier.length === 10 ? '#15803d' : '#dc2626',
-                  }}
-                >
-                  {loginIdentifier.length}/10
-                </span>
-              </div>
-              <input
-                type="text"
-                autoComplete="off"
-                name="etender_login_mobile_field"
-                maxLength={10}
-                placeholder="Enter 10-digit Mobile Number"
-                value={loginIdentifier}
-                onChange={(e) => {
-                  setLoginIdentifier(e.target.value.replace(/\D/g, '').slice(0, 10));
-                  setLoginErrorMsg('');
-                }}
-                style={{
-                  width: '100%',
-                  padding: '0.58rem 0.75rem',
-                  borderRadius: '8px',
-                  border: `1.5px solid ${
-                    loginIdentifier.length === 0
-                      ? '#cbd5e1'
-                      : loginIdentifier.length === 10
-                      ? '#16a34a'
-                      : '#dc2626'
-                  }`,
-                  fontSize: '0.86rem',
-                  fontWeight: '800',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </div>
+            {loginRoleKey === 'HIGHER_OFFICIAL' ? (
+              <>
+                {/* 2. Admin Email ID (rajaji.gh@gmail.com) + Send OTP to Mail Button */}
+                <div style={{ marginBottom: '0.85rem' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: '4px',
+                    }}
+                  >
+                    <label style={{ fontSize: '0.8rem', fontWeight: '800', color: '#0f172a' }}>
+                      2. Admin Email ID *
+                    </label>
+                    <span
+                      style={{
+                        fontSize: '0.7rem',
+                        fontWeight: '900',
+                        color: '#15803d',
+                      }}
+                    >
+                      ✓ Compulsory Admin Mail
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'stretch' }}>
+                    <input
+                      type="email"
+                      readOnly
+                      value={CCSMO_MASTER_EMAIL}
+                      style={{
+                        flex: 1,
+                        padding: '0.58rem 0.75rem',
+                        borderRadius: '8px',
+                        border: '1.5px solid #16a34a',
+                        backgroundColor: '#f0fdf4',
+                        color: '#14532d',
+                        fontSize: '0.86rem',
+                        fontWeight: '900',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={ccsmoOtpSending}
+                      onClick={handleSendCcsmoLoginOtp}
+                      style={{
+                        backgroundColor: '#dc2626',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '8px',
+                        padding: '0.58rem 0.9rem',
+                        fontSize: '0.8rem',
+                        fontWeight: '900',
+                        cursor: ccsmoOtpSending ? 'not-allowed' : 'pointer',
+                        whiteSpace: 'nowrap',
+                        boxShadow: '0 2px 6px rgba(220,38,38,0.25)',
+                      }}
+                    >
+                      {ccsmoOtpSending
+                        ? '⏳ Sending OTP...'
+                        : ccsmoOtpSent
+                        ? '📧 Resend OTP to Mail'
+                        : '📧 Send OTP to Mail'}
+                    </button>
+                  </div>
+                </div>
 
-            {/* 3. Password */}
-            <div style={{ marginBottom: '0.95rem' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: '4px',
-                }}
-              >
-                <label style={{ fontSize: '0.8rem', fontWeight: '800', color: '#0f172a' }}>
-                  3. Password *
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setShowLoginPassword((p) => !p)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#2563eb',
-                    fontSize: '0.74rem',
-                    fontWeight: '800',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {showLoginPassword ? '🙈 Hide' : '👁️ Show'}
-                </button>
-              </div>
-              <input
-                type={showLoginPassword ? 'text' : 'password'}
-                autoComplete="new-password"
-                name="etender_login_password_field"
-                placeholder={
-                  loginRoleKey === 'HIGHER_OFFICIAL'
-                    ? 'Enter CCSMO Master Password (default: CCSMO@2026)'
-                    : 'Enter your registered password'
-                }
-                value={loginPassword}
-                onChange={(e) => {
-                  setLoginPassword(e.target.value);
-                  setLoginErrorMsg('');
-                }}
-                style={{
-                  width: '100%',
-                  padding: '0.58rem 0.75rem',
-                  borderRadius: '8px',
-                  border: '1.5px solid #cbd5e1',
-                  fontSize: '0.86rem',
-                  fontWeight: '700',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </div>
+                {/* 3. Password (OTP in Mail) */}
+                <div style={{ marginBottom: '0.95rem' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: '4px',
+                    }}
+                  >
+                    <label style={{ fontSize: '0.8rem', fontWeight: '800', color: '#0f172a' }}>
+                      3. Password (OTP in Mail) *
+                    </label>
+                    <span
+                      style={{
+                        fontSize: '0.72rem',
+                        fontWeight: '900',
+                        color: ccsmoOtpInput.length === 6 ? '#15803d' : '#dc2626',
+                      }}
+                    >
+                      {ccsmoOtpInput.length}/6 Digits
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    autoComplete="one-time-code"
+                    name="etender_ccsmo_mail_otp_field"
+                    maxLength={6}
+                    placeholder={`Enter 6-digit OTP received in ${CCSMO_MASTER_EMAIL}`}
+                    value={ccsmoOtpInput}
+                    onChange={(e) => {
+                      setCcsmoOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6));
+                      setLoginErrorMsg('');
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '0.62rem 0.75rem',
+                      borderRadius: '8px',
+                      border: `1.5px solid ${
+                        ccsmoOtpInput.length === 6 ? '#16a34a' : '#f87171'
+                      }`,
+                      backgroundColor: '#ffffff',
+                      fontSize: '0.95rem',
+                      fontWeight: '900',
+                      letterSpacing: ccsmoOtpInput ? '4px' : 'normal',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                {/* 2. Mobile Number (10 digits) */}
+                <div style={{ marginBottom: '0.85rem' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: '4px',
+                    }}
+                  >
+                    <label style={{ fontSize: '0.8rem', fontWeight: '800', color: '#0f172a' }}>
+                      2. Mobile Number (10 digits) *
+                    </label>
+                    <span
+                      style={{
+                        fontSize: '0.72rem',
+                        fontWeight: '900',
+                        color: loginIdentifier.length === 10 ? '#15803d' : '#dc2626',
+                      }}
+                    >
+                      {loginIdentifier.length}/10
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    name="etender_login_mobile_field"
+                    maxLength={10}
+                    placeholder="Enter 10-digit Mobile Number"
+                    value={loginIdentifier}
+                    onChange={(e) => {
+                      setLoginIdentifier(e.target.value.replace(/\D/g, '').slice(0, 10));
+                      setLoginErrorMsg('');
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '0.58rem 0.75rem',
+                      borderRadius: '8px',
+                      border: `1.5px solid ${
+                        loginIdentifier.length === 0
+                          ? '#cbd5e1'
+                          : loginIdentifier.length === 10
+                          ? '#16a34a'
+                          : '#dc2626'
+                      }`,
+                      fontSize: '0.86rem',
+                      fontWeight: '800',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                </div>
+
+                {/* 3. Password */}
+                <div style={{ marginBottom: '0.95rem' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: '4px',
+                    }}
+                  >
+                    <label style={{ fontSize: '0.8rem', fontWeight: '800', color: '#0f172a' }}>
+                      3. Password *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginPassword((p) => !p)}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: '#2563eb',
+                        fontSize: '0.74rem',
+                        fontWeight: '800',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {showLoginPassword ? '🙈 Hide' : '👁️ Show'}
+                    </button>
+                  </div>
+                  <input
+                    type={showLoginPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    name="etender_login_password_field"
+                    placeholder="Enter your registered password"
+                    value={loginPassword}
+                    onChange={(e) => {
+                      setLoginPassword(e.target.value);
+                      setLoginErrorMsg('');
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '0.58rem 0.75rem',
+                      borderRadius: '8px',
+                      border: '1.5px solid #cbd5e1',
+                      fontSize: '0.86rem',
+                      fontWeight: '700',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                </div>
+              </>
+            )}
 
             {loginErrorMsg && (
               <div
@@ -560,83 +742,6 @@ export function EtenderPortalAuthView({
             </button>
           </form>
 
-          {/* CCSMO Master OTP Alternative Verification */}
-          {loginRoleKey === 'HIGHER_OFFICIAL' && (
-            <div
-              style={{
-                marginTop: '1rem',
-                paddingTop: '0.85rem',
-                borderTop: '1px dashed #cbd5e1',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  flexWrap: 'wrap',
-                }}
-              >
-                <span style={{ fontSize: '0.76rem', fontWeight: '800', color: '#7f1d1d' }}>
-                  📧 CCSMO Master Email OTP Login ({CCSMO_MASTER_EMAIL})
-                </span>
-                <button
-                  type="button"
-                  disabled={ccsmoOtpSending}
-                  onClick={handleSendCcsmoLoginOtp}
-                  style={{
-                    backgroundColor: '#fee2e2',
-                    color: '#991b1b',
-                    border: '1px solid #fca5a5',
-                    borderRadius: '6px',
-                    padding: '4px 10px',
-                    fontSize: '0.74rem',
-                    fontWeight: '800',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {ccsmoOtpSending ? 'Sending OTP...' : ccsmoOtpSent ? 'Resend CCSMO OTP' : 'Send OTP to CCSMO Email'}
-                </button>
-              </div>
-              {ccsmoOtpSent && (
-                <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.55rem' }}>
-                  <input
-                    type="text"
-                    maxLength={6}
-                    placeholder="Enter 6-digit OTP"
-                    value={ccsmoOtpInput}
-                    onChange={(e) => setCcsmoOtpInput(e.target.value.replace(/\D/g, ''))}
-                    style={{
-                      flex: 1,
-                      padding: '0.45rem 0.65rem',
-                      borderRadius: '6px',
-                      border: '1.5px solid #f87171',
-                      fontWeight: '800',
-                      letterSpacing: '3px',
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={handleVerifyCcsmoOtpLogin}
-                    style={{
-                      backgroundColor: '#15803d',
-                      color: '#fff',
-                      border: 'none',
-                      borderRadius: '6px',
-                      padding: '0.45rem 0.9rem',
-                      fontWeight: '800',
-                      fontSize: '0.78rem',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    ✓ Verify OTP &amp; Open
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
           {/* Approval Workflow Steps Summary Box */}
           <div
             style={{
@@ -656,7 +761,8 @@ export function EtenderPortalAuthView({
           </div>
         </div>
 
-        {/* ================= RIGHT COLUMN: FIRST-TIME USER REGISTRATION FORM ================= */}
+        {/* ================= RIGHT COLUMN: FIRST-TIME USER REGISTRATION FORM (Only for Roles 1–6, hidden on Admin Login) ================= */}
+        {loginRoleKey !== 'HIGHER_OFFICIAL' && (
         <div
           style={{
             border: '2px solid #cbd5e1',
@@ -1325,6 +1431,7 @@ export function EtenderPortalAuthView({
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );
