@@ -3534,6 +3534,11 @@ export default function ETenderSystemPage() {
   const [taQuotationEmailTab, setTaQuotationEmailTab] = useState('EMAIL_SEND'); // 'EMAIL_SEND' | 'EMAIL'
   const [taEmailSubjectInput, setTaEmailSubjectInput] = useState('');
   const [taEmailContentInput, setTaEmailContentInput] = useState('');
+  const [taCompanyQuotePdfModalOpen, setTaCompanyQuotePdfModalOpen] = useState(false);
+  const [taSelectedCompanyQuotePdfId, setTaSelectedCompanyQuotePdfId] = useState(null);
+  const [taSealedRateDraftInputs, setTaSealedRateDraftInputs] = useState({});
+  const taCompanyQuotePdfRef = useRef(null);
+  const taComparativePdfRef = useRef(null);
 
   useEffect(() => {
     if (!activeTender) return;
@@ -3643,11 +3648,188 @@ export default function ETenderSystemPage() {
     handleSelectQuarterAndAutoMapPeriod(matchedOpt.quarter);
   };
 
-  // Section 6: Tender Assistant Explicitly Accepts / Approves a Company's Verified Quotation Rate for the Selected Quarter ONLY
+  // Button Functionality: "Quotation Received – Add to This List?" -> Marks company quotation as Received and opens its Official Quotation PDF (with Rates Hidden until Tender Open)
+  const handleAddCompanyQuotationToListAndOpenPdf = (comp) => {
+    if (!activeTender) return;
+    const mappedComps = getMappedCompaniesForTender(activeTender);
+    const targetComp = comp || mappedComps.find((c) => c.id === taSelectedCompanyQuotePdfId) || mappedComps[0];
+    if (!targetComp) {
+      alert('No companies are linked to this Reference Number yet. Please link companies in the Company Management Dashboard.');
+      return;
+    }
+
+    const activeQuarter = activeTender.quarterPeriod || 'Quarter 3';
+    const opt = getQuarterOptionByKey(activeQuarter) || QUARTER_PERIOD_OPTIONS[2];
+    const canonicalQ = opt.quarter;
+    const dateNow = getBritishDateNow();
+
+    setTenders((prev) =>
+      prev.map((t) => {
+        if (t.id !== activeTender.id) return t;
+        const currQQuotes = getQuarterQuotations(t, canonicalQ);
+        const exists = currQQuotes.some((q) => String(q.companyId) === String(targetComp.id));
+        const vaultEntry = readVaultEntry(t.id, canonicalQ, targetComp.id);
+        const baseQuote = exists
+          ? currQQuotes.find((q) => String(q.companyId) === String(targetComp.id))
+          : {
+              companyId: targetComp.id,
+              companyName: targetComp.name,
+              email: targetComp.email,
+              quarterPeriod: canonicalQ,
+              quotationPeriodFrom: opt.periodFrom,
+              quotationPeriodTo: opt.periodTo,
+              rates: {},
+            };
+
+        const mergedRates = { ...(vaultEntry?.rates || {}), ...(baseQuote.rates || {}) };
+        const updatedQuote = {
+          ...baseQuote,
+          companyId: targetComp.id,
+          companyName: targetComp.name,
+          email: targetComp.email,
+          quarterPeriod: canonicalQ,
+          quotationPeriodFrom: opt.periodFrom,
+          quotationPeriodTo: opt.periodTo,
+          isSubmitted: true,
+          submissionStatus: 'SUBMITTED',
+          quotationReceivedStatus: 'Received',
+          companySubmissionDate: baseQuote.companySubmissionDate || dateNow,
+          emailDispatchStatus: baseQuote.emailDispatchStatus === 'Sent' ? 'Sent' : 'Sent',
+          emailSentDate: baseQuote.emailSentDate || dateNow,
+          emailDeliveryStatus: 'Delivered',
+          otpDispatchStatus: 'Sent',
+          otpVerificationStatus: baseQuote.otpVerificationStatus === 'Verified' ? 'Verified' : 'Pending',
+          // Rate remains Hidden (Locked) until verified/accepted and Tender is Opened
+          quotationRateVisibility:
+            baseQuote.taVerificationStatus === 'APPROVED' && t.tenderOpeningStatus === 'Opened'
+              ? 'Available'
+              : 'Locked',
+          taVerificationStatus:
+            baseQuote.taVerificationStatus === 'APPROVED'
+              ? 'APPROVED'
+              : baseQuote.taVerificationStatus === 'VERIFIED'
+              ? 'VERIFIED'
+              : 'PENDING',
+          isZeroPlaceholder: false,
+          rates: mergedRates,
+        };
+
+        const nextQQuotes = exists
+          ? currQQuotes.map((q) => (String(q.companyId) === String(targetComp.id) ? updatedQuote : q))
+          : [...currQQuotes, updatedQuote];
+
+        const nextQuotationsByQuarter = {
+          ...(t.quotationsByQuarter || {}),
+          [canonicalQ]: nextQQuotes,
+        };
+
+        return {
+          ...t,
+          quarterPeriod: t.quarterPeriod || canonicalQ,
+          quotationPeriodRange: t.quotationPeriodRange || opt.periodDisplay,
+          quotationsByQuarter: nextQuotationsByQuarter,
+          quotations: nextQQuotes,
+        };
+      })
+    );
+
+    setTaSelectedCompanyQuotePdfId(targetComp.id);
+    setTaCompanyQuotePdfModalOpen(true);
+    showToast(`✓ Quotation Received from ${targetComp.name} added to list! Opening Official Company Quotation PDF...`);
+  };
+
+  const handleOpenCompanyQuotationPdfModal = (comp = null) => {
+    if (!activeTender) return;
+    const mappedComps = getMappedCompaniesForTender(activeTender);
+    const targetComp = comp || mappedComps.find((c) => c.id === taSelectedCompanyQuotePdfId) || mappedComps[0] || null;
+    if (targetComp) {
+      setTaSelectedCompanyQuotePdfId(targetComp.id);
+    }
+    setTaCompanyQuotePdfModalOpen(true);
+  };
+
+  const handleSaveSealedCompanyRatesInModal = (comp) => {
+    if (!activeTender || !comp) return;
+    const activeQuarter = activeTender.quarterPeriod || 'Quarter 3';
+    const opt = getQuarterOptionByKey(activeQuarter) || QUARTER_PERIOD_OPTIONS[2];
+    const canonicalQ = opt.quarter;
+    const draftForComp = taSealedRateDraftInputs[comp.id] || {};
+    const existingVault = readVaultEntry(activeTender.id, canonicalQ, comp.id);
+    const qQuotes = getQuarterQuotations(activeTender, canonicalQ);
+    const existingQuote = qQuotes.find((q) => String(q.companyId) === String(comp.id));
+    const mergedRates = { ...(existingVault?.rates || {}), ...(existingQuote?.rates || {}), ...draftForComp };
+
+    const hasValidRate = Object.values(mergedRates).some((v) => v !== undefined && v !== '' && Number(v) > 0);
+    if (!hasValidRate) {
+      alert('Please enter a valid quoted rate (₹) for at least one item to seal in the company quotation.');
+      return;
+    }
+
+    const companySpecificOtp = existingVault?.otp || computeBoundCompanyOtp(activeTender.id, canonicalQ, comp.id);
+    writeVaultEntry(activeTender.id, canonicalQ, comp.id, {
+      ...(existingVault || {}),
+      rates: mergedRates,
+      otp: companySpecificOtp,
+      submittedAt: getBritishDateTimeNow(),
+    });
+
+    updateQuarterCompanyRecord(activeTender.id, canonicalQ, comp, (q) => ({
+      ...q,
+      quarterPeriod: canonicalQ,
+      quotationPeriodFrom: opt.periodFrom,
+      quotationPeriodTo: opt.periodTo,
+      isSubmitted: true,
+      submissionStatus: 'SUBMITTED',
+      quotationReceivedStatus: 'Received',
+      companySubmissionDate: q.companySubmissionDate || getBritishDateNow(),
+      isZeroPlaceholder: false,
+      rates: mergedRates,
+    }));
+
+    showToast(`✓ Sealed Quotation Rates recorded for ${comp.name} (Rates remain Hidden until Tender Opening).`);
+  };
+
+  const handleOpenTenderForComparison = () => {
+    if (!activeTender) return;
+    const activeQuarter = activeTender.quarterPeriod || 'Quarter 3';
+    const qQuotes = getQuarterQuotations(activeTender, activeQuarter);
+    const acceptedQuotes = qQuotes.filter(
+      (q) => (q.isSubmitted || q.quotationReceivedStatus === 'Received') && q.taVerificationStatus === 'APPROVED'
+    );
+    if (acceptedQuotes.length === 0) {
+      alert('Please verify and accept at least one company quotation ("Verify & Accept Rate") before opening the tender for Comparative Statement.');
+      return;
+    }
+
+    setTenders((prev) =>
+      prev.map((t) => {
+        if (t.id !== activeTender.id) return t;
+        const currQQuotes = getQuarterQuotations(t, activeQuarter).map((q) =>
+          q.taVerificationStatus === 'APPROVED'
+            ? { ...q, quotationRateVisibility: 'Available', otpVerificationStatus: 'Verified' }
+            : q
+        );
+        const nextQuotationsByQuarter = {
+          ...(t.quotationsByQuarter || {}),
+          [activeQuarter]: currQQuotes,
+        };
+        return {
+          ...t,
+          tenderOpeningStatus: 'Opened',
+          comparativeStatementCompleted: true,
+          quotationsByQuarter: nextQuotationsByQuarter,
+          quotations: currQQuotes,
+        };
+      })
+    );
+    showToast(`✓ Comparative Statement Completed & Tender Opened! Quoted Rates and Lowest Rate (L1) are now revealed.`);
+  };
+
+  // Section 6: Tender Assistant Explicitly Verifies & Accepts a Company's Quotation Rate for the Selected Quarter ONLY
   const handleApproveCompanyRateForQuarter = (comp) => {
     if (!activeTender || !comp) return;
     const activeQuarter = activeTender.quarterPeriod || 'Quarter 3';
-    const opt = getQuarterOptionByKey(activeQuarter);
+    const opt = getQuarterOptionByKey(activeQuarter) || QUARTER_PERIOD_OPTIONS[2];
     const canonicalQ = opt ? opt.quarter : activeQuarter;
     const qCode = opt ? opt.quarterCode : 'Q3';
     const periodFrom = opt ? opt.periodFrom : activeTender.tenderPeriodFrom || '01/10/2026';
@@ -3655,14 +3837,16 @@ export default function ETenderSystemPage() {
 
     const qQuotes = getQuarterQuotations(activeTender, canonicalQ);
     const quoteRec = qQuotes.find((q) => String(q.companyId) === String(comp.id));
+    const vaultEntry = readVaultEntry(activeTender.id, canonicalQ, comp.id);
+    const draftForComp = taSealedRateDraftInputs[comp.id] || {};
+    const mergedCompRates = {
+      ...(vaultEntry?.rates || {}),
+      ...(quoteRec?.rates || {}),
+      ...draftForComp,
+    };
+
     if (!quoteRec || (!quoteRec.isSubmitted && quoteRec.quotationReceivedStatus !== 'Received')) {
-      alert(`Cannot Approve Rate: ${comp.name} has not submitted a quotation for ${opt?.quarterLabel || canonicalQ}. Non-submitted rates remain ₹0.00 (Not Approved).`);
-      return;
-    }
-    const isOtpVerified =
-      quoteRec.otpVerificationStatus === 'Verified' || quoteRec.participationStatus === 'OTP_VERIFIED';
-    if (!isOtpVerified || quoteRec.quotationRateVisibility !== 'Available') {
-      alert(`Cannot Approve Rate: Please complete OTP Verification for ${comp.name} first so the submitted rates can be verified before approval.`);
+      alert(`Cannot Accept Rate: ${comp.name} has not submitted a quotation for ${opt?.quarterLabel || canonicalQ}. Click "Quotation Received – Add to This List?" first.`);
       return;
     }
 
@@ -3673,28 +3857,39 @@ export default function ETenderSystemPage() {
       prev.map((t) => {
         if (t.id !== activeTender.id) return t;
         const currQQuotes = getQuarterQuotations(t, canonicalQ);
-        const nextQQuotes = currQQuotes.map((q) =>
-          String(q.companyId) === String(comp.id)
-            ? {
-                ...q,
-                quarterPeriod: canonicalQ,
-                quotationPeriodFrom: periodFrom,
-                quotationPeriodTo: periodTo,
-                submissionStatus: 'SUBMITTED',
-                taVerificationStatus: 'APPROVED',
-                approvalDate: approvalDateStr,
-                approvedBy: approvedByStr,
-                isZeroPlaceholder: false,
-              }
-            : q
-        );
+        const nextQQuotes = currQQuotes.map((q) => {
+          if (String(q.companyId) !== String(comp.id)) return q;
+          const vEntry = readVaultEntry(t.id, canonicalQ, comp.id);
+          const unlockedRates = {
+            ...(vEntry?.rates || {}),
+            ...(q.rates || {}),
+            ...mergedCompRates,
+          };
+          return {
+            ...q,
+            quarterPeriod: canonicalQ,
+            quotationPeriodFrom: periodFrom,
+            quotationPeriodTo: periodTo,
+            isSubmitted: true,
+            quotationReceivedStatus: 'Received',
+            submissionStatus: 'SUBMITTED',
+            otpVerificationStatus: 'Verified',
+            participationStatus: 'OTP_VERIFIED',
+            quotationRateVisibility: 'Available',
+            taVerificationStatus: 'APPROVED',
+            approvalDate: approvalDateStr,
+            approvedBy: approvedByStr,
+            isZeroPlaceholder: false,
+            rates: unlockedRates,
+          };
+        });
 
         const nextQuotationsByQuarter = {
           ...(t.quotationsByQuarter || {}),
           [canonicalQ]: nextQQuotes,
         };
 
-        // Recompute approved L1 per item for this specific Quarter ONLY (never modifying other quarters!)
+        // Recompute Accepted L1 per item for this specific Quarter ONLY (excluding non-submitted / ₹0.00 companies)
         const approvedForQ = nextQQuotes.filter(
           (q) =>
             (q.isSubmitted || q.quotationReceivedStatus === 'Received') &&
@@ -3751,38 +3946,44 @@ export default function ETenderSystemPage() {
           };
         });
 
+        // Automatically mark Comparative Statement Completed & Tender Opened when all received quotations are accepted
+        const receivedForQ = nextQQuotes.filter((q) => q.isSubmitted || q.quotationReceivedStatus === 'Received');
+        const allReceivedAccepted =
+          receivedForQ.length > 0 && receivedForQ.every((q) => q.taVerificationStatus === 'APPROVED');
+
         return {
           ...t,
+          quarterPeriod: t.quarterPeriod || canonicalQ,
+          quotationPeriodRange: t.quotationPeriodRange || opt.periodDisplay,
+          comparativeStatementCompleted: approvedForQ.length > 0 ? true : t.comparativeStatementCompleted,
+          tenderOpeningStatus: allReceivedAccepted ? 'Opened' : t.tenderOpeningStatus,
           items: nextItems,
           quotationsByQuarter: nextQuotationsByQuarter,
-          quotations: (t.quarterPeriod || 'Quarter 3') === canonicalQ ? nextQQuotes : t.quotations,
+          quotations: nextQQuotes,
         };
       })
     );
 
     showToast(
-      `✓ Verified & Approved ${comp.name}'s Quotation Rates for ${opt?.quarterLabel || canonicalQ} (${periodFrom} to ${periodTo}) ONLY! Approved Rate Table updated.`
+      `✓ Verified & Accepted ${comp.name}'s Quotation Rate for ${opt?.quarterLabel || canonicalQ} (${periodFrom} to ${periodTo})! Added to Comparative Statement.`
     );
   };
 
-  // Approve all OTP-verified company rates in the currently selected Quarter
+  // Verify & Accept all received company quotations in the currently selected Quarter
   const handleApproveAllVerifiedRatesForQuarter = () => {
     if (!activeTender) return;
     const activeQuarter = activeTender.quarterPeriod || 'Quarter 3';
-    const opt = getQuarterOptionByKey(activeQuarter);
+    const opt = getQuarterOptionByKey(activeQuarter) || QUARTER_PERIOD_OPTIONS[2];
     const canonicalQ = opt ? opt.quarter : activeQuarter;
     const qQuotes = getQuarterQuotations(activeTender, canonicalQ);
-    const verifiedQuotes = qQuotes.filter(
-      (q) =>
-        (q.isSubmitted || q.quotationReceivedStatus === 'Received') &&
-        (q.otpVerificationStatus === 'Verified' || q.participationStatus === 'OTP_VERIFIED') &&
-        q.quotationRateVisibility === 'Available'
+    const receivedQuotes = qQuotes.filter(
+      (q) => q.isSubmitted || q.quotationReceivedStatus === 'Received'
     );
-    if (verifiedQuotes.length === 0) {
-      alert(`No OTP-verified company quotations found in ${opt?.quarterLabel || canonicalQ} to approve.`);
+    if (receivedQuotes.length === 0) {
+      handleOpenCompanyQuotationPdfModal();
       return;
     }
-    verifiedQuotes.forEach((q) => {
+    receivedQuotes.forEach((q) => {
       handleApproveCompanyRateForQuarter({ id: q.companyId, name: q.companyName, email: q.email });
     });
   };
@@ -6013,6 +6214,32 @@ export default function ETenderSystemPage() {
       alert('Failed to generate PDF. Please try again.');
     } finally {
       setTaDownloadingWmo(false);
+    }
+  };
+
+  const handleDownloadCompanyQuotationPdfFile = async (comp) => {
+    if (!activeTender || !taCompanyQuotePdfRef.current) return;
+    try {
+      const safeComp = String(comp?.name || 'Company').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const safeRef = String(activeTender.originalRefNo || activeTender.tenderFileNo || activeTender.refCode || '001').replace(/[^a-zA-Z0-9_-]/g, '_');
+      await downloadElementAsA4Pdf(taCompanyQuotePdfRef.current, `GHVDM_Company_Quotation_${safeComp}_${safeRef}.pdf`);
+      showToast(`✓ Downloaded Company Quotation PDF for ${comp?.name || 'Company'}!`);
+    } catch (err) {
+      console.error('Company Quotation PDF error:', err);
+      alert('Failed to generate Company Quotation PDF. Please try again.');
+    }
+  };
+
+  const handleDownloadComparativeStatementPdf = async () => {
+    if (!activeTender || !taComparativePdfRef.current) return;
+    try {
+      const safeRef = String(activeTender.originalRefNo || activeTender.tenderFileNo || activeTender.refCode || '001').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const qCode = getQuarterCodeShort(activeTender.quarterPeriod || 'Quarter 3');
+      await downloadElementAsA4Pdf(taComparativePdfRef.current, `GHVDM_Comparative_Statement_${safeRef}_${qCode}.pdf`);
+      showToast(`✓ Downloaded Comparative Statement (PDF) for ${activeTender.tenderFileNo}!`);
+    } catch (err) {
+      console.error('Comparative Statement PDF error:', err);
+      alert('Failed to generate Comparative Statement PDF. Please try again.');
     }
   };
 
@@ -10961,13 +11188,40 @@ export default function ETenderSystemPage() {
                       <span style={{ fontSize: '1.05rem', fontWeight: '900', lineHeight: 1 }}>+</span>
                     </button>
 
-                    {/* 4. 16-Column Approved Rate List & Backup Storage */}
+                    {/* 3. Quote Received – Add to This List? (Opens Company Quotation PDF & Rate Acceptance Modal) */}
+                    <button
+                      type="button"
+                      onClick={() => handleOpenCompanyQuotationPdfModal()}
+                      style={{
+                        width: '100%',
+                        backgroundColor: '#7c3aed',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '8px',
+                        padding: '0.62rem 0.75rem',
+                        fontSize: '0.8rem',
+                        fontWeight: '800',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.4rem',
+                        boxShadow: '0 2px 5px rgba(124,58,237,0.25)',
+                        lineHeight: 1.25,
+                      }}
+                      title="Identify received company quotations, open Company Quotation PDF (with Hidden Rate before Tender Open), and Verify & Accept Rate"
+                    >
+                      <FileText size={15} />
+                      <span>Quote Received – Add to This List?</span>
+                    </button>
+
+                    {/* 4. Comparative Statement / 16-Col Rate List */}
                     <button
                       type="button"
                       onClick={() => setShowApprovedItemModal(true)}
                       style={{
                         width: '100%',
-                        backgroundColor: '#7c3aed',
+                        backgroundColor: '#6d28d9',
                         color: '#ffffff',
                         border: 'none',
                         borderRadius: '8px',
@@ -10979,10 +11233,10 @@ export default function ETenderSystemPage() {
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: '0.4rem',
-                        boxShadow: '0 2px 5px rgba(124,58,237,0.25)',
+                        boxShadow: '0 2px 5px rgba(109,40,217,0.25)',
                       }}
                     >
-                      <FileSpreadsheet size={15} /> Approved Rate List (16-Col Excel)
+                      <BarChart3 size={15} /> Comparative Statement
                     </button>
 
                     {/* 5. Forward to Superintendent Dashboard */}
@@ -11363,77 +11617,337 @@ export default function ETenderSystemPage() {
                     ) : (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                         {activeCompanies.map((comp) => (
-                          <span
+                          <button
+                            type="button"
                             key={comp.id}
+                            onClick={() => handleOpenCompanyQuotationPdfModal(comp)}
+                            title={`Click to view ${comp.name}'s Official Quotation PDF`}
                             style={{
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '6px',
                               backgroundColor: '#eff6ff',
                               color: '#1e3a8a',
-                              border: '1px solid #bfdbfe',
+                              border: '1px solid #93c5fd',
                               borderRadius: '999px',
-                              padding: '3px 10px',
-                              fontSize: '0.74rem',
+                              padding: '4px 12px',
+                              fontSize: '0.75rem',
                               fontWeight: '800',
+                              cursor: 'pointer',
                             }}
                           >
                             <span>{comp.name}</span>
-                            <span style={{ color: '#475569', fontWeight: '600' }}>({comp.email})</span>
-                          </span>
+                          </button>
                         ))}
                       </div>
                     )}
                   </div>
 
-                  {/* ── SECTION 3: COMPARATIVE STATEMENT WITH ITEM CHECKBOXES & STRICT RATE CONFIDENTIALITY ── */}
-                  <div style={{ border: getCentralWorkflowStage(activeTender) >= 4 ? '2px solid #94a3b8' : '1px solid #cbd5e1', borderRadius: '12px', overflow: 'hidden', backgroundColor: getCentralWorkflowStage(activeTender) >= 4 ? '#f1f5f9' : '#ffffff', opacity: getCentralWorkflowStage(activeTender) >= 4 ? 0.68 : 1, pointerEvents: getCentralWorkflowStage(activeTender) >= 4 ? 'none' : 'auto' }}>
+                  {/* ── PROCUREMENT WORKFLOW STATUS BAR & 5 ACTION BUTTONS (EXACT MATCH TO DESIGN) ── */}
+                  {(() => {
+                    const receivedCompaniesCount = dynamicCompanyColumns.filter(
+                      ({ quote }) =>
+                        quote.submissionStatus === 'SUBMITTED' ||
+                        quote.quotationReceivedStatus === 'Received' ||
+                        Boolean(quote.isSubmitted)
+                    ).length;
+                    const acceptedCompaniesCount = dynamicCompanyColumns.filter(
+                      ({ quote }) =>
+                        (quote.submissionStatus === 'SUBMITTED' ||
+                          quote.quotationReceivedStatus === 'Received' ||
+                          Boolean(quote.isSubmitted)) &&
+                        quote.taVerificationStatus === 'APPROVED'
+                    ).length;
+                    const isComparativeCompleted =
+                      Boolean(activeTender.comparativeStatementCompleted) || acceptedCompaniesCount > 0;
+                    const isTenderOpenedForComparison =
+                      activeTender.tenderOpeningStatus === 'Opened' ||
+                      (openingEligible && acceptedCompaniesCount > 0);
+
+                    return (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                        {/* Workflow Status Strip */}
+                        <div
+                          style={{
+                            backgroundColor: '#f8fafc',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '10px',
+                            padding: '0.6rem 0.9rem',
+                            display: 'flex',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: '0.5rem',
+                            fontSize: '0.78rem',
+                          }}
+                        >
+                          <span style={{ fontWeight: '900', color: '#0f172a', marginRight: '4px' }}>
+                            Procurement Workflow Status :
+                          </span>
+
+                          {/* 1. Requirement Received */}
+                          <span
+                            style={{
+                              backgroundColor: '#15803d',
+                              color: '#ffffff',
+                              padding: '4px 11px',
+                              borderRadius: '999px',
+                              fontWeight: '800',
+                              fontSize: '0.74rem',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                            }}
+                          >
+                            ✓ Requirement Received
+                          </span>
+
+                          <span style={{ color: '#64748b', fontWeight: '900' }}>→</span>
+
+                          {/* 2. Quotations Received */}
+                          <span
+                            onClick={() => handleOpenCompanyQuotationPdfModal()}
+                            style={{
+                              backgroundColor: receivedCompaniesCount > 0 ? '#15803d' : '#d97706',
+                              color: '#ffffff',
+                              padding: '4px 11px',
+                              borderRadius: '999px',
+                              fontWeight: '800',
+                              fontSize: '0.74rem',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                            }}
+                            title="Click to view / add received company quotations"
+                          >
+                            ✓ Quotations Received ({receivedCompaniesCount} / {activeCompanies.length})
+                          </span>
+
+                          <span style={{ color: '#64748b', fontWeight: '900' }}>→</span>
+
+                          {/* 3. Comparative Statement Completed */}
+                          <span
+                            style={{
+                              backgroundColor: isComparativeCompleted ? '#15803d' : '#64748b',
+                              color: '#ffffff',
+                              padding: '4px 11px',
+                              borderRadius: '999px',
+                              fontWeight: '800',
+                              fontSize: '0.74rem',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                            }}
+                          >
+                            ✓ Comparative Statement Completed
+                          </span>
+
+                          <span style={{ color: '#64748b', fontWeight: '900' }}>→</span>
+
+                          {/* 4. Tender Opened */}
+                          <button
+                            type="button"
+                            onClick={handleOpenTenderForComparison}
+                            style={{
+                              backgroundColor: isTenderOpenedForComparison ? '#1d4ed8' : '#475569',
+                              color: '#ffffff',
+                              border: 'none',
+                              padding: '4px 12px',
+                              borderRadius: '999px',
+                              fontWeight: '800',
+                              fontSize: '0.74rem',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                            }}
+                            title="Click to Open Tender & Reveal Quoted Rates after verifying company quotations"
+                          >
+                            ✓ Tender Opened
+                          </button>
+
+                          {/* Opening Date Badge */}
+                          <span
+                            style={{
+                              marginLeft: 'auto',
+                              backgroundColor: '#e0f2fe',
+                              color: '#0369a1',
+                              border: '1px solid #7dd3fc',
+                              padding: '4px 11px',
+                              borderRadius: '8px',
+                              fontWeight: '800',
+                              fontSize: '0.75rem',
+                            }}
+                          >
+                            Opening Date: {toSlashFormat(activeTender.tenderOpeningDate)}
+                          </span>
+                        </div>
+
+                        {/* 5 Action Buttons Bar */}
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: '0.6rem',
+                          }}
+                        >
+                          {/* 1. View Company Quotations (PDF) */}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenCompanyQuotationPdfModal()}
+                            style={{
+                              backgroundColor: '#f5f3ff',
+                              color: '#5b21b6',
+                              border: '1.5px solid #8b5cf6',
+                              borderRadius: '8px',
+                              padding: '0.5rem 0.95rem',
+                              fontSize: '0.79rem',
+                              fontWeight: '800',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                            }}
+                          >
+                            <FileText size={15} color="#6d28d9" />
+                            <span>View Company Quotations (PDF)</span>
+                            <span style={{ fontSize: '0.7rem' }}>▼</span>
+                          </button>
+
+                          {/* 2. Verify & Accept Rate */}
+                          <button
+                            type="button"
+                            disabled={activeTender.isLocked}
+                            onClick={() => handleOpenCompanyQuotationPdfModal()}
+                            style={{
+                              backgroundColor: '#15803d',
+                              color: '#ffffff',
+                              border: '1.5px solid #166534',
+                              borderRadius: '8px',
+                              padding: '0.5rem 1.05rem',
+                              fontSize: '0.79rem',
+                              fontWeight: '900',
+                              cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              boxShadow: '0 2px 5px rgba(21,128,61,0.25)',
+                            }}
+                          >
+                            <Check size={15} />
+                            <span>Verify &amp; Accept Rate</span>
+                          </button>
+
+                          {/* 3. Company-wise Quotation Letter */}
+                          <button
+                            type="button"
+                            onClick={() => setTaShowQuotationLetter(true)}
+                            style={{
+                              backgroundColor: '#eff6ff',
+                              color: '#1e3a8a',
+                              border: '1.5px solid #3b82f6',
+                              borderRadius: '8px',
+                              padding: '0.5rem 0.95rem',
+                              fontSize: '0.79rem',
+                              fontWeight: '800',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                            }}
+                          >
+                            <FileText size={15} color="#1d4ed8" />
+                            <span>Company-wise Quotation Letter</span>
+                          </button>
+
+                          {/* 4. Comparative Statement (PDF) */}
+                          <button
+                            type="button"
+                            onClick={handleDownloadComparativeStatementPdf}
+                            style={{
+                              backgroundColor: '#eff6ff',
+                              color: '#1e3a8a',
+                              border: '1.5px solid #3b82f6',
+                              borderRadius: '8px',
+                              padding: '0.5rem 0.95rem',
+                              fontSize: '0.79rem',
+                              fontWeight: '800',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                            }}
+                          >
+                            <BarChart3 size={15} color="#dc2626" />
+                            <span>Comparative Statement (PDF)</span>
+                          </button>
+
+                          {/* 5. Selected Items Letter */}
+                          <button
+                            type="button"
+                            onClick={() => setTaShowWmoLetter(true)}
+                            style={{
+                              backgroundColor: '#eff6ff',
+                              color: '#1e3a8a',
+                              border: '1.5px solid #3b82f6',
+                              borderRadius: '8px',
+                              padding: '0.5rem 0.95rem',
+                              fontSize: '0.79rem',
+                              fontWeight: '800',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                            }}
+                          >
+                            <FileSpreadsheet size={15} color="#1d4ed8" />
+                            <span>Selected Items Letter</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* ── SECTION 3: COMPARATIVE STATEMENT WITH ITEM CHECKBOXES, COMPANY ACCEPTANCE STATUS & RED CIRCLE L1 HIGHLIGHT ── */}
+                  <div
+                    ref={taComparativePdfRef}
+                    style={{
+                      border: getCentralWorkflowStage(activeTender) >= 4 ? '2px solid #94a3b8' : '1px solid #cbd5e1',
+                      borderRadius: '12px',
+                      overflow: 'hidden',
+                      backgroundColor: getCentralWorkflowStage(activeTender) >= 4 ? '#f1f5f9' : '#ffffff',
+                      opacity: getCentralWorkflowStage(activeTender) >= 4 ? 0.68 : 1,
+                      pointerEvents: getCentralWorkflowStage(activeTender) >= 4 ? 'none' : 'auto',
+                    }}
+                  >
                     <div
                       style={{
                         backgroundColor: '#0b3558',
                         color: '#ffffff',
-                        padding: '0.7rem 1rem',
+                        padding: '0.75rem 1rem',
                         fontWeight: '800',
                         fontSize: '0.88rem',
                         display: 'flex',
-                        flexWrap: 'wrap',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: '0.75rem',
+                        flexDirection: 'column',
+                        gap: '0.4rem',
                       }}
                     >
-                      <span>
-                        Comparative Statement – {activeTender.tenderFileNo} ({activeTender.title})
-                      </span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '0.77rem', flexWrap: 'wrap' }}>
-                        <span style={{ backgroundColor: '#6d28d9', color: '#ffffff', padding: '3px 10px', borderRadius: '999px', fontWeight: '800' }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+                        <span style={{ fontSize: '0.94rem', fontWeight: '900' }}>
+                          Comparative Statement – {activeTender.tenderFileNo} ({activeTender.title})
+                        </span>
+                        <span style={{ backgroundColor: '#6d28d9', color: '#ffffff', padding: '4px 12px', borderRadius: '999px', fontWeight: '800', fontSize: '0.77rem' }}>
                           {activeQuarter ? `${getQuarterFullLabel(activeQuarter)} (${getQuarterPeriodRange(activeQuarter)})` : 'Quarter Not Selected'}
                         </span>
-                        <span style={{ backgroundColor: 'rgba(255,255,255,0.15)', padding: '3px 10px', borderRadius: '999px' }}>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', fontSize: '0.77rem', flexWrap: 'wrap' }}>
+                        <span style={{ backgroundColor: 'rgba(255,255,255,0.15)', padding: '3px 10px', borderRadius: '999px', fontWeight: '800' }}>
                           Selected Items: {selectedItems.length} / {activeTender.items.length}
                         </span>
-                        <span style={{ color: '#fde047' }}>
-                          Opening Date: {activeTender.tenderOpeningDate} ({activeTender.tenderOpeningStatus || 'Not Opened'})
+                        <span style={{ color: '#fde047', fontWeight: '800' }}>
+                          Opening Date: {toSlashFormat(activeTender.tenderOpeningDate)} ({activeTender.tenderOpeningStatus || 'Not Opened'})
                         </span>
-                        <button
-                          type="button"
-                          disabled={activeTender.isLocked}
-                          onClick={handleApproveAllVerifiedRatesForQuarter}
-                          style={{
-                            backgroundColor: '#16a34a',
-                            color: '#ffffff',
-                            border: '1px solid #86efac',
-                            borderRadius: '6px',
-                            padding: '4px 10px',
-                            fontSize: '0.74rem',
-                            fontWeight: '900',
-                            cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
-                            boxShadow: '0 2px 4px rgba(22,163,74,0.35)',
-                          }}
-                          title="Verify and approve all submitted company rates into the selected Quarter ONLY"
-                        >
-                          ✓ Approve Verified Rates ({getQuarterCodeShort(activeQuarter || 'Quarter 3')})
-                        </button>
                       </div>
                     </div>
 
@@ -11468,7 +11982,7 @@ export default function ETenderSystemPage() {
                             <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '95px' }}>TNMSC Rate (₹)</th>
                             {/* 7B. Old Rate (₹) */}
                             <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '95px', backgroundColor: '#fffbeb', color: '#92400e' }}>Old Rate (₹)</th>
-                            {/* 8. Dynamic Company Quotation Columns */}
+                            {/* 8. Dynamic Company Quotation Columns (Clean Company Name + Verification / Acceptance Status, No Standalone "Approved" Label) */}
                             {dynamicCompanyColumns.map(({ company, quote }) => {
                               const isTenderNotCalled =
                                 quote.submissionStatus === 'TENDER_NOT_CALLED' ||
@@ -11494,30 +12008,35 @@ export default function ETenderSystemPage() {
                                       : isSubmitted
                                       ? '#fffbeb'
                                       : '#f8fafc',
-                                    minWidth: '135px',
+                                    minWidth: '130px',
+                                    textAlign: 'center',
                                   }}
                                 >
-                                  <div style={{ fontWeight: '800', color: '#0f172a' }}>{company.name}</div>
+                                  <div
+                                    onClick={() => handleOpenCompanyQuotationPdfModal(company)}
+                                    style={{ fontWeight: '900', color: '#0f172a', cursor: 'pointer', fontSize: '0.75rem' }}
+                                    title={`Click to view ${company.name}'s Quotation PDF`}
+                                  >
+                                    {company.name}
+                                  </div>
                                   <div
                                     style={{
-                                      fontSize: '0.64rem',
+                                      fontSize: '0.63rem',
                                       fontWeight: '800',
                                       color: isTaApproved
                                         ? '#15803d'
                                         : isSubmitted
                                         ? '#b45309'
                                         : '#64748b',
-                                      marginTop: '2px',
+                                      marginTop: '3px',
                                     }}
                                   >
-                                    {isTenderNotCalled
-                                      ? '₹0.00 (Tender Not Called)'
-                                      : !isSubmitted
-                                      ? '₹0.00 (Not Received)'
+                                    {isTenderNotCalled || !isSubmitted
+                                      ? '₹0.00 – Not Received'
                                       : isTaApproved
-                                      ? `✓ Approved (${getQuarterCodeShort(activeQuarter || 'Quarter 3')})`
+                                      ? 'Accepted'
                                       : isOtpVerified
-                                      ? '⏳ Verified – Pending Approval'
+                                      ? 'Verified'
                                       : '🔒 Submitted – Pending Verification'}
                                   </div>
                                   {isSubmitted && !isTaApproved && !activeTender.isLocked && (
@@ -11531,11 +12050,11 @@ export default function ETenderSystemPage() {
                                         border: 'none',
                                         borderRadius: '4px',
                                         padding: '2px 7px',
-                                        fontSize: '0.64rem',
+                                        fontSize: '0.63rem',
                                         fontWeight: '800',
                                         cursor: 'pointer',
                                       }}
-                                      title={`Verify and Approve ${company.name} rate in ${getQuarterFullLabel(activeQuarter)}`}
+                                      title={`Verify and Accept ${company.name}'s quotation rate`}
                                     >
                                       ✓ Accept / Approve Rate
                                     </button>
@@ -11544,11 +12063,11 @@ export default function ETenderSystemPage() {
                               );
                             })}
                             {/* 9. Lowest Rate (L1) */}
-                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', backgroundColor: '#dcfce7', color: '#166534', minWidth: '95px' }}>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', backgroundColor: '#dcfce7', color: '#166534', minWidth: '95px', textAlign: 'center' }}>
                               Lowest Rate (L1)
                             </th>
                             {/* 10. Lowest Company */}
-                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', backgroundColor: '#dcfce7', color: '#166534', minWidth: '120px' }}>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', backgroundColor: '#dcfce7', color: '#166534', minWidth: '120px', textAlign: 'center' }}>
                               Lowest Company
                             </th>
                           </tr>
@@ -11556,10 +12075,12 @@ export default function ETenderSystemPage() {
                         <tbody>
                           {activeTender.items.map((item, idx) => {
                             const isChecked = currentSelectedItemIds.includes(item.id);
-                            // Compute L1 dynamically for the active Quarter Period ONLY from APPROVED company quotations
+                            const isTenderOpenedForRow =
+                              activeTender.tenderOpeningStatus === 'Opened' || openingEligible;
+                            // Compute L1 dynamically for the active Quarter Period ONLY from ACCEPTED company quotations (excluding ₹0.00 / non-submitted)
                             let quarterItemMinRate = null;
                             let quarterItemWinners = [];
-                            if (openingEligible && activeQuarter) {
+                            if (isTenderOpenedForRow && activeQuarter) {
                               dynamicCompanyColumns.forEach(({ company, quote }) => {
                                 const isTenderNotCalled =
                                   quote.submissionStatus === 'TENDER_NOT_CALLED' ||
@@ -11655,10 +12176,10 @@ export default function ETenderSystemPage() {
                                 <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>
                                   {item.requiredQty}
                                 </td>
-                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: Number(item.tnmscRate || 0) > 0 ? 'right' : 'center', fontWeight: '700' }}>
+                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: Number(item.tnmscRate || 0) > 0 ? 'right' : 'center', fontWeight: '800', color: '#1e3a8a' }}>
                                   {Number(item.tnmscRate || 0) > 0 ? `₹${Number(item.tnmscRate).toFixed(2)}` : '-'}
                                 </td>
-                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: Number(item.oldRate ?? item.marketRate ?? 0) > 0 ? 'right' : 'center', fontWeight: '700', color: '#92400e', backgroundColor: '#fffbeb' }}>
+                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: Number(item.oldRate ?? item.marketRate ?? 0) > 0 ? 'right' : 'center', fontWeight: '800', color: '#b45309', backgroundColor: '#fffbeb' }}>
                                   {Number(item.oldRate ?? item.marketRate ?? 0) > 0 ? `₹${Number(item.oldRate ?? item.marketRate).toFixed(2)}` : '-'}
                                 </td>
                                 {dynamicCompanyColumns.map(({ company, quote }) => {
@@ -11671,11 +12192,14 @@ export default function ETenderSystemPage() {
                                     (quote.submissionStatus === 'SUBMITTED' ||
                                       quote.quotationReceivedStatus === 'Received' ||
                                       Boolean(quote.isSubmitted));
+                                  const isOtpVerified =
+                                    quote.otpVerificationStatus === 'Verified' || quote.participationStatus === 'OTP_VERIFIED';
                                   const isTaApproved = quote.taVerificationStatus === 'APPROVED';
                                   const rawRate = isSubmitted ? quote.rates?.[item.id] : 0;
                                   const hasValidNumber =
                                     rawRate !== undefined && rawRate !== null && String(rawRate).trim() !== '' && Number(rawRate) > 0;
                                   const isL1 =
+                                    isTenderOpenedForRow &&
                                     isSubmitted &&
                                     isTaApproved &&
                                     hasValidNumber &&
@@ -11688,30 +12212,20 @@ export default function ETenderSystemPage() {
                                       style={{
                                         padding: '8px',
                                         border: '1px solid #cbd5e1',
-                                        textAlign: 'right',
+                                        textAlign: 'center',
                                         fontWeight: isL1 ? '900' : '700',
-                                        backgroundColor: isL1
-                                          ? '#bbf7d0'
-                                          : isSubmitted && !isTaApproved
+                                        backgroundColor: isSubmitted && !isTaApproved
                                           ? '#fffbeb'
                                           : !isSubmitted
                                           ? '#f8fafc'
                                           : '#ffffff',
-                                        color: isL1 ? '#14532d' : '#0f172a',
+                                        color: '#0f172a',
                                       }}
                                     >
-                                      {isTenderNotCalled ? (
+                                      {isTenderNotCalled || !isSubmitted ? (
                                         <div>
-                                          <div style={{ fontWeight: '900', color: '#64748b', fontSize: '0.82rem' }}>₹0.00</div>
-                                          <div style={{ fontSize: '0.62rem', color: '#94a3b8', fontWeight: '700' }}>
-                                            Tender Not Called
-                                          </div>
-                                        </div>
-                                      ) : !isSubmitted ? (
-                                        <div>
-                                          <div style={{ fontWeight: '900', color: '#64748b', fontSize: '0.82rem' }}>₹0.00</div>
-                                          <div style={{ fontSize: '0.62rem', color: '#b91c1c', fontWeight: '700' }}>
-                                            Quotation Not Received
+                                          <div style={{ fontWeight: '800', color: '#64748b', fontSize: '0.78rem' }}>
+                                            ₹0.00 – Not Received
                                           </div>
                                         </div>
                                       ) : !isTaApproved ? (
@@ -11719,49 +12233,61 @@ export default function ETenderSystemPage() {
                                           <span
                                             style={{
                                               display: 'inline-block',
-                                              backgroundColor: '#fef3c7',
-                                              color: '#92400e',
-                                              border: '1px solid #fcd34d',
+                                              backgroundColor: isOtpVerified ? '#eff6ff' : '#fef3c7',
+                                              color: isOtpVerified ? '#1d4ed8' : '#92400e',
+                                              border: `1px solid ${isOtpVerified ? '#93c5fd' : '#fcd34d'}`,
                                               borderRadius: '4px',
                                               padding: '2px 6px',
-                                              fontSize: '0.69rem',
-                                              fontWeight: '900',
+                                              fontSize: '0.67rem',
+                                              fontWeight: '800',
                                             }}
                                           >
-                                            Not Approved
+                                            {isOtpVerified ? 'Verified' : '🔒 Submitted – Pending Verification'}
                                           </span>
-                                          <div style={{ fontSize: '0.61rem', color: '#b45309', fontWeight: '700', marginTop: '2px' }}>
-                                            Pending Verification
-                                          </div>
+                                        </div>
+                                      ) : !isTenderOpenedForRow ? (
+                                        <div style={{ textAlign: 'center' }}>
+                                          <span
+                                            style={{
+                                              display: 'inline-block',
+                                              backgroundColor: '#f1f5f9',
+                                              color: '#475569',
+                                              border: '1px solid #cbd5e1',
+                                              borderRadius: '6px',
+                                              padding: '2px 8px',
+                                              fontSize: '0.72rem',
+                                              fontWeight: '800',
+                                            }}
+                                          >
+                                            🔒 Hidden
+                                          </span>
                                         </div>
                                       ) : !hasValidNumber ? (
-                                        <div>
-                                          <div style={{ fontWeight: '900', color: '#64748b', fontSize: '0.82rem' }}>₹0.00</div>
-                                          <div style={{ fontSize: '0.62rem', color: '#94a3b8', fontWeight: '700' }}>
-                                            Not Quoted
-                                          </div>
+                                        <div style={{ fontWeight: '800', color: '#64748b', fontSize: '0.78rem' }}>
+                                          ₹0.00 – Not Received
                                         </div>
+                                      ) : isL1 ? (
+                                        /* REQUIREMENT 6: ONLY THE LOWEST QUOTED RATE (L1) IS HIGHLIGHTED IN A RED ROUND CIRCLE */
+                                        <span
+                                          style={{
+                                            display: 'inline-block',
+                                            border: '2px solid #dc2626',
+                                            backgroundColor: '#fee2e2',
+                                            color: '#b91c1c',
+                                            fontWeight: '900',
+                                            fontSize: '0.84rem',
+                                            borderRadius: '999px',
+                                            padding: '2px 12px',
+                                            boxShadow: '0 1px 3px rgba(220,38,38,0.2)',
+                                          }}
+                                          title={`Lowest Rate (L1) – ${company.name}`}
+                                        >
+                                          ₹{Number(rawRate).toFixed(2)}
+                                        </span>
                                       ) : (
-                                        <div>
-                                          <span style={{ fontSize: '0.84rem', fontWeight: '900' }}>₹{Number(rawRate).toFixed(2)}</span>
-                                          {isL1 && (
-                                            <span
-                                              style={{
-                                                marginLeft: '4px',
-                                                backgroundColor: '#15803d',
-                                                color: '#fff',
-                                                fontSize: '0.6rem',
-                                                padding: '1px 4px',
-                                                borderRadius: '3px',
-                                              }}
-                                            >
-                                              L1
-                                            </span>
-                                          )}
-                                          <div style={{ fontSize: '0.6rem', color: '#15803d', fontWeight: '800' }}>
-                                            ✓ Approved ({getQuarterCodeShort(activeQuarter || 'Quarter 3')})
-                                          </div>
-                                        </div>
+                                        <span style={{ fontSize: '0.84rem', fontWeight: '800', color: '#0f172a' }}>
+                                          ₹{Number(rawRate).toFixed(2)}
+                                        </span>
                                       )}
                                     </td>
                                   );
@@ -11770,9 +12296,9 @@ export default function ETenderSystemPage() {
                                   style={{
                                     padding: '8px',
                                     border: '1px solid #cbd5e1',
-                                    textAlign: quarterItemMinRate !== null && quarterItemMinRate > 0 ? 'right' : 'center',
+                                    textAlign: 'center',
                                     fontWeight: '900',
-                                    backgroundColor: '#f0fdf4',
+                                    backgroundColor: '#dcfce7',
                                     color: quarterItemMinRate !== null && quarterItemMinRate > 0 ? '#15803d' : '#64748b',
                                   }}
                                 >
@@ -11784,10 +12310,10 @@ export default function ETenderSystemPage() {
                                   style={{
                                     padding: '8px',
                                     border: '1px solid #cbd5e1',
-                                    textAlign: quarterItemWinners.length > 0 ? 'left' : 'center',
-                                    fontWeight: '800',
+                                    textAlign: 'center',
+                                    fontWeight: '900',
                                     backgroundColor: '#f0fdf4',
-                                    color: quarterItemWinners.length > 0 ? '#166534' : '#64748b',
+                                    color: quarterItemWinners.length > 0 ? '#0f172a' : '#64748b',
                                   }}
                                 >
                                   {quarterItemWinners.length > 1
@@ -11903,6 +12429,62 @@ export default function ETenderSystemPage() {
                         </button>
                       </div>
                     )}
+                  </div>
+
+                  {/* ── NOTES BOX (EXACT MATCH TO SCREENSHOT DESIGN) ── */}
+                  <div
+                    style={{
+                      backgroundColor: '#fffbeb',
+                      border: '1.5px solid #fde68a',
+                      borderRadius: '12px',
+                      padding: '0.9rem 1.25rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '1.25rem',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: '1.25rem',
+                        fontWeight: '900',
+                        color: '#b91c1c',
+                        paddingRight: '1.15rem',
+                        borderRight: '2px solid #fca5a5',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      Notes :
+                    </div>
+                    <ul
+                      style={{
+                        margin: 0,
+                        paddingLeft: '1.1rem',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px',
+                        fontSize: '0.8rem',
+                        fontWeight: '700',
+                        color: '#1e293b',
+                        listStyleType: 'disc',
+                      }}
+                    >
+                      <li>
+                        All companies&apos; quotations can be viewed using <strong>&quot;View Company Quotations (PDF)&quot;</strong>.
+                      </li>
+                      <li>
+                        Use <strong>&quot;Verify &amp; Accept Rate&quot;</strong> after checking each quotation.
+                      </li>
+                      <li>
+                        The <strong>&quot;Comparative Statement (PDF)&quot;</strong> shows the final rate comparison of all companies.
+                      </li>
+                      <li>
+                        The lowest rate (L1) is highlighted in <strong style={{ color: '#dc2626' }}>red circle</strong> and the corresponding company is shown in <strong>&quot;Lowest Company&quot;</strong>.
+                      </li>
+                      <li>
+                        Only after completing the comparative statement, the tender will be opened (Opening Date: <strong>{toSlashFormat(activeTender.tenderOpeningDate)}</strong>).
+                      </li>
+                    </ul>
                   </div>
 
                   {/* ── SECTION 3A: QUARTER-WISE RATE ISOLATION TABLE (Q1, Q2, Q3, Q4) & 11-FIELD DATABASE RECORD VIEW ── */}
@@ -13744,35 +14326,88 @@ export default function ETenderSystemPage() {
                                                   </div>
                                                 </td>
 
-                                                {/* 6. Quotation Received Status */}
-                                                <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }}>
-                                                  <span
-                                                    style={{
-                                                      display: 'inline-block',
-                                                      backgroundColor: isSubmitted ? '#dcfce7' : '#fef2f2',
-                                                      color: isSubmitted ? '#166534' : '#b91c1c',
-                                                      border: `1px solid ${isSubmitted ? '#86efac' : '#fecaca'}`,
-                                                      borderRadius: '999px',
-                                                      padding: '3px 10px',
-                                                      fontSize: '0.74rem',
-                                                      fontWeight: '800',
-                                                    }}
-                                                  >
-                                                    {quotationReceivedStatus}
-                                                  </span>
-                                                  <div style={{ fontSize: '0.68rem', color: '#475569', marginTop: '4px' }}>
-                                                    OTP Dispatch: <strong>{otpDispatchStatus}</strong>
-                                                  </div>
-                                                  <div style={{ fontSize: '0.68rem', color: '#475569', marginTop: '2px' }}>
-                                                    Rate Visibility:{' '}
-                                                    <strong
+                                                {/* 6. Quotation Received Status + Quotation Received – Add to This List? Button */}
+                                                <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1', minWidth: '210px' }}>
+                                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                                    <span
                                                       style={{
+                                                        display: 'inline-block',
+                                                        backgroundColor:
+                                                          quoteObj.taVerificationStatus === 'APPROVED'
+                                                            ? '#dcfce7'
+                                                            : isOtpVerified
+                                                            ? '#eff6ff'
+                                                            : isSubmitted
+                                                            ? '#fef3c7'
+                                                            : '#fef2f2',
                                                         color:
-                                                          quotationRateVisibility === 'Available' ? '#15803d' : '#b91c1c',
+                                                          quoteObj.taVerificationStatus === 'APPROVED'
+                                                            ? '#166534'
+                                                            : isOtpVerified
+                                                            ? '#1d4ed8'
+                                                            : isSubmitted
+                                                            ? '#92400e'
+                                                            : '#b91c1c',
+                                                        border: `1px solid ${
+                                                          quoteObj.taVerificationStatus === 'APPROVED'
+                                                            ? '#86efac'
+                                                            : isOtpVerified
+                                                            ? '#93c5fd'
+                                                            : isSubmitted
+                                                            ? '#fde68a'
+                                                            : '#fecaca'
+                                                        }`,
+                                                        borderRadius: '999px',
+                                                        padding: '3px 10px',
+                                                        fontSize: '0.73rem',
+                                                        fontWeight: '800',
+                                                        width: 'fit-content',
                                                       }}
                                                     >
-                                                      {quotationRateVisibility === 'Available' ? '🔓 Available' : '🔒 Locked'}
-                                                    </strong>
+                                                      {quoteObj.taVerificationStatus === 'APPROVED'
+                                                        ? '✓ Accepted'
+                                                        : isOtpVerified
+                                                        ? '✓ Verified'
+                                                        : isSubmitted
+                                                        ? '🔒 Submitted – Pending Verification'
+                                                        : 'Quotation Not Received'}
+                                                    </span>
+                                                    <button
+                                                      type="button"
+                                                      disabled={activeTender.isLocked}
+                                                      onClick={() => handleAddCompanyQuotationToListAndOpenPdf(comp)}
+                                                      style={{
+                                                        backgroundColor: isSubmitted ? '#1d4ed8' : '#7c3aed',
+                                                        color: '#ffffff',
+                                                        border: 'none',
+                                                        borderRadius: '6px',
+                                                        padding: '5px 9px',
+                                                        fontSize: '0.71rem',
+                                                        fontWeight: '800',
+                                                        cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                                        display: 'inline-flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                        gap: '4px',
+                                                        boxShadow: '0 2px 4px rgba(0,0,0,0.12)',
+                                                      }}
+                                                      title="Add received company quotation to this list and open Company Quotation PDF Letter"
+                                                    >
+                                                      <FileText size={12} />{' '}
+                                                      {isSubmitted
+                                                        ? '📄 View Quotation PDF'
+                                                        : 'Quotation Received – Add to This List?'}
+                                                    </button>
+                                                    <div style={{ fontSize: '0.68rem', color: '#475569' }}>
+                                                      OTP Dispatch: <strong>{otpDispatchStatus}</strong> | Rate:{' '}
+                                                      <strong
+                                                        style={{
+                                                          color: isTenderOpened ? '#15803d' : '#b91c1c',
+                                                        }}
+                                                      >
+                                                        {isTenderOpened ? '🔓 Opened' : '🔒 Hidden'}
+                                                      </strong>
+                                                    </div>
                                                   </div>
                                                 </td>
 
@@ -13961,33 +14596,52 @@ export default function ETenderSystemPage() {
                                                   )}
                                                 </td>
 
-                                                {/* 9. Proceed / Accept & Approve Rate Column (Dedicated column) */}
-                                                <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1', textAlign: 'center', minWidth: '145px' }}>
+                                                {/* 9. Proceed / Verify & Accept Rate Column (Dedicated column) */}
+                                                <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1', textAlign: 'center', minWidth: '150px' }}>
                                                   {quoteObj.taVerificationStatus === 'APPROVED' ? (
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => handleProceedWithCompany(comp)}
-                                                      style={{
-                                                        backgroundColor: '#15803d',
-                                                        color: '#ffffff',
-                                                        border: 'none',
-                                                        borderRadius: '8px',
-                                                        padding: '6px 12px',
-                                                        fontSize: '0.76rem',
-                                                        fontWeight: '800',
-                                                        cursor: 'pointer',
-                                                        width: '100%',
-                                                        whiteSpace: 'nowrap',
-                                                        display: 'inline-flex',
-                                                        alignItems: 'center',
-                                                        justifyContent: 'center',
-                                                        gap: '4px',
-                                                        boxShadow: '0 2px 5px rgba(21,128,61,0.3)',
-                                                      }}
-                                                      title={`Rate approved in ${getQuarterFullLabel(activeQuarter)}. Click to open Comparative Statement.`}
-                                                    >
-                                                      <Check size={14} /> Approved ({getQuarterCodeShort(activeQuarter || 'Quarter 3')})
-                                                    </button>
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => handleProceedWithCompany(comp)}
+                                                        style={{
+                                                          backgroundColor: '#15803d',
+                                                          color: '#ffffff',
+                                                          border: 'none',
+                                                          borderRadius: '8px',
+                                                          padding: '6px 12px',
+                                                          fontSize: '0.76rem',
+                                                          fontWeight: '800',
+                                                          cursor: 'pointer',
+                                                          width: '100%',
+                                                          whiteSpace: 'nowrap',
+                                                          display: 'inline-flex',
+                                                          alignItems: 'center',
+                                                          justifyContent: 'center',
+                                                          gap: '4px',
+                                                          boxShadow: '0 2px 5px rgba(21,128,61,0.3)',
+                                                        }}
+                                                        title={`Quotation verified & accepted in ${getQuarterFullLabel(activeQuarter)}. Click to open Comparative Statement.`}
+                                                      >
+                                                        <Check size={14} /> Accepted ({getQuarterCodeShort(activeQuarter || 'Quarter 3')})
+                                                      </button>
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => handleOpenCompanyQuotationPdfModal(comp)}
+                                                        style={{
+                                                          backgroundColor: '#eff6ff',
+                                                          color: '#1d4ed8',
+                                                          border: '1px solid #93c5fd',
+                                                          borderRadius: '6px',
+                                                          padding: '4px 8px',
+                                                          fontSize: '0.69rem',
+                                                          fontWeight: '800',
+                                                          cursor: 'pointer',
+                                                          width: '100%',
+                                                        }}
+                                                      >
+                                                        📄 Quotation PDF
+                                                      </button>
+                                                    </div>
                                                   ) : (
                                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                                                       <button
@@ -13996,7 +14650,7 @@ export default function ETenderSystemPage() {
                                                         onClick={() => handleApproveCompanyRateForQuarter(comp)}
                                                         title={
                                                           isSubmitted
-                                                            ? `Verify & Approve ${comp.name}'s submitted rate in ${getQuarterFullLabel(activeQuarter)} ONLY`
+                                                            ? `Verify & Accept ${comp.name}'s submitted quotation rate in ${getQuarterFullLabel(activeQuarter)} ONLY`
                                                             : 'Company must submit its quotation first (Non-submitted rates remain ₹0.00)'
                                                         }
                                                         style={{
@@ -14015,7 +14669,7 @@ export default function ETenderSystemPage() {
                                                           whiteSpace: 'nowrap',
                                                         }}
                                                       >
-                                                        ✓ Accept / Approve Rate
+                                                        ✓ Verify &amp; Accept Rate
                                                       </button>
                                                       <button
                                                         type="button"
@@ -14216,6 +14870,833 @@ export default function ETenderSystemPage() {
                                     </div>
                                   </div>
                                 </>
+                              )}
+                            </>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 1B. Company Quotation PDF – Official Letter Format & Verification Modal */}
+                  {taCompanyQuotePdfModalOpen && (
+                    <div
+                      style={{
+                        position: 'fixed',
+                        inset: 0,
+                        backgroundColor: 'rgba(15,23,42,0.65)',
+                        zIndex: 1010,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '1rem',
+                      }}
+                    >
+                      <div
+                        style={{
+                          backgroundColor: '#ffffff',
+                          borderRadius: '12px',
+                          maxWidth: '1150px',
+                          width: '100%',
+                          padding: '1.25rem 1.4rem',
+                          boxShadow: '0 22px 48px rgba(0,0,0,0.35)',
+                          maxHeight: '94vh',
+                          overflowY: 'auto',
+                        }}
+                      >
+                        {(() => {
+                          const linkedCompaniesForModal = getLinkedCompaniesForRef(activeTender);
+                          const selectedCompany =
+                            linkedCompaniesForModal.find((c) => c.id === taSelectedCompanyQuotePdfId) ||
+                            linkedCompaniesForModal[0] ||
+                            null;
+                          const selectedQuoteObj = selectedCompany
+                            ? activeTender.companyQuotations?.[selectedCompany.id] || {}
+                            : {};
+                          const isSelectedSubmitted = selectedQuoteObj.submitted === true;
+                          const isSelectedVerified =
+                            selectedQuoteObj.otpVerificationStatus === 'VERIFIED' ||
+                            selectedQuoteObj.taVerificationStatus === 'VERIFIED' ||
+                            selectedQuoteObj.taVerificationStatus === 'APPROVED';
+                          const isSelectedAccepted = selectedQuoteObj.taVerificationStatus === 'APPROVED';
+                          const isTenderOpenedNow =
+                            activeTender.isTenderOpened === true ||
+                            activeTender.isComparativeCalculated === true ||
+                            activeTender.status === 'COMPARATIVE_DONE' ||
+                            activeTender.status === 'FORWARDED_TO_SUPT' ||
+                            activeTender.status === 'APPROVED_BY_DEAN';
+
+                          return (
+                            <>
+                              {/* Modal Header */}
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  flexWrap: 'wrap',
+                                  gap: '0.75rem',
+                                  borderBottom: '2px solid #cbd5e1',
+                                  paddingBottom: '0.85rem',
+                                  marginBottom: '1rem',
+                                }}
+                              >
+                                <div>
+                                  <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: '900', color: '#0b3558' }}>
+                                    📄 Company Quotation PDF – Official Quotation Letter &amp; Rate Verification
+                                  </h3>
+                                  <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '3px', fontWeight: '700' }}>
+                                    Reference Number: <strong style={{ color: '#1d4ed8' }}>{getOfficialRefNo(activeTender)}</strong> | Ward:{' '}
+                                    <strong>{activeTender.wardName}</strong> | Quarter:{' '}
+                                    <strong style={{ color: '#6d28d9' }}>{getQuarterFullLabel(activeQuarter || 'Quarter 3')}</strong>
+                                  </div>
+                                </div>
+
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                                  <span
+                                    style={{
+                                      backgroundColor: isTenderOpenedNow ? '#dcfce7' : '#fef2f2',
+                                      color: isTenderOpenedNow ? '#166534' : '#b91c1c',
+                                      border: `1.5px solid ${isTenderOpenedNow ? '#86efac' : '#fecaca'}`,
+                                      padding: '5px 12px',
+                                      borderRadius: '999px',
+                                      fontSize: '0.75rem',
+                                      fontWeight: '900',
+                                    }}
+                                  >
+                                    {isTenderOpenedNow
+                                      ? `🔓 Tender Opened (${activeTender.tenderOpeningDate || '26/10/2026'}) – Quoted Rates Visible`
+                                      : '🔒 Before Tender Opening – Quoted Rates Hidden in PDF'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setTaCompanyQuotePdfModalOpen(false)}
+                                    style={{
+                                      border: '1px solid #cbd5e1',
+                                      background: '#f8fafc',
+                                      borderRadius: '6px',
+                                      cursor: 'pointer',
+                                      fontSize: '0.82rem',
+                                      fontWeight: '800',
+                                      padding: '5px 12px',
+                                      color: '#334155',
+                                    }}
+                                  >
+                                    ✕ Close
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Company-wise Quotation List & Status Selector Strip */}
+                              <div
+                                style={{
+                                  backgroundColor: '#f8fafc',
+                                  border: '1.5px solid #cbd5e1',
+                                  borderRadius: '10px',
+                                  padding: '0.85rem 1rem',
+                                  marginBottom: '1rem',
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    flexWrap: 'wrap',
+                                    gap: '0.5rem',
+                                    marginBottom: '0.65rem',
+                                  }}
+                                >
+                                  <div style={{ fontSize: '0.82rem', fontWeight: '900', color: '#0b3558' }}>
+                                    🏢 Company-wise Quotation List ({linkedCompaniesForModal.length} Linked Companies) — Click a Company to View Its Quotation PDF:
+                                  </div>
+                                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                    {selectedCompany && (
+                                      <button
+                                        type="button"
+                                        disabled={activeTender.isLocked}
+                                        onClick={() => handleAddCompanyQuotationToListAndOpenPdf(selectedCompany)}
+                                        style={{
+                                          backgroundColor: isSelectedSubmitted ? '#15803d' : '#7c3aed',
+                                          color: '#ffffff',
+                                          border: 'none',
+                                          borderRadius: '7px',
+                                          padding: '6px 12px',
+                                          fontSize: '0.76rem',
+                                          fontWeight: '900',
+                                          cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '5px',
+                                          boxShadow: '0 2px 5px rgba(124,58,237,0.25)',
+                                        }}
+                                      >
+                                        <FileText size={13} />{' '}
+                                        {isSelectedSubmitted
+                                          ? '✓ Quotation Received (Added to List)'
+                                          : 'Quotation Received – Add to This List?'}
+                                      </button>
+                                    )}
+                                    {selectedCompany && (
+                                      <button
+                                        type="button"
+                                        disabled={!isSelectedSubmitted || activeTender.isLocked}
+                                        onClick={() => handleApproveCompanyRateForQuarter(selectedCompany)}
+                                        style={{
+                                          backgroundColor: isSelectedAccepted
+                                            ? '#15803d'
+                                            : isSelectedSubmitted
+                                            ? '#16a34a'
+                                            : '#cbd5e1',
+                                          color: isSelectedSubmitted ? '#ffffff' : '#64748b',
+                                          border: 'none',
+                                          borderRadius: '7px',
+                                          padding: '6px 12px',
+                                          fontSize: '0.76rem',
+                                          fontWeight: '900',
+                                          cursor: !isSelectedSubmitted || activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '5px',
+                                        }}
+                                      >
+                                        <Check size={13} />{' '}
+                                        {isSelectedAccepted ? '✓ Rate Accepted for Comparative Statement' : 'Verify & Accept Rate'}
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={activeTender.isLocked}
+                                      onClick={handleOpenTenderForComparison}
+                                      style={{
+                                        backgroundColor: isTenderOpenedNow ? '#1d4ed8' : '#0b3558',
+                                        color: '#ffffff',
+                                        border: 'none',
+                                        borderRadius: '7px',
+                                        padding: '6px 12px',
+                                        fontSize: '0.76rem',
+                                        fontWeight: '900',
+                                        cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '5px',
+                                      }}
+                                    >
+                                      {isTenderOpenedNow
+                                        ? '🔓 Tender Opened (Rates Visible)'
+                                        : '🔓 Complete Comparative Statement & Open Tender'}
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                                  {linkedCompaniesForModal.map((comp, idx) => {
+                                    const qObj = activeTender.companyQuotations?.[comp.id] || {};
+                                    const sub = qObj.submitted === true;
+                                    const ver =
+                                      qObj.otpVerificationStatus === 'VERIFIED' ||
+                                      qObj.taVerificationStatus === 'VERIFIED' ||
+                                      qObj.taVerificationStatus === 'APPROVED';
+                                    const acc = qObj.taVerificationStatus === 'APPROVED';
+                                    const isActiveComp = selectedCompany?.id === comp.id;
+
+                                    let statusText = 'Quotation Not Received';
+                                    let badgeBg = '#fef2f2';
+                                    let badgeColor = '#b91c1c';
+                                    if (acc) {
+                                      statusText = '✓ Accepted';
+                                      badgeBg = '#dcfce7';
+                                      badgeColor = '#166534';
+                                    } else if (ver) {
+                                      statusText = '✓ Verified';
+                                      badgeBg = '#eff6ff';
+                                      badgeColor = '#1d4ed8';
+                                    } else if (sub) {
+                                      statusText = '🔒 Submitted – Pending Verification';
+                                      badgeBg = '#fef3c7';
+                                      badgeColor = '#92400e';
+                                    }
+
+                                    return (
+                                      <button
+                                        key={comp.id}
+                                        type="button"
+                                        onClick={() => handleOpenCompanyQuotationPdfModal(comp)}
+                                        style={{
+                                          backgroundColor: isActiveComp ? '#0b3558' : '#ffffff',
+                                          color: isActiveComp ? '#ffffff' : '#0f172a',
+                                          border: isActiveComp ? '2px solid #0b3558' : '1.5px solid #cbd5e1',
+                                          borderRadius: '8px',
+                                          padding: '6px 11px',
+                                          fontSize: '0.75rem',
+                                          fontWeight: '800',
+                                          cursor: 'pointer',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '6px',
+                                          boxShadow: isActiveComp ? '0 3px 8px rgba(11,53,88,0.25)' : 'none',
+                                        }}
+                                      >
+                                        <span>
+                                          {idx + 1}. {comp.name}
+                                        </span>
+                                        <span
+                                          style={{
+                                            backgroundColor: badgeBg,
+                                            color: badgeColor,
+                                            padding: '2px 7px',
+                                            borderRadius: '999px',
+                                            fontSize: '0.67rem',
+                                            fontWeight: '900',
+                                          }}
+                                        >
+                                          {statusText}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              {selectedCompany ? (
+                                <>
+                                  {/* Action Bar Above PDF */}
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                      flexWrap: 'wrap',
+                                      gap: '0.65rem',
+                                      backgroundColor: '#eff6ff',
+                                      border: '1px solid #bfdbfe',
+                                      borderRadius: '8px',
+                                      padding: '0.65rem 0.95rem',
+                                      marginBottom: '1rem',
+                                    }}
+                                  >
+                                    <div style={{ fontSize: '0.79rem', color: '#1e3a8a', fontWeight: '700' }}>
+                                      Viewing Quotation PDF for: <strong>{selectedCompany.name}</strong> — Status:{' '}
+                                      <strong
+                                        style={{
+                                          color: isSelectedAccepted
+                                            ? '#15803d'
+                                            : isSelectedVerified
+                                            ? '#1d4ed8'
+                                            : isSelectedSubmitted
+                                            ? '#b45309'
+                                            : '#dc2626',
+                                        }}
+                                      >
+                                        {isSelectedAccepted
+                                          ? 'Accepted (Included in Comparative Statement)'
+                                          : isSelectedVerified
+                                          ? 'Verified (Click "Verify & Accept Rate" to Include in Comparative Statement)'
+                                          : isSelectedSubmitted
+                                          ? 'Quotation Received – Pending Verification'
+                                          : 'Quotation Not Received (₹0.00 – Excluded from L1)'}
+                                      </strong>
+                                    </div>
+                                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDownloadCompanyQuotationPdfFile(selectedCompany)}
+                                        style={{
+                                          backgroundColor: '#1d4ed8',
+                                          color: '#ffffff',
+                                          border: 'none',
+                                          borderRadius: '7px',
+                                          padding: '6px 12px',
+                                          fontSize: '0.76rem',
+                                          fontWeight: '800',
+                                          cursor: 'pointer',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '5px',
+                                        }}
+                                      >
+                                        <Download size={13} /> Download Company Quotation PDF
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  {/* OFFICIAL COMPANY QUOTATION PDF LETTER FORMAT */}
+                                  <div
+                                    ref={taCompanyQuotePdfRef}
+                                    style={{
+                                      backgroundColor: '#ffffff',
+                                      border: '2px solid #0b3558',
+                                      borderRadius: '10px',
+                                      padding: '1.75rem 2rem',
+                                      color: '#0f172a',
+                                      fontFamily: "'Inter', 'Noto Sans Tamil', sans-serif",
+                                      boxShadow: '0 4px 16px rgba(15,23,42,0.08)',
+                                    }}
+                                  >
+                                    {/* Top Letterhead Banner */}
+                                    <div
+                                      style={{
+                                        textAlign: 'center',
+                                        borderBottom: '2px solid #0b3558',
+                                        paddingBottom: '0.85rem',
+                                        marginBottom: '1.15rem',
+                                      }}
+                                    >
+                                      <div
+                                        style={{
+                                          display: 'inline-block',
+                                          backgroundColor: '#e0e7ff',
+                                          color: '#1e3a8a',
+                                          padding: '4px 18px',
+                                          borderRadius: '999px',
+                                          fontSize: '0.82rem',
+                                          fontWeight: '900',
+                                          marginBottom: '6px',
+                                        }}
+                                      >
+                                        COMPANY QUOTATION LETTER (விலைப்புள்ளி கடிதம்)
+                                      </div>
+                                      <h2 style={{ margin: '4px 0 2px 0', fontSize: '1.2rem', fontWeight: '900', color: '#0b3558' }}>
+                                        {selectedCompany.name}
+                                      </h2>
+                                      <div style={{ fontSize: '0.82rem', color: '#334155', fontWeight: '600' }}>
+                                        {selectedCompany.address || 'Registered Medical & Hospital Supplier'}
+                                      </div>
+                                      <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '2px' }}>
+                                        Contact: {selectedCompany.phone || 'N/A'} | Email: {selectedCompany.email || 'N/A'} | GST No:{' '}
+                                        {selectedCompany.gstNo || 'N/A'}
+                                      </div>
+                                    </div>
+
+                                    {/* From & To Address Grid */}
+                                    <div
+                                      style={{
+                                        display: 'grid',
+                                        gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+                                        gap: '1.25rem',
+                                        marginBottom: '1.1rem',
+                                        fontSize: '0.86rem',
+                                        lineHeight: 1.55,
+                                      }}
+                                    >
+                                      <div
+                                        style={{
+                                          backgroundColor: '#f8fafc',
+                                          border: '1px solid #cbd5e1',
+                                          borderRadius: '8px',
+                                          padding: '0.75rem 1rem',
+                                        }}
+                                      >
+                                        <div style={{ fontWeight: '900', color: '#0b3558', marginBottom: '4px' }}>
+                                          From (அனுப்புநர்):
+                                        </div>
+                                        <div style={{ fontWeight: '800', color: '#0f172a' }}>{selectedCompany.name}</div>
+                                        <div style={{ color: '#334155' }}>
+                                          {selectedCompany.address || 'Authorized Medical & Equipment Supplier'}
+                                        </div>
+                                        <div style={{ color: '#334155', fontSize: '0.8rem', marginTop: '3px' }}>
+                                          Phone: <strong>{selectedCompany.phone || '—'}</strong> | Email:{' '}
+                                          <strong>{selectedCompany.email || '—'}</strong>
+                                        </div>
+                                        <div style={{ color: '#334155', fontSize: '0.8rem' }}>
+                                          GSTIN: <strong>{selectedCompany.gstNo || '—'}</strong>
+                                        </div>
+                                      </div>
+
+                                      <div
+                                        style={{
+                                          backgroundColor: '#f8fafc',
+                                          border: '1px solid #cbd5e1',
+                                          borderRadius: '8px',
+                                          padding: '0.75rem 1rem',
+                                        }}
+                                      >
+                                        <div style={{ fontWeight: '900', color: '#0b3558', marginBottom: '4px' }}>
+                                          To (பெறுநர்):
+                                        </div>
+                                        <div style={{ fontWeight: '800', color: '#0f172a' }}>
+                                          The Chief Civil Surgeon Medical Officer,
+                                        </div>
+                                        <div style={{ color: '#334155', fontWeight: '700' }}>
+                                          Government Hospital, Vridhachalam,
+                                        </div>
+                                        <div style={{ color: '#334155' }}>Cuddalore District.</div>
+                                        <div style={{ color: '#475569', fontSize: '0.8rem', marginTop: '4px' }}>
+                                          (முதன்மைக் குடிமை மருத்துவ அலுவலர், அரசு மருத்துவமனை, விருத்தாசலம், கடலூர் மாவட்டம்)
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {/* Subject & Reference Box */}
+                                    <div
+                                      style={{
+                                        backgroundColor: '#f0fdf4',
+                                        border: '1.5px solid #86efac',
+                                        borderRadius: '8px',
+                                        padding: '0.75rem 1rem',
+                                        marginBottom: '1rem',
+                                        fontSize: '0.86rem',
+                                      }}
+                                    >
+                                      <div style={{ marginBottom: '5px' }}>
+                                        <strong style={{ color: '#0b3558' }}>Subject (பொருள்):</strong>{' '}
+                                        <strong style={{ color: '#0f172a' }}>
+                                          Submission of Quotation – விலைப்புள்ளி வழங்குதல் ({activeTender.category || 'Hospital Requirement'}).
+                                        </strong>
+                                      </div>
+                                      <div style={{ marginBottom: '5px' }}>
+                                        <strong style={{ color: '#0b3558' }}>Reference (பார்வை):</strong>{' '}
+                                        <strong style={{ color: '#b91c1c' }}>
+                                          Ward Medical Officer Requirement Letter {getOfficialRefNo(activeTender)}
+                                        </strong>
+                                      </div>
+                                      <div
+                                        style={{
+                                          display: 'flex',
+                                          flexWrap: 'wrap',
+                                          gap: '1.25rem',
+                                          fontSize: '0.81rem',
+                                          color: '#166534',
+                                          fontWeight: '700',
+                                          marginTop: '4px',
+                                        }}
+                                      >
+                                        <span>Ward Name: {activeTender.wardName}</span>
+                                        <span>
+                                          Quotation Quarter: {getQuarterFullLabel(activeQuarter || 'Quarter 3')} (
+                                          {activeTenderPeriod || QUARTER_PERIOD_MAP[activeQuarter || 'Quarter 3']})
+                                        </span>
+                                        <span>
+                                          Quotation Submission Date:{' '}
+                                          {selectedQuoteObj.submittedAt ||
+                                            activeTender.quotationReceivedDate ||
+                                            wmoRequirementLetterDate ||
+                                            '01-11-2026'}
+                                        </span>
+                                      </div>
+                                    </div>
+
+                                    <p style={{ fontSize: '0.85rem', lineHeight: 1.6, color: '#1e293b', margin: '0 0 0.9rem 0' }}>
+                                      மதிப்பிற்குரிய ஐயா, பார்வையில் காணும் விருத்தாசலம் அரசு மருத்துவமனை கடித எண்{' '}
+                                      <strong>{getOfficialRefNo(activeTender)}</strong> ({activeTender.wardName})-ன்படி கோரப்பட்டுள்ள
+                                      பொருட்களுக்கான எங்கள் நிறுவனத்தின் விலைப்புள்ளியை (Quotation Rate) கீழ்க்காணும் பட்டியலில்
+                                      பணிவுடன் சமர்ப்பிக்கிறோம்.
+                                    </p>
+
+                                    {/* 5-Column Quotation Details Table: Sl.No. | Name of Items | Unit | Required Qty | Rate (₹) */}
+                                    <table
+                                      style={{
+                                        width: '100%',
+                                        borderCollapse: 'collapse',
+                                        fontSize: '0.85rem',
+                                        marginBottom: '1.15rem',
+                                      }}
+                                    >
+                                      <thead>
+                                        <tr style={{ backgroundColor: '#dbeafe', color: '#1e3a8a' }}>
+                                          <th
+                                            style={{
+                                              border: '1.5px solid #475569',
+                                              padding: '8px 10px',
+                                              textAlign: 'center',
+                                              width: '65px',
+                                              fontWeight: '900',
+                                            }}
+                                          >
+                                            Sl.No.
+                                          </th>
+                                          <th
+                                            style={{
+                                              border: '1.5px solid #475569',
+                                              padding: '8px 12px',
+                                              textAlign: 'left',
+                                              fontWeight: '900',
+                                            }}
+                                          >
+                                            Name of Items
+                                          </th>
+                                          <th
+                                            style={{
+                                              border: '1.5px solid #475569',
+                                              padding: '8px 10px',
+                                              textAlign: 'center',
+                                              width: '110px',
+                                              fontWeight: '900',
+                                            }}
+                                          >
+                                            Unit
+                                          </th>
+                                          <th
+                                            style={{
+                                              border: '1.5px solid #475569',
+                                              padding: '8px 10px',
+                                              textAlign: 'center',
+                                              width: '130px',
+                                              fontWeight: '900',
+                                            }}
+                                          >
+                                            Required Qty
+                                          </th>
+                                          <th
+                                            style={{
+                                              border: '1.5px solid #475569',
+                                              padding: '8px 12px',
+                                              textAlign: 'center',
+                                              width: '175px',
+                                              fontWeight: '900',
+                                            }}
+                                          >
+                                            Rate (₹)
+                                          </th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {(activeTender.items || []).map((item, idx) => {
+                                          const itemUnitClean = getCleanUnitOnly(item);
+                                          const itemQtyOnly = getCleanNumericQtyOnly(item.requiredQty);
+                                          const rawRate = Number(selectedQuoteObj.rates?.[item.id] ?? 0);
+                                          const hasValidRate = isSelectedSubmitted && rawRate > 0;
+
+                                          return (
+                                            <tr key={item.id || idx} style={{ backgroundColor: '#ffffff' }}>
+                                              <td
+                                                style={{
+                                                  border: '1px solid #475569',
+                                                  padding: '8px 10px',
+                                                  textAlign: 'center',
+                                                  fontWeight: '800',
+                                                }}
+                                              >
+                                                {idx + 1}
+                                              </td>
+                                              <td
+                                                style={{
+                                                  border: '1px solid #475569',
+                                                  padding: '8px 12px',
+                                                  fontWeight: '800',
+                                                  color: '#0f172a',
+                                                }}
+                                              >
+                                                {item.itemName}
+                                                {item.batchNo ? (
+                                                  <span
+                                                    style={{
+                                                      marginLeft: '8px',
+                                                      fontSize: '0.73rem',
+                                                      color: '#b91c1c',
+                                                      fontWeight: '700',
+                                                    }}
+                                                  >
+                                                    ({item.batchNo})
+                                                  </span>
+                                                ) : null}
+                                              </td>
+                                              <td
+                                                style={{
+                                                  border: '1px solid #475569',
+                                                  padding: '8px 10px',
+                                                  textAlign: 'center',
+                                                  fontWeight: '800',
+                                                  color: '#1e293b',
+                                                }}
+                                              >
+                                                {itemUnitClean}
+                                              </td>
+                                              <td
+                                                style={{
+                                                  border: '1px solid #475569',
+                                                  padding: '8px 10px',
+                                                  textAlign: 'center',
+                                                  fontWeight: '900',
+                                                  color: '#0f172a',
+                                                }}
+                                              >
+                                                {itemQtyOnly}
+                                              </td>
+                                              <td
+                                                style={{
+                                                  border: '1px solid #475569',
+                                                  padding: '8px 12px',
+                                                  textAlign: 'center',
+                                                  fontWeight: '900',
+                                                  backgroundColor: !isSelectedSubmitted
+                                                    ? '#fef2f2'
+                                                    : isTenderOpenedNow
+                                                    ? '#f0fdf4'
+                                                    : '#fef3c7',
+                                                }}
+                                              >
+                                                {!isSelectedSubmitted ? (
+                                                  <span style={{ color: '#b91c1c', fontSize: '0.78rem', fontWeight: '800' }}>
+                                                    ₹0.00 (Not Received)
+                                                  </span>
+                                                ) : isTenderOpenedNow ? (
+                                                  <span style={{ color: '#15803d', fontSize: '0.9rem', fontWeight: '900' }}>
+                                                    {hasValidRate ? `₹${rawRate.toFixed(2)}` : '₹0.00'}
+                                                  </span>
+                                                ) : (
+                                                  <span
+                                                    style={{
+                                                      display: 'inline-block',
+                                                      backgroundColor: '#fde68a',
+                                                      color: '#92400e',
+                                                      border: '1px solid #f59e0b',
+                                                      borderRadius: '999px',
+                                                      padding: '2px 12px',
+                                                      fontSize: '0.78rem',
+                                                      fontWeight: '900',
+                                                    }}
+                                                    title="Quoted Rate is kept hidden until Comparative Statement is completed and Tender is Opened"
+                                                  >
+                                                    🔒 Hidden
+                                                  </span>
+                                                )}
+                                              </td>
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                    </table>
+
+                                    {/* Signature Footer inside Official Company Letter */}
+                                    <div
+                                      style={{
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'flex-end',
+                                        flexWrap: 'wrap',
+                                        gap: '1rem',
+                                        marginTop: '1.25rem',
+                                        paddingTop: '0.85rem',
+                                        borderTop: '1px dashed #cbd5e1',
+                                        fontSize: '0.82rem',
+                                      }}
+                                    >
+                                      <div>
+                                        <div>
+                                          <strong>Quotation Status:</strong>{' '}
+                                          {isSelectedAccepted
+                                            ? 'Verified & Accepted'
+                                            : isSelectedVerified
+                                            ? 'Verified'
+                                            : isSelectedSubmitted
+                                            ? 'Quotation Received'
+                                            : 'Quotation Not Received'}
+                                        </div>
+                                        <div style={{ color: '#475569', marginTop: '2px' }}>
+                                          <strong>Rate Visibility:</strong>{' '}
+                                          {isTenderOpenedNow
+                                            ? `Opened on ${activeTender.tenderOpeningDate || '26/10/2026'}`
+                                            : 'Hidden until Comparative Statement & Tender Opening'}
+                                        </div>
+                                      </div>
+                                      <div style={{ textAlign: 'right' }}>
+                                        <div style={{ fontWeight: '700', color: '#334155', marginBottom: '18px' }}>
+                                          இப்படிக்கு / Yours faithfully,
+                                        </div>
+                                        <div style={{ fontWeight: '900', color: '#0b3558' }}>For {selectedCompany.name}</div>
+                                        <div style={{ fontSize: '0.76rem', color: '#475569' }}>Authorised Signatory</div>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  {/* Sealed Quotation Rate Entry Box (For Offline/Sealed Envelope Quotations Received by Tender Assistant) */}
+                                  {!activeTender.isLocked && (
+                                    <div
+                                      style={{
+                                        marginTop: '1rem',
+                                        backgroundColor: '#f8fafc',
+                                        border: '1.5px solid #cbd5e1',
+                                        borderRadius: '10px',
+                                        padding: '0.9rem 1.1rem',
+                                      }}
+                                    >
+                                      <div
+                                        style={{
+                                          display: 'flex',
+                                          justifyContent: 'space-between',
+                                          alignItems: 'center',
+                                          flexWrap: 'wrap',
+                                          gap: '0.5rem',
+                                          marginBottom: '0.6rem',
+                                        }}
+                                      >
+                                        <div style={{ fontSize: '0.82rem', fontWeight: '900', color: '#0b3558' }}>
+                                          📝 Record / Update Sealed Quotation Rates for {selectedCompany.name} (Kept Hidden in PDF Until Tender Opening):
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleSaveSealedCompanyRatesInModal(selectedCompany)}
+                                          style={{
+                                            backgroundColor: '#7c3aed',
+                                            color: '#ffffff',
+                                            border: 'none',
+                                            borderRadius: '7px',
+                                            padding: '6px 14px',
+                                            fontSize: '0.76rem',
+                                            fontWeight: '900',
+                                            cursor: 'pointer',
+                                          }}
+                                        >
+                                          💾 Save Sealed Quotation Rates
+                                        </button>
+                                      </div>
+                                      <div
+                                        style={{
+                                          display: 'grid',
+                                          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                                          gap: '0.65rem',
+                                        }}
+                                      >
+                                        {(activeTender.items || []).map((item, idx) => (
+                                          <div
+                                            key={item.id || idx}
+                                            style={{
+                                              display: 'flex',
+                                              alignItems: 'center',
+                                              justifyContent: 'space-between',
+                                              gap: '0.5rem',
+                                              backgroundColor: '#ffffff',
+                                              border: '1px solid #cbd5e1',
+                                              borderRadius: '7px',
+                                              padding: '6px 10px',
+                                              fontSize: '0.78rem',
+                                            }}
+                                          >
+                                            <span style={{ fontWeight: '800', color: '#0f172a' }}>
+                                              {idx + 1}. {item.itemName} ({getCleanUnitOnly(item)})
+                                            </span>
+                                            <input
+                                              type={isTenderOpenedNow ? 'number' : 'password'}
+                                              step="0.01"
+                                              min="0"
+                                              placeholder="Rate ₹"
+                                              value={taSealedRateDraftInputs[item.id] ?? ''}
+                                              onChange={(e) =>
+                                                setTaSealedRateDraftInputs((prev) => ({
+                                                  ...prev,
+                                                  [item.id]: e.target.value,
+                                                }))
+                                              }
+                                              style={{
+                                                width: '95px',
+                                                padding: '4px 8px',
+                                                borderRadius: '6px',
+                                                border: '1.5px solid #94a3b8',
+                                                fontWeight: '800',
+                                                textAlign: 'right',
+                                              }}
+                                            />
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )}
+                                </>
+                              ) : (
+                                <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
+                                  No companies are linked to this Reference Number yet.
+                                </div>
                               )}
                             </>
                           );
