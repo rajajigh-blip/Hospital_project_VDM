@@ -48,6 +48,11 @@ import {
   X
 } from 'lucide-react';
 import CompanyManagementPage from './CompanyManagementPage';
+import ManualTenderDashboard from './ManualTenderDashboard';
+import {
+  loadApprovedRateMasterList,
+  upsertItemsToApprovedRateMaster,
+} from '../utils/approvedRateMasterHelper';
 import { WARD_MASTER_14_DETAILS } from '../utils/activePatientsHelper';
 import {
   formatCompanyCode,
@@ -1023,6 +1028,11 @@ export default function ETenderSystemPage() {
   const [taIndentSendCompanyOpen, setTaIndentSendCompanyOpen] = useState(false);
   const [taIndentSelectedCompanyTab, setTaIndentSelectedCompanyTab] = useState('ALL');
   const [taDownloadingIndentPdf, setTaDownloadingIndentPdf] = useState(false);
+
+  // Type of Tender Mode in Tender Assistant Dashboard ('AUTO' | 'MANUAL')
+  const [tenderModeType, setTenderModeType] = useState('AUTO');
+  const [approvedRateMasterVersion, setApprovedRateMasterVersion] = useState(0);
+  const [indentSearchDrugCode, setIndentSearchDrugCode] = useState('');
 
   // Resolve a Ward Master Entry from any Ward Code or Full Ward Name (identifies old records by Ward Code without changing existing codes)
   const resolveWardMasterEntry = (wardStr) => {
@@ -8221,6 +8231,49 @@ export default function ETenderSystemPage() {
                   {activeView === 'COMPANY_MANAGEMENT' && '🏢 Centralized Company Management & Selective E-Tender Onboarding'}
                 </h2>
               </div>
+
+              {/* 1. Type of Tender Mode Dropdown next to Tender Assistant Dashboard Title */}
+              {activeView === 'TENDER_ASST' && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.65rem',
+                    backgroundColor: tenderModeType === 'MANUAL' ? '#f3e8ff' : '#eff6ff',
+                    border: `2px solid ${tenderModeType === 'MANUAL' ? '#7c3aed' : '#2563eb'}`,
+                    borderRadius: '10px',
+                    padding: '0.4rem 0.85rem',
+                  }}
+                >
+                  <label
+                    style={{
+                      fontSize: '0.84rem',
+                      fontWeight: '900',
+                      color: tenderModeType === 'MANUAL' ? '#4c1d95' : '#0b3558',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    Type of Tender Mode :
+                  </label>
+                  <select
+                    value={tenderModeType}
+                    onChange={(e) => setTenderModeType(e.target.value)}
+                    style={{
+                      padding: '0.42rem 0.75rem',
+                      borderRadius: '8px',
+                      border: `1.5px solid ${tenderModeType === 'MANUAL' ? '#7c3aed' : '#1d4ed8'}`,
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
+                      fontWeight: '900',
+                      fontSize: '0.86rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <option value="AUTO">1. Auto Tender</option>
+                    <option value="MANUAL">2. Manual Tender</option>
+                  </select>
+                </div>
+              )}
             </div>
 
             {activeView === 'COMPANY_MANAGEMENT' && (
@@ -8370,14 +8423,17 @@ export default function ETenderSystemPage() {
                 (wmoSubTab === 'NEW_REQ' ? getFormattedRefLine(nextWardSeq, activeWardCode) : '');
               const currentAutoQuarterKey = autoDetectedQuarters?.runningQuarter?.quarterCode || 'Q4';
 
-              // Approved Item List (From Tender) dynamically populated ONLY after:
-              // 1. Tender Opened, 2. Comparative Statement Approved (TA), 3. Superintendent Completed, 4. JAO Approved
+              // Approved Item List (Master Database with Permanent 4-Digit Drug Code 0001, 0002...)
+              // Combines fully approved Auto Tenders + Manual Tenders into permanent Drug Code Master records
               const approvedCatalogItems = (() => {
-                const map = new Map();
+                void approvedRateMasterVersion;
+                const autoCompletedToSync = [];
                 (tenders || []).forEach((t) => {
                   if (!t || t.isDeleted || t.isIndentRequisition) return;
                   if (!isTenderFullyCompletedForApprovedRateTable(t)) return;
-                  (t.items || []).forEach((it, idx) => {
+                  const cleanRef = String(t.originalRefNo || t.tenderFileNo || 'R.No.001/Quotation/2026').split(/\s+Dated:/i)[0].trim();
+                  const quotePeriodLabel = t.quarterPeriod || 'Quote 1 (Jan – Mar)';
+                  (t.items || []).forEach((it) => {
                     if (!it || !it.itemName) return;
                     const q1Stat = resolveItemQuarterRateStatus(t, it, 'Quarter 1');
                     const q2Stat = resolveItemQuarterRateStatus(t, it, 'Quarter 2');
@@ -8394,21 +8450,21 @@ export default function ETenderSystemPage() {
                         ? activeStat.companyName
                         : it.approvedCompany || it.lowestCompany || '';
                     if (effectiveRate <= 0 || !effectiveComp) return;
-                    const key = `${String(it.itemName).trim().toLowerCase()}::${String(it.unit || 'Box').trim().toLowerCase()}`;
                     const catRaw = String(t.category || '').toUpperCase();
                     const itemCategory = catRaw.includes('SURGICAL')
                       ? 'SURGICAL'
                       : catRaw.includes('EQUIPMENT')
                       ? 'EQUIPMENT'
                       : 'MEDICINES';
-                    map.set(key, {
-                      id: it.id || `cat-dyn-${idx}`,
-                      tenderCode: t.refCode || '001',
-                      itemCategory,
+                    autoCompletedToSync.push({
                       itemName: it.itemName,
                       unit: it.unit || 'Box',
-                      approvedCompany: effectiveComp || 'Approved Vendor',
                       approvedRate: effectiveRate,
+                      companyName: effectiveComp,
+                      quotePeriod: quotePeriodLabel,
+                      referenceNo: cleanRef,
+                      category: itemCategory,
+                      tenderMode: 'Auto Tender',
                       qRates: {
                         Q1: { rate: q1Stat.isApproved ? q1Stat.quotedRate : effectiveRate, company: q1Stat.isApproved ? q1Stat.companyName : effectiveComp },
                         Q2: { rate: q2Stat.isApproved ? q2Stat.quotedRate : effectiveRate, company: q2Stat.isApproved ? q2Stat.companyName : effectiveComp },
@@ -8418,18 +8474,47 @@ export default function ETenderSystemPage() {
                     });
                   });
                 });
-                return Array.from(map.values());
+
+                const masterRecords =
+                  autoCompletedToSync.length > 0
+                    ? upsertItemsToApprovedRateMaster(autoCompletedToSync)
+                    : loadApprovedRateMasterList();
+
+                return masterRecords.map((rec, idx) => ({
+                  id: rec.id || `cat-master-${rec.drugCode || idx}`,
+                  drugCode: rec.drugCode || String(idx + 1).padStart(4, '0'),
+                  tenderCode: rec.referenceNo || '001',
+                  referenceNo: rec.referenceNo || 'R.No.001/Quotation/2026',
+                  quotePeriod: rec.quotePeriod || 'Quote 1 (Jan – Mar)',
+                  itemCategory: rec.category || 'MEDICINES',
+                  itemName: rec.itemName,
+                  unit: rec.unit || 'Nos',
+                  approvedCompany: rec.companyName || 'Approved Vendor',
+                  approvedRate: Number(rec.approvedRate || 0),
+                  qRates: rec.qRates || {
+                    Q1: { rate: Number(rec.approvedRate || 0), company: rec.companyName },
+                    Q2: { rate: Number(rec.approvedRate || 0), company: rec.companyName },
+                    Q3: { rate: Number(rec.approvedRate || 0), company: rec.companyName },
+                    Q4: { rate: Number(rec.approvedRate || 0), company: rec.companyName },
+                  },
+                }));
               })();
 
               const filteredIndentCatalog = approvedCatalogItems.filter((it) => {
-                const matchName = !indentSearchName.trim() || it.itemName.toLowerCase().includes(indentSearchName.toLowerCase());
+                const matchCode =
+                  !indentSearchDrugCode.trim() ||
+                  String(it.drugCode || '').toLowerCase().includes(indentSearchDrugCode.trim().toLowerCase());
+                const matchName =
+                  !indentSearchName.trim() ||
+                  it.itemName.toLowerCase().includes(indentSearchName.toLowerCase()) ||
+                  String(it.drugCode || '').toLowerCase().includes(indentSearchName.trim().toLowerCase());
                 const matchComp = indentSearchCompany === 'ALL' || it.approvedCompany === indentSearchCompany;
                 const matchUnit = indentSearchUnit === 'ALL' || it.unit.toLowerCase().includes(indentSearchUnit.toLowerCase());
                 const matchCat =
                   indentCategoryFilter === 'ALL' ||
                   indentCategoryFilter === 'TENDER_TABLE' ||
                   it.itemCategory === indentCategoryFilter;
-                return matchName && matchComp && matchUnit && matchCat;
+                return matchCode && matchName && matchComp && matchUnit && matchCat;
               });
               const totalIndentAmount = indentCartItems.reduce((sum, it) => sum + Number(it.approvedRate || 0) * Number(it.requiredQty || 0), 0);
 
@@ -8687,17 +8772,68 @@ export default function ETenderSystemPage() {
                         </div>
                       </div>
 
-                      {/* 1. Search Approved Items */}
+                      {/* 1. Search & Select Approved Items by Permanent 4-Digit Drug Code (0001, 0002...) or Item Name */}
                       <div style={{ border: '1px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
-                        <div style={{ backgroundColor: '#0284c7', color: '#ffffff', padding: '0.55rem 1rem', fontWeight: '900', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <Search size={16} /> Search Approved Items
+                        <div style={{ backgroundColor: '#0284c7', color: '#ffffff', padding: '0.55rem 1rem', fontWeight: '900', fontSize: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <Search size={16} /> Search &amp; Auto-Fill Approved Items by Drug Code No. (0001, 0002...) or Item Name
+                          </span>
+                          <span style={{ fontSize: '0.75rem', backgroundColor: 'rgba(255,255,255,0.2)', padding: '2px 10px', borderRadius: '999px' }}>
+                            Drug Code No. தேர்வு செய்தால் Item Name, Unit, Approved Rate, Company Name தானாகவே நிரப்பப்படும்
+                          </span>
                         </div>
-                        <div style={{ padding: '0.85rem 1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
+                        <div style={{ padding: '0.85rem 1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
                           <div>
-                            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px', color: '#0f172a' }}>Item Name</label>
+                            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '800', marginBottom: '3px', color: '#4c1d95' }}>
+                              Drug Code No. (0001, 0002...) *
+                            </label>
+                            <select
+                              value={indentSearchDrugCode}
+                              onChange={(e) => {
+                                const codeVal = e.target.value;
+                                setIndentSearchDrugCode(codeVal);
+                                if (codeVal) {
+                                  const matched = approvedCatalogItems.find((it) => String(it.drugCode) === String(codeVal));
+                                  if (matched) {
+                                    const autoQInfo = matched.qRates?.[currentAutoQuarterKey] || matched.qRates?.Q1 || { rate: matched.approvedRate, company: matched.approvedCompany };
+                                    if (!indentCartItems.some((c) => c.itemName === matched.itemName && c.unit === matched.unit)) {
+                                      setIndentCartItems((prev) => [
+                                        ...prev,
+                                        {
+                                          id: `ind-${Date.now()}`,
+                                          drugCode: matched.drugCode,
+                                          itemName: matched.itemName,
+                                          unit: matched.unit,
+                                          quarter: currentAutoQuarterKey,
+                                          approvedCompany: matched.approvedCompany || autoQInfo.company,
+                                          approvedRate: Number(autoQInfo.rate || matched.approvedRate),
+                                          requiredQty: 1,
+                                          remarks: 'For ward use',
+                                          batchNo: `B-${nextIndentSeq}-${String(prev.length + 1).padStart(2, '0')}`,
+                                          tnmscRate: Number(autoQInfo.rate || matched.approvedRate),
+                                          qRates: matched.qRates,
+                                        },
+                                      ]);
+                                      showToast(`✓ Drug Code ${matched.drugCode} (${matched.itemName}) auto-filled! Enter Required Quantity below.`);
+                                    }
+                                  }
+                                }
+                              }}
+                              style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #7c3aed', fontSize: '0.82rem', fontWeight: '800', backgroundColor: '#f5f3ff', color: '#3b0764' }}
+                            >
+                              <option value="">-- Select by Drug Code (0001...) --</option>
+                              {approvedCatalogItems.map((it) => (
+                                <option key={it.drugCode || it.id} value={it.drugCode}>
+                                  {it.drugCode} — {it.itemName} (₹{Number(it.approvedRate).toFixed(2)} | {it.approvedCompany})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px', color: '#0f172a' }}>Item Name / Drug Code</label>
                             <input
                               type="text"
-                              placeholder="🔍 Search item name..."
+                              placeholder="🔍 Search 0001 or item name..."
                               value={indentSearchName}
                               onChange={(e) => setIndentSearchName(e.target.value)}
                               style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem', boxSizing: 'border-box' }}
@@ -8711,11 +8847,9 @@ export default function ETenderSystemPage() {
                               style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
                             >
                               <option value="ALL">All Companies</option>
-                              <option value="MEDI SAGAR">MEDI SAGAR</option>
-                              <option value="SRI RAJAIYAN AGENCIES">SRI RAJAIYAN AGENCIES</option>
-                              <option value="VIBHA HEALTHCARE">VIBHA HEALTHCARE</option>
-                              <option value="LAKSHMI AGENCY">LAKSHMI AGENCY</option>
-                              <option value="RELIANCE INSTRUMENTS">RELIANCE INSTRUMENTS</option>
+                              {Array.from(new Set(approvedCatalogItems.map((i) => i.approvedCompany).filter(Boolean))).map((cName) => (
+                                <option key={cName} value={cName}>{cName}</option>
+                              ))}
                             </select>
                           </div>
                           <div>
@@ -8726,7 +8860,9 @@ export default function ETenderSystemPage() {
                               style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
                             >
                               <option value="ALL">All Units</option>
+                              <option value="Nos">Nos</option>
                               <option value="Box">Box</option>
+                              <option value="Pkt">Pkt</option>
                               <option value="Bottle">Bottle</option>
                               <option value="Pcs">Pcs</option>
                               <option value="Vial">Vial</option>
@@ -8736,66 +8872,82 @@ export default function ETenderSystemPage() {
                           <div>
                             <button
                               type="button"
-                              onClick={() => showToast(`Showing ${filteredIndentCatalog.length} matching approved items.`)}
+                              onClick={() => {
+                                setIndentSearchDrugCode('');
+                                setIndentSearchName('');
+                                setIndentSearchCompany('ALL');
+                                setIndentSearchUnit('ALL');
+                              }}
                               style={{ width: '100%', backgroundColor: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.5rem 1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
                             >
-                              <Search size={14} /> Search
+                              <Search size={14} /> Show All ({approvedCatalogItems.length})
                             </button>
                           </div>
                         </div>
                       </div>
 
-                      {/* 2. Approved Item List (From Tender Table) — Auto-Matched Current Quarter Approved Rate */}
+                      {/* 2. Approved Rate List (Permanent 4-Digit Drug Code Master Table) */}
                       <div style={{ border: '1px solid #86efac', borderRadius: '10px', overflow: 'hidden' }}>
                         <div style={{ backgroundColor: '#dcfce7', padding: '0.6rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                           <span style={{ fontWeight: '900', fontSize: '0.92rem', color: '#14532d' }}>
-                            📋 Approved Item List (From Tender Table — Auto-Matched {currentAutoQuarterKey} Rate by Letter Date)
+                            📋 Approved Rate List (Permanent 4-Digit Drug Code 0001, 0002... — Auto-Matched {currentAutoQuarterKey} Rate)
                           </span>
                           <span style={{ backgroundColor: '#ffffff', color: '#166534', border: '1px solid #86efac', borderRadius: '6px', padding: '3px 12px', fontSize: '0.79rem', fontWeight: '800' }}>
                             Total Approved Items: {filteredIndentCatalog.length}
                           </span>
                         </div>
                         <div style={{ overflowX: 'auto' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.83rem' }}>
                             <thead>
                               <tr style={{ backgroundColor: '#e2e8f0', color: '#0f172a' }}>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '55px' }}>Sl.No.</th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '55px' }}>Sl.No</th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '120px', backgroundColor: '#f3e8ff', color: '#4c1d95' }}>Drug Code No.</th>
                                 <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Item Name</th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '120px' }}>Category</th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '95px' }}>Unit</th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#dcfce7', color: '#14532d', width: '165px' }}>
-                                  Current Approved Rate (₹)
-                                  <div style={{ fontSize: '0.68rem', fontWeight: '700' }}>(Auto-Matched {currentAutoQuarterKey})</div>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '85px' }}>Unit</th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#dcfce7', color: '#14532d', width: '145px' }}>
+                                  Approved Rate
                                 </th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#eff6ff', color: '#1e3a8a', width: '175px' }}>
-                                  Approved Company
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#eff6ff', color: '#1e3a8a', width: '165px' }}>
+                                  Company Name
                                 </th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '105px' }}>Action</th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '145px' }}>
+                                  Quote Period
+                                </th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '175px' }}>
+                                  Reference No.
+                                </th>
+                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '95px' }}>Action</th>
                               </tr>
                             </thead>
                             <tbody>
                               {filteredIndentCatalog.length === 0 ? (
                                 <tr>
-                                  <td colSpan={7} style={{ padding: '1.15rem', textAlign: 'center', color: '#64748b', fontWeight: '700', backgroundColor: '#f8fafc' }}>
-                                    Approved Item List காலியாக உள்ளது (Empty – New Testing). புதிய Quotation Requirement பதிவு செய்து Rate Approval முடிந்தவுடன் இங்கே தானாகக் காட்டப்படும்.
+                                  <td colSpan={9} style={{ padding: '1.15rem', textAlign: 'center', color: '#64748b', fontWeight: '700', backgroundColor: '#f8fafc' }}>
+                                    Approved Rate List காலியாக உள்ளது. புதிய Quotation Requirement பதிவு செய்து Rate Approval முடிந்தவுடன் 0001, 0002 வரிசை எண்ணுடன் இங்கே தானாகக் காட்டப்படும்.
                                   </td>
                                 </tr>
                               ) : (
                                 filteredIndentCatalog.map((item, idx) => {
                                   const autoQInfo = item.qRates?.[currentAutoQuarterKey] || item.qRates?.Q1 || { rate: item.approvedRate, company: item.approvedCompany };
                                   return (
-                                    <tr key={item.id} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                    <tr key={item.drugCode || item.id} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
                                       <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{idx + 1}</td>
-                                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{item.itemName}</td>
-                                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', fontSize: '0.75rem', color: '#475569', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
-                                        {item.itemCategory}
+                                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900', color: '#4c1d95', backgroundColor: '#f5f3ff', letterSpacing: '0.05em', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                                        {item.drugCode}
                                       </td>
+                                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{item.itemName}</td>
                                       <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{item.unit}</td>
                                       <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#14532d', backgroundColor: '#f0fdf4', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
                                         ₹{Number(autoQInfo.rate || item.approvedRate).toFixed(2)}
                                       </td>
                                       <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
                                         {item.approvedCompany || autoQInfo.company}
+                                      </td>
+                                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', fontSize: '0.76rem', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                                        {item.quotePeriod || 'Quote 1 (Jan – Mar)'}
+                                      </td>
+                                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', fontSize: '0.76rem', color: '#334155', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                                        {item.referenceNo || 'R.No.001/Quotation/2026'}
                                       </td>
                                       <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
                                         <button
@@ -8809,6 +8961,7 @@ export default function ETenderSystemPage() {
                                               ...prev,
                                               {
                                                 id: `ind-${Date.now()}`,
+                                                drugCode: item.drugCode,
                                                 itemName: item.itemName,
                                                 unit: item.unit,
                                                 quarter: currentAutoQuarterKey,
@@ -8854,9 +9007,10 @@ export default function ETenderSystemPage() {
                             <thead>
                               <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'center', color: '#0f172a' }}>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '50px' }}>Sl.No</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '115px', backgroundColor: '#f3e8ff', color: '#4c1d95' }}>Drug Code No.</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Item Name</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '105px' }}>Unit</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '140px' }}>Approved Rate (₹)</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '95px' }}>Unit</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '135px' }}>Approved Rate (₹)</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '125px' }}>Required Qty *</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '155px' }}>Company Name</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '145px' }}>Estimated Amount (₹)</th>
@@ -8867,14 +9021,17 @@ export default function ETenderSystemPage() {
                             <tbody>
                               {indentCartItems.length === 0 ? (
                                 <tr>
-                                  <td colSpan={9} style={{ padding: '1.25rem', textAlign: 'center', color: '#64748b', fontWeight: '700', backgroundColor: '#f8fafc' }}>
-                                    Selected Items for Requisition பட்டியல் காலியாக உள்ளது (Blank Page). புதிய கோரிக்கைக்கு மேலே உள்ள Approved Item List-லிருந்து &quot;+ Add&quot; அழுத்திப் பொருட்களைச் சேர்க்கவும்.
+                                  <td colSpan={10} style={{ padding: '1.25rem', textAlign: 'center', color: '#64748b', fontWeight: '700', backgroundColor: '#f8fafc' }}>
+                                    Selected Items for Requisition பட்டியல் காலியாக உள்ளது (Blank Page). புதிய கோரிக்கைக்கு மேலே உள்ள Drug Code No. தேர்வு செய்யவும் அல்லது Approved Rate List-லிருந்து &quot;+ Add&quot; அழுத்திப் பொருட்களைச் சேர்க்கவும்.
                                   </td>
                                 </tr>
                               ) : (
                                 indentCartItems.map((cItem, idx) => (
                                   <tr key={cItem.id} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
                                     <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{idx + 1}</td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900', color: '#4c1d95', backgroundColor: '#f5f3ff', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                                      {cItem.drugCode || String(idx + 1).padStart(4, '0')}
+                                    </td>
                                     <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{cItem.itemName}</td>
                                     <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{cItem.unit}</td>
                                     <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#14532d', backgroundColor: '#f0fdf4', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
@@ -10409,8 +10566,17 @@ export default function ETenderSystemPage() {
               );
             })()}
 
-            {/* 4. TENDER ASSISTANT DASHBOARD (04–06) – FULL SPECIFICATION IMPLEMENTATION */}
-            {activeView === 'TENDER_ASST' && !activeTender && (
+            {/* 4. TENDER ASSISTANT DASHBOARD (04–06) – AUTO TENDER vs MANUAL TENDER MODE */}
+            {activeView === 'TENDER_ASST' && tenderModeType === 'MANUAL' && (
+              <ManualTenderDashboard
+                forwardedTendersList={forwardedTendersList}
+                onOpenApprovedRateModal={() => setShowApprovedItemModal(true)}
+                onSyncApprovedMaster={() => setApprovedRateMasterVersion((v) => v + 1)}
+                showToast={showToast}
+              />
+            )}
+
+            {activeView === 'TENDER_ASST' && tenderModeType === 'AUTO' && !activeTender && (
               <div
                 style={{
                   backgroundColor: '#fffbeb',
@@ -10432,7 +10598,7 @@ export default function ETenderSystemPage() {
               </div>
             )}
 
-            {activeView === 'TENDER_ASST' && activeTender && (() => {
+            {activeView === 'TENDER_ASST' && tenderModeType === 'AUTO' && activeTender && (() => {
               // ── DEDICATED INDENT LETTER PREPARATION PAGE (WHEN AN INDENT REFERENCE NUMBER IS SELECTED) ──
               // Hides all 11 Quotation sections (Overall Tender Status, Tender Period Quarter Selection, Quotation & Email,
               // Approved Rate List, Forward to Superintendent, Letter Type Dropdown, Tender Date Entry & Synchronisation,
@@ -18317,6 +18483,17 @@ export default function ETenderSystemPage() {
                 ? all16Rows.filter((r) => r.itemName.toLowerCase().includes(q) || String(r.unit || '').toLowerCase().includes(q))
                 : all16Rows;
 
+              const masterDrugCodeRows = loadApprovedRateMasterList();
+              const filteredMasterRows = q
+                ? masterDrugCodeRows.filter(
+                    (r) =>
+                      String(r.drugCode || '').toLowerCase().includes(q) ||
+                      String(r.itemName || '').toLowerCase().includes(q) ||
+                      String(r.companyName || '').toLowerCase().includes(q) ||
+                      String(r.referenceNo || '').toLowerCase().includes(q)
+                  )
+                : masterDrugCodeRows;
+
               const header16 = [
                 '1. Sl.No.',
                 '2. Item Name',
@@ -18408,8 +18585,60 @@ export default function ETenderSystemPage() {
                       </div>
                     </div>
 
-                    {/* Modal Body — 16-Column Table */}
-                    <div style={{ overflow: 'auto', flex: 1, padding: '1rem 1.25rem' }}>
+                    {/* Modal Body — Permanent 4-Digit Drug Code Master Table + 16-Column Table */}
+                    <div style={{ overflow: 'auto', flex: 1, padding: '1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                      {/* 8-Column Approved Rate List Master Database (Permanent 4-Digit Drug Code 0001, 0002...) */}
+                      <div style={{ border: '2px solid #4c1d95', borderRadius: '10px', overflow: 'hidden' }}>
+                        <div style={{ backgroundColor: '#f5f3ff', padding: '0.6rem 1rem', borderBottom: '1px solid #c4b5fd', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                          <strong style={{ color: '#4c1d95', fontSize: '0.88rem' }}>
+                            📋 Approved Rate List – Master Database (Permanent 4-Digit Drug Code: 0001, 0002, 0003...)
+                          </strong>
+                          <span style={{ backgroundColor: '#4c1d95', color: '#ffffff', padding: '2px 10px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: '800' }}>
+                            Master Items: {filteredMasterRows.length}
+                          </span>
+                        </div>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                          <thead>
+                            <tr style={{ backgroundColor: '#ede9fe', color: '#3b0764' }}>
+                              <th style={{ padding: '7px 8px', border: '1px solid #c4b5fd', width: '55px', textAlign: 'center' }}>Sl.No</th>
+                              <th style={{ padding: '7px 8px', border: '1px solid #c4b5fd', width: '125px', textAlign: 'center' }}>Drug Code No.</th>
+                              <th style={{ padding: '7px 10px', border: '1px solid #c4b5fd', textAlign: 'left' }}>Item Name</th>
+                              <th style={{ padding: '7px 8px', border: '1px solid #c4b5fd', width: '85px', textAlign: 'center' }}>Unit</th>
+                              <th style={{ padding: '7px 8px', border: '1px solid #c4b5fd', width: '135px', textAlign: 'right' }}>Approved Rate</th>
+                              <th style={{ padding: '7px 8px', border: '1px solid #c4b5fd', width: '165px', textAlign: 'center' }}>Company Name</th>
+                              <th style={{ padding: '7px 8px', border: '1px solid #c4b5fd', width: '155px', textAlign: 'center' }}>Quote Period</th>
+                              <th style={{ padding: '7px 8px', border: '1px solid #c4b5fd', textAlign: 'center' }}>Reference No.</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredMasterRows.length === 0 ? (
+                              <tr>
+                                <td colSpan={8} style={{ padding: '0.85rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
+                                  No approved items in Master Database yet.
+                                </td>
+                              </tr>
+                            ) : (
+                              filteredMasterRows.map((mRow, mIdx) => (
+                                <tr key={mRow.drugCode || mIdx} style={{ backgroundColor: mIdx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{mIdx + 1}</td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900', color: '#4c1d95', backgroundColor: '#f5f3ff', letterSpacing: '0.05em' }}>
+                                    {mRow.drugCode}
+                                  </td>
+                                  <td style={{ padding: '6px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a' }}>{mRow.itemName}</td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{mRow.unit}</td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#15803d', backgroundColor: '#f0fdf4' }}>
+                                    ₹{Number(mRow.approvedRate).toFixed(2)}
+                                  </td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a' }}>{mRow.companyName}</td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{mRow.quotePeriod}</td>
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{mRow.referenceNo}</td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
                         <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
                           <tr style={{ backgroundColor: '#f3e8ff', color: '#4c1d95' }}>
