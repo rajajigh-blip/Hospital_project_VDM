@@ -89,14 +89,19 @@ export function EtenderPortalAuthView({
     setRegOtpSending(true);
     setRegErrorMsg('');
 
+    const textMsg = `Dear ${normalizedPayload.staffName},\n\nYour 6-digit Email OTP for E-Tender Dashboard Registration (${normalizedPayload.roleLabel}) at Government Hospital, Virudhachalam is: ${otpCode}\n\nThis OTP is valid for 5 minutes.\n\nAfter OTP verification, your registration will be forwarded to Higher Official (CCSMO - ${CCSMO_MASTER_EMAIL}) for approval.\n\nGovernment Hospital, Virudhachalam.`;
+
     try {
       await fetch('/api/send-etender-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           to: normalizedPayload.emailAddress,
-          subject: `[GH Virudhachalam E-Tender] Email OTP Verification for User Registration (${normalizedPayload.roleLabel})`,
-          text: `Dear ${normalizedPayload.staffName},\n\nYour 6-digit Email OTP for E-Tender Dashboard Registration (${normalizedPayload.roleLabel}) at Government Hospital, Virudhachalam is: ${otpCode}\n\nThis OTP is valid for 5 minutes.\n\nAfter OTP verification, your registration will be forwarded to Higher Official (CCSMO - ${CCSMO_MASTER_EMAIL}) for approval.\n\nGovernment Hospital, Virudhachalam.`,
+          toEmail: normalizedPayload.emailAddress,
+          companyEmail: normalizedPayload.emailAddress,
+          subject: `[GH Virudhachalam E-Tender] Email OTP (${otpCode}) – Registration (${normalizedPayload.roleLabel})`,
+          text: textMsg,
+          content: textMsg,
           html: `
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 2px solid #0b3558; border-radius: 10px; overflow: hidden;">
               <div style="background: #0b3558; color: #ffffff; padding: 14px 20px; text-align: center;">
@@ -1110,8 +1115,8 @@ export function EtenderPortalAuthView({
                 📧 Step 2: Verify Registration Email OTP
               </div>
               <p style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: '#334155', lineHeight: 1.45 }}>
-                A 6-digit OTP has been sent to your registered email address{' '}
-                <strong style={{ color: '#1d4ed8' }}>{pendingNormalizedReg.emailAddress}</strong>. Please enter the OTP below to verify your email and send your registration to the{' '}
+                A 6-digit OTP has been sent to{' '}
+                <strong style={{ color: '#1d4ed8' }}>{pendingNormalizedReg.emailAddress}</strong> (check the <strong>Primary</strong> tab or <strong>Sent</strong> folder in Gmail, not Promotions). Please enter the 6-digit OTP below to verify and send your registration to the{' '}
                 <strong>Higher Official (CCSMO) Dashboard</strong>.
               </p>
 
