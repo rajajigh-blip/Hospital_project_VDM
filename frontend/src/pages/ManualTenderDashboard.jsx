@@ -26,6 +26,7 @@ import {
 } from '../utils/approvedRateMasterHelper';
 
 const MANUAL_TENDER_STORAGE_KEY = 'ghvdm_manual_tenders_v1';
+const HOSPITAL_AUTO_EMAIL = 'viruthachalamgh@gmail.com';
 
 export const QUOTE_PERIOD_OPTIONS = [
   {
@@ -215,7 +216,7 @@ export default function ManualTenderDashboard({
   const [activePreviewModal, setActivePreviewModal] = useState(null); // 'QUOTATION_LETTER' | 'COMPARATIVE_STATEMENT' | 'SUPPLY_ORDER' | null
   const [selectedQuotationCompanyId, setSelectedQuotationCompanyId] = useState('ALL');
   const [selectedSupplyOrderCompany, setSelectedSupplyOrderCompany] = useState('');
-  const [recipientEmailOverride, setRecipientEmailOverride] = useState('');
+  const [recipientEmailOverride, setRecipientEmailOverride] = useState(HOSPITAL_AUTO_EMAIL);
   const [sendingEmail, setSendingEmail] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
@@ -476,17 +477,14 @@ export default function ManualTenderDashboard({
     );
   };
 
-  // PDF Download helper using html2canvas + jsPDF
-  const handleDownloadElementAsPdf = async (elementRef, fileName, orientation = 'portrait') => {
+  // PDF Download helper using html2canvas + jsPDF (supports multi-page letter cards cleanly)
+  const handleDownloadElementAsPdf = async (elementRef, fileName, orientation = 'portrait', autoMailPayload = null) => {
     if (!elementRef?.current) return;
+    if (autoMailPayload) {
+      handleSendDocumentEmail(autoMailPayload);
+    }
     try {
       setDownloadingPdf(true);
-      const canvas = await html2canvas(elementRef.current, {
-        scale: 2,
-        useCORS: true,
-        backgroundColor: '#ffffff',
-      });
-      const imgData = canvas.toDataURL('image/png');
       const pdf = new jsPDF({
         orientation,
         unit: 'mm',
@@ -496,24 +494,42 @@ export default function ManualTenderDashboard({
       const pageHeight = pdf.internal.pageSize.getHeight();
       const margin = 6;
       const usableW = pageWidth - margin * 2;
-      const imgH = (canvas.height * usableW) / canvas.width;
+      const usableH = pageHeight - margin * 2;
 
-      if (imgH <= pageHeight - margin * 2) {
-        pdf.addImage(imgData, 'PNG', margin, margin, usableW, imgH);
-      } else {
-        let heightLeft = imgH;
-        let position = margin;
-        pdf.addImage(imgData, 'PNG', margin, position, usableW, imgH);
-        heightLeft -= pageHeight - margin * 2;
-        while (heightLeft > 0) {
-          position = heightLeft - imgH + margin;
+      const pageElements = elementRef.current.querySelectorAll('[data-pdf-page="true"]');
+      const targets = pageElements && pageElements.length > 0 ? Array.from(pageElements) : [elementRef.current];
+
+      for (let i = 0; i < targets.length; i += 1) {
+        if (i > 0) {
           pdf.addPage();
+        }
+        const canvas = await html2canvas(targets[i], {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: '#ffffff',
+          logging: false,
+        });
+        const imgData = canvas.toDataURL('image/png');
+        const imgH = (canvas.height * usableW) / canvas.width;
+
+        if (imgH <= usableH) {
+          pdf.addImage(imgData, 'PNG', margin, margin, usableW, imgH);
+        } else {
+          let heightLeft = imgH;
+          let position = margin;
           pdf.addImage(imgData, 'PNG', margin, position, usableW, imgH);
-          heightLeft -= pageHeight - margin * 2;
+          heightLeft -= usableH;
+          while (heightLeft > 0) {
+            position = heightLeft - imgH + margin;
+            pdf.addPage();
+            pdf.addImage(imgData, 'PNG', margin, position, usableW, imgH);
+            heightLeft -= usableH;
+          }
         }
       }
+
       pdf.save(fileName);
-      showToast(`✓ PDF Downloaded: ${fileName}`);
+      showToast(`✓ PDF Downloaded: ${fileName} (நகல் ${HOSPITAL_AUTO_EMAIL}-க்கு அனுப்பப்பட்டது)`);
     } catch (err) {
       console.error('PDF generation error:', err);
       showToast('⚠️ PDF தயாரிப்பதில் பிழை ஏற்பட்டது.');
@@ -522,18 +538,7 @@ export default function ManualTenderDashboard({
     }
   };
 
-  // Email Dispatch helper using /api/send-etender-email
-  const handleSendDocumentEmail = async ({ docType, subject, htmlBody, defaultToEmail }) => {
-    const targetEmail = (recipientEmailOverride || defaultToEmail || '').trim();
-    if (!targetEmail) {
-      const prompted = window.prompt('மின்னஞ்சல் முகவரியை உள்ளிடவும் (Enter Recipient Email ID):', 'dorghvdm@gmail.com');
-      if (!prompted || !prompted.trim()) return;
-      setRecipientEmailOverride(prompted.trim());
-      return executeEmailSend(prompted.trim(), docType, subject, htmlBody);
-    }
-    return executeEmailSend(targetEmail, docType, subject, htmlBody);
-  };
-
+  // Automatic Email Dispatch helper using /api/send-etender-email (Always sends copy to viruthachalamgh@gmail.com without prompt)
   const executeEmailSend = async (toEmail, docType, subject, htmlBody) => {
     try {
       setSendingEmail(true);
@@ -549,7 +554,7 @@ export default function ManualTenderDashboard({
       });
       const data = await resp.json().catch(() => ({}));
       if (resp.ok && data.success !== false) {
-        showToast(`✓ ${docType} வெற்றிகரமாக ${toEmail}-க்கு Mail அனுப்பப்பட்டது!`);
+        showToast(`✓ ${docType} நகல் ஆட்டோமேட்டிக்காக ${toEmail}-க்கு Mail அனுப்பப்பட்டது!`);
       } else {
         showToast(`⚠️ Mail அனுப்புவதில் சிக்கல்: ${data.error || 'Please check email configuration'}`);
       }
@@ -559,6 +564,17 @@ export default function ManualTenderDashboard({
     } finally {
       setSendingEmail(false);
     }
+  };
+
+  const handleSendDocumentEmail = async ({ docType, subject, htmlBody, defaultToEmail }) => {
+    const recipients = new Set([HOSPITAL_AUTO_EMAIL]);
+    const customEmail = (recipientEmailOverride || '').trim();
+    const companyEmail = (defaultToEmail || '').trim();
+    if (customEmail && customEmail.includes('@')) recipients.add(customEmail);
+    if (companyEmail && companyEmail.includes('@')) recipients.add(companyEmail);
+
+    const recipientList = Array.from(recipients).join(', ');
+    return executeEmailSend(recipientList, docType, subject, htmlBody);
   };
 
   const masterApprovedList = useMemo(() => {
@@ -612,10 +628,44 @@ export default function ManualTenderDashboard({
     );
   }, [winningCompanyGroups, selectedSupplyOrderCompany, currentManualRecord.companies, computedRows]);
 
+  // Open preview modal AND automatically dispatch email copy to viruthachalamgh@gmail.com immediately on click
+  const handleOpenDocumentAndAutoEmail = (modalType) => {
+    setActivePreviewModal(modalType);
+    setTimeout(() => {
+      if (modalType === 'QUOTATION_LETTER') {
+        const companyEmails = companiesForQuotationLetter
+          .map((c) => (c.email || '').trim())
+          .filter(Boolean)
+          .join(', ');
+        handleSendDocumentEmail({
+          docType: 'Quotation Request Letter (விலைப்புள்ளி கோரும் கடிதம்)',
+          subject: `[GH Virudhachalam] விலைப்புள்ளி கோரும் கடிதம் – ${currentManualRecord.referenceNo}`,
+          htmlBody: quotationLetterPrintRef.current?.innerHTML || '<p>Quotation Request Letter</p>',
+          defaultToEmail: companyEmails,
+        });
+      } else if (modalType === 'COMPARATIVE_STATEMENT') {
+        handleSendDocumentEmail({
+          docType: 'Comparative Statement',
+          subject: `[GH Virudhachalam] Comparative Statement – ${currentManualRecord.referenceNo}`,
+          htmlBody: comparativeStatementPrintRef.current?.innerHTML || '<p>Comparative Statement</p>',
+          defaultToEmail: '',
+        });
+      } else if (modalType === 'SUPPLY_ORDER') {
+        handleSendDocumentEmail({
+          docType: 'Supply Order Letter (பொருள் வழங்க உத்தரவு)',
+          subject: `[GH Virudhachalam] பொருள் வழங்க உத்தரவு (Supply Order) – ${currentManualRecord.supplyOrderNo}`,
+          htmlBody: supplyOrderPrintRef.current?.innerHTML || '<p>Supply Order Letter</p>',
+          defaultToEmail: activeSupplyOrderGroup.email || '',
+        });
+      }
+    }, 80);
+  };
+
   // Renderers for the 3 Official Printable Templates
   const renderComparativeStatementTemplate = (refProp = null) => (
     <div
       ref={refProp}
+      data-pdf-page="true"
       style={{
         backgroundColor: '#ffffff',
         border: '2.5px solid #052e5c',
@@ -629,6 +679,7 @@ export default function ManualTenderDashboard({
       {/* Top Dark Navy Banner matching Screenshot 1 */}
       <div
         style={{
+          backgroundColor: '#052e5c',
           background: 'linear-gradient(90deg, #04244b 0%, #0b3b75 50%, #04244b 100%)',
           color: '#ffffff',
           padding: '0.85rem 1.35rem',
@@ -645,7 +696,7 @@ export default function ManualTenderDashboard({
             style={{
               width: '54px',
               height: '54px',
-              borderRadius: '50%',
+              borderRadius: '27px',
               backgroundColor: '#ffffff',
               border: '2px solid #facc15',
               display: 'flex',
@@ -676,6 +727,7 @@ export default function ManualTenderDashboard({
               letterSpacing: '0.03em',
               fontFamily: 'Georgia, serif',
               textTransform: 'uppercase',
+              color: '#ffffff',
             }}
           >
             GOVERNMENT HOSPITAL, VIRUDHACHALAM
@@ -691,21 +743,22 @@ export default function ManualTenderDashboard({
           >
             CUDDALORE DISTRICT
           </div>
-          <div
-            style={{
-              display: 'inline-block',
-              marginTop: '6px',
-              backgroundColor: '#fce7f3',
-              color: '#be185d',
-              padding: '4px 28px',
-              borderRadius: '999px',
-              fontWeight: '900',
-              fontSize: '1.05rem',
-              letterSpacing: '0.04em',
-              border: '1.5px solid #f9a8d4',
-            }}
-          >
-            COMPARATIVE STATEMENT
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: '6px' }}>
+            <div
+              style={{
+                backgroundColor: '#fce7f3',
+                color: '#be185d',
+                padding: '5px 28px',
+                borderRadius: '16px',
+                fontWeight: '900',
+                fontSize: '1.05rem',
+                letterSpacing: '0.04em',
+                border: '2px solid #f9a8d4',
+                textAlign: 'center',
+              }}
+            >
+              COMPARATIVE STATEMENT
+            </div>
           </div>
         </div>
 
@@ -1565,6 +1618,7 @@ export default function ManualTenderDashboard({
       {companiesForQuotationLetter.map((comp, cIdx) => (
         <div
           key={comp.id || cIdx}
+          data-pdf-page="true"
           style={{
             backgroundColor: '#ffffff',
             border: '2.5px solid #052e5c',
@@ -1578,32 +1632,39 @@ export default function ManualTenderDashboard({
           {/* Top Navy Header */}
           <div
             style={{
+              backgroundColor: '#052e5c',
               background: 'linear-gradient(180deg, #04244b 0%, #0b3b75 100%)',
               color: '#ffffff',
               padding: '1rem 1.25rem',
               textAlign: 'center',
             }}
           >
-            <div style={{ fontSize: '1.4rem', fontWeight: '900' }}>
+            <div style={{ fontSize: '1.4rem', fontWeight: '900', color: '#ffffff' }}>
               அரசு மருத்துவமனை, விருத்தாசலம்
             </div>
             <div style={{ fontSize: '1rem', fontWeight: '800', color: '#e2e8f0', marginTop: '2px' }}>
               கடலூர் மாவட்டம்
             </div>
-            <div
-              style={{
-                display: 'inline-block',
-                marginTop: '8px',
-                backgroundColor: '#831843',
-                color: '#ffffff',
-                padding: '6px 28px',
-                borderRadius: '999px',
-                border: '2px solid #f9a8d4',
-                fontWeight: '900',
-              }}
-            >
-              <div style={{ fontSize: '1.1rem' }}>விலைப்புள்ளி கோரும் கடிதம்</div>
-              <div style={{ fontSize: '0.88rem', color: '#fce7f3' }}>(Quotation Request Letter)</div>
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+              <div
+                style={{
+                  backgroundColor: '#831843',
+                  color: '#ffffff',
+                  padding: '8px 34px',
+                  borderRadius: '18px',
+                  border: '2.5px solid #f9a8d4',
+                  fontWeight: '900',
+                  textAlign: 'center',
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
+                }}
+              >
+                <div style={{ fontSize: '1.12rem', color: '#ffffff', lineHeight: 1.3 }}>
+                  விலைப்புள்ளி கோரும் கடிதம்
+                </div>
+                <div style={{ fontSize: '0.9rem', color: '#fce7f3', lineHeight: 1.3, marginTop: '2px' }}>
+                  (Quotation Request Letter)
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1634,7 +1695,7 @@ export default function ManualTenderDashboard({
                   backgroundColor: '#e0f2fe',
                   color: '#0b3558',
                   padding: '3px 14px',
-                  borderRadius: '999px',
+                  borderRadius: '12px',
                   fontWeight: '900',
                   fontSize: '0.9rem',
                   marginBottom: '6px',
@@ -1705,7 +1766,7 @@ export default function ManualTenderDashboard({
                   backgroundColor: '#9d174d',
                   color: '#ffffff',
                   padding: '5px 24px',
-                  borderRadius: '999px',
+                  borderRadius: '14px',
                   fontWeight: '900',
                   fontSize: '0.92rem',
                 }}
@@ -1812,7 +1873,7 @@ export default function ManualTenderDashboard({
                     backgroundColor: '#dbeafe',
                     color: '#0b3558',
                     padding: '5px 16px',
-                    borderRadius: '999px',
+                    borderRadius: '14px',
                     fontWeight: '900',
                     fontSize: '0.92rem',
                     display: 'inline-block',
@@ -1837,6 +1898,7 @@ export default function ManualTenderDashboard({
     return (
       <div
         ref={refProp}
+        data-pdf-page="true"
         style={{
           maxWidth: '794px',
           margin: '0 auto',
@@ -1852,32 +1914,39 @@ export default function ManualTenderDashboard({
         {/* Top Navy Header */}
         <div
           style={{
+            backgroundColor: '#052e5c',
             background: 'linear-gradient(180deg, #04244b 0%, #0b3b75 100%)',
             color: '#ffffff',
             padding: '0.95rem 1.25rem',
             textAlign: 'center',
           }}
         >
-          <div style={{ fontSize: '1.4rem', fontWeight: '900' }}>
+          <div style={{ fontSize: '1.4rem', fontWeight: '900', color: '#ffffff' }}>
             அரசு மருத்துவமனை, விருத்தாசலம்
           </div>
           <div style={{ fontSize: '1rem', fontWeight: '800', color: '#e2e8f0', marginTop: '2px' }}>
             கடலூர் மாவட்டம்
           </div>
-          <div
-            style={{
-              display: 'inline-block',
-              marginTop: '8px',
-              backgroundColor: '#f3e8ff',
-              color: '#831843',
-              padding: '6px 32px',
-              borderRadius: '999px',
-              border: '2px solid #f9a8d4',
-              fontWeight: '900',
-            }}
-          >
-            <div style={{ fontSize: '1.08rem' }}>பொருள் வழங்க உத்தரவு</div>
-            <div style={{ fontSize: '1.02rem', letterSpacing: '0.04em' }}>SUPPLY ORDER</div>
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+            <div
+              style={{
+                backgroundColor: '#f3e8ff',
+                color: '#831843',
+                padding: '8px 36px',
+                borderRadius: '18px',
+                border: '2.5px solid #f9a8d4',
+                fontWeight: '900',
+                textAlign: 'center',
+                boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
+              }}
+            >
+              <div style={{ fontSize: '1.1rem', color: '#831843', lineHeight: 1.3 }}>
+                பொருள் வழங்க உத்தரவு
+              </div>
+              <div style={{ fontSize: '1.02rem', color: '#831843', letterSpacing: '0.04em', lineHeight: 1.3, marginTop: '2px' }}>
+                SUPPLY ORDER
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1908,7 +1977,7 @@ export default function ManualTenderDashboard({
                 backgroundColor: '#e0f2fe',
                 color: '#0b3558',
                 padding: '3px 14px',
-                borderRadius: '999px',
+                borderRadius: '12px',
                 fontWeight: '900',
                 fontSize: '0.9rem',
                 marginBottom: '6px',
@@ -1966,7 +2035,7 @@ export default function ManualTenderDashboard({
                 backgroundColor: '#831843',
                 color: '#ffffff',
                 padding: '5px 24px',
-                borderRadius: '999px',
+                borderRadius: '14px',
                 fontWeight: '900',
                 fontSize: '0.9rem',
               }}
@@ -2205,7 +2274,7 @@ export default function ManualTenderDashboard({
                   backgroundColor: '#dbeafe',
                   color: '#0b3558',
                   padding: '5px 16px',
-                  borderRadius: '999px',
+                  borderRadius: '14px',
                   fontWeight: '900',
                   fontSize: '0.9rem',
                   display: 'inline-block',
@@ -2682,7 +2751,7 @@ export default function ManualTenderDashboard({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginTop: 'auto' }}>
             <button
               type="button"
-              onClick={() => setActivePreviewModal('QUOTATION_LETTER')}
+              onClick={() => handleOpenDocumentAndAutoEmail('QUOTATION_LETTER')}
               style={{
                 gridColumn: '1 / -1',
                 backgroundColor: '#9d174d',
@@ -2704,7 +2773,16 @@ export default function ManualTenderDashboard({
                 handleDownloadElementAsPdf(
                   quotationLetterPrintRef,
                   `Quotation_Request_Letter_${currentManualRecord.referenceNo.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`,
-                  'portrait'
+                  'portrait',
+                  {
+                    docType: 'Quotation Request Letter',
+                    subject: `[GH Virudhachalam] விலைப்புள்ளி கோரும் கடிதம் – ${currentManualRecord.referenceNo}`,
+                    htmlBody: quotationLetterPrintRef.current?.innerHTML || '<p>Quotation Request Letter attached.</p>',
+                    defaultToEmail: companiesForQuotationLetter
+                      .map((c) => (c.email || '').trim())
+                      .filter(Boolean)
+                      .join(', '),
+                  }
                 )
               }
               style={{
@@ -2732,7 +2810,10 @@ export default function ManualTenderDashboard({
                   docType: 'Quotation Request Letter',
                   subject: `[GH Virudhachalam] விலைப்புள்ளி கோரும் கடிதம் – ${currentManualRecord.referenceNo}`,
                   htmlBody: quotationLetterPrintRef.current?.innerHTML || '<p>Quotation Request Letter attached.</p>',
-                  defaultToEmail: companiesForQuotationLetter[0]?.email || '',
+                  defaultToEmail: companiesForQuotationLetter
+                    .map((c) => (c.email || '').trim())
+                    .filter(Boolean)
+                    .join(', '),
                 })
               }
               style={{
@@ -2809,7 +2890,7 @@ export default function ManualTenderDashboard({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginTop: 'auto' }}>
             <button
               type="button"
-              onClick={() => setActivePreviewModal('COMPARATIVE_STATEMENT')}
+              onClick={() => handleOpenDocumentAndAutoEmail('COMPARATIVE_STATEMENT')}
               style={{
                 gridColumn: '1 / -1',
                 backgroundColor: '#052e5c',
@@ -2831,7 +2912,14 @@ export default function ManualTenderDashboard({
                 handleDownloadElementAsPdf(
                   comparativeStatementPrintRef,
                   `Comparative_Statement_${currentManualRecord.referenceNo.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`,
-                  'landscape'
+                  'landscape',
+                  {
+                    docType: 'Comparative Statement',
+                    subject: `[GH Virudhachalam] Comparative Statement – ${currentManualRecord.referenceNo}`,
+                    htmlBody:
+                      comparativeStatementPrintRef.current?.innerHTML || '<p>Comparative Statement attached.</p>',
+                    defaultToEmail: '',
+                  }
                 )
               }
               style={{
@@ -2983,7 +3071,7 @@ export default function ManualTenderDashboard({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginTop: 'auto' }}>
             <button
               type="button"
-              onClick={() => setActivePreviewModal('SUPPLY_ORDER')}
+              onClick={() => handleOpenDocumentAndAutoEmail('SUPPLY_ORDER')}
               style={{
                 gridColumn: '1 / -1',
                 backgroundColor: '#15803d',
@@ -3005,7 +3093,13 @@ export default function ManualTenderDashboard({
                 handleDownloadElementAsPdf(
                   supplyOrderPrintRef,
                   `Supply_Order_${activeSupplyOrderGroup.companyName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`,
-                  'portrait'
+                  'portrait',
+                  {
+                    docType: 'Supply Order Letter',
+                    subject: `[GH Virudhachalam] பொருள் வழங்க உத்தரவு (Supply Order) – ${currentManualRecord.supplyOrderNo}`,
+                    htmlBody: supplyOrderPrintRef.current?.innerHTML || '<p>Supply Order Letter attached.</p>',
+                    defaultToEmail: activeSupplyOrderGroup.email || '',
+                  }
                 )
               }
               style={{
