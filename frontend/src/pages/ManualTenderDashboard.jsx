@@ -27,6 +27,26 @@ import {
 
 const MANUAL_TENDER_STORAGE_KEY = 'ghvdm_manual_tenders_v1';
 const HOSPITAL_AUTO_EMAIL = 'viruthachalamgh@gmail.com';
+const AUTHORISED_UNLOCK_OTP_EMAIL = 'rajaji.gh@gmail.com';
+const CLEARED_REF_ID = '__CLEARED__';
+
+const DEFAULT_FALLBACK_REQUIREMENT = {
+  id: 'DEFAULT_MANUAL_REF',
+  originalRefNo: 'R.No.003/Quotation/M1/2026',
+  tenderFileNo: 'R.No.003/Quotation/M1/2026',
+  wardName: 'Male Ward – 1 (M1)',
+  fullWardName: 'Male Ward – 1 (M1)',
+  category: 'Equipment & Hospital Supplies',
+  requirementDate: '01-11-2026',
+  items: [
+    { id: 'm-item-1', itemName: 'HP Printer', unit: 'Nos', requiredQty: 2, tnmscRate: 0, oldRate: 5500 },
+    { id: 'm-item-2', itemName: 'Canon Printer', unit: 'Nos', requiredQty: 2, tnmscRate: 0, oldRate: 6800 },
+    { id: 'm-item-3', itemName: 'AFO Sheet', unit: 'Box', requiredQty: 1, tnmscRate: 0, oldRate: 1450 },
+    { id: 'm-item-4', itemName: 'AF6 Sheet', unit: 'Box', requiredQty: 1, tnmscRate: 0, oldRate: 1950 },
+    { id: 'm-item-5', itemName: 'Syringe 5 ml', unit: 'Nos', requiredQty: 100, tnmscRate: 7.5, oldRate: 8.0 },
+    { id: 'm-item-6', itemName: 'Ores Powder', unit: 'Pkt', requiredQty: 50, tnmscRate: 18.0, oldRate: 20.0 },
+  ],
+};
 
 export const QUOTE_PERIOD_OPTIONS = [
   {
@@ -111,48 +131,127 @@ export default function ManualTenderDashboard({
     return {};
   });
 
+  // Combine forwarded requirements + any saved Manual Tender reference records + Default Reference No.
+  const allReferenceOptions = useMemo(() => {
+    const map = new Map();
+    eligibleRequirements.forEach((req) => {
+      map.set(req.id, {
+        id: req.id,
+        referenceNo: extractCleanRefNo(req.originalRefNo || req.tenderFileNo),
+        wardName: req.fullWardName || req.wardName || 'Male Ward – 1 (M1)',
+        category: req.category || 'MEDICINES',
+        items: req.items || [],
+        isApproved: Boolean(manualTendersMap[req.id]?.isFinalApproved),
+      });
+    });
+
+    Object.entries(manualTendersMap || {}).forEach(([refId, savedRec]) => {
+      if (!savedRec || typeof savedRec !== 'object') return;
+      if (!map.has(refId)) {
+        map.set(refId, {
+          id: refId,
+          referenceNo: savedRec.referenceNo || extractCleanRefNo(refId),
+          wardName: savedRec.wardName || 'Male Ward – 1 (M1)',
+          category: savedRec.category || 'Equipment & Hospital Supplies',
+          items: Array.isArray(savedRec.items) && savedRec.items.length > 0 ? savedRec.items : DEFAULT_FALLBACK_REQUIREMENT.items,
+          isApproved: Boolean(savedRec.isFinalApproved),
+        });
+      }
+    });
+
+    if (!map.has(DEFAULT_FALLBACK_REQUIREMENT.id)) {
+      map.set(DEFAULT_FALLBACK_REQUIREMENT.id, {
+        id: DEFAULT_FALLBACK_REQUIREMENT.id,
+        referenceNo: DEFAULT_FALLBACK_REQUIREMENT.originalRefNo,
+        wardName: DEFAULT_FALLBACK_REQUIREMENT.wardName,
+        category: DEFAULT_FALLBACK_REQUIREMENT.category,
+        items: DEFAULT_FALLBACK_REQUIREMENT.items,
+        isApproved: Boolean(manualTendersMap[DEFAULT_FALLBACK_REQUIREMENT.id]?.isFinalApproved),
+      });
+    }
+
+    return Array.from(map.values());
+  }, [eligibleRequirements, manualTendersMap]);
+
   const [selectedRefId, setSelectedRefId] = useState(() => {
-    return eligibleRequirements[0]?.id || 'DEFAULT_MANUAL_REF';
+    return eligibleRequirements[0]?.id || DEFAULT_FALLBACK_REQUIREMENT.id;
   });
 
-  // Ensure selectedRefId stays valid when eligibleRequirements changes
+  // Ensure selectedRefId stays valid when eligibleRequirements changes (do not override CLEARED_REF_ID or valid saved keys)
   useEffect(() => {
-    if (
-      eligibleRequirements.length > 0 &&
-      (!selectedRefId || (selectedRefId === 'DEFAULT_MANUAL_REF' && eligibleRequirements.length > 0) || !eligibleRequirements.some((r) => r.id === selectedRefId))
-    ) {
-      setSelectedRefId(eligibleRequirements[0].id);
+    if (selectedRefId === CLEARED_REF_ID) return;
+    const isValid = allReferenceOptions.some((r) => r.id === selectedRefId);
+    if (!isValid && allReferenceOptions.length > 0) {
+      setSelectedRefId(allReferenceOptions[0].id);
     }
-  }, [eligibleRequirements, selectedRefId]);
+  }, [allReferenceOptions, selectedRefId]);
 
   const activeSourceTender = useMemo(() => {
-    const found = eligibleRequirements.find((t) => t.id === selectedRefId);
-    if (found) return found;
-    // Fallback demo requirement matching the screenshot if no CP requirement is forwarded yet
-    return {
-      id: 'DEFAULT_MANUAL_REF',
-      originalRefNo: 'R.No.003/Quotation/M1/2026',
-      tenderFileNo: 'R.No.003/Quotation/M1/2026',
-      wardName: 'Male Ward – 1 (M1)',
-      fullWardName: 'Male Ward – 1 (M1)',
-      category: 'Equipment & Hospital Supplies',
-      requirementDate: '01-11-2026',
-      items: [
-        { id: 'm-item-1', itemName: 'HP Printer', unit: 'Nos', requiredQty: 2, tnmscRate: 0, oldRate: 5500 },
-        { id: 'm-item-2', itemName: 'Canon Printer', unit: 'Nos', requiredQty: 2, tnmscRate: 0, oldRate: 6800 },
-        { id: 'm-item-3', itemName: 'AFO Sheet', unit: 'Box', requiredQty: 1, tnmscRate: 0, oldRate: 1450 },
-        { id: 'm-item-4', itemName: 'AF6 Sheet', unit: 'Box', requiredQty: 1, tnmscRate: 0, oldRate: 1950 },
-        { id: 'm-item-5', itemName: 'Syringe 5 ml', unit: 'Nos', requiredQty: 100, tnmscRate: 7.5, oldRate: 8.0 },
-        { id: 'm-item-6', itemName: 'Ores Powder', unit: 'Pkt', requiredQty: 50, tnmscRate: 18.0, oldRate: 20.0 },
-      ],
-    };
-  }, [eligibleRequirements, selectedRefId]);
+    if (selectedRefId === CLEARED_REF_ID) {
+      return {
+        id: CLEARED_REF_ID,
+        originalRefNo: '',
+        tenderFileNo: '',
+        wardName: '—',
+        fullWardName: '—',
+        category: 'MEDICINES',
+        requirementDate: getTodayDashDate(),
+        items: [],
+      };
+    }
+    const foundEligible = eligibleRequirements.find((t) => t.id === selectedRefId);
+    if (foundEligible) return foundEligible;
+
+    const foundOption = allReferenceOptions.find((t) => t.id === selectedRefId);
+    if (foundOption) {
+      return {
+        id: foundOption.id,
+        originalRefNo: foundOption.referenceNo,
+        tenderFileNo: foundOption.referenceNo,
+        wardName: foundOption.wardName,
+        fullWardName: foundOption.wardName,
+        category: foundOption.category,
+        requirementDate: '01-11-2026',
+        items: foundOption.items,
+      };
+    }
+
+    return DEFAULT_FALLBACK_REQUIREMENT;
+  }, [eligibleRequirements, allReferenceOptions, selectedRefId]);
 
   // Build or retrieve current Manual Tender state for the selected Reference No.
   const currentManualRecord = useMemo(() => {
+    if (selectedRefId === CLEARED_REF_ID) {
+      return {
+        refId: CLEARED_REF_ID,
+        referenceNo: '-- Select Reference No. --',
+        quotationPeriod: 'Quote 1 (Jan – Mar)',
+        wardName: '—',
+        quotationDate: getTodayDashDate(),
+        lastDateForReceipt: getTodayDashDate(),
+        comparativeDate: getTodayDashDate(),
+        supplyOrderNo: '—',
+        supplyOrderDate: getTodayDashDate(),
+        signatoryDesignation: 'CCSMO',
+        companies: [],
+        ratesMap: {},
+        isLocked: false,
+        isFinalApproved: false,
+        isClearedState: true,
+        unlockHistory: [],
+        items: [],
+      };
+    }
+
     const key = activeSourceTender.id;
     const saved = manualTendersMap[key];
-    const sourceItems = (activeSourceTender.items || []).filter((it) => !it.removedByPharmacist);
+    const rawSourceItems =
+      Array.isArray(activeSourceTender.items) && activeSourceTender.items.length > 0
+        ? activeSourceTender.items
+        : Array.isArray(saved?.items)
+          ? saved.items
+          : [];
+    const sourceItems = rawSourceItems.filter((it) => !it.removedByPharmacist);
 
     const mergedItems = sourceItems.map((srcIt, idx) => {
       const savedIt = saved?.items?.find(
@@ -187,16 +286,23 @@ export default function ManualTenderDashboard({
       ratesMap: saved?.ratesMap && typeof saved.ratesMap === 'object' ? saved.ratesMap : {},
       isLocked: Boolean(saved?.isLocked),
       isFinalApproved: Boolean(saved?.isFinalApproved),
+      isClearedState: false,
       unlockHistory: Array.isArray(saved?.unlockHistory) ? saved.unlockHistory : [],
       items: mergedItems,
     };
-  }, [activeSourceTender, manualTendersMap]);
+  }, [activeSourceTender, manualTendersMap, selectedRefId]);
 
   const updateCurrentManualRecord = (updater) => {
+    if (selectedRefId === CLEARED_REF_ID) return;
     setManualTendersMap((prev) => {
       const current = prev[activeSourceTender.id] || currentManualRecord;
       const nextPatch = typeof updater === 'function' ? updater(current) : updater;
-      const updatedRecord = { ...current, ...nextPatch, updatedAt: new Date().toISOString() };
+      const updatedRecord = {
+        ...current,
+        items: currentManualRecord.items,
+        ...nextPatch,
+        updatedAt: new Date().toISOString(),
+      };
       const nextMap = { ...prev, [activeSourceTender.id]: updatedRecord };
       try {
         localStorage.setItem(MANUAL_TENDER_STORAGE_KEY, JSON.stringify(nextMap));
@@ -219,6 +325,22 @@ export default function ManualTenderDashboard({
   const [recipientEmailOverride, setRecipientEmailOverride] = useState(HOSPITAL_AUTO_EMAIL);
   const [sendingEmail, setSendingEmail] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  // 1. Authorised Unlock – Gmail OTP Verification State (rajaji.gh@gmail.com)
+  const [unlockOtpModalOpen, setUnlockOtpModalOpen] = useState(false);
+  const [generatedUnlockOtp, setGeneratedUnlockOtp] = useState('');
+  const [enteredUnlockOtp, setEnteredUnlockOtp] = useState('');
+  const [unlockOtpSending, setUnlockOtpSending] = useState(false);
+  const [unlockOtpSentMsg, setUnlockOtpSentMsg] = useState('');
+  const [unlockOtpError, setUnlockOtpError] = useState('');
+
+  // 2. Approved & Added to Approved Rate List – Green Success Notification Banner State
+  const [approvalSuccessBanner, setApprovalSuccessBanner] = useState(null);
+  const [masterRefreshTick, setMasterRefreshTick] = useState(0);
+
+  // 3. View Approved Rate List Modal State
+  const [approvedRateListModalOpen, setApprovedRateListModalOpen] = useState(false);
+  const [approvedRateSearch, setApprovedRateSearch] = useState('');
 
   const quotationLetterPrintRef = useRef(null);
   const comparativeStatementPrintRef = useRef(null);
@@ -413,38 +535,110 @@ export default function ManualTenderDashboard({
     );
   };
 
+  // 1. Authorised Unlock – Send 6-Digit OTP to rajaji.gh@gmail.com and verify before unlocking
+  const sendUnlockOtpToGmail = async () => {
+    const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+    setGeneratedUnlockOtp(otpCode);
+    setEnteredUnlockOtp('');
+    setUnlockOtpError('');
+    setUnlockOtpSending(true);
+    setUnlockOtpSentMsg(`Sending 6-Digit OTP to ${AUTHORISED_UNLOCK_OTP_EMAIL}...`);
+
+    try {
+      const resp = await fetch('/api/send-etender-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: AUTHORISED_UNLOCK_OTP_EMAIL,
+          subject: `[GH Virudhachalam] Authorised Unlock 6-Digit OTP (${otpCode}) – ${currentManualRecord.referenceNo}`,
+          text: `Your 6-Digit OTP for Authorised Unlock of Comparative Statement (${currentManualRecord.referenceNo}) is: ${otpCode}`,
+          html: `
+            <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 560px; margin: 0 auto; border: 2px solid #052e5c; border-radius: 12px; overflow: hidden;">
+              <div style="background-color: #052e5c; color: #ffffff; padding: 16px 20px; text-align: center;">
+                <h2 style="margin: 0; font-size: 18px;">GOVERNMENT HOSPITAL, VIRUDHACHALAM</h2>
+                <p style="margin: 4px 0 0; font-size: 13px; color: #cbd5e1;">Manual Tender – Authorised Unlock OTP Verification</p>
+              </div>
+              <div style="padding: 20px; background-color: #ffffff; color: #0f172a;">
+                <p style="font-size: 14px; font-weight: 700;">Reference No.: <span style="color: #1d4ed8;">${currentManualRecord.referenceNo}</span></p>
+                <p style="font-size: 14px;">Comparative Statement-ஐ Authorised Unlock செய்வதற்கான 6-இலக்க OTP எண் கீழே கொடுக்கப்பட்டுள்ளது:</p>
+                <div style="margin: 18px 0; padding: 14px; background-color: #fef9c3; border: 2px dashed #ca8a04; border-radius: 10px; text-align: center;">
+                  <span style="font-size: 28px; font-weight: 900; letter-spacing: 6px; color: #854d0e;">${otpCode}</span>
+                </div>
+                <p style="font-size: 12px; color: #64748b;">Sent to: ${AUTHORISED_UNLOCK_OTP_EMAIL}</p>
+              </div>
+            </div>
+          `,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.success !== false) {
+        setUnlockOtpSentMsg(`✓ 6-Digit OTP வெற்றிகரமாக ${AUTHORISED_UNLOCK_OTP_EMAIL} முகவரிக்கு அனுப்பப்பட்டுள்ளது!`);
+      } else {
+        setUnlockOtpSentMsg(`⚠️ OTP Email dispatch notice: ${data.error || 'Please check mail inbox'} (${AUTHORISED_UNLOCK_OTP_EMAIL})`);
+      }
+    } catch (err) {
+      console.error('Failed to send unlock OTP email:', err);
+      setUnlockOtpSentMsg(`⚠️ OTP Email சேவையகத் தகவல் (${AUTHORISED_UNLOCK_OTP_EMAIL})`);
+    } finally {
+      setUnlockOtpSending(false);
+    }
+  };
+
   const handleAuthorisedUnlock = () => {
-    const reason = window.prompt(
-      'Authorised Unlock-க்கான காரணத்தை உள்ளிடவும் (Enter Authorisation Reason to Unlock Rate Inputs):',
-      'Rate correction authorised by Officer'
-    );
-    if (reason === null) return;
+    setUnlockOtpModalOpen(true);
+    sendUnlockOtpToGmail();
+  };
+
+  const handleVerifyUnlockOtp = () => {
+    const trimmedOtp = String(enteredUnlockOtp || '').trim();
+    if (!trimmedOtp || trimmedOtp.length !== 6) {
+      setUnlockOtpError('❌ தயவுசெய்து 6-இலக்க OTP எண்ணை உள்ளிடவும் (Please enter the 6-digit OTP).');
+      return;
+    }
+    if (trimmedOtp !== generatedUnlockOtp) {
+      setUnlockOtpError(
+        `❌ தவறான OTP! ${AUTHORISED_UNLOCK_OTP_EMAIL} முகவரிக்கு அனுப்பப்பட்ட சரியான OTP எண்ணை உள்ளிடவும். Comparative Statement Unlock செய்யப்படவில்லை.`
+      );
+      return;
+    }
+
     updateCurrentManualRecord((rec) => ({
       isLocked: false,
       unlockHistory: [
         {
           unlockedAt: new Date().toISOString(),
-          reason: reason.trim() || 'Authorised Unlock',
+          reason: `Authorised Unlock via Gmail OTP (${AUTHORISED_UNLOCK_OTP_EMAIL})`,
         },
         ...(rec.unlockHistory || []),
       ],
     }));
-    showToast('🔓 Authorised Unlock செய்யப்பட்டது! இப்போது Rate விவரங்களைத் திருத்தலாம்.');
+    setUnlockOtpModalOpen(false);
+    setEnteredUnlockOtp('');
+    setUnlockOtpError('');
+    showToast(`🔓 OTP சரிபார்க்கப்பட்டது (${AUTHORISED_UNLOCK_OTP_EMAIL})! Comparative Statement Unlock செய்யப்பட்டது.`);
   };
 
+  // 2. Approved & Added to Approved Rate List -> Green Success Notification + Auto Clear Table
   const handleFinalApproveAndSyncMaster = () => {
+    if (selectedRefId === CLEARED_REF_ID) {
+      showToast('⚠️ முதலில் Reference No. தேர்வு செய்து Company Rate பதிவு செய்யவும்.');
+      return;
+    }
     const validApprovedRows = computedRows.filter((r) => r.lowestRate !== null && r.lowestRate > 0);
     if (validApprovedRows.length === 0) {
       showToast('⚠️ Approved Rate List-ல் சேர்க்க முதலில் Company Rate உள்ளிட்டு Save and Proceed செய்யவும்.');
       return;
     }
+    const approvedRefNo = currentManualRecord.referenceNo;
+    const approvedRefId = activeSourceTender.id;
+
     const itemsPayload = validApprovedRows.map((r) => ({
       itemName: r.itemName,
       unit: r.unit,
       approvedRate: r.lowestRate,
       companyName: r.selectedCompanyName,
       quotePeriod: currentManualRecord.quotationPeriod,
-      referenceNo: currentManualRecord.referenceNo,
+      referenceNo: approvedRefNo,
       category: activeSourceTender.category || 'MEDICINES',
       tenderMode: 'Manual Tender',
       qRates: {
@@ -457,23 +651,42 @@ export default function ManualTenderDashboard({
 
     const masterList = upsertItemsToApprovedRateMaster(itemsPayload, {
       quotePeriod: currentManualRecord.quotationPeriod,
-      referenceNo: currentManualRecord.referenceNo,
+      referenceNo: approvedRefNo,
       category: activeSourceTender.category || 'MEDICINES',
       tenderMode: 'Manual Tender',
     });
 
+    // Save the full Comparative Statement permanently under its Reference No. before clearing the current table view
     updateCurrentManualRecord({
+      referenceNo: approvedRefNo,
+      wardName: currentManualRecord.wardName,
+      items: currentManualRecord.items,
+      companies: currentManualRecord.companies,
+      ratesMap: currentManualRecord.ratesMap,
       isLocked: true,
       isFinalApproved: true,
       approvedAt: new Date().toISOString(),
     });
 
+    setMasterRefreshTick((t) => t + 1);
+
     if (typeof onSyncApprovedMaster === 'function') {
       onSyncApprovedMaster(masterList);
     }
 
+    // Show Green SUCCESSFULLY APPROVED Notification Banner
+    setApprovalSuccessBanner({
+      referenceNo: approvedRefNo,
+      refId: approvedRefId,
+      itemCount: validApprovedRows.length,
+      approvedAt: new Date().toLocaleTimeString('en-IN'),
+    });
+
+    // Automatically Clear the current Comparative Statement Table (while keeping it saved in Reference No. history)
+    setSelectedRefId(CLEARED_REF_ID);
+
     showToast(
-      `🏆 கொள்முதல் அனுமதி மற்றும் ஒப்புதல் (Approved)! ${validApprovedRows.length} பொருட்கள் நிலையான 4-Digit Drug Code (0001, 0002...) உடன் Approved Rate List-ல் சேர்க்கப்பட்டன!`
+      `✓ SUCCESSFULLY APPROVED! Comparative Statement (${approvedRefNo}) Approved & Added to Approved Rate List.`
     );
   };
 
@@ -579,7 +792,7 @@ export default function ManualTenderDashboard({
 
   const masterApprovedList = useMemo(() => {
     return loadApprovedRateMasterList();
-  }, [currentManualRecord.isFinalApproved, manualTendersMap]);
+  }, [currentManualRecord.isFinalApproved, manualTendersMap, masterRefreshTick]);
 
   // Signatory text for Quotation Request Letter (Strictly ONLY ONE officer as selected)
   const quotationSignatoryTamil =
@@ -826,18 +1039,12 @@ export default function ManualTenderDashboard({
                   color: '#0f172a',
                 }}
               >
-                {eligibleRequirements.length > 0 ? (
-                  eligibleRequirements.map((req) => {
-                    const cleanR = extractCleanRefNo(req.originalRefNo || req.tenderFileNo);
-                    return (
-                      <option key={req.id} value={req.id}>
-                        {cleanR} — {req.wardName || 'Ward'}
-                      </option>
-                    );
-                  })
-                ) : (
-                  <option value="DEFAULT_MANUAL_REF">{currentManualRecord.referenceNo}</option>
-                )}
+                <option value={CLEARED_REF_ID}>-- Select Reference No. (Table Cleared) --</option>
+                {allReferenceOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.referenceNo} — {opt.wardName} {opt.isApproved ? ' (✓ Approved)' : ''}
+                  </option>
+                ))}
               </select>
             )}
           </div>
@@ -1243,7 +1450,28 @@ export default function ManualTenderDashboard({
             </tr>
           </thead>
           <tbody>
-            {computedRows.map((row, idx) => (
+            {computedRows.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={8 + Math.max(1, (currentManualRecord.companies || []).length)}
+                  style={{
+                    padding: '1.6rem 1rem',
+                    textAlign: 'center',
+                    backgroundColor: '#f0fdf4',
+                    color: '#14532d',
+                    fontWeight: '800',
+                    fontSize: '0.9rem',
+                    border: '1px solid #86efac',
+                  }}
+                >
+                  <div>
+                    ✓ Current Comparative Statement Table Cleared. பழைய Comparative Statement விவரங்களை மீண்டும் பார்க்க மேலே உள்ள{' '}
+                    <strong>Reference No.</strong> List Box-ல் தேவையான Reference எண்ணைத் தேர்வு செய்யவும்.
+                  </div>
+                </td>
+              </tr>
+            ) : (
+              computedRows.map((row, idx) => (
               <tr
                 key={row.id}
                 style={{
@@ -1430,7 +1658,8 @@ export default function ManualTenderDashboard({
                   {row.selectedCompanyName}
                 </td>
               </tr>
-            ))}
+            ))
+            )}
           </tbody>
         </table>
 
@@ -2490,6 +2719,116 @@ export default function ManualTenderDashboard({
         </div>
       </div>
 
+      {/* ── GREEN SUCCESS NOTIFICATION BANNER AFTER APPROVAL ── */}
+      {approvalSuccessBanner && (
+        <div
+          style={{
+            backgroundColor: '#dcfce7',
+            border: '2.5px solid #16a34a',
+            borderRadius: '12px',
+            padding: '1rem 1.35rem',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '1rem',
+            boxShadow: '0 6px 18px rgba(22, 163, 74, 0.18)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.85rem' }}>
+            <div
+              style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: '21px',
+                backgroundColor: '#16a34a',
+                color: '#ffffff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontWeight: '900',
+                fontSize: '1.3rem',
+                flexShrink: 0,
+              }}
+            >
+              ✓
+            </div>
+            <div style={{ lineHeight: 1.55 }}>
+              <div
+                style={{
+                  fontWeight: '900',
+                  fontSize: '1.08rem',
+                  color: '#14532d',
+                  letterSpacing: '0.02em',
+                }}
+              >
+                SUCCESSFULLY APPROVED!
+              </div>
+              <div style={{ fontWeight: '800', fontSize: '0.88rem', color: '#166534' }}>
+                Comparative Statement Successfully Approved ({approvalSuccessBanner.referenceNo}).
+              </div>
+              <div style={{ fontWeight: '800', fontSize: '0.88rem', color: '#166534' }}>
+                Items Successfully Added to Approved Rate List.
+              </div>
+              <div style={{ fontWeight: '900', fontSize: '0.88rem', color: '#15803d', marginTop: '2px' }}>
+                Approved Rate List Updated Successfully.
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
+            <button
+              type="button"
+              onClick={() => setSelectedRefId(approvalSuccessBanner.refId)}
+              style={{
+                backgroundColor: '#0284c7',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '0.55rem 1rem',
+                fontWeight: '800',
+                fontSize: '0.8rem',
+                cursor: 'pointer',
+              }}
+            >
+              📂 View Approved Comparative Statement ({approvalSuccessBanner.referenceNo})
+            </button>
+            <button
+              type="button"
+              onClick={() => setApprovedRateListModalOpen(true)}
+              style={{
+                backgroundColor: '#15803d',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '0.55rem 1rem',
+                fontWeight: '800',
+                fontSize: '0.8rem',
+                cursor: 'pointer',
+              }}
+            >
+              📋 Open Approved Rate List ({masterApprovedList.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setApprovalSuccessBanner(null)}
+              style={{
+                backgroundColor: '#ffffff',
+                color: '#166534',
+                border: '1.5px solid #16a34a',
+                borderRadius: '8px',
+                padding: '0.5rem 0.85rem',
+                fontWeight: '800',
+                fontSize: '0.78rem',
+                cursor: 'pointer',
+              }}
+            >
+              ✕ Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ── STEP 2 & 5: MANUAL TENDER COMPARATIVE STATEMENT TABLE (EXACT SCREENSHOT 1 DESIGN) ── */}
       {renderComparativeStatementTemplate(null)}
 
@@ -2510,7 +2849,7 @@ export default function ManualTenderDashboard({
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
           <button
             type="button"
-            disabled={currentManualRecord.isLocked}
+            disabled={currentManualRecord.isLocked || currentManualRecord.isClearedState}
             onClick={handleSaveAndProceed}
             style={{
               backgroundColor: currentManualRecord.isLocked ? '#94a3b8' : '#16a34a',
@@ -2520,7 +2859,7 @@ export default function ManualTenderDashboard({
               padding: '0.65rem 1.35rem',
               fontWeight: '900',
               fontSize: '0.88rem',
-              cursor: currentManualRecord.isLocked ? 'not-allowed' : 'pointer',
+              cursor: currentManualRecord.isLocked || currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
               gap: '7px',
@@ -2549,7 +2888,7 @@ export default function ManualTenderDashboard({
                 gap: '6px',
               }}
             >
-              <Unlock size={15} /> Authorised Unlock
+              <Unlock size={15} /> Authorised Unlock (Gmail OTP)
             </button>
           )}
         </div>
@@ -2579,24 +2918,22 @@ export default function ManualTenderDashboard({
               : '✓ Approve & Add to Approved Rate List (0001, 0002...)'}
           </button>
 
-          {typeof onOpenApprovedRateModal === 'function' && (
-            <button
-              type="button"
-              onClick={onOpenApprovedRateModal}
-              style={{
-                backgroundColor: '#0b3558',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '8px',
-                padding: '0.65rem 1.15rem',
-                fontWeight: '800',
-                fontSize: '0.82rem',
-                cursor: 'pointer',
-              }}
-            >
-              📋 View Approved Rate List ({masterApprovedList.length})
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setApprovedRateListModalOpen(true)}
+            style={{
+              backgroundColor: '#0b3558',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '8px',
+              padding: '0.65rem 1.15rem',
+              fontWeight: '800',
+              fontSize: '0.82rem',
+              cursor: 'pointer',
+            }}
+          >
+            📋 View Approved Rate List ({masterApprovedList.length})
+          </button>
         </div>
       </div>
 
@@ -3474,6 +3811,434 @@ export default function ManualTenderDashboard({
             {activePreviewModal === 'QUOTATION_LETTER' && renderQuotationRequestLetterTemplate(null)}
             {activePreviewModal === 'COMPARATIVE_STATEMENT' && renderComparativeStatementTemplate(null)}
             {activePreviewModal === 'SUPPLY_ORDER' && renderSupplyOrderLetterTemplate(null)}
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL 1: AUTHORISED UNLOCK – GMAIL OTP VERIFICATION (rajaji.gh@gmail.com) ── */}
+      {unlockOtpModalOpen && (
+        <div
+          onClick={() => setUnlockOtpModalOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.72)',
+            zIndex: 10000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '480px',
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              border: '2.5px solid #4f46e5',
+              boxShadow: '0 20px 45px rgba(0,0,0,0.35)',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                backgroundColor: '#312e81',
+                color: '#ffffff',
+                padding: '0.9rem 1.2rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: '900', fontSize: '0.95rem' }}>
+                <Unlock size={18} />
+                <span>Authorised Unlock – Gmail OTP Verification</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUnlockOtpModalOpen(false)}
+                style={{
+                  backgroundColor: 'transparent',
+                  color: '#ffffff',
+                  border: 'none',
+                  fontSize: '1.1rem',
+                  fontWeight: '900',
+                  cursor: 'pointer',
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+              <div
+                style={{
+                  backgroundColor: '#eef2ff',
+                  border: '1.5px solid #818cf8',
+                  borderRadius: '10px',
+                  padding: '0.75rem 1rem',
+                  fontSize: '0.84rem',
+                  lineHeight: 1.55,
+                  color: '#1e1b4b',
+                  fontWeight: '700',
+                }}
+              >
+                <div>
+                  • <strong>Reference No.:</strong> {currentManualRecord.referenceNo}
+                </div>
+                <div>
+                  • <strong>Authorised Gmail ID:</strong>{' '}
+                  <span style={{ color: '#4338ca', fontWeight: '900' }}>{AUTHORISED_UNLOCK_OTP_EMAIL}</span>
+                </div>
+                <div style={{ marginTop: '4px', color: '#15803d', fontWeight: '800', fontSize: '0.8rem' }}>
+                  {unlockOtpSending
+                    ? `⏳ Sending 6-Digit OTP to ${AUTHORISED_UNLOCK_OTP_EMAIL}...`
+                    : unlockOtpSentMsg || `✓ 6-Digit OTP sent to ${AUTHORISED_UNLOCK_OTP_EMAIL}`}
+                </div>
+              </div>
+
+              <div>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '0.82rem',
+                    fontWeight: '900',
+                    color: '#0f172a',
+                    marginBottom: '6px',
+                  }}
+                >
+                  Enter 6-Digit OTP sent to {AUTHORISED_UNLOCK_OTP_EMAIL} *
+                </label>
+                <input
+                  type="text"
+                  maxLength={6}
+                  placeholder="Enter 6-digit OTP"
+                  value={enteredUnlockOtp}
+                  onChange={(e) => {
+                    setEnteredUnlockOtp(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    setUnlockOtpError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleVerifyUnlockOtp();
+                    }
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '0.7rem 1rem',
+                    borderRadius: '8px',
+                    border: unlockOtpError ? '2px solid #dc2626' : '2px solid #4f46e5',
+                    fontSize: '1.25rem',
+                    fontWeight: '900',
+                    letterSpacing: '0.35em',
+                    textAlign: 'center',
+                    boxSizing: 'border-box',
+                    color: '#0f172a',
+                  }}
+                />
+              </div>
+
+              {unlockOtpError && (
+                <div
+                  style={{
+                    backgroundColor: '#fef2f2',
+                    border: '1.5px solid #ef4444',
+                    borderRadius: '8px',
+                    padding: '0.6rem 0.85rem',
+                    color: '#991b1b',
+                    fontSize: '0.8rem',
+                    fontWeight: '800',
+                  }}
+                >
+                  {unlockOtpError}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.6rem', marginTop: '0.25rem' }}>
+                <button
+                  type="button"
+                  disabled={unlockOtpSending}
+                  onClick={sendUnlockOtpToGmail}
+                  style={{
+                    backgroundColor: '#e0e7ff',
+                    color: '#3730a3',
+                    border: '1.5px solid #6366f1',
+                    borderRadius: '8px',
+                    padding: '0.6rem 0.95rem',
+                    fontWeight: '800',
+                    fontSize: '0.8rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  🔄 Resend OTP
+                </button>
+
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setUnlockOtpModalOpen(false)}
+                    style={{
+                      backgroundColor: '#f1f5f9',
+                      color: '#334155',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '8px',
+                      padding: '0.6rem 1rem',
+                      fontWeight: '800',
+                      fontSize: '0.8rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleVerifyUnlockOtp}
+                    style={{
+                      backgroundColor: '#16a34a',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '0.6rem 1.25rem',
+                      fontWeight: '900',
+                      fontSize: '0.84rem',
+                      cursor: 'pointer',
+                      boxShadow: '0 3px 8px rgba(22, 163, 74, 0.25)',
+                    }}
+                  >
+                    ✓ Verify OTP &amp; Unlock
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL 2: VIEW APPROVED RATE LIST MODAL WINDOW ── */}
+      {approvedRateListModalOpen && (
+        <div
+          onClick={() => setApprovedRateListModalOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.72)',
+            zIndex: 10000,
+            overflowY: 'auto',
+            padding: '4vh 1rem',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: '980px',
+              margin: '0 auto',
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              border: '2.5px solid #0b3558',
+              boxShadow: '0 22px 50px rgba(0,0,0,0.45)',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                backgroundColor: '#0b3558',
+                color: '#ffffff',
+                padding: '0.95rem 1.35rem',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.75rem',
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: '900', fontSize: '1.08rem' }}>
+                  📋 APPROVED RATE LIST – MASTER DATABASE (Total Items: {masterApprovedList.length})
+                </div>
+                <div style={{ fontSize: '0.76rem', color: '#bae6fd', marginTop: '2px' }}>
+                  Permanent 4-Digit Drug Code (0001, 0002, 0003...) • Government Hospital, Virudhachalam
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <input
+                  type="text"
+                  placeholder="🔍 Search Drug Code, Item, Company..."
+                  value={approvedRateSearch}
+                  onChange={(e) => setApprovedRateSearch(e.target.value)}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    border: '1.5px solid #93c5fd',
+                    fontSize: '0.8rem',
+                    fontWeight: '700',
+                    width: '240px',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setApprovedRateListModalOpen(false)}
+                  style={{
+                    backgroundColor: '#ef4444',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '6px 14px',
+                    fontWeight: '900',
+                    fontSize: '0.82rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  ✕ Close
+                </button>
+              </div>
+            </div>
+
+            <div style={{ padding: '1.1rem 1.25rem', overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#052e5c', color: '#ffffff' }}>
+                    <th style={{ padding: '9px 8px', border: '1px solid #475569', width: '65px', textAlign: 'center' }}>
+                      Sl.No
+                    </th>
+                    <th style={{ padding: '9px 10px', border: '1px solid #475569', width: '120px', textAlign: 'center' }}>
+                      Drug Code
+                    </th>
+                    <th style={{ padding: '9px 12px', border: '1px solid #475569', textAlign: 'left' }}>
+                      Item Name
+                    </th>
+                    <th style={{ padding: '9px 8px', border: '1px solid #475569', width: '90px', textAlign: 'center' }}>
+                      Unit
+                    </th>
+                    <th style={{ padding: '9px 12px', border: '1px solid #475569', width: '145px', textAlign: 'right' }}>
+                      Approved Rate
+                    </th>
+                    <th style={{ padding: '9px 12px', border: '1px solid #475569', width: '175px', textAlign: 'center' }}>
+                      Company
+                    </th>
+                    <th style={{ padding: '9px 10px', border: '1px solid #475569', width: '150px', textAlign: 'center' }}>
+                      Quote Period
+                    </th>
+                    <th style={{ padding: '9px 10px', border: '1px solid #475569', textAlign: 'center' }}>
+                      Reference No.
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {masterApprovedList
+                    .filter((rec) => {
+                      const q = approvedRateSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        String(rec.drugCode || '').toLowerCase().includes(q) ||
+                        String(rec.itemName || '').toLowerCase().includes(q) ||
+                        String(rec.companyName || '').toLowerCase().includes(q) ||
+                        String(rec.referenceNo || '').toLowerCase().includes(q)
+                      );
+                    })
+                    .map((rec, idx) => (
+                      <tr
+                        key={rec.drugCode || idx}
+                        style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}
+                      >
+                        <td
+                          style={{
+                            padding: '8px',
+                            border: '1px solid #cbd5e1',
+                            textAlign: 'center',
+                            fontWeight: '800',
+                          }}
+                        >
+                          {rec.slNo || idx + 1}
+                        </td>
+                        <td
+                          style={{
+                            padding: '8px 10px',
+                            border: '1px solid #cbd5e1',
+                            textAlign: 'center',
+                            fontWeight: '900',
+                            color: '#4c1d95',
+                            backgroundColor: '#f5f3ff',
+                            letterSpacing: '0.05em',
+                          }}
+                        >
+                          {rec.drugCode}
+                        </td>
+                        <td
+                          style={{
+                            padding: '8px 12px',
+                            border: '1px solid #cbd5e1',
+                            fontWeight: '900',
+                            color: '#0f172a',
+                          }}
+                        >
+                          {rec.itemName}
+                        </td>
+                        <td
+                          style={{
+                            padding: '8px',
+                            border: '1px solid #cbd5e1',
+                            textAlign: 'center',
+                            fontWeight: '700',
+                          }}
+                        >
+                          {rec.unit}
+                        </td>
+                        <td
+                          style={{
+                            padding: '8px 12px',
+                            border: '1px solid #cbd5e1',
+                            textAlign: 'right',
+                            fontWeight: '900',
+                            color: '#15803d',
+                            backgroundColor: '#dcfce7',
+                          }}
+                        >
+                          ₹
+                          {Number(rec.approvedRate).toLocaleString('en-IN', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </td>
+                        <td
+                          style={{
+                            padding: '8px 12px',
+                            border: '1px solid #cbd5e1',
+                            textAlign: 'center',
+                            fontWeight: '900',
+                            color: '#1e3a8a',
+                          }}
+                        >
+                          {rec.companyName}
+                        </td>
+                        <td
+                          style={{
+                            padding: '8px 10px',
+                            border: '1px solid #cbd5e1',
+                            textAlign: 'center',
+                            fontWeight: '700',
+                          }}
+                        >
+                          {rec.quotePeriod}
+                        </td>
+                        <td
+                          style={{
+                            padding: '8px 10px',
+                            border: '1px solid #cbd5e1',
+                            textAlign: 'center',
+                            fontWeight: '800',
+                          }}
+                        >
+                          {rec.referenceNo}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

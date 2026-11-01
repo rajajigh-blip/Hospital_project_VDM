@@ -80,34 +80,39 @@ export function upsertItemsToApprovedRateMaster(itemsToSync = [], meta = {}) {
         String(prevRec.referenceNo || '') !== referenceNoStr ||
         String(prevRec.quotePeriod || '') !== quotePeriodStr;
 
-      if (rateChanged) {
-        const historyEntry = {
-          approvedRate: prevRec.approvedRate,
-          companyName: prevRec.companyName,
-          quotePeriod: prevRec.quotePeriod,
-          referenceNo: prevRec.referenceNo,
-          tenderMode: prevRec.tenderMode || 'Auto Tender',
-          archivedAt: prevRec.updatedAt || new Date().toISOString(),
-        };
-        const prevHistory = Array.isArray(prevRec.rateHistory) ? prevRec.rateHistory : [];
-        updated[existingIdx] = {
-          ...prevRec,
-          // Keep drugCode 100% immutable!
-          drugCode: prevRec.drugCode,
-          itemName: itemNameTrimmed,
-          unit: unitStr || prevRec.unit,
-          approvedRate: rateNum,
-          companyName: companyStr,
-          quotePeriod: quotePeriodStr,
-          referenceNo: referenceNoStr,
-          category: categoryStr || prevRec.category,
-          tenderMode: tenderModeStr,
-          qRates: qRatesObj || prevRec.qRates,
-          updatedAt: new Date().toISOString(),
-          rateHistory: [historyEntry, ...prevHistory].slice(0, 50),
-        };
-        changed = true;
-      }
+      const prevHistory = Array.isArray(prevRec.rateHistory) ? prevRec.rateHistory : [];
+      const nextHistory = rateChanged
+        ? [
+            {
+              approvedRate: prevRec.approvedRate,
+              companyName: prevRec.companyName,
+              quotePeriod: prevRec.quotePeriod,
+              referenceNo: prevRec.referenceNo,
+              tenderMode: prevRec.tenderMode || 'Auto Tender',
+              archivedAt: prevRec.updatedAt || new Date().toISOString(),
+            },
+            ...prevHistory,
+          ].slice(0, 50)
+        : prevHistory;
+
+      updated[existingIdx] = {
+        ...prevRec,
+        // Keep drugCode and slNo 100% immutable! Never recreate Drug Code / Serial Number for existing items.
+        slNo: prevRec.slNo || existingIdx + 1,
+        drugCode: prevRec.drugCode,
+        itemName: itemNameTrimmed,
+        unit: unitStr || prevRec.unit,
+        approvedRate: rateNum,
+        companyName: companyStr,
+        quotePeriod: quotePeriodStr,
+        referenceNo: referenceNoStr,
+        category: categoryStr || prevRec.category,
+        tenderMode: tenderModeStr,
+        qRates: qRatesObj || prevRec.qRates,
+        updatedAt: new Date().toISOString(),
+        rateHistory: nextHistory,
+      };
+      changed = true;
     } else {
       maxCodeNum += 1;
       const newDrugCode = formatDrugCode4Digit(maxCodeNum);
