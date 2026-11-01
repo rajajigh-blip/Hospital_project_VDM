@@ -22,9 +22,9 @@ export function EtenderPortalAuthView({
       ? requestedTargetView
       : 'WARD_MO';
 
-  // Left Panel: Login State
+  // Left Panel: Login State (Strictly 10-Digit Mobile Number + Password)
   const [loginRoleKey, setLoginRoleKey] = useState(initialRoleKey);
-  const [loginIdentifier, setLoginIdentifier] = useState(CCSMO_MASTER_EMAIL);
+  const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginErrorMsg, setLoginErrorMsg] = useState('');
@@ -39,9 +39,6 @@ export function EtenderPortalAuthView({
   useEffect(() => {
     if (requestedTargetView && requestedTargetView !== 'PORTAL_LOGIN') {
       setLoginRoleKey(requestedTargetView);
-      if (requestedTargetView === 'HIGHER_OFFICIAL') {
-        setLoginIdentifier(CCSMO_MASTER_EMAIL);
-      }
     }
   }, [requestedTargetView]);
 
@@ -352,7 +349,7 @@ export function EtenderPortalAuthView({
               🔐 Dashboard Sign In (Mandatory Password Login)
             </h3>
             <div style={{ fontSize: '0.76rem', color: '#dbeafe', marginTop: '3px', fontWeight: '600' }}>
-              Login with Admin Email (rajaji.gh@gmail.com) / 10-Digit Mobile Number &amp; Password
+              Login with 10-Digit Mobile Number &amp; Password
             </div>
           </div>
 
@@ -378,9 +375,6 @@ export function EtenderPortalAuthView({
                   const val = e.target.value;
                   setLoginRoleKey(val);
                   setLoginErrorMsg('');
-                  if (!loginIdentifier) {
-                    setLoginIdentifier(CCSMO_MASTER_EMAIL);
-                  }
                 }}
                 style={{
                   width: '100%',
@@ -404,36 +398,53 @@ export function EtenderPortalAuthView({
               </select>
             </div>
 
-            {/* 2. Registered Email or 10-Digit Mobile */}
+            {/* 2. Mobile Number (10 digits) */}
             <div style={{ marginBottom: '0.85rem' }}>
-              <label
+              <div
                 style={{
-                  display: 'block',
-                  fontSize: '0.8rem',
-                  fontWeight: '800',
-                  color: '#0f172a',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
                   marginBottom: '4px',
                 }}
               >
-                2. Registered Email Address or 10-Digit Mobile Number *
-              </label>
+                <label style={{ fontSize: '0.8rem', fontWeight: '800', color: '#0f172a' }}>
+                  2. Mobile Number (10 digits) *
+                </label>
+                <span
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: '900',
+                    color: loginIdentifier.length === 10 ? '#15803d' : '#dc2626',
+                  }}
+                >
+                  {loginIdentifier.length}/10
+                </span>
+              </div>
               <input
                 type="text"
                 autoComplete="off"
-                name="etender_login_identifier_field"
-                placeholder={CCSMO_MASTER_EMAIL}
+                name="etender_login_mobile_field"
+                maxLength={10}
+                placeholder="Enter 10-digit Mobile Number"
                 value={loginIdentifier}
                 onChange={(e) => {
-                  setLoginIdentifier(e.target.value);
+                  setLoginIdentifier(e.target.value.replace(/\D/g, '').slice(0, 10));
                   setLoginErrorMsg('');
                 }}
                 style={{
                   width: '100%',
                   padding: '0.58rem 0.75rem',
                   borderRadius: '8px',
-                  border: '1.5px solid #cbd5e1',
+                  border: `1.5px solid ${
+                    loginIdentifier.length === 0
+                      ? '#cbd5e1'
+                      : loginIdentifier.length === 10
+                      ? '#16a34a'
+                      : '#dc2626'
+                  }`,
                   fontSize: '0.86rem',
-                  fontWeight: '700',
+                  fontWeight: '800',
                   boxSizing: 'border-box',
                 }}
               />

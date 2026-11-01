@@ -502,29 +502,27 @@ export function updateRegistrationApprovalByCcsmo(userId, actionType, remarks = 
 
 // Step 7 & 8: Authenticate User Login with Role-Based Access Control (RBAC)
 export function authenticateEtenderUserLogin({
-  identifier, // Email or 10-digit Mobile Number
+  identifier, // 10-digit Mobile Number
   password,
-  targetRoleKey, // Optional role selected on login screen
+  targetRoleKey, // Role selected on login screen
 }) {
-  const cleanId = String(identifier || '').trim();
-  const cleanIdLower = cleanId.toLowerCase();
+  const cleanId = String(identifier || '').replace(/\D/g, '').trim();
   const rawPass = String(password || '');
-
-  if (!cleanId || !rawPass) {
-    return {
-      success: false,
-      code: 'MISSING_FIELDS',
-      message: 'Please enter your registered Email Address / Mobile Number and Password.',
-    };
-  }
 
   // Check if logging into Higher Official (CCSMO) Master Account
   const ccsmoCfg = getCcsmoMasterConfig();
   if (targetRoleKey === 'HIGHER_OFFICIAL') {
+    if (!rawPass) {
+      return {
+        success: false,
+        code: 'MISSING_FIELDS',
+        message: 'Please enter the Higher Official (CCSMO) Master Password.',
+      };
+    }
     const isMasterPassValid =
       verifyPasswordSync(rawPass, ccsmoCfg.passwordHash) || rawPass === 'CCSMO@2026';
     if (!isMasterPassValid) {
-      appendAuthAuditLog('CCSMO_LOGIN_FAILED', cleanId, 'HIGHER_OFFICIAL', 'Invalid CCSMO Master password.');
+      appendAuthAuditLog('CCSMO_LOGIN_FAILED', cleanId || CCSMO_MASTER_EMAIL, 'HIGHER_OFFICIAL', 'Invalid CCSMO Master password.');
       return {
         success: false,
         code: 'INVALID_CREDENTIALS',
@@ -539,7 +537,7 @@ export function authenticateEtenderUserLogin({
       dashboardRole: 'HIGHER_OFFICIAL',
       dashboardRoleLabel: 'Higher Official (CCSMO)',
       emailAddress: CCSMO_MASTER_EMAIL,
-      mobileNumber: ccsmoCfg.mobileNumber,
+      mobileNumber: cleanId || ccsmoCfg.mobileNumber,
       isMasterCcsmo: true,
       loginAt: formatNowTimestamp(),
     };
@@ -552,22 +550,33 @@ export function authenticateEtenderUserLogin({
     };
   }
 
-  // Look up user in registered users database by Email (rajaji.gh@gmail.com), 10-digit Mobile Number, or Staff Name
+  if (!validateMobileNumber10Digits(cleanId)) {
+    return {
+      success: false,
+      code: 'INVALID_MOBILE',
+      message: 'Please enter your registered 10-Digit Mobile Number.',
+    };
+  }
+
+  if (!rawPass) {
+    return {
+      success: false,
+      code: 'MISSING_FIELDS',
+      message: 'Please enter your Password.',
+    };
+  }
+
+  // Look up user in registered users database strictly by 10-digit Mobile Number
   const users = loadRegisteredUsers();
-  const matchingUsers = users.filter(
-    (u) =>
-      String(u.emailAddress || '').toLowerCase() === cleanIdLower ||
-      String(u.mobileNumber || '') === cleanId ||
-      String(u.staffName || '').trim().toLowerCase() === cleanIdLower
-  );
+  const matchingUsers = users.filter((u) => String(u.mobileNumber || '') === cleanId);
 
   if (matchingUsers.length === 0) {
-    appendAuthAuditLog('LOGIN_FAILED_NOT_FOUND', cleanId, targetRoleKey || 'UNKNOWN', 'Unregistered Email / Mobile / Staff Name login attempt.');
+    appendAuthAuditLog('LOGIN_FAILED_NOT_FOUND', cleanId, targetRoleKey || 'UNKNOWN', 'Unregistered 10-digit Mobile login attempt.');
     return {
       success: false,
       code: 'NOT_REGISTERED',
       message:
-        'Account not found. First-time users must complete User Registration, verify Email OTP, and obtain Higher Official (CCSMO) Approval before logging in.',
+        'Mobile Number not registered. First-time users must complete User Registration, verify Email OTP, and obtain Higher Official (CCSMO) Approval before logging in.',
     };
   }
 
