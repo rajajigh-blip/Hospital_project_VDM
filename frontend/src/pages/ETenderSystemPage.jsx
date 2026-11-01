@@ -312,291 +312,73 @@ const computeBoundCompanyOtp = (tenderId, quarterPeriod, companyId) => {
   return String(sixDigit);
 };
 
-const INITIAL_CONFIDENTIAL_VAULT = (() => {
-  const seedEntries = {
-    // Quarter 1 (Q1: 01/04/2026 to 30/06/2026) — Historical Approved Quarter
-    [getVaultEntryKey('tnd-1', 'Quarter 1', 'comp-2')]: {
-      rates: { 'ti-1': 19.2, 'ti-2': 54.0 },
-      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 1', 'comp-2'),
-      resendCount: 0,
-      attemptCount: 0,
-      verified: true,
-    },
-    // Quarter 3 (Q3: 01/10/2026 to 31/12/2026) — Current Active Quarter
-    [getVaultEntryKey('tnd-1', 'Quarter 3', 'comp-1')]: {
-      rates: { 'ti-1': 20.5, 'ti-2': 56.0 },
-      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 3', 'comp-1'),
-      resendCount: 0,
-      attemptCount: 0,
-      verified: true,
-    },
-    [getVaultEntryKey('tnd-1', 'Quarter 3', 'comp-2')]: {
-      rates: { 'ti-1': 19.2, 'ti-2': 54.0 },
-      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 3', 'comp-2'),
-      resendCount: 0,
-      attemptCount: 0,
-      verified: true,
-    },
-    [getVaultEntryKey('tnd-1', 'Quarter 3', 'comp-3')]: {
-      rates: { 'ti-1': 21.0, 'ti-2': 58.0 },
-      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 3', 'comp-3'),
-      resendCount: 0,
-      attemptCount: 0,
-      verified: true,
-    },
-    [getVaultEntryKey('tnd-1', 'Quarter 3', 'comp-4')]: {
-      rates: { 'ti-1': 19.8, 'ti-2': 55.0 },
-      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 3', 'comp-4'),
-      resendCount: 0,
-      attemptCount: 0,
-      verified: true,
-    },
-    // Company 5 has submitted a quotation in Q3 (Received), but OTP / TA Approval is Pending -> Not Approved!
-    [getVaultEntryKey('tnd-1', 'Quarter 3', 'comp-5')]: {
-      rates: { 'ti-1': 18.9, 'ti-2': 51.0 },
-      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 3', 'comp-5'),
-      resendCount: 0,
-      attemptCount: 0,
-      verified: false,
-    },
-  };
-  const encodedMap = {};
-  Object.keys(seedEntries).forEach((k) => {
-    encodedMap[k] = encodeVaultPayload(seedEntries[k]);
-  });
-  return encodedMap;
-})();
+const INITIAL_CONFIDENTIAL_VAULT = {};
 
-const INITIAL_TENDERS = [
-  {
-    id: 'tnd-1',
-    refCode: '001',
-    tenderFileNo: 'R.No:001/Cemonce Center/2026 Dated:29-10-2026',
-    originalRefNo: 'R.No:001/Cemonce Center/2026 Dated:29-10-2026',
-    wardCode: 'Cemonce Center',
-    requisitionDate: '29-10-2026',
-    title: 'Cemonce Center – Medicine Procurement (மருந்துகள் கொள்முதல்)',
-    wardName: 'Cemonce Center',
-    doctorName: 'Dr. R. Karthikeyan, MBBS, MD',
-    requirementDate: '29/10/2026',
-    uploadedFileName: 'Ward_Requirement_126.pdf',
-    category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
-    status: 'QUOTATION_CALL',
-    chiefPharmacistForwarded: true,
-    taForwardedToSuperintendent: false,
-    supForwardedToJAO: false,
-    jaoApproved: false,
-    jaoApprovedDate: null,
-    jaoApprovedBy: null,
-    jaoApprovedRates: [],
-    forwardedByPharmacistAt: '25-10-2026 15:00:00',
-    forwardedByPharmacistUser: 'Chief Pharmacist (GH Virudhachalam)',
-    quarterPeriod: 'Quarter 3',
-    quotationPeriodRange: '01/10/2026 to 31/12/2026',
-    tenderOpeningStatus: 'Opened',
-    createdAt: '2026-10-25T10:00:00Z',
-    dateRequestWMO: '2026-10-25T10:00:00Z',
-    dateRequestPharmacist: '2026-10-25T15:00:00Z',
-    dateQuotationCall: '2026-10-25T16:30:00Z',
-    tenderPeriodFrom: '01/10/2026',
-    tenderPeriodTo: '31/12/2026',
-    tenderOpeningDate: '26/10/2026',
-    dateSuperintendent: null,
-    dateTenderApproved: null,
-    isLocked: false,
-    lockedAt: null,
-    lockedBy: null,
-    lockHistory: [],
-    selectedItemIds: ['ti-1', 'ti-2'],
-    selectedCompanyIds: ['comp-1', 'comp-2', 'comp-3', 'comp-4', 'comp-5', 'comp-6', 'comp-7'],
-    letterTemplateType: 'MEDICINE',
-    pharmacistNote: 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது. உள்ளூர் கொள்முதல் (Local Purchase) மூலம் வாங்கப் பரிந்துரைக்கப்படுகிறது.',
-    remarks: 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது. உள்ளூர் கொள்முதல் (Local Purchase) மூலம் வாங்கப் பரிந்துரைக்கப்படுகிறது.',
-    items: [
-      {
-        id: 'ti-1',
-        batchNo: 'B-126-01',
-        itemCode: 'MED-001',
-        itemName: 'Paracetamol Tablets IP 500mg (10×10)',
-        unit: 'Box',
-        availableStock: 120,
-        requiredQty: 200,
-        workDetails: 'Supply as per IP specification',
-        tnmscRate: 18.5,
-        marketRate: 24.0,
-        lowestRate: 19.2,
-        lowestCompany: 'MEDI SAGAR',
-        isTie: false,
-        approvedRatesByQuarter: {
-          Q1: { quotedRate: 19.2, companyId: 'comp-2', companyName: 'MEDI SAGAR', approvalDate: '15-04-2026', approvedBy: 'Tender Assistant', taVerificationStatus: 'APPROVED' },
-          Q3: { quotedRate: 19.2, companyId: 'comp-2', companyName: 'MEDI SAGAR', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', taVerificationStatus: 'APPROVED' },
-        },
-      },
-      {
-        id: 'ti-2',
-        batchNo: 'B-126-02',
-        itemCode: 'MED-002',
-        itemName: 'Amoxicillin Capsules IP 500mg (10×10)',
-        unit: 'Box',
-        availableStock: 45,
-        requiredQty: 100,
-        workDetails: 'Supply as per IP specification',
-        tnmscRate: 52.0,
-        marketRate: 68.0,
-        lowestRate: 54.0,
-        lowestCompany: 'MEDI SAGAR',
-        isTie: false,
-        approvedRatesByQuarter: {
-          Q1: { quotedRate: 54.0, companyId: 'comp-2', companyName: 'MEDI SAGAR', approvalDate: '15-04-2026', approvedBy: 'Tender Assistant', taVerificationStatus: 'APPROVED' },
-          Q3: { quotedRate: 54.0, companyId: 'comp-2', companyName: 'MEDI SAGAR', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', taVerificationStatus: 'APPROVED' },
-        },
-      },
-    ],
-    quotations: [
-      { companyId: 'comp-1', companyName: 'SANJAY MEDICAL AGENCY VRIDHACHALAM', email: 'sanjaymedical@gmail.com', quotationNo: 'Q-101', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'APPROVED', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', rates: { 'ti-1': 20.5, 'ti-2': 56.0 } },
-      { companyId: 'comp-2', companyName: 'MEDI SAGAR', email: 'medisagar@gmail.com', quotationNo: 'Q-102', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'APPROVED', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', rates: { 'ti-1': 19.2, 'ti-2': 54.0 } },
-      { companyId: 'comp-3', companyName: 'SRI RAJAIYAN AGENCIES, TRICHY', email: 'srirajaiyan@gmail.com', quotationNo: 'Q-103', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'APPROVED', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', rates: { 'ti-1': 21.0, 'ti-2': 58.0 } },
-      { companyId: 'comp-4', companyName: 'RELIANCE INSTRUMENTS CORPORATION', email: 'relianceinst@gmail.com', quotationNo: 'Q-104', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'VERIFIED', approvalDate: null, approvedBy: null, rates: { 'ti-1': 19.8, 'ti-2': 55.0 } },
-      // Company 5 has submitted quotation, Pending Verification -> Not Approved!
-      { companyId: 'comp-5', companyName: 'LAKSHMI AGENCY', email: 'lakshmiagency@gmail.com', quotationNo: 'Q-105', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'PENDING_OTP', taVerificationStatus: 'PENDING', approvalDate: null, approvedBy: null, rates: {} },
-      // Company 6 & 7: Tender Called (Email Sent), Company Response NOT Received -> Display ₹0.00 (Not Received / Not Approved)!
-      { companyId: 'comp-6', companyName: 'VIBHA HEALTHCARE', email: 'vibhahealthcare@gmail.com', quotationNo: '', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: false, submissionStatus: 'NOT_RECEIVED', companySubmissionDate: null, quotationReceivedStatus: 'Not Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Not Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'INVITED', taVerificationStatus: 'NOT_APPROVED', approvalDate: null, approvedBy: null, isZeroPlaceholder: true, rates: {} },
-      { companyId: 'comp-7', companyName: 'SRIRAM PHARMA', email: 'srirampharma@gmail.com', quotationNo: '', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: false, submissionStatus: 'NOT_RECEIVED', companySubmissionDate: null, quotationReceivedStatus: 'Not Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Not Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'INVITED', taVerificationStatus: 'NOT_APPROVED', approvalDate: null, approvedBy: null, isZeroPlaceholder: true, rates: {} },
-    ],
-    companyDispatches: {
-      'comp-1': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
-      'comp-2': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
-      'comp-3': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
-      'comp-4': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
-      'comp-5': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
-      'comp-6': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
-      'comp-7': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
-    },
-    quotationsByQuarter: {
-      'Quarter 1': [
-        { companyId: 'comp-2', companyName: 'MEDI SAGAR', email: 'medisagar@gmail.com', quotationNo: 'Q1-102', quarterPeriod: 'Quarter 1', quotationPeriodFrom: '01/04/2026', quotationPeriodTo: '30/06/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '12-04-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '05-04-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'APPROVED', approvalDate: '15-04-2026', approvedBy: 'Tender Assistant', rates: { 'ti-1': 19.2, 'ti-2': 54.0 } },
-      ],
-      'Quarter 2': [],
-      'Quarter 3': [
-        { companyId: 'comp-1', companyName: 'SANJAY MEDICAL AGENCY VRIDHACHALAM', email: 'sanjaymedical@gmail.com', quotationNo: 'Q-101', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'APPROVED', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', rates: { 'ti-1': 20.5, 'ti-2': 56.0 } },
-        { companyId: 'comp-2', companyName: 'MEDI SAGAR', email: 'medisagar@gmail.com', quotationNo: 'Q-102', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'APPROVED', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', rates: { 'ti-1': 19.2, 'ti-2': 54.0 } },
-        { companyId: 'comp-3', companyName: 'SRI RAJAIYAN AGENCIES, TRICHY', email: 'srirajaiyan@gmail.com', quotationNo: 'Q-103', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'APPROVED', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', rates: { 'ti-1': 21.0, 'ti-2': 58.0 } },
-        { companyId: 'comp-4', companyName: 'RELIANCE INSTRUMENTS CORPORATION', email: 'relianceinst@gmail.com', quotationNo: 'Q-104', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'VERIFIED', approvalDate: null, approvedBy: null, rates: { 'ti-1': 19.8, 'ti-2': 55.0 } },
-        { companyId: 'comp-5', companyName: 'LAKSHMI AGENCY', email: 'lakshmiagency@gmail.com', quotationNo: 'Q-105', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'PENDING_OTP', taVerificationStatus: 'PENDING', approvalDate: null, approvedBy: null, rates: {} },
-        { companyId: 'comp-6', companyName: 'VIBHA HEALTHCARE', email: 'vibhahealthcare@gmail.com', quotationNo: '', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: false, submissionStatus: 'NOT_RECEIVED', companySubmissionDate: null, quotationReceivedStatus: 'Not Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Not Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'INVITED', taVerificationStatus: 'NOT_APPROVED', approvalDate: null, approvedBy: null, isZeroPlaceholder: true, rates: {} },
-        { companyId: 'comp-7', companyName: 'SRIRAM PHARMA', email: 'srirampharma@gmail.com', quotationNo: '', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: false, submissionStatus: 'NOT_RECEIVED', companySubmissionDate: null, quotationReceivedStatus: 'Not Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Not Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'INVITED', taVerificationStatus: 'NOT_APPROVED', approvalDate: null, approvedBy: null, isZeroPlaceholder: true, rates: {} },
-      ],
-      'Quarter 4': [],
-    },
-    dispatchesByQuarter: {
-      'Quarter 1': {
-        'comp-2': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '05-04-2026', sentTime: '11:00:00', quarterPeriod: 'Quarter 1', quotationPeriodRange: '01/04/2026 to 30/06/2026' },
-      },
-      'Quarter 2': {},
-      'Quarter 3': {
-        'comp-1': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
-        'comp-2': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
-        'comp-3': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
-        'comp-4': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
-        'comp-5': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
-        'comp-6': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
-        'comp-7': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
-      },
-      'Quarter 4': {},
-    },
-    purchaseOrder: null,
-  },
-  {
-    id: 'tnd-indent-1',
-    refCode: '001',
-    isIndentRequisition: true,
-    indentRefNo: 'R.No:001/INDENT/M1/2026',
-    tenderFileNo: 'R.No:001/INDENT/M1/2026 Dated:01-11-2026',
-    originalRefNo: 'R.No:001/INDENT/M1/2026 Dated:01-11-2026',
-    wardCode: 'M1',
-    fullWardName: 'Male Ward – 1',
-    wardName: 'Male Ward – 1 (M1)',
-    requisitionDate: '01-11-2026',
-    requirementDate: '01/11/2026',
-    title: 'Male Ward – 1 – Approved Rate Indent Requisition (Local Purchase)',
-    doctorName: 'Dr. R. Karthikeyan, MBBS, MD',
-    category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
-    status: 'QUOTATION_CALL',
-    workflowStatus: 'FORWARDED_TO_TA',
-    chiefPharmacistForwarded: true,
-    forwardedByPharmacistAt: '01-11-2026 10:15:00',
-    forwardedByPharmacistUser: 'Chief Pharmacist (GH Virudhachalam)',
-    quarterPeriod: 'Quarter 4',
-    tenderOpeningStatus: 'Opened',
-    pharmacistNote:
-      'The above-mentioned medicines and medical consumables are not available in TNMS (Tamil Nadu Medical Services) on the date of verification and cannot be procured or supplied through any other available source.',
-    remarks:
-      'The above-mentioned medicines and medical consumables are not available in TNMS (Tamil Nadu Medical Services) on the date of verification and cannot be procured or supplied through any other available source.',
-    items: [
-      {
-        id: 'ind-item-1',
-        batchNo: 'IND-001-01',
-        itemCode: 'MED-001',
-        itemName: 'Paracetamol Tablets IP 500mg (10×10)',
-        unit: 'Box',
-        requiredQty: 200,
-        rate: 24.0,
-        tnmscRate: 24.0,
-        approvedRate: 19.2,
-        lowestRate: 19.2,
-        approvedCompany: 'MEDI SAGAR',
-        lowestCompany: 'MEDI SAGAR',
-      },
-      {
-        id: 'ind-item-2',
-        batchNo: 'IND-001-02',
-        itemCode: 'MED-002',
-        itemName: 'Amoxicillin Capsules IP 500mg (10×10)',
-        unit: 'Box',
-        requiredQty: 100,
-        rate: 68.0,
-        tnmscRate: 68.0,
-        approvedRate: 54.0,
-        lowestRate: 54.0,
-        approvedCompany: 'MEDI SAGAR',
-        lowestCompany: 'MEDI SAGAR',
-      },
-      {
-        id: 'ind-item-3',
-        batchNo: 'IND-001-03',
-        itemCode: 'SUR-001',
-        itemName: 'Disposable Syringe with Needle 5ml (Sterile)',
-        unit: 'Box',
-        requiredQty: 150,
-        rate: 320.0,
-        tnmscRate: 320.0,
-        approvedRate: 265.0,
-        lowestRate: 265.0,
-        approvedCompany: 'SANJAY MEDICAL AGENCY VRIDHACHALAM',
-        lowestCompany: 'SANJAY MEDICAL AGENCY VRIDHACHALAM',
-      },
-      {
-        id: 'ind-item-4',
-        batchNo: 'IND-001-04',
-        itemCode: 'EQP-001',
-        itemName: 'Pulse Oximeter Fingertip / Multipara Sensor',
-        unit: 'Nos',
-        requiredQty: 25,
-        rate: 1450.0,
-        tnmscRate: 1450.0,
-        approvedRate: 1250.0,
-        lowestRate: 1250.0,
-        approvedCompany: 'RELIANCE INSTRUMENTS CORPORATION',
-        lowestCompany: 'RELIANCE INSTRUMENTS CORPORATION',
-      },
-    ],
-    quotations: [],
-    companyDispatches: {},
-    quotationsByQuarter: {},
-    dispatchesByQuarter: {},
-    purchaseOrder: null,
-  },
+const INITIAL_TENDERS = [];
+
+const ETENDER_CLEAN_RESET_VERSION_KEY = 'ghvdm_etender_clean_reset_2026_11_01_v2';
+const ETENDER_LOCAL_STORAGE_KEYS_TO_RESET = [
+  'ghvdm_etender_files',
+  'ghvdm_etender_companies',
+  'ghvdm_etender_company_mappings_v1',
+  'ghvdm_ref_company_links_v1',
+  CONFIDENTIAL_VAULT_STORAGE_KEY,
+  'ghvdm_etender_emails',
+  'ghvdm_indent_email_dispatch_v1',
+  'ghvdm_indent_audit_trail_v1',
+  'ghvdm_16col_approved_rate_backup_v1',
+  'ghvdm_wmo_locked_indent_ref_v1',
+  'ghvdm_wmo_locked_quotation_ref_v1',
+  'ghvdm_etender_quotation_serial_v1',
+  'ghvdm_etender_global_serial_v1',
+  'ghvdm_etender_indent_serial_v1',
 ];
+
+const executeEtenderSelectiveReset = (force = false) => {
+  try {
+    if (!force && localStorage.getItem(ETENDER_CLEAN_RESET_VERSION_KEY) === 'COMPLETED') {
+      return false;
+    }
+    // 1. Pre-reset backup snapshot of E-Tender keys only
+    const backupSnapshot = {
+      backupAt: new Date().toISOString(),
+      keys: {},
+    };
+    ETENDER_LOCAL_STORAGE_KEYS_TO_RESET.forEach((k) => {
+      const val = localStorage.getItem(k);
+      if (val !== null) {
+        backupSnapshot.keys[k] = val;
+      }
+    });
+    try {
+      localStorage.setItem('ghvdm_etender_pre_reset_backup_snapshot_v1', JSON.stringify(backupSnapshot));
+    } catch {}
+
+    // 2. Erase all E-Tender trial keys while keeping Shared Company Master & other Hospital modules 100% untouched
+    ETENDER_LOCAL_STORAGE_KEYS_TO_RESET.forEach((k) => {
+      localStorage.removeItem(k);
+    });
+    localStorage.setItem(ETENDER_CLEAN_RESET_VERSION_KEY, 'COMPLETED');
+
+    // 3. Trigger Backend SQL selective cleanup for E-Tender tables only
+    const apiBase = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+    fetch(`${apiBase}/api/tenders/etender/reset-trial-data`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    }).catch(() => {});
+    fetch('/api/tenders/etender/reset-trial-data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    }).catch(() => {});
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// Automatically execute one-time E-Tender Trial Data Erasure before component state initializes
+executeEtenderSelectiveReset(false);
 
 export default function ETenderSystemPage() {
   const navigate = useNavigate();
@@ -668,9 +450,9 @@ export default function ETenderSystemPage() {
           return Array.from(byName.values());
         }
       }
-      return INITIAL_COMPANIES;
+      return [];
     } catch {
-      return INITIAL_COMPANIES;
+      return [];
     }
   });
 
@@ -856,13 +638,7 @@ export default function ETenderSystemPage() {
   const [emailLogs, setEmailLogs] = useState(() => {
     try {
       const saved = localStorage.getItem('ghvdm_etender_emails');
-      return saved
-        ? JSON.parse(saved)
-        : [
-            { id: 'e1', sentAt: '18-10-2026 10:01:12', event: 'WMO_REQUEST', to: 'ghvdmpharmacist@gmail.com, viruthachalamgh@gmail.com', tenderNo: 'GHVDM/TND/2026/001', refNo: 'R.No. 001/Tender/2026', subject: '[GHVDM] New Requirement GHVDM/TND/2026/001', status: 'Sent' },
-            { id: 'e2', sentAt: '18-10-2026 15:02:40', event: 'PHARMACIST_FORWARD', to: 'viruthachalamgh@gmail.com', tenderNo: 'GHVDM/TND/2026/001', refNo: 'R.No. 001/Tender/2026', subject: '[GHVDM] Stock Verified GHVDM/TND/2026/001', status: 'Sent' },
-            { id: 'e3', sentAt: '19-10-2026 09:31:05', event: 'QUOTATION_REQUEST', to: 'company1@gmail.com ... company7@gmail.com', tenderNo: 'GHVDM/TND/2026/001', refNo: 'R.No. 001/Tender/2026', subject: '[GHVDM] Quotation Call GHVDM/TND/2026/001', status: 'Sent' },
-          ];
+      return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
     }
@@ -4297,17 +4073,8 @@ export default function ETenderSystemPage() {
     return activePreparationQuarterConfig;
   };
 
-  // Canonical Item ID Registry (Strict Item ID resolution so duplicate check is based on Item ID, not name alone)
-  const CANONICAL_APPROVED_TENDER_ITEMS_DB = [
-    { itemId: 'ITEM-MED-001', aliases: ['paracetamol tablets ip 500mg', 'paracetamol tablets ip 500mg (10×10)', 'paracetamol tablets ip 500mg (10x10)'], itemName: 'Paracetamol Tablets IP 500mg', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 19.20, approvedCompany: 'MEDI SAGAR', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
-    { itemId: 'ITEM-MED-002', aliases: ['amoxicillin capsules ip 500mg', 'amoxicillin capsules ip 500mg (10×10)', 'amoxicillin capsules ip 500mg (10x10)'], itemName: 'Amoxicillin Capsules IP 500mg', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 54.00, approvedCompany: 'MEDI SAGAR', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
-    { itemId: 'ITEM-MED-003', aliases: ['ors powder sachet'], itemName: 'ORS Powder Sachet', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 5.50, approvedCompany: 'VIBHA HEALTHCARE', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
-    { itemId: 'ITEM-MED-004', aliases: ['syringe 5ml'], itemName: 'Syringe 5ml', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 2.50, approvedCompany: 'LAKSHMI AGENCY', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
-    { itemId: 'ITEM-MED-005', aliases: ['surgical gloves (m)'], itemName: 'Surgical Gloves (M)', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 450.00, approvedCompany: 'RELIANCE INSTRUMENTS', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
-    { itemId: 'ITEM-MED-006', aliases: ['iv cannula 18g'], itemName: 'IV Cannula 18G', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 12.30, approvedCompany: 'SRI RAJAIYAN AGENCIES', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
-    { itemId: 'ITEM-MED-007', aliases: ['normal saline 100 ml', 'normal saline 100ml'], itemName: 'Normal Saline 100 ml', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 28.50, approvedCompany: 'MEDI SAGAR', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
-    { itemId: 'ITEM-MED-008', aliases: ['ringer lactate 500 ml', 'ringer lactate 500ml'], itemName: 'Ringer Lactate 500 ml', tenderRefNo: 'R.No:001/Cemonce Center/2026', approvedRate: 32.00, approvedCompany: 'VIBHA HEALTHCARE', poStatus: 'PO_ISSUED', supplyStatus: 'SUPPLIED' },
-  ];
+  // Canonical Item ID Registry (Empty after Trial Data Reset; duplicate check is driven strictly by active approved tenders in database)
+  const CANONICAL_APPROVED_TENDER_ITEMS_DB = [];
 
   const resolveCanonicalItemId = (itemInput) => {
     if (!itemInput) return '';
@@ -6445,21 +6212,59 @@ export default function ETenderSystemPage() {
             >
               CUDDALORE DISTRICT
             </p>
-            <div
-              onClick={() => setActiveView('HUB')}
-              style={{
-                display: 'inline-block',
-                backgroundColor: '#ffffff',
-                color: '#0b3558',
-                padding: '0.35rem 2.25rem',
-                borderRadius: '999px',
-                fontWeight: '800',
-                fontSize: '1.15rem',
-                boxShadow: '0 3px 10px rgba(0,0,0,0.2)',
-                cursor: 'pointer',
-              }}
-            >
-              Tender Management System
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+              <div
+                onClick={() => setActiveView('HUB')}
+                style={{
+                  display: 'inline-block',
+                  backgroundColor: '#ffffff',
+                  color: '#0b3558',
+                  padding: '0.35rem 2.25rem',
+                  borderRadius: '999px',
+                  fontWeight: '800',
+                  fontSize: '1.15rem',
+                  boxShadow: '0 3px 10px rgba(0,0,0,0.2)',
+                  cursor: 'pointer',
+                }}
+              >
+                Tender Management System
+              </div>
+              <button
+                type="button"
+                title="E-Tender Module-ல் உள்ள அனைத்து பழைய Trial Data-வையும் நீக்கி புதிய Testing (Empty – New Testing) தொடங்கவும் (மற்ற Hospital Modules 100% பாதுகாக்கப்படும்)"
+                onClick={() => {
+                  const ok = window.confirm(
+                    '⚠️ E-TENDER TRIAL DATA RESET CONFIRMATION\n\n' +
+                    'அனைத்து E-Tender Dashboard-களிலும் உள்ள பழைய Trial Data (Requirement Letters, Quotations, Comparative Statements, Supply Orders, Linked Companies) முழுமையாக நீக்கப்பட்டு "Empty – New Testing" நிலைக்கு மாற்றப்படும்.\n\n' +
+                    '✅ பாதுகாப்பு உறுதிமொழி:\n' +
+                    '• Company Master (122 Companies)\n' +
+                    '• Patient Admission / Discharge / Summary\n' +
+                    '• Hospital Accounts / Bill Register / Stores / Pharmacy\n' +
+                    'ஆகிய மற்ற எந்த பகுதியும் பாதிக்கப்படாது (100% Untouched).\n\n' +
+                    'Reset செய்ய தொடரலாமா?'
+                  );
+                  if (ok) {
+                    executeEtenderSelectiveReset(true);
+                    window.location.reload();
+                  }
+                }}
+                style={{
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  border: '2px solid #fecaca',
+                  padding: '0.32rem 0.9rem',
+                  borderRadius: '999px',
+                  fontWeight: '800',
+                  fontSize: '0.78rem',
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 8px rgba(220,38,38,0.35)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                }}
+              >
+                <Trash2 size={14} /> Reset E-Tender Trial Data
+              </button>
             </div>
           </div>
 
@@ -8000,237 +7805,58 @@ export default function ETenderSystemPage() {
                 (wmoSubTab === 'NEW_REQ' ? getFormattedRefLine(nextWardSeq, activeWardCode) : '');
               const currentAutoQuarterKey = autoDetectedQuarters?.runningQuarter?.quarterCode || 'Q4';
 
-              // Approved Item List (From Tender) across 4 Categories: 1. Medicines, 2. Surgical Items, 3. Equipment Items, 4. Approved List from Tender Table
-              const approvedCatalogItems = [
-                {
-                  id: 'cat-1',
-                  tenderCode: '001',
-                  itemCategory: 'MEDICINES',
-                  itemName: 'Paracetamol Tablets IP 500mg (10×10)',
-                  unit: 'Box',
-                  approvedCompany: 'MEDI SAGAR',
-                  approvedRate: 19.20,
-                  q1Text: '₹19.20 – MEDI S',
-                  q2Text: '₹20.00 – SRI R',
-                  q3Text: '₹19.50 – VIBHA',
-                  q4Text: '₹21.00 – LAKSH',
-                  qRates: {
-                    Q1: { rate: 19.20, company: 'MEDI S' },
-                    Q2: { rate: 20.00, company: 'SRI R' },
-                    Q3: { rate: 19.50, company: 'VIBHA' },
-                    Q4: { rate: 21.00, company: 'LAKSH' },
-                  },
-                },
-                {
-                  id: 'cat-2',
-                  tenderCode: '001',
-                  itemCategory: 'MEDICINES',
-                  itemName: 'Amoxicillin Capsules IP 500mg (10×10)',
-                  unit: 'Box',
-                  approvedCompany: 'MEDI SAGAR',
-                  approvedRate: 54.00,
-                  q1Text: '₹54.00 – MEDI S',
-                  q2Text: '₹56.00 – SRI R',
-                  q3Text: '₹55.00 – VIBHA',
-                  q4Text: '₹58.00 – LAKSH',
-                  qRates: {
-                    Q1: { rate: 54.00, company: 'MEDI S' },
-                    Q2: { rate: 56.00, company: 'SRI R' },
-                    Q3: { rate: 55.00, company: 'VIBHA' },
-                    Q4: { rate: 58.00, company: 'LAKSH' },
-                  },
-                },
-                {
-                  id: 'cat-3',
-                  tenderCode: '001',
-                  itemCategory: 'MEDICINES',
-                  itemName: 'Cefotaxime Injection IP 1g',
-                  unit: 'Vial',
-                  approvedCompany: 'MEDI SAGAR',
-                  approvedRate: 16.50,
-                  q1Text: '₹16.50 – MEDI S',
-                  q2Text: '₹16.80 – SRI R',
-                  q3Text: '₹16.50 – MEDI S',
-                  q4Text: '₹17.00 – VIBHA',
-                  qRates: {
-                    Q1: { rate: 16.50, company: 'MEDI S' },
-                    Q2: { rate: 16.80, company: 'SRI R' },
-                    Q3: { rate: 16.50, company: 'MEDI S' },
-                    Q4: { rate: 17.00, company: 'VIBHA' },
-                  },
-                },
-                {
-                  id: 'cat-4',
-                  tenderCode: '001',
-                  itemCategory: 'MEDICINES',
-                  itemName: 'Pantoprazole Tablets IP 40mg (10×10)',
-                  unit: 'Box',
-                  approvedCompany: 'SRI RAJAIYAN AGENCIES',
-                  approvedRate: 22.00,
-                  q1Text: '₹22.00 – SRI R',
-                  q2Text: '₹21.50 – MEDI',
-                  q3Text: '₹22.00 – SRI R',
-                  q4Text: '₹22.50 – VIBHA',
-                  qRates: {
-                    Q1: { rate: 22.00, company: 'SRI R' },
-                    Q2: { rate: 21.50, company: 'MEDI' },
-                    Q3: { rate: 22.00, company: 'SRI R' },
-                    Q4: { rate: 22.50, company: 'VIBHA' },
-                  },
-                },
-                {
-                  id: 'cat-5',
-                  tenderCode: '001',
-                  itemCategory: 'MEDICINES',
-                  itemName: 'ORS Powder Sachet',
-                  unit: 'Box (50)',
-                  approvedCompany: 'VIBHA HEALTHCARE',
-                  approvedRate: 5.50,
-                  q1Text: '₹5.50 – VIBHA',
-                  q2Text: '₹5.20 – MEDI',
-                  q3Text: '₹5.40 – SRI R',
-                  q4Text: '₹5.60 – LAKSH',
-                  qRates: {
-                    Q1: { rate: 5.50, company: 'VIBHA' },
-                    Q2: { rate: 5.20, company: 'MEDI' },
-                    Q3: { rate: 5.50, company: 'VIBHA' },
-                    Q4: { rate: 5.60, company: 'LAKSH' },
-                  },
-                },
-                {
-                  id: 'cat-6',
-                  tenderCode: '001',
-                  itemCategory: 'SURGICAL',
-                  itemName: 'Syringe 5ml Disposable Sterile',
-                  unit: 'Pcs',
-                  approvedCompany: 'LAKSHMI AGENCY',
-                  approvedRate: 2.50,
-                  q1Text: '₹2.50 – LAKSH',
-                  q2Text: '₹2.40 – SRI R',
-                  q3Text: '₹2.60 – MEDI',
-                  q4Text: '₹2.70 – VIBHA',
-                  qRates: {
-                    Q1: { rate: 2.50, company: 'LAKSH' },
-                    Q2: { rate: 2.50, company: 'LAKS' },
-                    Q3: { rate: 2.60, company: 'MEDI' },
-                    Q4: { rate: 2.70, company: 'VIBHA' },
-                  },
-                },
-                {
-                  id: 'cat-7',
-                  tenderCode: '001',
-                  itemCategory: 'SURGICAL',
-                  itemName: 'Surgical Gloves Sterile (Size 7.0 / M)',
-                  unit: 'Box (100)',
-                  approvedCompany: 'RELIANCE INSTRUMENTS',
-                  approvedRate: 450.00,
-                  q1Text: '₹450.00 – RELIA',
-                  q2Text: '₹440.00 – SRI R',
-                  q3Text: '₹455.00 – MEDI',
-                  q4Text: '₹460.00 – VIBHA',
-                  qRates: {
-                    Q1: { rate: 450.00, company: 'RELIA' },
-                    Q2: { rate: 440.00, company: 'SRI R' },
-                    Q3: { rate: 455.00, company: 'MEDI' },
-                    Q4: { rate: 460.00, company: 'VIBHA' },
-                  },
-                },
-                {
-                  id: 'cat-8',
-                  tenderCode: '001',
-                  itemCategory: 'SURGICAL',
-                  itemName: 'IV Cannula 18G / 20G with Injection Port',
-                  unit: 'Pcs',
-                  approvedCompany: 'SRI RAJAIYAN AGENCIES',
-                  approvedRate: 12.30,
-                  q1Text: '₹12.30 – SRI R',
-                  q2Text: '₹11.80 – MEDI',
-                  q3Text: '₹12.50 – VIBHA',
-                  q4Text: '₹13.00 – LAKSH',
-                  qRates: {
-                    Q1: { rate: 12.30, company: 'SRI R' },
-                    Q2: { rate: 11.80, company: 'MEDI' },
-                    Q3: { rate: 12.50, company: 'VIBHA' },
-                    Q4: { rate: 13.00, company: 'LAKSH' },
-                  },
-                },
-                {
-                  id: 'cat-9',
-                  tenderCode: '001',
-                  itemCategory: 'MEDICINES',
-                  itemName: 'Normal Saline 100 ml / 500 ml IV',
-                  unit: 'Bottle',
-                  approvedCompany: 'MEDI SAGAR',
-                  approvedRate: 28.50,
-                  q1Text: '₹28.50 – MEDI S',
-                  q2Text: '₹29.00 – SRI R',
-                  q3Text: '₹28.00 – VIBHA',
-                  q4Text: '₹30.00 – LAKSH',
-                  qRates: {
-                    Q1: { rate: 28.50, company: 'MEDI S' },
-                    Q2: { rate: 29.00, company: 'SRI R' },
-                    Q3: { rate: 28.00, company: 'VIBHA' },
-                    Q4: { rate: 30.00, company: 'LAKSH' },
-                  },
-                },
-                {
-                  id: 'cat-10',
-                  tenderCode: '001',
-                  itemCategory: 'MEDICINES',
-                  itemName: 'Ringer Lactate 500 ml IV',
-                  unit: 'Bottle',
-                  approvedCompany: 'VIBHA HEALTHCARE',
-                  approvedRate: 32.00,
-                  q1Text: '₹32.00 – VIBHA',
-                  q2Text: '₹31.50 – MEDI',
-                  q3Text: '₹32.50 – SRI R',
-                  q4Text: '₹33.00 – LAKSH',
-                  qRates: {
-                    Q1: { rate: 32.00, company: 'VIBHA' },
-                    Q2: { rate: 31.50, company: 'MEDI' },
-                    Q3: { rate: 32.50, company: 'SRI R' },
-                    Q4: { rate: 33.00, company: 'LAKSH' },
-                  },
-                },
-                {
-                  id: 'cat-11',
-                  tenderCode: '001',
-                  itemCategory: 'EQUIPMENT',
-                  itemName: 'Digital B.P. Apparatus (Heavy Duty Clinical)',
-                  unit: 'No',
-                  approvedCompany: 'RELIANCE INSTRUMENTS',
-                  approvedRate: 1850.00,
-                  q1Text: '₹1850.00 – RELIA',
-                  q2Text: '₹1820.00 – MEDI',
-                  q3Text: '₹1850.00 – RELIA',
-                  q4Text: '₹1850.00 – RELIA',
-                  qRates: {
-                    Q1: { rate: 1850.00, company: 'RELIA' },
-                    Q2: { rate: 1820.00, company: 'MEDI' },
-                    Q3: { rate: 1850.00, company: 'RELIA' },
-                    Q4: { rate: 1850.00, company: 'RELIA' },
-                  },
-                },
-                {
-                  id: 'cat-12',
-                  tenderCode: '001',
-                  itemCategory: 'EQUIPMENT',
-                  itemName: 'Pulse Oximeter Fingertip / Multipara Sensor',
-                  unit: 'No',
-                  approvedCompany: 'VIBHA HEALTHCARE',
-                  approvedRate: 1250.00,
-                  q1Text: '₹1250.00 – VIBHA',
-                  q2Text: '₹1200.00 – SRI R',
-                  q3Text: '₹1250.00 – VIBHA',
-                  q4Text: '₹1250.00 – VIBHA',
-                  qRates: {
-                    Q1: { rate: 1250.00, company: 'VIBHA' },
-                    Q2: { rate: 1200.00, company: 'SRI R' },
-                    Q3: { rate: 1250.00, company: 'VIBHA' },
-                    Q4: { rate: 1250.00, company: 'VIBHA' },
-                  },
-                },
-              ];
+              // Approved Item List (From Tender) dynamically populated ONLY from actually approved tenders in database (Empty after Trial Data Reset)
+              const approvedCatalogItems = (() => {
+                const map = new Map();
+                (tenders || []).forEach((t) => {
+                  if (!t || t.isDeleted || t.isIndentRequisition) return;
+                  const isApprovedTender =
+                    Boolean(t.jaoApproved) ||
+                    ['APPROVED', 'PO_GENERATED', 'COMPLETED'].includes(String(t.status || '').toUpperCase()) ||
+                    String(t.workflowStatus || '').toUpperCase() === 'APPROVED';
+                  (t.items || []).forEach((it, idx) => {
+                    if (!it || !it.itemName) return;
+                    const q1Stat = resolveItemQuarterRateStatus(t, it, 'Quarter 1');
+                    const q2Stat = resolveItemQuarterRateStatus(t, it, 'Quarter 2');
+                    const q3Stat = resolveItemQuarterRateStatus(t, it, 'Quarter 3');
+                    const q4Stat = resolveItemQuarterRateStatus(t, it, 'Quarter 4');
+                    const activeStat = resolveItemQuarterRateStatus(t, it, t.quarterPeriod || 'Quarter 3');
+                    const effectiveRate = Number(
+                      activeStat.isApproved
+                        ? activeStat.quotedRate
+                        : it.approvedRate || it.lowestRate || 0
+                    );
+                    const effectiveComp =
+                      activeStat.isApproved && activeStat.companyName && activeStat.companyName !== '—'
+                        ? activeStat.companyName
+                        : it.approvedCompany || it.lowestCompany || '';
+                    if (!isApprovedTender && !activeStat.isApproved && effectiveRate <= 0) return;
+                    const key = `${String(it.itemName).trim().toLowerCase()}::${String(it.unit || 'Box').trim().toLowerCase()}`;
+                    const catRaw = String(t.category || '').toUpperCase();
+                    const itemCategory = catRaw.includes('SURGICAL')
+                      ? 'SURGICAL'
+                      : catRaw.includes('EQUIPMENT')
+                      ? 'EQUIPMENT'
+                      : 'MEDICINES';
+                    map.set(key, {
+                      id: it.id || `cat-dyn-${idx}`,
+                      tenderCode: t.refCode || '001',
+                      itemCategory,
+                      itemName: it.itemName,
+                      unit: it.unit || 'Box',
+                      approvedCompany: effectiveComp || 'Approved Vendor',
+                      approvedRate: effectiveRate,
+                      qRates: {
+                        Q1: { rate: q1Stat.isApproved ? q1Stat.quotedRate : effectiveRate, company: q1Stat.isApproved ? q1Stat.companyName : effectiveComp },
+                        Q2: { rate: q2Stat.isApproved ? q2Stat.quotedRate : effectiveRate, company: q2Stat.isApproved ? q2Stat.companyName : effectiveComp },
+                        Q3: { rate: q3Stat.isApproved ? q3Stat.quotedRate : effectiveRate, company: q3Stat.isApproved ? q3Stat.companyName : effectiveComp },
+                        Q4: { rate: q4Stat.isApproved ? q4Stat.quotedRate : effectiveRate, company: q4Stat.isApproved ? q4Stat.companyName : effectiveComp },
+                      },
+                    });
+                  });
+                });
+                return Array.from(map.values());
+              })();
 
               const filteredIndentCatalog = approvedCatalogItems.filter((it) => {
                 const matchName = !indentSearchName.trim() || it.itemName.toLowerCase().includes(indentSearchName.toLowerCase());
@@ -8543,55 +8169,63 @@ export default function ETenderSystemPage() {
                               </tr>
                             </thead>
                             <tbody>
-                              {filteredIndentCatalog.map((item, idx) => {
-                                const autoQInfo = item.qRates?.[currentAutoQuarterKey] || item.qRates?.Q1 || { rate: item.approvedRate, company: item.approvedCompany };
-                                return (
-                                  <tr key={item.id} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{idx + 1}</td>
-                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{item.itemName}</td>
-                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', fontSize: '0.75rem', color: '#475569', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
-                                      {item.itemCategory}
-                                    </td>
-                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{item.unit}</td>
-                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#14532d', backgroundColor: '#f0fdf4', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
-                                      ₹{Number(autoQInfo.rate || item.approvedRate).toFixed(2)}
-                                    </td>
-                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
-                                      {item.approvedCompany || autoQInfo.company}
-                                    </td>
-                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          if (indentCartItems.some((c) => c.itemName === item.itemName && c.unit === item.unit)) {
-                                            showToast('Item already in Selected Items for Requisition.');
-                                            return;
-                                          }
-                                          setIndentCartItems((prev) => [
-                                            ...prev,
-                                            {
-                                              id: `ind-${Date.now()}`,
-                                              itemName: item.itemName,
-                                              unit: item.unit,
-                                              quarter: currentAutoQuarterKey,
-                                              approvedCompany: item.approvedCompany || autoQInfo.company,
-                                              approvedRate: Number(autoQInfo.rate || item.approvedRate),
-                                              requiredQty: 100,
-                                              remarks: 'For ward use',
-                                              batchNo: `B-${nextIndentSeq}-${String(prev.length + 1).padStart(2, '0')}`,
-                                              tnmscRate: Number(autoQInfo.rate || item.approvedRate),
-                                              qRates: item.qRates,
-                                            },
-                                          ]);
-                                        }}
-                                        style={{ backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '5px 14px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer' }}
-                                      >
-                                        + Add
-                                      </button>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
+                              {filteredIndentCatalog.length === 0 ? (
+                                <tr>
+                                  <td colSpan={7} style={{ padding: '1.15rem', textAlign: 'center', color: '#64748b', fontWeight: '700', backgroundColor: '#f8fafc' }}>
+                                    Approved Item List காலியாக உள்ளது (Empty – New Testing). புதிய Quotation Requirement பதிவு செய்து Rate Approval முடிந்தவுடன் இங்கே தானாகக் காட்டப்படும்.
+                                  </td>
+                                </tr>
+                              ) : (
+                                filteredIndentCatalog.map((item, idx) => {
+                                  const autoQInfo = item.qRates?.[currentAutoQuarterKey] || item.qRates?.Q1 || { rate: item.approvedRate, company: item.approvedCompany };
+                                  return (
+                                    <tr key={item.id} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{idx + 1}</td>
+                                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{item.itemName}</td>
+                                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', fontSize: '0.75rem', color: '#475569', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                                        {item.itemCategory}
+                                      </td>
+                                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{item.unit}</td>
+                                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#14532d', backgroundColor: '#f0fdf4', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                                        ₹{Number(autoQInfo.rate || item.approvedRate).toFixed(2)}
+                                      </td>
+                                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                                        {item.approvedCompany || autoQInfo.company}
+                                      </td>
+                                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            if (indentCartItems.some((c) => c.itemName === item.itemName && c.unit === item.unit)) {
+                                              showToast('Item already in Selected Items for Requisition.');
+                                              return;
+                                            }
+                                            setIndentCartItems((prev) => [
+                                              ...prev,
+                                              {
+                                                id: `ind-${Date.now()}`,
+                                                itemName: item.itemName,
+                                                unit: item.unit,
+                                                quarter: currentAutoQuarterKey,
+                                                approvedCompany: item.approvedCompany || autoQInfo.company,
+                                                approvedRate: Number(autoQInfo.rate || item.approvedRate),
+                                                requiredQty: 100,
+                                                remarks: 'For ward use',
+                                                batchNo: `B-${nextIndentSeq}-${String(prev.length + 1).padStart(2, '0')}`,
+                                                tnmscRate: Number(autoQInfo.rate || item.approvedRate),
+                                                qRates: item.qRates,
+                                              },
+                                            ]);
+                                          }}
+                                          style={{ backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '5px 14px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer' }}
+                                        >
+                                          + Add
+                                        </button>
+                                      </td>
+                                    </tr>
+                                  );
+                                })
+                              )}
                             </tbody>
                           </table>
                         </div>

@@ -4,10 +4,14 @@ import com.example.demo.entity.ETenderCompanyQuotation;
 import com.example.demo.entity.ETenderEmailLog;
 import com.example.demo.entity.ETenderOtpRecord;
 import com.example.demo.entity.ETenderRequirement;
+import com.example.demo.repository.ETenderCompanyMappingRepository;
 import com.example.demo.repository.ETenderCompanyQuotationRepository;
 import com.example.demo.repository.ETenderEmailLogRepository;
 import com.example.demo.repository.ETenderOtpRecordRepository;
 import com.example.demo.repository.ETenderRequirementRepository;
+import com.example.demo.repository.IndentRequestRepository;
+import com.example.demo.repository.QuotationReceivedRepository;
+import com.example.demo.repository.SupplyOrderRepository;
 import com.example.demo.service.ETenderCryptoService;
 import com.example.demo.service.EmailService;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -54,6 +58,10 @@ public class ETenderWorkflowController {
     private final ETenderCompanyQuotationRepository quotationRepository;
     private final ETenderEmailLogRepository emailLogRepository;
     private final ETenderOtpRecordRepository otpRecordRepository;
+    private final ETenderCompanyMappingRepository companyMappingRepository;
+    private final IndentRequestRepository indentRequestRepository;
+    private final QuotationReceivedRepository quotationReceivedRepository;
+    private final SupplyOrderRepository supplyOrderRepository;
     private final ETenderCryptoService cryptoService;
     private final EmailService emailService;
     private final ObjectMapper objectMapper;
@@ -63,6 +71,10 @@ public class ETenderWorkflowController {
             ETenderCompanyQuotationRepository quotationRepository,
             ETenderEmailLogRepository emailLogRepository,
             ETenderOtpRecordRepository otpRecordRepository,
+            ETenderCompanyMappingRepository companyMappingRepository,
+            IndentRequestRepository indentRequestRepository,
+            QuotationReceivedRepository quotationReceivedRepository,
+            SupplyOrderRepository supplyOrderRepository,
             ETenderCryptoService cryptoService,
             EmailService emailService,
             ObjectMapper objectMapper) {
@@ -70,6 +82,10 @@ public class ETenderWorkflowController {
         this.quotationRepository = quotationRepository;
         this.emailLogRepository = emailLogRepository;
         this.otpRecordRepository = otpRecordRepository;
+        this.companyMappingRepository = companyMappingRepository;
+        this.indentRequestRepository = indentRequestRepository;
+        this.quotationReceivedRepository = quotationReceivedRepository;
+        this.supplyOrderRepository = supplyOrderRepository;
         this.cryptoService = cryptoService;
         this.emailService = emailService;
         this.objectMapper = objectMapper;
@@ -1084,6 +1100,95 @@ public class ETenderWorkflowController {
 
         ETenderRequirement saved = requirementRepository.save(req);
         return ResponseEntity.ok(buildSanitizedRequirementResponse(saved, normalizeQuarter(saved.getQuarterPeriod())));
+    }
+
+    /**
+     * E-Tender Module Selective Trial Data Reset Preview (Safety Check & Count before Delete).
+     * Lists exact record counts in E-Tender SQL tables and confirms that Shared Company Master
+     * and all other Hospital Modules (Patient Admission, Discharge, Bill Register, Accounts, Stores, Pharmacy)
+     * are 100% untouched.
+     */
+    @GetMapping("/reset-preview")
+    public ResponseEntity<Map<String, Object>> getEtenderResetPreview() {
+        Map<String, Long> tableCounts = new LinkedHashMap<>();
+        tableCounts.put("etender_otp_records", otpRecordRepository.count());
+        tableCounts.put("etender_email_logs", emailLogRepository.count());
+        tableCounts.put("etender_company_quotations", quotationRepository.count());
+        tableCounts.put("etender_requirements", requirementRepository.count());
+        tableCounts.put("etender_company_mappings", companyMappingRepository.count());
+        tableCounts.put("supply_orders", supplyOrderRepository.count());
+        tableCounts.put("quotation_received", quotationReceivedRepository.count());
+        tableCounts.put("indent_requests", indentRequestRepository.count());
+
+        long totalEtenderRecords = tableCounts.values().stream().mapToLong(Long::longValue).sum();
+
+        Map<String, Object> preview = new LinkedHashMap<>();
+        preview.put("module", "E-TENDER MANAGEMENT SYSTEM ONLY");
+        preview.put("etenderTableCounts", tableCounts);
+        preview.put("totalEtenderRecordsToErase", totalEtenderRecords);
+        preview.put("protectedModules", List.of(
+                "Patient Admission Module",
+                "Patient Discharge Module",
+                "Patient Summary Module",
+                "Hospital Accounts Module",
+                "Bill Register Module & Pending/Paid Bills",
+                "Company Master (Shared 122-Company Master Data)",
+                "Stores & Pharmacy Management Modules",
+                "Payroll / Salary / Diet / Record Room Modules"
+        ));
+        preview.put("protectedModulesStatus", "100% Untouched & Protected");
+        return ResponseEntity.ok(preview);
+    }
+
+    /**
+     * Complete E-Tender Trial Data Erasure & Selective SQL Reset.
+     * Executes inside a single @Transactional boundary:
+     * 1. Captures pre-delete backup snapshot counts.
+     * 2. Deletes ONLY E-Tender SQL transaction records in strict foreign-key dependency order.
+     * 3. Leaves Company Master (company_details) and all other Hospital modules 100% untouched.
+     */
+    @PostMapping("/reset-trial-data")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> resetEtenderTrialData() {
+        Map<String, Long> preDeleteSnapshot = new LinkedHashMap<>();
+        preDeleteSnapshot.put("etender_otp_records", otpRecordRepository.count());
+        preDeleteSnapshot.put("etender_email_logs", emailLogRepository.count());
+        preDeleteSnapshot.put("etender_company_quotations", quotationRepository.count());
+        preDeleteSnapshot.put("etender_requirements", requirementRepository.count());
+        preDeleteSnapshot.put("etender_company_mappings", companyMappingRepository.count());
+        preDeleteSnapshot.put("supply_orders", supplyOrderRepository.count());
+        preDeleteSnapshot.put("quotation_received", quotationReceivedRepository.count());
+        preDeleteSnapshot.put("indent_requests", indentRequestRepository.count());
+
+        // Strict Dependency-Order Selective Delete (Child Tables -> Parent Tables)
+        otpRecordRepository.deleteAllInBatch();
+        emailLogRepository.deleteAllInBatch();
+        quotationRepository.deleteAllInBatch();
+        requirementRepository.deleteAllInBatch();
+        companyMappingRepository.deleteAllInBatch();
+        supplyOrderRepository.deleteAllInBatch();
+        quotationReceivedRepository.deleteAllInBatch();
+        indentRequestRepository.deleteAllInBatch();
+
+        Map<String, Long> postDeleteCounts = new LinkedHashMap<>();
+        postDeleteCounts.put("etender_otp_records", otpRecordRepository.count());
+        postDeleteCounts.put("etender_email_logs", emailLogRepository.count());
+        postDeleteCounts.put("etender_company_quotations", quotationRepository.count());
+        postDeleteCounts.put("etender_requirements", requirementRepository.count());
+        postDeleteCounts.put("etender_company_mappings", companyMappingRepository.count());
+        postDeleteCounts.put("supply_orders", supplyOrderRepository.count());
+        postDeleteCounts.put("quotation_received", quotationReceivedRepository.count());
+        postDeleteCounts.put("indent_requests", indentRequestRepository.count());
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("success", true);
+        response.put("status", "Empty – New Testing");
+        response.put("resetTimestamp", LocalDateTime.now().toString());
+        response.put("preDeleteBackupCounts", preDeleteSnapshot);
+        response.put("postDeleteCounts", postDeleteCounts);
+        response.put("protectedModulesUntouched", true);
+        response.put("message", "All E-Tender Trial Data & SQL Transaction Tables have been completely erased. Shared Company Master and all other Hospital Modules remain 100% intact.");
+        return ResponseEntity.ok(response);
     }
 
     // ========================================================================

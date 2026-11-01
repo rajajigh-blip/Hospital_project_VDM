@@ -126,33 +126,21 @@ export const saveLocalCompanyOverride = (company) => {
   }
 };
 
-export const DEFAULT_INITIAL_ETENDER_MAPPINGS = [
-  { companyId: 936, id: 936, companyCode: 'COMP-0936', name: 'SANJAY MEDICAL AGENCY VRIDHACHALAM', email: 'msnavdmgh@gmail.com', emailId: 'msnavdmgh@gmail.com', address: 'No. 45, Cuddalore Road, Virudhachalam', cityStatePin: 'Virudhachalam – 606001', gstin: '33AAACS1234A1Z1', phone: '9842412345', phoneNumber: '9842412345', isActive: true, isEtenderActive: true },
-  { companyId: 881, id: 881, companyCode: 'COMP-0881', name: 'MEDI SAGAR', email: 'dorghvdm@gmail.com', emailId: 'dorghvdm@gmail.com', address: 'No. 12, Hospital Road, Virudhachalam', cityStatePin: 'Virudhachalam – 606001', gstin: '33AABCM5678B1Z2', phone: '9842454321', phoneNumber: '9842454321', isActive: true, isEtenderActive: true },
-  { companyId: 910, id: 910, companyCode: 'COMP-0910', name: 'SRI RAJAIYAN AGENCIES, TRICHY', email: 'rajaji05022001@gmail.com', emailId: 'rajaji05022001@gmail.com', address: 'No. 88, Cantonment, Trichy', cityStatePin: 'Tiruchirappalli – 620001', gstin: '33AABCS9101C1Z3', phone: '9443210987', phoneNumber: '9443210987', isActive: true, isEtenderActive: true },
-  { companyId: 955, id: 955, companyCode: 'COMP-0955', name: 'RELIANCE INSTRUMENTS CORPORATION', email: 'relianceinstrument@gmail.com', emailId: 'relianceinstrument@gmail.com', address: 'Ambattur Industrial Estate', cityStatePin: 'Chennai – 600058', gstin: '33AAACR4321D1Z4', phone: '9443211111', phoneNumber: '9443211111', isActive: true, isEtenderActive: true },
-  { companyId: 954, id: 954, companyCode: 'COMP-0954', name: 'LAKSHMI AGENCY', email: 'lakshmiagency@gmail.com', emailId: 'lakshmiagency@gmail.com', address: 'Main Bazaar', cityStatePin: 'Ariyalur – 621704', gstin: '33AAACL5678E1Z5', phone: '9443222222', phoneNumber: '9443222222', isActive: true, isEtenderActive: true },
-  { companyId: 953, id: 953, companyCode: 'COMP-0953', name: 'VIBHA HEALTHCARE', email: 'vibhahealthcare@gmail.com', emailId: 'vibhahealthcare@gmail.com', address: 'West Tambaram', cityStatePin: 'Chennai – 600045', gstin: '33AAACV6789F1Z6', phone: '9443233333', phoneNumber: '9443233333', isActive: true, isEtenderActive: true },
-  { companyId: 952, id: 952, companyCode: 'COMP-0952', name: 'SRIRAM PHARMA', email: 'srirampharma@gmail.com', emailId: 'srirampharma@gmail.com', address: 'Kachirapalayam Road', cityStatePin: 'Kallakurichi – 606202', gstin: '33AAACS7890G1Z7', phone: '9443244444', phoneNumber: '9443244444', isActive: true, isEtenderActive: true }
-];
+export const DEFAULT_INITIAL_ETENDER_MAPPINGS = [];
 
 export const getLocalEtenderMappings = () => {
   try {
     const raw = localStorage.getItem(ETENDER_MAPPING_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        // If parsed contains dummy "Company 1", migrate to DEFAULT_INITIAL_ETENDER_MAPPINGS
-        const hasDummy = parsed.some(p => p.name === 'Company 1' || p.code === 'COMPANY_1');
+      if (Array.isArray(parsed)) {
+        const hasDummy = parsed.some(p => p && (p.name === 'Company 1' || p.code === 'COMPANY_1'));
         if (!hasDummy) return parsed;
       }
     }
   } catch (e) {
     console.warn('Error reading E-Tender mappings:', e);
   }
-  try {
-    localStorage.setItem(ETENDER_MAPPING_STORAGE_KEY, JSON.stringify(DEFAULT_INITIAL_ETENDER_MAPPINGS));
-  } catch (e) {}
   return DEFAULT_INITIAL_ETENDER_MAPPINGS;
 };
 
@@ -637,29 +625,12 @@ export const getRegisteredTendersForRefList = () => {
     const raw = localStorage.getItem('ghvdm_etender_files');
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return parsed.filter((t) => t && !t.isDeleted);
       }
     }
   } catch (e) {}
-  return [
-    {
-      id: 'tnd-1',
-      refCode: '001',
-      tenderFileNo: 'R.No:001/Cemonce Center/2026 Dated:29-10-2026',
-      originalRefNo: 'R.No:001/Cemonce Center/2026 Dated:29-10-2026',
-      wardName: 'Cemonce Center',
-      requisitionDate: '29-10-2026',
-      requirementDate: '29/10/2026',
-      doctorName: 'DR. SIVAPRIYA',
-      category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
-      status: 'QUOTATION_CALL',
-      items: [
-        { id: 'ti-1', itemName: 'Paracetamol Tablets IP 500mg (10×10)', unit: 'Box', requiredQty: 200 },
-        { id: 'ti-2', itemName: 'Amoxicillin Capsules IP 500mg (10×10)', unit: 'Box', requiredQty: 100 }
-      ]
-    }
-  ];
+  return [];
 };
 
 const resolveTenderForReference = (refNo, tenderId = null) => {
@@ -807,30 +778,6 @@ export const getCompaniesForReferenceNumber = (refNo, globalActiveEtenderCompani
       locked: Boolean(tenderRecord.companySelectionLocked),
       lockedAt: tenderRecord.companySelectionLockedAt || null,
       lockedBy: null
-    };
-  }
-
-  // 3. Only the initial seed requirement (R.No:001 or tnd-1) inherits default E-Tender companies if not yet customized;
-  // Every other Requirement Reference Number (e.g. R.No:002, R.No:003...) starts with an isolated EMPTY company list []!
-  const isInitialSeedRef =
-    normRef.includes('R.No:001/Cemonce Center') ||
-    normRef.includes('R.No:126/Cemonce Center') ||
-    normRef === 'tnd-1' ||
-    String(tenderId || '') === 'tnd-1';
-
-  if (isInitialSeedRef) {
-    const fallbackSeed =
-      Array.isArray(globalActiveEtenderCompanies) && globalActiveEtenderCompanies.length > 0
-        ? globalActiveEtenderCompanies
-        : getLocalEtenderMappings().filter((m) => m && m.isActive !== false && m.status !== 'Inactive');
-    const dedupedSeed = dedupeCompanyRecordsList(fallbackSeed);
-    return {
-      refNo: normRef,
-      tenderId: tenderRecord?.id || tenderId || 'tnd-1',
-      hasCustomList: true,
-      companies: dedupedSeed,
-      locked: false,
-      lockedAt: null
     };
   }
 
