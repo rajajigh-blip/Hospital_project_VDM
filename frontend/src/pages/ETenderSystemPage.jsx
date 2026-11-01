@@ -14174,6 +14174,11 @@ export default function ETenderSystemPage() {
                                             const rowStatusMsg = taOtpStatusMessages[msgKey];
                                             const isCompChecked = modalCheckedIds.includes(comp.id);
                                             const isOtpVerified = otpVerificationStatus === 'Verified';
+                                            const isTenderOpened =
+                                              activeTender.tenderOpeningStatus === 'Opened' ||
+                                              Boolean(activeTender.comparativeStatementCompleted) ||
+                                              activeTender.isTenderOpened === true ||
+                                              isRateAvailable;
 
                                             return (
                                               <tr
@@ -14905,26 +14910,39 @@ export default function ETenderSystemPage() {
                         }}
                       >
                         {(() => {
-                          const linkedCompaniesForModal = getLinkedCompaniesForRef(activeTender);
+                          const linkedCompaniesForModal = getMappedCompaniesForTender(activeTender);
                           const selectedCompany =
                             linkedCompaniesForModal.find((c) => c.id === taSelectedCompanyQuotePdfId) ||
                             linkedCompaniesForModal[0] ||
                             null;
-                          const selectedQuoteObj = selectedCompany
-                            ? activeTender.companyQuotations?.[selectedCompany.id] || {}
-                            : {};
-                          const isSelectedSubmitted = selectedQuoteObj.submitted === true;
+                          const selectedCompEntry = selectedCompany
+                            ? dynamicCompanyColumns.find((dc) => String(dc.company.id) === String(selectedCompany.id))
+                            : null;
+                          const selectedQuoteObj = selectedCompEntry?.quote || {};
+                          const isSelectedSubmitted =
+                            selectedQuoteObj.submissionStatus === 'SUBMITTED' ||
+                            selectedQuoteObj.quotationReceivedStatus === 'Received' ||
+                            Boolean(selectedQuoteObj.isSubmitted) ||
+                            selectedQuoteObj.submitted === true;
                           const isSelectedVerified =
+                            selectedQuoteObj.otpVerificationStatus === 'Verified' ||
                             selectedQuoteObj.otpVerificationStatus === 'VERIFIED' ||
+                            selectedQuoteObj.participationStatus === 'OTP_VERIFIED' ||
                             selectedQuoteObj.taVerificationStatus === 'VERIFIED' ||
                             selectedQuoteObj.taVerificationStatus === 'APPROVED';
                           const isSelectedAccepted = selectedQuoteObj.taVerificationStatus === 'APPROVED';
                           const isTenderOpenedNow =
+                            activeTender.tenderOpeningStatus === 'Opened' ||
+                            Boolean(activeTender.comparativeStatementCompleted) ||
                             activeTender.isTenderOpened === true ||
                             activeTender.isComparativeCalculated === true ||
                             activeTender.status === 'COMPARATIVE_DONE' ||
                             activeTender.status === 'FORWARDED_TO_SUPT' ||
                             activeTender.status === 'APPROVED_BY_DEAN';
+                          const activeTenderPeriodStr =
+                            activeTender.quotationPeriodRange ||
+                            getQuarterPeriodRange(activeQuarter || 'Quarter 3') ||
+                            '01/10/2026 to 31/12/2026';
 
                           return (
                             <>
@@ -14965,7 +14983,7 @@ export default function ETenderSystemPage() {
                                     }}
                                   >
                                     {isTenderOpenedNow
-                                      ? `🔓 Tender Opened (${activeTender.tenderOpeningDate || '26/10/2026'}) – Quoted Rates Visible`
+                                      ? `🔓 Tender Opened (${toSlashFormat(activeTender.tenderOpeningDate || '26/10/2026')}) – Quoted Rates Visible`
                                       : '🔒 Before Tender Opening – Quoted Rates Hidden in PDF'}
                                   </span>
                                   <button
@@ -15091,10 +15109,17 @@ export default function ETenderSystemPage() {
 
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
                                   {linkedCompaniesForModal.map((comp, idx) => {
-                                    const qObj = activeTender.companyQuotations?.[comp.id] || {};
-                                    const sub = qObj.submitted === true;
+                                    const colEntry = dynamicCompanyColumns.find((dc) => String(dc.company.id) === String(comp.id));
+                                    const qObj = colEntry?.quote || {};
+                                    const sub =
+                                      qObj.submissionStatus === 'SUBMITTED' ||
+                                      qObj.quotationReceivedStatus === 'Received' ||
+                                      Boolean(qObj.isSubmitted) ||
+                                      qObj.submitted === true;
                                     const ver =
+                                      qObj.otpVerificationStatus === 'Verified' ||
                                       qObj.otpVerificationStatus === 'VERIFIED' ||
+                                      qObj.participationStatus === 'OTP_VERIFIED' ||
                                       qObj.taVerificationStatus === 'VERIFIED' ||
                                       qObj.taVerificationStatus === 'APPROVED';
                                     const acc = qObj.taVerificationStatus === 'APPROVED';
@@ -15364,11 +15389,12 @@ export default function ETenderSystemPage() {
                                         <span>Ward Name: {activeTender.wardName}</span>
                                         <span>
                                           Quotation Quarter: {getQuarterFullLabel(activeQuarter || 'Quarter 3')} (
-                                          {activeTenderPeriod || QUARTER_PERIOD_MAP[activeQuarter || 'Quarter 3']})
+                                          {activeTenderPeriodStr})
                                         </span>
                                         <span>
                                           Quotation Submission Date:{' '}
-                                          {selectedQuoteObj.submittedAt ||
+                                          {selectedQuoteObj.companySubmissionDate ||
+                                            selectedQuoteObj.submittedAt ||
                                             activeTender.quotationReceivedDate ||
                                             wmoRequirementLetterDate ||
                                             '01-11-2026'}
@@ -15454,7 +15480,17 @@ export default function ETenderSystemPage() {
                                         {(activeTender.items || []).map((item, idx) => {
                                           const itemUnitClean = getCleanUnitOnly(item);
                                           const itemQtyOnly = getCleanNumericQtyOnly(item.requiredQty);
-                                          const rawRate = Number(selectedQuoteObj.rates?.[item.id] ?? 0);
+                                          const vaultForComp = readVaultEntry(
+                                            activeTender.id,
+                                            activeQuarter || 'Quarter 3',
+                                            selectedCompany.id
+                                          );
+                                          const rawRate = Number(
+                                            selectedQuoteObj.rates?.[item.id] ??
+                                              vaultForComp?.rates?.[item.id] ??
+                                              taSealedRateDraftInputs[selectedCompany.id]?.[item.id] ??
+                                              0
+                                          );
                                           const hasValidRate = isSelectedSubmitted && rawRate > 0;
 
                                           return (
@@ -15586,7 +15622,7 @@ export default function ETenderSystemPage() {
                                         <div style={{ color: '#475569', marginTop: '2px' }}>
                                           <strong>Rate Visibility:</strong>{' '}
                                           {isTenderOpenedNow
-                                            ? `Opened on ${activeTender.tenderOpeningDate || '26/10/2026'}`
+                                            ? `Opened on ${toSlashFormat(activeTender.tenderOpeningDate || '26/10/2026')}`
                                             : 'Hidden until Comparative Statement & Tender Opening'}
                                         </div>
                                       </div>
@@ -15671,11 +15707,18 @@ export default function ETenderSystemPage() {
                                               step="0.01"
                                               min="0"
                                               placeholder="Rate ₹"
-                                              value={taSealedRateDraftInputs[item.id] ?? ''}
+                                              value={
+                                                taSealedRateDraftInputs[selectedCompany.id]?.[item.id] ??
+                                                selectedQuoteObj.rates?.[item.id] ??
+                                                ''
+                                              }
                                               onChange={(e) =>
                                                 setTaSealedRateDraftInputs((prev) => ({
                                                   ...prev,
-                                                  [item.id]: e.target.value,
+                                                  [selectedCompany.id]: {
+                                                    ...(prev[selectedCompany.id] || {}),
+                                                    [item.id]: e.target.value,
+                                                  },
                                                 }))
                                               }
                                               style={{
