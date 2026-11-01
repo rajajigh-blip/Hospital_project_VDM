@@ -3403,6 +3403,8 @@ export default function ETenderSystemPage() {
   const [taEmailRegStatusMsg, setTaEmailRegStatusMsg] = useState(null);
   const [taEmailRegRemainingSec, setTaEmailRegRemainingSec] = useState(0);
   const [taVerifiedEmailTick, setTaVerifiedEmailTick] = useState(0);
+  const [taSendingCompanyIds, setTaSendingCompanyIds] = useState({});
+  const [taSendFailedCompanyIds, setTaSendFailedCompanyIds] = useState({});
 
   useEffect(() => {
     if (taEmailRegRemainingSec <= 0) return;
@@ -5568,8 +5570,9 @@ export default function ETenderSystemPage() {
 
   // Section 3 & Step 1: Send Quotation Email to a SINGLE Company (NEVER auto-fills rates; includes Quotation Quarter & Quotation Period)
   // Final Mandatory Rule: IF email_verified = TRUE AND verified email matches the current Company Email ID (for that exact Company ID) -> ALLOW EMAIL SENDING. ELSE -> BLOCK EMAIL SENDING.
-  const handleSendSingleCompanyQuotationEmail = (comp) => {
+  const handleSendSingleCompanyQuotationEmail = async (comp) => {
     if (!activeTender || !comp) return;
+    if (taSendingCompanyIds[comp.id]) return;
     if (!isForwardedByChiefPharmacist(activeTender)) {
       alert('Cannot send quotation email: Requirement has not been forwarded by the Chief Pharmacist.');
       return;
@@ -5633,109 +5636,149 @@ export default function ETenderSystemPage() {
       (taEmailContentInput || '').trim() ||
       (letterInfo.bodyParagraphs || []).join('\n\n');
 
-    updateQuarterCompanyRecord(
-      activeTender.id,
-      qOpt.quarter,
-      comp,
-      (q) => ({
-        ...q,
-        quarterPeriod: qOpt.quarter,
-        quotationPeriodFrom: qOpt.periodFrom,
-        quotationPeriodTo: qOpt.periodTo,
-        emailDispatchStatus: 'Sent',
-        emailSentDate: dateNow,
-        emailDeliveryStatus: 'Delivered',
-        // Stop Automatic Rate Filling: if company has not submitted in this quarter, keep rate empty (₹0.00 / NOT_RECEIVED / NOT_APPROVED)
-        submissionStatus: q.isSubmitted ? 'SUBMITTED' : 'NOT_RECEIVED',
-        taVerificationStatus: q.isSubmitted ? q.taVerificationStatus || 'PENDING' : 'NOT_APPROVED',
-        isZeroPlaceholder: !q.isSubmitted,
-        rates: q.isSubmitted ? q.rates || {} : {},
-      }),
-      (d) => ({
-        ...d,
-        tenderId: activeTender.id,
-        quarterPeriod: qOpt.quarter,
-        quarterLabel: qOpt.quarterLabel,
-        quotationPeriodRange: qOpt.periodDisplay,
-        companyId: comp.id,
-        companyName: comp.name,
-        email: recipientEmail,
-        selectedItemIds: selItems.map((it) => it.id),
-        refNumber: refNo,
-        subject: emailSubjectToUse,
-        content: emailContentToUse,
-        status: 'Sent',
-        deliveryStatus: 'Delivered',
-        sentDate: dateNow,
-        sentTime: timeNow,
-        initiatedBy: loginEmail || 'Tender Assistant',
-      })
-    );
+    // Immediately dim ONLY this company's Send button and Company Details row while sending
+    setTaSendingCompanyIds((prev) => ({ ...prev, [comp.id]: true }));
+    setTaSendFailedCompanyIds((prev) => {
+      const next = { ...prev };
+      delete next[comp.id];
+      return next;
+    });
 
-    fetch('/api/send-etender-email', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        companyId: comp.id,
-        company_id: comp.id,
-        toEmail: recipientEmail,
-        companyEmail: recipientEmail,
-        company_email: recipientEmail,
-        companyName: comp.name,
-        subject: emailSubjectToUse,
-        content: emailContentToUse,
-        refNumber: refNo,
-        quarterLabel: qOpt.quarterLabel,
-        quotationPeriod: qOpt.periodDisplay,
-        emailVerified: true,
-        email_verified: true,
-        verification_status: 'VERIFIED',
-        verified_at: verRec?.verified_at || null,
-        verificationProof: verRec?.verificationProof || null,
-      }),
-    }).catch(() => {});
+    try {
+      const resp = await fetch('/api/send-etender-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          companyId: comp.id,
+          company_id: comp.id,
+          toEmail: recipientEmail,
+          companyEmail: recipientEmail,
+          company_email: recipientEmail,
+          companyName: comp.name,
+          subject: emailSubjectToUse,
+          content: emailContentToUse,
+          refNumber: refNo,
+          quarterLabel: qOpt.quarterLabel,
+          quotationPeriod: qOpt.periodDisplay,
+          emailVerified: true,
+          email_verified: true,
+          verification_status: 'VERIFIED',
+          verified_at: verRec?.verified_at || null,
+          verificationProof: verRec?.verificationProof || null,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data?.success === false) {
+        throw new Error(data?.message || `Email dispatch failed (${resp.status})`);
+      }
 
-    fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}/send-quotation-email`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        quarterPeriod: qOpt.quarter,
-        quarterLabel: qOpt.quarterLabel,
-        quotationPeriod: qOpt.periodDisplay,
-        quotationPeriodFrom: qOpt.periodFrom,
-        quotationPeriodTo: qOpt.periodTo,
-        companyId: comp.id,
-        companyName: comp.name,
-        registeredEmail: recipientEmail,
-        subject: emailSubjectToUse,
-        content: emailContentToUse,
-        sentByUser: loginEmail || 'Tender Assistant',
-      }),
-    }).catch(() => {});
+      fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}/send-quotation-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          quarterPeriod: qOpt.quarter,
+          quarterLabel: qOpt.quarterLabel,
+          quotationPeriod: qOpt.periodDisplay,
+          quotationPeriodFrom: qOpt.periodFrom,
+          quotationPeriodTo: qOpt.periodTo,
+          companyId: comp.id,
+          companyName: comp.name,
+          registeredEmail: recipientEmail,
+          subject: emailSubjectToUse,
+          content: emailContentToUse,
+          sentByUser: loginEmail || 'Tender Assistant',
+        }),
+      }).catch(() => {});
 
-    setEmailLogs((prev) => [
-      {
-        id: `e-q-${Date.now()}-${comp.id}`,
-        sentAt: fullTimestamp,
-        event: `QUOTATION_INVITATION (${qOpt.quarterLabel} | ${qOpt.periodDisplay})`,
-        to: `${comp.name} <${recipientEmail}>`,
-        companyName: comp.name,
-        companyEmail: recipientEmail,
-        quarterLabel: qOpt.quarterLabel,
-        quotationPeriod: qOpt.periodDisplay,
-        tenderNo: activeTender.tenderFileNo,
-        refNo,
-        subject: emailSubjectToUse,
-        content: emailContentToUse,
-        status: 'Sent',
-        initiatedBy: loginEmail || 'Tender Assistant',
-      },
-      ...prev,
-    ]);
+      updateQuarterCompanyRecord(
+        activeTender.id,
+        qOpt.quarter,
+        comp,
+        (q) => ({
+          ...q,
+          quarterPeriod: qOpt.quarter,
+          quotationPeriodFrom: qOpt.periodFrom,
+          quotationPeriodTo: qOpt.periodTo,
+          emailDispatchStatus: 'Sent',
+          emailSentDate: dateNow,
+          emailDeliveryStatus: 'Delivered',
+          // Stop Automatic Rate Filling: if company has not submitted in this quarter, keep rate empty (₹0.00 / NOT_RECEIVED / NOT_APPROVED)
+          submissionStatus: q.isSubmitted ? 'SUBMITTED' : 'NOT_RECEIVED',
+          taVerificationStatus: q.isSubmitted ? q.taVerificationStatus || 'PENDING' : 'NOT_APPROVED',
+          isZeroPlaceholder: !q.isSubmitted,
+          rates: q.isSubmitted ? q.rates || {} : {},
+        }),
+        (d) => ({
+          ...d,
+          tenderId: activeTender.id,
+          quarterPeriod: qOpt.quarter,
+          quarterLabel: qOpt.quarterLabel,
+          quotationPeriodRange: qOpt.periodDisplay,
+          companyId: comp.id,
+          companyName: comp.name,
+          email: recipientEmail,
+          selectedItemIds: selItems.map((it) => it.id),
+          refNumber: refNo,
+          subject: emailSubjectToUse,
+          content: emailContentToUse,
+          status: 'Sent',
+          deliveryStatus: 'Delivered',
+          sentDate: dateNow,
+          sentTime: timeNow,
+          initiatedBy: loginEmail || 'Tender Assistant',
+        })
+      );
 
-    showToast(
-      `✓ Quotation Email Sent to Verified Email ${comp.name} (${recipientEmail}) — Quotation Quarter: ${qOpt.quarterLabel} | Quotation Period: ${qOpt.periodDisplay}.`
-    );
+      setEmailLogs((prev) => [
+        {
+          id: `e-q-${Date.now()}-${comp.id}`,
+          sentAt: fullTimestamp,
+          event: `QUOTATION_INVITATION (${qOpt.quarterLabel} | ${qOpt.periodDisplay})`,
+          to: `${comp.name} <${recipientEmail}>`,
+          companyName: comp.name,
+          companyEmail: recipientEmail,
+          quarterLabel: qOpt.quarterLabel,
+          quotationPeriod: qOpt.periodDisplay,
+          tenderNo: activeTender.tenderFileNo,
+          refNo,
+          subject: emailSubjectToUse,
+          content: emailContentToUse,
+          status: 'Sent',
+          initiatedBy: loginEmail || 'Tender Assistant',
+        },
+        ...prev,
+      ]);
+
+      showToast(
+        `✓ Quotation Email Sent to Verified Email ${comp.name} (${recipientEmail}) — Quotation Quarter: ${qOpt.quarterLabel} | Quotation Period: ${qOpt.periodDisplay}.`
+      );
+    } catch (err) {
+      const errMsg = err?.message || 'Email sending failed';
+      setTaSendFailedCompanyIds((prev) => ({ ...prev, [comp.id]: errMsg }));
+      updateQuarterCompanyRecord(
+        activeTender.id,
+        qOpt.quarter,
+        comp,
+        (q) => ({
+          ...q,
+          emailDispatchStatus: 'Failed',
+          emailDeliveryStatus: 'Failed',
+        }),
+        (d) => ({
+          ...d,
+          tenderId: activeTender.id,
+          quarterPeriod: qOpt.quarter,
+          companyId: comp.id,
+          companyName: comp.name,
+          email: recipientEmail,
+          status: 'Failed',
+          deliveryStatus: 'Failed',
+        })
+      );
+      showToast(`❌ Failed to send email to ${comp.name}: ${errMsg}. You can click Retry Send.`);
+    } finally {
+      setTaSendingCompanyIds((prev) => ({ ...prev, [comp.id]: false }));
+    }
   };
 
   // Section 4, 6 & 7: Vendor Submits Confidential Quotation -> Sealed in Vault & Generates 1 Bound OTP (Status: Pending TA Verification & Approval)
@@ -13512,6 +13555,20 @@ export default function ETenderSystemPage() {
                         {(() => {
                           const availableToAddCompanies = unlinkedCandidateCompanies;
                           const displayedModalCompanies = activeCompanies;
+                          const registeredCompanyMasterList = (() => {
+                            const seenIds = new Set();
+                            const merged = [];
+                            const allMasterActive = [
+                              ...displayedModalCompanies,
+                              ...(companies || []).filter((c) => c && c.status !== 'Inactive' && c.isActive !== false),
+                            ];
+                            for (const c of allMasterActive) {
+                              if (!c || !c.id || seenIds.has(String(c.id))) continue;
+                              seenIds.add(String(c.id));
+                              merged.push(c);
+                            }
+                            return merged;
+                          })();
                           const modalCheckedIds =
                             taModalSelectedCompIds !== null ? taModalSelectedCompIds : currentSelectedCompIds;
                           const isAllModalChecked =
@@ -14279,7 +14336,7 @@ export default function ETenderSystemPage() {
                                           onChange={(e) => {
                                             const cid = e.target.value;
                                             setTaEmailRegCompanyId(cid);
-                                            const found = displayedModalCompanies.find((c) => String(c.id) === String(cid));
+                                            const found = registeredCompanyMasterList.find((c) => String(c.id) === String(cid));
                                             if (found) {
                                               handleTaSelectCompanyForEmailOtp(found);
                                             }
@@ -14296,7 +14353,7 @@ export default function ETenderSystemPage() {
                                           }}
                                         >
                                           <option value="">-- Select Company or Enter New Email ID --</option>
-                                          {displayedModalCompanies.map((c) => (
+                                          {registeredCompanyMasterList.map((c) => (
                                             <option key={c.id} value={c.id}>
                                               {c.name} ({c.email || 'No Email'}) {isEtenderEmailVerified(c.email, c.id) ? '✓ VERIFIED' : '⚠️ PENDING'}
                                             </option>
@@ -14430,38 +14487,175 @@ export default function ETenderSystemPage() {
                                       </div>
                                     </div>
 
-                                    {taEmailRegStatusMsg && (
+                                    {/* Dynamic Vertical Registered Company List (replaces OTP notification box) */}
+                                    <div
+                                      style={{
+                                        marginTop: '0.6rem',
+                                        backgroundColor: '#ffffff',
+                                        border: '1.5px solid #93c5fd',
+                                        borderRadius: '8px',
+                                        padding: '8px 11px',
+                                      }}
+                                    >
                                       <div
                                         style={{
-                                          marginTop: '0.6rem',
-                                          padding: '6px 10px',
-                                          borderRadius: '7px',
-                                          fontSize: '0.77rem',
-                                          fontWeight: '800',
-                                          backgroundColor:
-                                            taEmailRegStatusMsg.type === 'success'
-                                              ? '#dcfce7'
-                                              : taEmailRegStatusMsg.type === 'error'
-                                              ? '#fee2e2'
-                                              : '#dbeafe',
-                                          color:
-                                            taEmailRegStatusMsg.type === 'success'
-                                              ? '#166534'
-                                              : taEmailRegStatusMsg.type === 'error'
-                                              ? '#991b1b'
-                                              : '#1e40af',
-                                          border: `1px solid ${
-                                            taEmailRegStatusMsg.type === 'success'
-                                              ? '#86efac'
-                                              : taEmailRegStatusMsg.type === 'error'
-                                              ? '#fca5a5'
-                                              : '#93c5fd'
-                                          }`,
+                                          display: 'flex',
+                                          justifyContent: 'space-between',
+                                          alignItems: 'center',
+                                          marginBottom: '6px',
+                                          paddingBottom: '4px',
+                                          borderBottom: '1px solid #e2e8f0',
                                         }}
                                       >
-                                        {taEmailRegStatusMsg.text}
+                                        <span
+                                          style={{
+                                            fontSize: '0.77rem',
+                                            fontWeight: '900',
+                                            color: '#0b3558',
+                                            letterSpacing: '0.01em',
+                                          }}
+                                        >
+                                          Registered Company List
+                                        </span>
+                                        <span
+                                          style={{
+                                            fontSize: '0.7rem',
+                                            fontWeight: '800',
+                                            color: '#1e40af',
+                                            backgroundColor: '#dbeafe',
+                                            padding: '1px 8px',
+                                            borderRadius: '999px',
+                                            border: '1px solid #93c5fd',
+                                          }}
+                                        >
+                                          Total Companies: {registeredCompanyMasterList.length}
+                                        </span>
                                       </div>
-                                    )}
+
+                                      {registeredCompanyMasterList.length === 0 ? (
+                                        <div
+                                          style={{
+                                            fontSize: '0.75rem',
+                                            fontWeight: '700',
+                                            color: '#64748b',
+                                            padding: '4px 2px',
+                                          }}
+                                        >
+                                          No registered companies in E-Tender Company Master.
+                                        </div>
+                                      ) : (
+                                        <div
+                                          style={{
+                                            display: 'flex',
+                                            flexDirection: 'column',
+                                            gap: '4px',
+                                            maxHeight: '148px',
+                                            overflowY: 'auto',
+                                            paddingRight: '2px',
+                                          }}
+                                        >
+                                          {registeredCompanyMasterList.map((regComp, rIdx) => {
+                                            const regDispatch = quarterDispatches?.[regComp.id];
+                                            const regQuote = (quarterQuotes || []).find((q) => q.companyId === regComp.id) || {};
+                                            const regSubmitted =
+                                              regQuote.quotationReceivedStatus === 'Received' || Boolean(regQuote.isSubmitted);
+                                            const regStatus =
+                                              regQuote.emailDispatchStatus ||
+                                              regDispatch?.status ||
+                                              (regSubmitted ? 'Sent' : 'Pending');
+                                            const isRegSending = Boolean(taSendingCompanyIds[regComp.id]);
+                                            const isRegFailed = Boolean(taSendFailedCompanyIds[regComp.id]) || regStatus === 'Failed';
+                                            const isRegSentSuccess = regStatus === 'Sent' && !isRegFailed;
+                                            const isRegDimmed = isRegSending || isRegSentSuccess;
+                                            const isRegSelectedForOtp = String(taEmailRegCompanyId) === String(regComp.id);
+                                            const isRegVerified = isEtenderEmailVerified(regComp.email, regComp.id);
+
+                                            return (
+                                              <div
+                                                key={regComp.id || rIdx}
+                                                onClick={() => handleTaSelectCompanyForEmailOtp(regComp)}
+                                                style={{
+                                                  display: 'flex',
+                                                  justifyContent: 'space-between',
+                                                  alignItems: 'center',
+                                                  width: '100%',
+                                                  boxSizing: 'border-box',
+                                                  padding: '5px 9px',
+                                                  borderRadius: '6px',
+                                                  border: isRegSelectedForOtp
+                                                    ? '1.5px solid #2563eb'
+                                                    : '1px solid #e2e8f0',
+                                                  backgroundColor: isRegDimmed
+                                                    ? '#f1f5f9'
+                                                    : isRegSelectedForOtp
+                                                    ? '#eff6ff'
+                                                    : '#f8fafc',
+                                                  opacity: isRegDimmed ? 0.55 : 1,
+                                                  cursor: 'pointer',
+                                                  transition: 'background-color 0.15s ease, opacity 0.15s ease',
+                                                }}
+                                              >
+                                                <div
+                                                  style={{
+                                                    fontSize: '0.78rem',
+                                                    fontWeight: '800',
+                                                    color: isRegDimmed ? '#64748b' : '#0f172a',
+                                                    textTransform: 'uppercase',
+                                                  }}
+                                                >
+                                                  {regComp.name}
+                                                </div>
+                                                <div
+                                                  style={{
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    gap: '6px',
+                                                    fontSize: '0.7rem',
+                                                    fontWeight: '700',
+                                                    color: isRegDimmed ? '#94a3b8' : '#475569',
+                                                  }}
+                                                >
+                                                  <span>{regComp.email || 'No Email'}</span>
+                                                  <span
+                                                    style={{
+                                                      padding: '1px 6px',
+                                                      borderRadius: '999px',
+                                                      fontSize: '0.66rem',
+                                                      fontWeight: '800',
+                                                      backgroundColor: isRegDimmed
+                                                        ? '#e2e8f0'
+                                                        : isRegVerified
+                                                        ? '#dcfce7'
+                                                        : '#fef3c7',
+                                                      color: isRegDimmed
+                                                        ? '#64748b'
+                                                        : isRegVerified
+                                                        ? '#166534'
+                                                        : '#92400e',
+                                                      border: `1px solid ${
+                                                        isRegDimmed
+                                                          ? '#cbd5e1'
+                                                          : isRegVerified
+                                                          ? '#86efac'
+                                                          : '#fcd34d'
+                                                      }`,
+                                                    }}
+                                                  >
+                                                    {isRegSending
+                                                      ? 'Sending...'
+                                                      : isRegSentSuccess
+                                                      ? 'Email Sent'
+                                                      : isRegVerified
+                                                      ? '✓ Verified'
+                                                      : 'Pending OTP'}
+                                                  </span>
+                                                </div>
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
+                                    </div>
                                   </div>
 
                                   {/* Email Compose Panel: Subject, Content & Send Email Button */}
@@ -14697,6 +14891,18 @@ export default function ETenderSystemPage() {
                                               activeTender.isTenderOpened === true ||
                                               isRateAvailable;
 
+                                            const isSendingComp = Boolean(taSendingCompanyIds[comp.id]);
+                                            const hasFailedSend =
+                                              Boolean(taSendFailedCompanyIds[comp.id]) || emailDispatchStatus === 'Failed';
+                                            const isSentSuccess = emailDispatchStatus === 'Sent' && !hasFailedSend;
+                                            // Dim ONLY the Send button & corresponding Company Details when Send is clicked / sent
+                                            const isCompanyDimmed = isSendingComp || isSentSuccess;
+                                            const isSendBtnDisabled =
+                                              activeTender.isLocked ||
+                                              !isEtenderEmailVerified(comp.email, comp.id) ||
+                                              isSendingComp ||
+                                              isSentSuccess;
+
                                             return (
                                               <tr
                                                 key={comp.id}
@@ -14717,6 +14923,8 @@ export default function ETenderSystemPage() {
                                                     textAlign: 'center',
                                                     width: '48px',
                                                     minWidth: '48px',
+                                                    backgroundColor: isCompanyDimmed ? '#f1f5f9' : undefined,
+                                                    opacity: isCompanyDimmed ? 0.55 : 1,
                                                   }}
                                                 >
                                                   <input
@@ -14728,7 +14936,7 @@ export default function ETenderSystemPage() {
                                                       width: '16px',
                                                       height: '16px',
                                                       cursor: 'pointer',
-                                                      accentColor: '#1d4ed8',
+                                                      accentColor: isCompanyDimmed ? '#64748b' : '#1d4ed8',
                                                     }}
                                                   />
                                                 </td>
@@ -14742,15 +14950,27 @@ export default function ETenderSystemPage() {
                                                     fontWeight: '800',
                                                     width: '55px',
                                                     minWidth: '55px',
+                                                    backgroundColor: isCompanyDimmed ? '#f1f5f9' : undefined,
+                                                    color: isCompanyDimmed ? '#64748b' : '#0f172a',
+                                                    opacity: isCompanyDimmed ? 0.55 : 1,
                                                   }}
                                                 >
                                                   {idx + 1}
                                                 </td>
 
                                                 {/* 3. Company Name */}
-                                                <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }}>
-                                                  <div style={{ fontWeight: '800', color: '#0f172a' }}>{comp.name}</div>
-                                                  <div style={{ fontSize: '0.69rem', color: '#64748b' }}>
+                                                <td
+                                                  style={{
+                                                    padding: '9px 10px',
+                                                    border: '1px solid #cbd5e1',
+                                                    backgroundColor: isCompanyDimmed ? '#f1f5f9' : undefined,
+                                                    opacity: isCompanyDimmed ? 0.55 : 1,
+                                                  }}
+                                                >
+                                                  <div style={{ fontWeight: '800', color: isCompanyDimmed ? '#64748b' : '#0f172a' }}>
+                                                    {comp.name}
+                                                  </div>
+                                                  <div style={{ fontSize: '0.69rem', color: isCompanyDimmed ? '#94a3b8' : '#64748b' }}>
                                                     ID: {comp.id} | {activeQuarter || 'Quarter Not Selected'}
                                                   </div>
                                                 </td>
@@ -14761,7 +14981,9 @@ export default function ETenderSystemPage() {
                                                     padding: '9px 10px',
                                                     border: '1px solid #cbd5e1',
                                                     fontWeight: '700',
-                                                    color: '#1d4ed8',
+                                                    color: isCompanyDimmed ? '#64748b' : '#1d4ed8',
+                                                    backgroundColor: isCompanyDimmed ? '#f1f5f9' : undefined,
+                                                    opacity: isCompanyDimmed ? 0.55 : 1,
                                                   }}
                                                   data-tick={taVerifiedEmailTick}
                                                 >
@@ -14771,9 +14993,9 @@ export default function ETenderSystemPage() {
                                                       <span
                                                         style={{
                                                           display: 'inline-block',
-                                                          backgroundColor: '#dcfce7',
-                                                          color: '#15803d',
-                                                          border: '1px solid #86efac',
+                                                          backgroundColor: isCompanyDimmed ? '#e2e8f0' : '#dcfce7',
+                                                          color: isCompanyDimmed ? '#475569' : '#15803d',
+                                                          border: `1px solid ${isCompanyDimmed ? '#cbd5e1' : '#86efac'}`,
                                                           padding: '1px 7px',
                                                           borderRadius: '999px',
                                                           fontSize: '0.67rem',
@@ -14805,7 +15027,11 @@ export default function ETenderSystemPage() {
                                                     Delivery:{' '}
                                                     <strong
                                                       style={{
-                                                        color: emailDeliveryStatus === 'Delivered' ? '#15803d' : '#64748b',
+                                                        color: isCompanyDimmed
+                                                          ? '#64748b'
+                                                          : emailDeliveryStatus === 'Delivered'
+                                                          ? '#15803d'
+                                                          : '#64748b',
                                                       }}
                                                     >
                                                       {emailDeliveryStatus}
@@ -14819,29 +15045,31 @@ export default function ETenderSystemPage() {
                                                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                                       <button
                                                         type="button"
-                                                        disabled={activeTender.isLocked || !isEtenderEmailVerified(comp.email, comp.id)}
+                                                        disabled={isSendBtnDisabled}
                                                         onClick={() => handleSendSingleCompanyQuotationEmail(comp)}
                                                         title={
-                                                          isEtenderEmailVerified(comp.email, comp.id)
-                                                            ? 'Send E-Tender Quotation Email to Verified Email ID'
-                                                            : 'Verify 6-Digit OTP for this Company ID & Email ID first to Enable Email Sending'
+                                                          !isEtenderEmailVerified(comp.email, comp.id)
+                                                            ? 'Verify 6-Digit OTP for this Company ID & Email ID first to Enable Email Sending'
+                                                            : isSendingComp
+                                                            ? 'Sending Quotation Email...'
+                                                            : isSentSuccess
+                                                            ? 'Quotation Email Sent (Disabled)'
+                                                            : 'Send E-Tender Quotation Email to Verified Email ID'
                                                         }
                                                         style={{
-                                                          backgroundColor: !isEtenderEmailVerified(comp.email, comp.id)
+                                                          backgroundColor: isSendBtnDisabled
                                                             ? '#94a3b8'
-                                                            : emailDispatchStatus === 'Sent'
-                                                            ? '#15803d'
+                                                            : hasFailedSend
+                                                            ? '#dc2626'
                                                             : '#1d4ed8',
-                                                          color: '#ffffff',
+                                                          color: isSendBtnDisabled ? '#f1f5f9' : '#ffffff',
+                                                          opacity: isCompanyDimmed ? 0.65 : 1,
                                                           border: 'none',
                                                           borderRadius: '6px',
                                                           padding: '5px 11px',
                                                           fontSize: '0.75rem',
                                                           fontWeight: '800',
-                                                          cursor:
-                                                            activeTender.isLocked || !isEtenderEmailVerified(comp.email, comp.id)
-                                                              ? 'not-allowed'
-                                                              : 'pointer',
+                                                          cursor: isSendBtnDisabled ? 'not-allowed' : 'pointer',
                                                           display: 'inline-flex',
                                                           alignItems: 'center',
                                                           gap: '4px',
@@ -14850,12 +15078,16 @@ export default function ETenderSystemPage() {
                                                         <Send size={12} />{' '}
                                                         {!isEtenderEmailVerified(comp.email, comp.id)
                                                           ? 'Verify OTP First'
-                                                          : emailDispatchStatus === 'Sent'
-                                                          ? 'Send Again'
+                                                          : isSendingComp
+                                                          ? 'Sending...'
+                                                          : isSentSuccess
+                                                          ? 'Sent'
+                                                          : hasFailedSend
+                                                          ? 'Retry Send'
                                                           : 'Send Email'}
                                                       </button>
 
-                                                      {emailDispatchStatus === 'Sent' ? (
+                                                      {isSentSuccess ? (
                                                         <span
                                                           style={{
                                                             backgroundColor: '#dcfce7',
@@ -14868,6 +15100,34 @@ export default function ETenderSystemPage() {
                                                           }}
                                                         >
                                                           Sent {emailSentDate}
+                                                        </span>
+                                                      ) : isSendingComp ? (
+                                                        <span
+                                                          style={{
+                                                            backgroundColor: '#e2e8f0',
+                                                            color: '#475569',
+                                                            border: '1px solid #cbd5e1',
+                                                            borderRadius: '6px',
+                                                            padding: '3px 8px',
+                                                            fontSize: '0.72rem',
+                                                            fontWeight: '800',
+                                                          }}
+                                                        >
+                                                          Sending...
+                                                        </span>
+                                                      ) : hasFailedSend ? (
+                                                        <span
+                                                          style={{
+                                                            backgroundColor: '#fee2e2',
+                                                            color: '#991b1b',
+                                                            border: '1px solid #fca5a5',
+                                                            borderRadius: '6px',
+                                                            padding: '3px 8px',
+                                                            fontSize: '0.72rem',
+                                                            fontWeight: '800',
+                                                          }}
+                                                        >
+                                                          Failed — Retry
                                                         </span>
                                                       ) : (
                                                         <span
@@ -14887,7 +15147,8 @@ export default function ETenderSystemPage() {
                                                     </div>
 
                                                     <div style={{ fontSize: '0.69rem', color: '#334155' }}>
-                                                      Email Sending Status: <strong>{emailDispatchStatus}</strong> | Received:{' '}
+                                                      Email Sending Status:{' '}
+                                                      <strong>{isSendingComp ? 'Sending...' : emailDispatchStatus}</strong> | Received:{' '}
                                                       <strong
                                                         style={{
                                                           color: isSubmitted ? '#15803d' : '#b45309',
