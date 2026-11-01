@@ -49,12 +49,51 @@ const DEFAULT_ACCOUNT_HEADS = [
   { id: 14, ledgerName: 'Cash Deposit (To Bank)' }
 ];
 
+export const CR_BOOK_HEAD_OPTIONS = [
+  { code: 'BB', label: 'BB – Blood Bank', mappedLedger: 'Blood Bank' },
+  { code: 'XR', label: 'XR – X-Ray', mappedLedger: 'Sale of X-Ray Films + ECG' },
+  { code: 'HCS', label: 'HCS – Hospital Staffage', mappedLedger: 'Hospital Service' },
+  { code: 'TR', label: 'TR – Training', mappedLedger: 'Training Fee' },
+  { code: 'OT', label: 'OT – Others', mappedLedger: 'Other Receipts' }
+];
+
+export const resolveCrHeadOption = (rawVal) => {
+  const s = String(rawVal || '').trim().toUpperCase();
+  if (!s) return null;
+  if (s === 'BB' || s.startsWith('BB ') || s.startsWith('BB–') || s.startsWith('BB-') || s.includes('BLOOD')) {
+    return CR_BOOK_HEAD_OPTIONS[0];
+  }
+  if (s === 'XR' || s.startsWith('XR ') || s.startsWith('XR–') || s.startsWith('XR-') || s.includes('X-RAY') || s.includes('XRAY')) {
+    return CR_BOOK_HEAD_OPTIONS[1];
+  }
+  if (s === 'HCS' || s.startsWith('HCS ') || s.startsWith('HCS–') || s.startsWith('HCS-') || s.includes('STAFFAGE') || s.includes('HOSPITAL SERVICE')) {
+    return CR_BOOK_HEAD_OPTIONS[2];
+  }
+  if (s === 'TR' || s.startsWith('TR ') || s.startsWith('TR–') || s.startsWith('TR-') || s.includes('TRAINING')) {
+    return CR_BOOK_HEAD_OPTIONS[3];
+  }
+  if (s === 'OT' || s.startsWith('OT ') || s.startsWith('OT–') || s.startsWith('OT-') || s.includes('OTHER')) {
+    return CR_BOOK_HEAD_OPTIONS[4];
+  }
+  return null;
+};
+
 export const resolveEntryType = (tx) => {
   if (!tx) return 'CASH';
   const vNo = String(tx.voucherNo || '').toUpperCase().trim();
   const eType = String(tx.entryType || '').toUpperCase().trim();
   const tMode = String(tx.transactionMode || '').toUpperCase().trim();
   const pMode = String(tx.paymentMode || '').toUpperCase().trim();
+
+  // 0. Explicit CR Book indicator
+  if (
+    eType === 'CRBOOK' ||
+    vNo.startsWith('CR-') ||
+    Boolean(tx.crBookNo) ||
+    (tx.details && String(tx.details).toUpperCase().includes('CR#'))
+  ) {
+    return 'CRBOOK';
+  }
 
   // 1. Explicit Cash indicator
   const isExplicitCash = eType === 'CASH' || vNo.startsWith('CSH-') || (tMode === 'CASH' && !tx.isContra && !tx.isDueSheet && eType !== 'DEPOSIT' && eType !== 'DUESHEET');
@@ -233,63 +272,94 @@ export default function CashBookEntryForm({
     return max + 1;
   };
 
-  const [formData, setFormData] = useState({
-    // Common
-    autoNo: '',
-    date: getTodayISO(),
-    head: defaultLedger && defaultLedger !== 'All' ? defaultLedger : (accountHeads[0]?.ledgerName || 'UDPR'),
-    amount: '',
-    
-    // Cash Specific (5 fields)
-    paidToReceivedFrom: '',
-    receiptsBookNo: '',
-    purposeParticulars: '',
-    cashFlowType: 'Received', // 'Received' (Default) or 'Payment'
+  // Last saved CR Book Number tracking (First entry is manual; subsequent entries auto-generate from lastSavedCrNo + 1)
+  const [lastSavedCrNo, setLastSavedCrNo] = useState(() => {
+    try {
+      const saved = localStorage.getItem('ghvdm_last_saved_cr_book_no');
+      if (saved && !isNaN(Number(saved)) && Number(saved) > 0) {
+        return Number(saved);
+      }
+    } catch (e) {}
+    return null;
+  });
 
-    // Cheque Specific (11 fields)
-    chequeNo: '',
-    drawingOfficer: 'Medical Superintendent / Issuing Officer',
-    payee: '',
-    accountChequeDetails: 'SBI A/C: 11074361834 / Treasury Code: 0401',
-    chequeDate: getTodayISO(),
-    bankDetails: 'State Bank of India - 11074361834',
-    paymentDetails: 'Payment (Out)',
-    chequePurpose: '',
+  const [formData, setFormData] = useState(() => {
+    let initialCrNo = '';
+    try {
+      const saved = localStorage.getItem('ghvdm_last_saved_cr_book_no');
+      if (saved && !isNaN(Number(saved)) && Number(saved) > 0) {
+        initialCrNo = String(Number(saved) + 1);
+      }
+    } catch (e) {}
 
-    // Online Transaction Specific (11 fields)
-    refUtrNo: '',
-    onlineDrawingOfficer: 'Medical Superintendent / DDO',
-    onlinePayee: '',
-    onlineAccountTreasury: 'SBI A/C: 11074361834 / Treasury Code: 0401',
-    onlineBankDate: getTodayISO(),
-    onlineBankDetails: 'SBI Main Branch - Account: 11074361834',
-    onlinePaymentDetails: 'Online Transfer (NEFT/RTGS/IMPS)',
-    onlinePurpose: '',
+    return {
+      // Common
+      autoNo: '',
+      date: getTodayISO(),
+      head: defaultLedger && defaultLedger !== 'All' ? defaultLedger : (accountHeads[0]?.ledgerName || 'UDPR'),
+      amount: '',
+      
+      // CR BOOK Entry Specific
+      crBookNo: initialCrNo,
+      remitterName: '',
+      crHead: 'HCS – Hospital Staffage',
+      crSpecificType: '',
+      crMode: 'CASH', // 'CASH' (default) or 'CHEQUE'
+      crChequeNo: '',
+      crChequeDate: getTodayISO(),
+      crBankName: 'State Bank of India',
 
-    // Cash Deposit to General Bank (5 fields)
-    depositDate: getTodayISO(),
-    depositBank: 'General Bank (SBI A/C: 11074361834)',
-    depositFlowType: 'Receipt',
-    depositBankLedger: 'General Bank',
-    depositAmount: '',
-    payInSlipNo: '',
-    depositChallanRef: '',
-    depositRemarks: 'Cash deposited to General Bank SBI A/C: 11074361834',
-    depositPurpose: 'Cash deposited to General Bank SBI A/C: 11074361834',
+      // Cash Specific (5 fields)
+      paidToReceivedFrom: '',
+      receiptsBookNo: '',
+      purposeParticulars: '',
+      cashFlowType: 'Received', // 'Received' (Default) or 'Payment'
 
-    // Due Sheet Entry Specific (1st Input - 9 fields)
-    dueSheetNo: '',
-    dueSheetReceivedPayment: 'Payment',
-    dueSheetInvoiceStatus: 'Invoice received',
-    dueSheetEntryDate: getTodayISO(),
-    dueSheetReferenceType: 'Cheque',
-    dueSheetReferenceNumber: '',
-    dueSheetDetails: '',
-    dueSheetTransferMode: 'BANK'
+      // Cheque Specific (11 fields)
+      chequeNo: '',
+      drawingOfficer: 'Medical Superintendent / Issuing Officer',
+      payee: '',
+      accountChequeDetails: 'SBI A/C: 11074361834 / Treasury Code: 0401',
+      chequeDate: getTodayISO(),
+      bankDetails: 'State Bank of India - 11074361834',
+      paymentDetails: 'Payment (Out)',
+      chequePurpose: '',
+
+      // Online Transaction Specific (11 fields)
+      refUtrNo: '',
+      onlineDrawingOfficer: 'Medical Superintendent / DDO',
+      onlinePayee: '',
+      onlineAccountTreasury: 'SBI A/C: 11074361834 / Treasury Code: 0401',
+      onlineBankDate: getTodayISO(),
+      onlineBankDetails: 'SBI Main Branch - Account: 11074361834',
+      onlinePaymentDetails: 'Online Transfer (NEFT/RTGS/IMPS)',
+      onlinePurpose: '',
+
+      // Cash Deposit to General Bank (5 fields)
+      depositDate: getTodayISO(),
+      depositBank: 'General Bank (SBI A/C: 11074361834)',
+      depositFlowType: 'Receipt',
+      depositBankLedger: 'General Bank',
+      depositAmount: '',
+      payInSlipNo: '',
+      depositChallanRef: '',
+      depositRemarks: 'Cash deposited to General Bank SBI A/C: 11074361834',
+      depositPurpose: 'Cash deposited to General Bank SBI A/C: 11074361834',
+
+      // Due Sheet Entry Specific (1st Input - 9 fields)
+      dueSheetNo: '',
+      dueSheetReceivedPayment: 'Payment',
+      dueSheetInvoiceStatus: 'Invoice received',
+      dueSheetEntryDate: getTodayISO(),
+      dueSheetReferenceType: 'Cheque',
+      dueSheetReferenceNumber: '',
+      dueSheetDetails: '',
+      dueSheetTransferMode: 'BANK'
+    };
   });
 
   // Clear ONLY the UI Form input values for next clean entry (Preserve Date across session)
-  const resetFormInputs = (nextServerAutoNo) => {
+  const resetFormInputs = (nextServerAutoNo, nextCrBookNoVal = null) => {
     setFormData(prev => ({
       ...prev,
       autoNo: nextServerAutoNo || (Number(prev.autoNo) ? Number(prev.autoNo) + 1 : ''),
@@ -299,6 +369,16 @@ export default function CashBookEntryForm({
       head: entryType === 'CHEQUE' ? '' : (prev.head || (defaultLedger && defaultLedger !== 'All' ? defaultLedger : (accountHeads[0]?.ledgerName || 'UDPR'))),
       amount: '',
       
+      // CR BOOK Reset: generate next CR number automatically, reset Head, Specific Type, Amount, Remitter Name, and set Mode to CASH
+      crBookNo: nextCrBookNoVal !== null ? String(nextCrBookNoVal) : (Number(prev.crBookNo) ? String(Number(prev.crBookNo) + 1) : ''),
+      remitterName: '',
+      crHead: 'HCS – Hospital Staffage',
+      crSpecificType: '',
+      crMode: 'CASH',
+      crChequeNo: '',
+      crChequeDate: prev.date || getTodayISO(),
+      crBankName: 'State Bank of India',
+
       // Cash Specific - Always reset to Received (In) by default for the next entry
       paidToReceivedFrom: '',
       receiptsBookNo: '',
@@ -473,6 +553,7 @@ export default function CashBookEntryForm({
 
   // Check if current mode and selection is Received Type
   const isCurrentModeReceipt = useMemo(() => {
+    if (entryType === 'CRBOOK') return true;
     if (entryType === 'CASH') return formData.cashFlowType === 'Received';
     if (entryType === 'CHEQUE' || entryType === 'ONLINE') return String(formData.paymentDetails || '').includes('Receipt');
     if (entryType === 'DUESHEET') return String(formData.dueSheetReceivedPayment || formData.dueSheetType || '').toLowerCase() === 'receipt';
@@ -483,6 +564,83 @@ export default function CashBookEntryForm({
   const [msg, setMsg] = useState({ type: '', text: '' });
   const [lastSavedSuccessText, setLastSavedSuccessText] = useState('');
   const [sessionReceiptsBookNos, setSessionReceiptsBookNos] = useState(() => new Set());
+  const [sessionCrBookNos, setSessionCrBookNos] = useState(() => new Set());
+
+  // Pre-index all known CR Book Numbers to prevent duplicates and support simultaneous users safely
+  const existingCrBookNosMap = useMemo(() => {
+    const map = new Map();
+
+    const indexCr = (t) => {
+      if (!t) return;
+      const directCr = String(t.crBookNo || '').trim();
+      if (directCr) {
+        const info = { autoNo: t.autoNo || t.autoNumber || '', id: t.id || t._id || '', voucherNo: t.voucherNo || '' };
+        map.set(directCr, info);
+        if (!isNaN(Number(directCr))) map.set(String(Number(directCr)), info);
+      }
+      if (t.voucherNo) {
+        const m = String(t.voucherNo).match(/^CR-0*(\d+)$/i);
+        if (m) {
+          const nStr = String(Number(m[1]));
+          const info = { autoNo: t.autoNo || t.autoNumber || '', id: t.id || t._id || '', voucherNo: t.voucherNo };
+          map.set(nStr, info);
+          map.set(m[1], info);
+        }
+      }
+      const det = String(t.details || t.particulars || '');
+      const dm = det.match(/CR#0*(\d+)/i);
+      if (dm) {
+        const nStr = String(Number(dm[1]));
+        const info = { autoNo: t.autoNo || t.autoNumber || '', id: t.id || t._id || '', voucherNo: t.voucherNo || '' };
+        map.set(nStr, info);
+      }
+    };
+
+    (Array.isArray(transactions) ? transactions : []).forEach(indexCr);
+    try {
+      const localList = JSON.parse(localStorage.getItem('ghvdm_cash_flow_transactions') || '[]');
+      if (Array.isArray(localList)) localList.forEach(indexCr);
+    } catch (e) {}
+    try {
+      const liveState = JSON.parse(localStorage.getItem(GHVDM_CASH_FLOW_STORAGE_KEY) || '{}');
+      if (Array.isArray(liveState?.entries)) liveState.entries.forEach(indexCr);
+    } catch (e) {}
+
+    return map;
+  }, [transactions]);
+
+  const findDuplicateCrBookNo = useCallback((crNoVal, excludeId) => {
+    if (!crNoVal) return null;
+    const clean = String(crNoVal).trim();
+    if (!clean) return null;
+    const numStr = !isNaN(Number(clean)) ? String(Number(clean)) : clean;
+    const match = existingCrBookNosMap.get(clean) || existingCrBookNosMap.get(numStr);
+    if (match) {
+      if (excludeId && String(match.id) === String(excludeId)) return null;
+      return match;
+    }
+    if (sessionCrBookNos.has(clean) || sessionCrBookNos.has(numStr)) {
+      return { autoNo: 'Current Session', id: 'Session' };
+    }
+    return null;
+  }, [existingCrBookNosMap, sessionCrBookNos]);
+
+  const duplicateCrRecord = useMemo(() => {
+    if (entryType !== 'CRBOOK') return null;
+    return findDuplicateCrBookNo(formData.crBookNo, editTransaction?.id || editTransaction?._id);
+  }, [entryType, formData.crBookNo, findDuplicateCrBookNo, editTransaction]);
+
+  // Compute Next Sequential CR Book Number based on last saved CR Book Number
+  const nextAutoCrBookNo = useMemo(() => {
+    const currentTyped = Number(formData.crBookNo);
+    if (!isNaN(currentTyped) && currentTyped > 0) {
+      return currentTyped + 1;
+    }
+    if (lastSavedCrNo && !isNaN(Number(lastSavedCrNo))) {
+      return Number(lastSavedCrNo) + 1;
+    }
+    return 102;
+  }, [formData.crBookNo, lastSavedCrNo]);
 
   // Pre-index all known Receipts Book Numbers into an in-memory Map (runs ONCE or when transactions prop changes, NEVER on keystrokes)
   const existingReceiptsBookNosMap = useMemo(() => {
@@ -599,9 +757,33 @@ export default function CashBookEntryForm({
   const chequeBankDateInputRef = useRef(null);
   const chequeAmountInputRef = useRef(null);
 
+  // CR BOOK Mode Navigation Refs (CR Number -> Date -> Remitter Name -> Head -> Specific Type -> Amount -> Save)
+  const crNoInputRef = useRef(null);
+  const crDateInputRef = useRef(null);
+  const crRemitterInputRef = useRef(null);
+  const crHeadSelectRef = useRef(null);
+  const crSpecificTypeInputRef = useRef(null);
+  const crAmountInputRef = useRef(null);
+  const crSaveBtnRef = useRef(null);
+  const crCsvFileInputRef = useRef(null);
+
+  // Excel Bulk Upload (CSV) state for CR BOOK
+  const [crCsvFileName, setCrCsvFileName] = useState('');
+  const [crCsvValidRows, setCrCsvValidRows] = useState([]);
+  const [crCsvInvalidRows, setCrCsvInvalidRows] = useState([]);
+  const [showCrCsvPreview, setShowCrCsvPreview] = useState(false);
+  const [crCsvImportResult, setCrCsvImportResult] = useState(null);
+  const [crCsvImporting, setCrCsvImporting] = useState(false);
+
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (entryType === 'CHEQUE' && !editTransaction) {
+      if (entryType === 'CRBOOK' && !editTransaction) {
+        if (!formData.crBookNo) {
+          crNoInputRef.current?.focus();
+        } else {
+          crRemitterInputRef.current?.focus();
+        }
+      } else if (entryType === 'CHEQUE' && !editTransaction) {
         if (chequeNoInputRef.current) chequeNoInputRef.current.focus();
       } else if (entryType === 'CASH' && !editTransaction) {
         if (amountInputRef.current) amountInputRef.current.focus();
@@ -673,12 +855,34 @@ export default function CashBookEntryForm({
         }
       }
 
+      const extractedCrNo =
+        editTransaction.crBookNo ||
+        String(editTransaction.voucherNo || '').match(/^CR-0*(\d+)$/i)?.[1] ||
+        particularsVal.match(/CR#0*(\d+)/i)?.[1] ||
+        '';
+      const extractedRemitter =
+        editTransaction.remitterName ??
+        particularsVal.match(/Remitter:\s*([^|]+)$/i)?.[1]?.trim() ??
+        '';
+      const matchedCrHeadOpt =
+        resolveCrHeadOption(editTransaction.crHead || editTransaction.crHeadCode || particularsVal) ||
+        CR_BOOK_HEAD_OPTIONS[2];
+
       setFormData(prev => ({
         ...prev,
         autoNo: editTransaction.autoNo || editTransaction.autoNumber || editTransaction.id || prev.autoNo,
         date: formattedDate,
         head: ledgerNameResolved,
         amount: amountVal,
+
+        crBookNo: extractedCrNo || prev.crBookNo,
+        remitterName: extractedRemitter || '',
+        crHead: matchedCrHeadOpt.label,
+        crSpecificType: editTransaction.crSpecificType || '',
+        crMode: (editTransaction.transactionMode === 'BANK' || (chequeNoVal && chequeNoVal !== '-')) ? 'CHEQUE' : 'CASH',
+        crChequeNo: chequeNoVal && chequeNoVal !== '-' ? chequeNoVal : '',
+        crChequeDate: editTransaction.chequeDate ? String(editTransaction.chequeDate).slice(0, 10) : formattedDate,
+        crBankName: editTransaction.bankDetails || 'State Bank of India',
         
         paidToReceivedFrom: cleanPaidTo,
         receiptsBookNo: editTransaction.receiptsBookNo || editTransaction.receiptNo || (particularsVal.match(/Receipt(?:s)?\s*Book\s*No:?\s*(\d+)/i)?.[1] || purposeVal.match(/Receipt(?:s)?\s*Book\s*No:?\s*(\d+)/i)?.[1] || (String(editTransaction.voucherNo || '').match(/^CSH-(\d+)/i)?.[1] || '')),
@@ -857,12 +1061,435 @@ export default function CashBookEntryForm({
   };
 
   // 5. Amount -> Enter triggers immediate SAVE for Cheque Entry
-  // 5. Amount -> Enter triggers immediate SAVE for Cheque Entry
   const handleChequeAmountKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       handleSubmit(e);
     }
+  };
+
+  // =========================================================
+  // Keyboard Navigation for CR BOOK Mode:
+  // CR Number -> Date -> Remitter Name (Optional) -> Head -> Specific Type (if Others) -> Amount -> Focus Save Button
+  // =========================================================
+  const handleCrBookNoKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      crDateInputRef.current?.focus();
+    }
+  };
+
+  const handleCrDateKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      crRemitterInputRef.current?.focus();
+    }
+  };
+
+  const handleCrRemitterKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      crHeadSelectRef.current?.focus();
+    }
+  };
+
+  const handleCrHeadKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const selectedOpt = resolveCrHeadOption(formData.crHead);
+      if (selectedOpt?.code === 'OT') {
+        crSpecificTypeInputRef.current?.focus();
+      } else {
+        crAmountInputRef.current?.focus();
+        crAmountInputRef.current?.select?.();
+      }
+      return;
+    }
+    if (e.key.length === 1 && /[a-zA-Z]/.test(e.key)) {
+      const char = e.key.toUpperCase();
+      const match = CR_BOOK_HEAD_OPTIONS.find(opt => opt.code.startsWith(char) || opt.label.toUpperCase().startsWith(char));
+      if (match) {
+        e.preventDefault();
+        setFormData(prev => ({
+          ...prev,
+          crHead: match.label,
+          crSpecificType: match.code === 'OT' ? prev.crSpecificType : ''
+        }));
+      }
+    }
+  };
+
+  const handleCrSpecificTypeKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      crAmountInputRef.current?.focus();
+      crAmountInputRef.current?.select?.();
+    }
+  };
+
+  // Requirement 6 & 8: Pressing ENTER in Amount focuses the Save CR Book Entry button
+  const handleCrAmountKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (crSaveBtnRef.current) {
+        crSaveBtnRef.current.focus();
+      } else {
+        handleSubmit(e);
+      }
+    }
+  };
+
+  // Requirement 9: Cancel must clear unsaved data after confirmation
+  const handleCancelClick = () => {
+    if (entryType === 'CRBOOK') {
+      const hasUnsaved = Boolean(
+        String(formData.remitterName || '').trim() ||
+        String(formData.amount || '').trim() ||
+        String(formData.crSpecificType || '').trim() ||
+        String(formData.crChequeNo || '').trim()
+      );
+      if (hasUnsaved) {
+        if (!window.confirm('Are you sure you want to clear unsaved CR Book entry details?')) {
+          return;
+        }
+        setFormData(prev => ({
+          ...prev,
+          crBookNo: lastSavedCrNo ? String(Number(lastSavedCrNo) + 1) : prev.crBookNo,
+          remitterName: '',
+          crHead: 'HCS – Hospital Staffage',
+          crSpecificType: '',
+          amount: '',
+          crMode: 'CASH',
+          crChequeNo: '',
+          crChequeDate: prev.date || getTodayISO(),
+          crBankName: 'State Bank of India'
+        }));
+        setMsg({ type: '', text: '' });
+        return;
+      }
+    }
+    if (onClose) onClose();
+  };
+
+  // =========================================================
+  // Requirement 10: Excel Bulk Upload (CSV) for CR BOOK
+  // =========================================================
+  const handleDownloadCrCsvTemplate = () => {
+    const startNo = lastSavedCrNo ? Number(lastSavedCrNo) + 1 : (Number(formData.crBookNo) || 101);
+    const todayParts = (formData.date || getTodayISO()).split('-');
+    const ddMmYyyy = todayParts.length === 3 ? `${todayParts[2]}/${todayParts[1]}/${todayParts[0]}` : '02/11/2026';
+    const csvLines = [
+      'CR Number,Date,Remitter Name,Head,Specific Type,Amount,Mode',
+      `${startNo},${ddMmYyyy},S. Muthukumar,HCS,,5000.00,CASH`,
+      `${startNo + 1},${ddMmYyyy},,BB,,1500.00,CASH`,
+      `${startNo + 2},${ddMmYyyy},R. Karthik,OT,Miscellaneous Receipt,750.50,CASH`
+    ];
+    const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'CR_Book_Bulk_Upload_Template.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const parseCsvLine = (line) => {
+    const result = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          current += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === ',' && !inQuotes) {
+        result.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    result.push(current.trim());
+    return result;
+  };
+
+  const normalizeCsvDateToISO = (rawDate) => {
+    const s = String(rawDate || '').trim();
+    if (!s) return null;
+    const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+    if (dmy) {
+      const dd = dmy[1].padStart(2, '0');
+      const mm = dmy[2].padStart(2, '0');
+      const yyyy = dmy[3];
+      const dNum = Number(dd), mNum = Number(mm), yNum = Number(yyyy);
+      if (mNum >= 1 && mNum <= 12 && dNum >= 1 && dNum <= 31 && yNum >= 1900 && yNum <= 2100) {
+        return `${yyyy}-${mm}-${dd}`;
+      }
+      return null;
+    }
+    const ymd = s.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
+    if (ymd) {
+      return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
+    }
+    return null;
+  };
+
+  const handleCrCsvFileSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCrCsvFileName(file.name);
+    setCrCsvImportResult(null);
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const text = String(evt.target?.result || '').replace(/^\uFEFF/, '');
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (lines.length < 2) {
+        setCrCsvValidRows([]);
+        setCrCsvInvalidRows([{ rowNo: 1, rawCrNo: '-', error: 'CSV file is empty or contains only headers.' }]);
+        setShowCrCsvPreview(true);
+        return;
+      }
+
+      const valid = [];
+      const invalid = [];
+      const seenCrNosInFile = new Set();
+
+      for (let i = 1; i < lines.length; i++) {
+        const cols = parseCsvLine(lines[i]);
+        if (cols.every(c => !c)) continue;
+
+        const [rawCrNo = '', rawDate = '', rawRemitter = '', rawHead = '', rawSpec = '', rawAmt = '', rawMode = 'CASH'] = cols;
+        const errors = [];
+
+        const cleanCrNo = String(rawCrNo).replace(/[^0-9]/g, '');
+        if (!cleanCrNo || Number(cleanCrNo) <= 0) {
+          errors.push('Invalid CR Number');
+        } else {
+          const normCr = String(Number(cleanCrNo));
+          if (seenCrNosInFile.has(normCr)) {
+            errors.push(`Duplicate CR Number #${normCr} in CSV`);
+          } else if (findDuplicateCrBookNo(normCr, null)) {
+            errors.push(`CR Number #${normCr} already exists in Ledger`);
+          }
+          seenCrNosInFile.add(normCr);
+        }
+
+        const isoDate = normalizeCsvDateToISO(rawDate);
+        if (!isoDate) {
+          errors.push('Invalid Date (Use DD/MM/YYYY)');
+        }
+
+        const headOpt = resolveCrHeadOption(rawHead);
+        if (!headOpt) {
+          errors.push('Invalid Head (Use BB, XR, HCS, TR, or OT)');
+        }
+
+        const cleanSpec = String(rawSpec || '').trim();
+        if (headOpt?.code === 'OT' && !cleanSpec) {
+          errors.push('Specific Type is mandatory when Head is OT (Others)');
+        }
+
+        const cleanAmtStr = String(rawAmt || '').replace(/[^0-9.]/g, '');
+        const numAmt = Math.round(parseFloat(cleanAmtStr) * 100) / 100;
+        if (isNaN(numAmt) || numAmt <= 0) {
+          errors.push('Invalid Amount (Must be > 0)');
+        }
+
+        const cleanMode = String(rawMode || 'CASH').trim().toUpperCase();
+        const modeVal = cleanMode === 'CHEQUE' ? 'CHEQUE' : (cleanMode === 'CASH' || !cleanMode ? 'CASH' : null);
+        if (!modeVal) {
+          errors.push('Invalid Mode (Only CASH or CHEQUE allowed)');
+        }
+
+        const rowObj = {
+          rowNo: i + 1,
+          crBookNo: cleanCrNo ? String(Number(cleanCrNo)) : rawCrNo,
+          dateISO: isoDate || getTodayISO(),
+          displayDate: rawDate || '-',
+          remitterName: String(rawRemitter || '').trim(),
+          headOpt: headOpt,
+          headLabel: headOpt ? headOpt.label : rawHead,
+          specificType: headOpt?.code === 'OT' ? cleanSpec : '',
+          amount: isNaN(numAmt) ? 0 : numAmt,
+          mode: modeVal || 'CASH'
+        };
+
+        if (errors.length > 0) {
+          invalid.push({ ...rowObj, error: errors.join('; ') });
+        } else {
+          valid.push(rowObj);
+        }
+      }
+
+      setCrCsvValidRows(valid);
+      setCrCsvInvalidRows(invalid);
+      setShowCrCsvPreview(true);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleConfirmCrBulkImport = async () => {
+    if (crCsvValidRows.length === 0 || crCsvImporting) return;
+    setCrCsvImporting(true);
+
+    const token = localStorage.getItem('token') || localStorage.getItem('accountsToken');
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(token ? { 'Authorization': 'Bearer ' + token } : {})
+    };
+
+    let baseAutoNo = calculateNextAutoNo();
+    let successCount = 0;
+    let failCount = crCsvInvalidRows.length;
+    const importedRecords = [];
+    let maxImportedCrNo = lastSavedCrNo ? Number(lastSavedCrNo) : 0;
+
+    for (const row of crCsvValidRows) {
+      if (findDuplicateCrBookNo(row.crBookNo, null)) {
+        failCount++;
+        continue;
+      }
+
+      const currentAutoNo = baseAutoNo++;
+      const voucherNo = 'CR-' + String(row.crBookNo).padStart(4, '0');
+      const specPart = row.headOpt?.code === 'OT' && row.specificType ? ` (${row.specificType})` : '';
+      const remitterPart = row.remitterName ? ` | ${row.remitterName}` : '';
+      const descriptionText = `RECEIVED - CR#${row.crBookNo}${remitterPart} | ${row.headOpt.label}${specPart}`;
+      const udprLedger = accountHeads.find(h => h.ledgerName === 'UDPR') || { id: 1, ledgerName: 'UDPR' };
+
+      const apiPayload = {
+        autoNo: currentAutoNo,
+        ledger: { id: udprLedger.id || 1, ledgerName: 'UDPR' },
+        transactionDate: row.dateISO,
+        voucherNo,
+        details: descriptionText,
+        chequeNo: '-',
+        chequeDate: row.dateISO,
+        receiptAmount: row.amount,
+        expenditureAmount: 0,
+        transactionMode: row.mode === 'CHEQUE' ? 'BANK' : 'CASH',
+        bankAccountNo: '11074361834',
+        createdBy: 'Admin'
+      };
+
+      let savedFromApi = null;
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/accounts/transactions`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(apiPayload)
+        });
+        if (res.ok) {
+          savedFromApi = await res.json();
+        }
+      } catch (e) {
+        console.warn('Bulk CR row API sync notice:', e);
+      }
+
+      const finalId = savedFromApi?.id || (`CR-${Date.now()}-${row.crBookNo}`);
+      const txRecord = {
+        ...apiPayload,
+        ...(savedFromApi || {}),
+        id: finalId,
+        _id: finalId,
+        autoNo: currentAutoNo,
+        autoNumber: currentAutoNo,
+        voucherNo,
+        ledger: { id: udprLedger.id || 1, ledgerName: 'UDPR' },
+        ledgerName: 'UDPR',
+        head: 'UDPR',
+        crBookNo: String(row.crBookNo),
+        remitterName: row.remitterName || null,
+        crHead: row.headOpt.label,
+        crHeadCode: row.headOpt.code,
+        crMappedLedger: row.headOpt.mappedLedger,
+        crSpecificType: row.specificType || '',
+        crMode: row.mode,
+        particulars: descriptionText,
+        details: descriptionText,
+        amount: row.amount,
+        receiptAmount: row.amount,
+        expenditureAmount: 0,
+        type: 'RECEIPT',
+        cashFlowType: 'Received',
+        paymentDetails: 'Receipt (In)',
+        entryType: 'CRBOOK',
+        user: 'Admin',
+        _updated: true,
+        timestamp: new Date().toISOString()
+      };
+
+      importedRecords.push(txRecord);
+      successCount++;
+      if (Number(row.crBookNo) > maxImportedCrNo) {
+        maxImportedCrNo = Number(row.crBookNo);
+      }
+    }
+
+    if (importedRecords.length > 0) {
+      localStorage.setItem('ghvdm_highest_auto_no', String(baseAutoNo - 1));
+      try {
+        const rawLocal = localStorage.getItem('ghvdm_cash_flow_transactions');
+        let localList = rawLocal ? JSON.parse(rawLocal) : [];
+        if (!Array.isArray(localList)) localList = [];
+        localList = [...importedRecords.slice().reverse(), ...localList];
+        localStorage.setItem('ghvdm_cash_flow_transactions', JSON.stringify(localList));
+      } catch (e) {}
+
+      try {
+        const stored = localStorage.getItem(GHVDM_CASH_FLOW_STORAGE_KEY);
+        let liveState = stored ? JSON.parse(stored) : { cashBalance: 0, bankBalance: 0, totalReceipt: 0, totalExpenditure: 0, genAccountBankBalance: 0, entries: [] };
+        for (const rec of importedRecords) {
+          if (rec.transactionMode === 'CASH') {
+            liveState.cashBalance = (Number(liveState.cashBalance) || 0) + rec.amount;
+          } else {
+            liveState.bankBalance = (Number(liveState.bankBalance) || 0) + rec.amount;
+            liveState.genAccountBankBalance = (Number(liveState.genAccountBankBalance) || 0) + rec.amount;
+          }
+          liveState.totalReceipt = (Number(liveState.totalReceipt) || 0) + rec.amount;
+        }
+        liveState.entries = [...importedRecords.slice().reverse(), ...(liveState.entries || [])];
+        localStorage.setItem(GHVDM_CASH_FLOW_STORAGE_KEY, JSON.stringify(liveState));
+      } catch (e) {}
+
+      if (maxImportedCrNo > 0) {
+        setLastSavedCrNo(String(maxImportedCrNo));
+        localStorage.setItem('ghvdm_last_saved_cr_book_no', String(maxImportedCrNo));
+        setFormData(prev => ({
+          ...prev,
+          autoNo: baseAutoNo,
+          crBookNo: String(maxImportedCrNo + 1)
+        }));
+      }
+
+      setSessionCrBookNos(prev => new Set([...prev, ...importedRecords.map(r => String(r.crBookNo))]));
+
+      const lastRecord = importedRecords[importedRecords.length - 1];
+      window.dispatchEvent(new CustomEvent('ghvdm-transactions-updated', { detail: { savedTx: lastRecord } }));
+      window.dispatchEvent(new CustomEvent('ghvdm-cashflow-updated', { detail: { savedTx: lastRecord } }));
+      window.dispatchEvent(new CustomEvent('ghvdm_ledger_updated', { detail: { savedTx: lastRecord } }));
+      window.dispatchEvent(new Event('storage'));
+      if (onSuccess) {
+        onSuccess(formData.date, lastRecord, { stayOpen: true });
+      }
+    }
+
+    setCrCsvImportResult({
+      total: crCsvValidRows.length + crCsvInvalidRows.length,
+      successful: successCount,
+      failed: failCount
+    });
+    setLastSavedSuccessText(`✅ Bulk Import Completed: Total ${crCsvValidRows.length + crCsvInvalidRows.length} | Successful: ${successCount} | Failed: ${failCount}`);
+    setCrCsvValidRows([]);
+    setCrCsvImporting(false);
   };
 
   // Amount Handling: Enter key moves directly to 4. Paid To / Received From in Cash mode or submits in Cheque mode
@@ -1120,6 +1747,52 @@ export default function CashBookEntryForm({
       }
     }
 
+    // Validation for CRBOOK mode (1. CR Book Number, 2. Date, 3. Remitter Name [Optional], 4. Head, 5. Amount, 6. Mode)
+    const resolvedCrHeadOpt = resolveCrHeadOption(formData.crHead);
+    if (entryType === 'CRBOOK') {
+      const cleanCrNo = String(formData.crBookNo || '').trim();
+      if (!cleanCrNo || isNaN(Number(cleanCrNo)) || Number(cleanCrNo) <= 0) {
+        setMsg({ type: 'error', text: '1. CR Book Number is compulsory. Please enter a valid CR Book Number (e.g. 101, 200).' });
+        crNoInputRef.current?.focus();
+        return;
+      }
+      const dupCr = findDuplicateCrBookNo(cleanCrNo, currentEditId);
+      if (dupCr) {
+        setMsg({ type: 'error', text: `Duplicate CR Book Number #${cleanCrNo} is not allowed. It already exists in Ledger (Auto #${dupCr.autoNo || dupCr.voucherNo || 'Existing'}).` });
+        crNoInputRef.current?.focus();
+        return;
+      }
+      if (!formData.date) {
+        setMsg({ type: 'error', text: '2. Date is compulsory. Please select Date using the calendar.' });
+        crDateInputRef.current?.focus();
+        return;
+      }
+      if (!resolvedCrHeadOpt) {
+        setMsg({ type: 'error', text: '4. Head / Account Head is compulsory. Please select a valid Head (BB, XR, HCS, TR, or OT).' });
+        crHeadSelectRef.current?.focus();
+        return;
+      }
+      if (resolvedCrHeadOpt.code === 'OT' && !String(formData.crSpecificType || '').trim()) {
+        setMsg({ type: 'error', text: 'Specific Type is compulsory when Head is "OT – Others". Please enter Specific Type.' });
+        crSpecificTypeInputRef.current?.focus();
+        return;
+      }
+      if (formData.crMode === 'CHEQUE') {
+        if (!String(formData.crChequeNo || '').trim()) {
+          setMsg({ type: 'error', text: 'Cheque Number is compulsory when Mode is CHEQUE.' });
+          return;
+        }
+        if (!String(formData.crChequeDate || '').trim()) {
+          setMsg({ type: 'error', text: 'Cheque Date is compulsory when Mode is CHEQUE.' });
+          return;
+        }
+        if (!String(formData.crBankName || '').trim()) {
+          setMsg({ type: 'error', text: 'Bank Name is compulsory when Mode is CHEQUE.' });
+          return;
+        }
+      }
+    }
+
     // Validation for CHEQUE mode (1–5 compulsory fields)
     if (entryType === 'CHEQUE') {
       if (!formData.date) {
@@ -1160,8 +1833,38 @@ export default function CashBookEntryForm({
         ...(token ? { 'Authorization': 'Bearer ' + token } : {})
       };
 
+      // Simultaneous multi-user safety check against SQL backend for CR Book Number before saving
+      if (entryType === 'CRBOOK') {
+        const cleanCrNo = String(Number(String(formData.crBookNo || '').trim()));
+        try {
+          const checkRes = await fetch(`${API_BASE_URL}/api/accounts/transactions?startDate=2000-01-01&endDate=2099-12-31&t=${Date.now()}`, { headers });
+          if (checkRes.ok) {
+            const serverList = await checkRes.json();
+            const serverDup = (Array.isArray(serverList) ? serverList : []).find(st => {
+              if (currentEditId && String(st.id) === String(currentEditId)) return false;
+              const vMatch = String(st.voucherNo || '').match(/^CR-0*(\d+)$/i);
+              if (vMatch && String(Number(vMatch[1])) === cleanCrNo) return true;
+              const dMatch = String(st.details || '').match(/CR#0*(\d+)/i);
+              if (dMatch && String(Number(dMatch[1])) === cleanCrNo) return true;
+              return false;
+            });
+            if (serverDup) {
+              setLoading(false);
+              setMsg({ type: 'error', text: `Duplicate CR Book Number #${cleanCrNo} was just saved by another user (Voucher ${serverDup.voucherNo}). Please use the next available number.` });
+              crNoInputRef.current?.focus();
+              return;
+            }
+          }
+        } catch (concurrentErr) {
+          console.warn('Concurrent CR check notice:', concurrentErr);
+        }
+      }
+
       let ledgerObj;
-      if (entryType === 'DUESHEET') {
+      if (entryType === 'CRBOOK') {
+        const udprLedger = accountHeads.find(h => h.ledgerName === 'UDPR') || accountHeads[0];
+        ledgerObj = udprLedger?.id ? { id: udprLedger.id, ledgerName: 'UDPR' } : { id: 1, ledgerName: 'UDPR' };
+      } else if (entryType === 'DUESHEET') {
         // Due Sheet Expense is funded strictly from General Account Grand Total (Cash + Bank).
         // It must NEVER be deducted from UDPR or any individual ledger.
         ledgerObj = { id: 0, ledgerName: 'General Account' };
@@ -1177,7 +1880,9 @@ export default function CashBookEntryForm({
       }
 
       let isReceipt = false;
-      if (entryType === 'CASH') {
+      if (entryType === 'CRBOOK') {
+        isReceipt = true;
+      } else if (entryType === 'CASH') {
         isReceipt = formData.cashFlowType === 'Received';
       } else if (entryType === 'CHEQUE') {
         isReceipt = String(formData.paymentDetails || '').includes('Receipt');
@@ -1187,15 +1892,19 @@ export default function CashBookEntryForm({
         isReceipt = String(formData.dueSheetReceivedPayment || '').toLowerCase() === 'received';
       }
 
-      const effectiveChequeNo = (entryType === 'CHEQUE') ? (formData.chequeNo || nextChequeNo) : '-';
+      const effectiveChequeNo = (entryType === 'CHEQUE')
+        ? (formData.chequeNo || nextChequeNo)
+        : (entryType === 'CRBOOK' && formData.crMode === 'CHEQUE' ? (formData.crChequeNo || '-') : '-');
       const effectiveRefNo = (entryType === 'ONLINE') ? (formData.refUtrNo || nextOnlineNo) : '-';
 
       const txVoucherNo = (
+        (entryType === 'CRBOOK' && formData.crBookNo) ? ('CR-' + String(formData.crBookNo).trim().padStart(4, '0')) :
         (entryType === 'CHEQUE' && effectiveChequeNo && effectiveChequeNo !== '-') ? ('CHQ-' + String(effectiveChequeNo).padStart(6, '0')) :
         (entryType === 'ONLINE' && effectiveRefNo && effectiveRefNo !== '-') ? ('ONL-' + String(effectiveRefNo).padStart(6, '0')) :
         (entryType === 'DUESHEET' && formData.dueSheetNo) ? formData.dueSheetNo :
         (entryType === 'DEPOSIT' && formData.payInSlipNo) ? ('DEP-' + String(formData.payInSlipNo).padStart(6, '0')) :
         (editTransaction?.voucherNo || (
+          entryType === 'CRBOOK' ? ('CR-' + String(formData.crBookNo || '101').padStart(4, '0')) :
           entryType === 'CHEQUE' ? ('CHQ-' + String(effectiveChequeNo).padStart(6, '0')) :
           entryType === 'ONLINE' ? ('ONL-' + String(effectiveRefNo).padStart(6, '0')) :
           entryType === 'DEPOSIT' ? ('DEP-' + Date.now().toString().slice(-6)) :
@@ -1205,7 +1914,19 @@ export default function CashBookEntryForm({
       );
 
       let rawParticulars = '';
-      if (entryType === 'CASH') {
+      if (entryType === 'CRBOOK') {
+        const cleanCrNo = String(formData.crBookNo || '').trim();
+        const cleanRemitter = String(formData.remitterName || '').trim();
+        const headText = resolvedCrHeadOpt ? resolvedCrHeadOpt.label : (formData.crHead || 'HCS – Hospital Staffage');
+        const specPart = resolvedCrHeadOpt?.code === 'OT' && String(formData.crSpecificType || '').trim()
+          ? ` (${String(formData.crSpecificType).trim()})`
+          : '';
+        const remitterPart = cleanRemitter ? ` | ${cleanRemitter}` : '';
+        const chqPart = formData.crMode === 'CHEQUE' && formData.crChequeNo
+          ? ` [Chq: ${formData.crChequeNo}${formData.crBankName ? ', ' + formData.crBankName : ''}]`
+          : '';
+        rawParticulars = `CR#${cleanCrNo}${remitterPart} | ${headText}${specPart}${chqPart}`;
+      } else if (entryType === 'CASH') {
         // Only use what the user explicitly typed in paidToReceivedFrom (e.g. RECEIVED - Balaji Hospital)
         // Background receipt book no or ledger head must NOT be injected into particulars
         rawParticulars = (formData.paidToReceivedFrom || '').trim();
@@ -1270,10 +1991,12 @@ export default function CashBookEntryForm({
         voucherNo: txVoucherNo,
         details: descriptionText,
         chequeNo: entryType === 'DEPOSIT' ? (formData.payInSlipNo || '-') : effectiveChequeNo,
-        chequeDate: entryType === 'CHEQUE' ? (formData.chequeDate || formData.date) : (entryType === 'ONLINE' ? (formData.onlineBankDate || formData.date) : formData.date),
+        chequeDate: entryType === 'CRBOOK'
+          ? (formData.crMode === 'CHEQUE' ? (formData.crChequeDate || formData.date) : formData.date)
+          : (entryType === 'CHEQUE' ? (formData.chequeDate || formData.date) : (entryType === 'ONLINE' ? (formData.onlineBankDate || formData.date) : formData.date)),
         receiptAmount: entryType === 'DEPOSIT' ? 0 : (isReceipt ? numericAmount : 0),
         expenditureAmount: entryType === 'DEPOSIT' ? 0 : (!isReceipt ? numericAmount : 0),
-        transactionMode: (entryType === 'CASH') ? 'CASH' : 'BANK',
+        transactionMode: (entryType === 'CASH' || (entryType === 'CRBOOK' && formData.crMode !== 'CHEQUE')) ? 'CASH' : 'BANK',
         bankAccountNo: '11074361834',
         createdBy: editTransaction?.user || editTransaction?.createdBy || 'Admin'
       };
@@ -1406,7 +2129,18 @@ export default function CashBookEntryForm({
         voucherNo: (entryType === 'DUESHEET') ? (formData.dueSheetNo || nextDueSheetNo) : (savedFromApi?.voucherNo || txVoucherNo),
         dueSheetNo: (entryType === 'DUESHEET') ? (formData.dueSheetNo || nextDueSheetNo) : undefined,
         ledger: (entryType === 'DUESHEET') ? { id: 0, ledgerName: 'General Account' } : ledgerObj,
-        ledgerName: (entryType === 'DUESHEET') ? 'General Account' : (entryType === 'DEPOSIT' ? 'Cash Deposit (To Bank)' : formData.head),
+        ledgerName: (entryType === 'DUESHEET') ? 'General Account' : (entryType === 'DEPOSIT' ? 'Cash Deposit (To Bank)' : (entryType === 'CRBOOK' ? 'UDPR' : formData.head)),
+        head: (entryType === 'CRBOOK') ? 'UDPR' : formData.head,
+        ...(entryType === 'CRBOOK' ? {
+          crBookNo: String(formData.crBookNo || '').trim(),
+          remitterName: String(formData.remitterName || '').trim() ? String(formData.remitterName).trim() : null,
+          crHead: resolvedCrHeadOpt ? resolvedCrHeadOpt.label : formData.crHead,
+          crHeadCode: resolvedCrHeadOpt ? resolvedCrHeadOpt.code : 'HCS',
+          crMappedLedger: resolvedCrHeadOpt ? resolvedCrHeadOpt.mappedLedger : 'Hospital Service',
+          crSpecificType: resolvedCrHeadOpt?.code === 'OT' ? String(formData.crSpecificType || '').trim() : '',
+          crMode: formData.crMode || 'CASH',
+          bankDetails: formData.crMode === 'CHEQUE' ? (formData.crBankName || 'State Bank of India') : undefined
+        } : {}),
         particulars: descriptionText,
         details: descriptionText,
         amount: numericAmount,
@@ -1564,7 +2298,7 @@ export default function CashBookEntryForm({
             localStorage.setItem('ghvdm_contra_deposits', JSON.stringify(updatedContra));
             window.dispatchEvent(new CustomEvent('ghvdm-contra-updated', { detail: contraRecord }));
           } catch (e) {}
-        } else if (entryType === 'CASH' || (entryType === 'DUESHEET' && formData.dueSheetTransferMode === 'CASH')) {
+        } else if (entryType === 'CASH' || (entryType === 'CRBOOK' && formData.crMode !== 'CHEQUE') || (entryType === 'DUESHEET' && formData.dueSheetTransferMode === 'CASH')) {
           if (isReceipt) {
             liveState.cashBalance = (Number(liveState.cashBalance) || 0) + numericAmount;
             liveState.totalReceipt = (Number(liveState.totalReceipt) || 0) + numericAmount;
@@ -1686,7 +2420,12 @@ export default function CashBookEntryForm({
       });
 
       let detailSuffix = '';
-      if (entryType === 'CASH') {
+      if (entryType === 'CRBOOK') {
+        const crNo = savedTxRecord.crBookNo || formData.crBookNo || '-';
+        const crHeadLabel = savedTxRecord.crHead || formData.crHead || '-';
+        const remitterPart = savedTxRecord.remitterName ? ` | Remitter: ${savedTxRecord.remitterName}` : '';
+        detailSuffix = ` | CR Book No: #${crNo}${remitterPart} | Head: ${crHeadLabel} | Amount: ₹${formattedAmount}`;
+      } else if (entryType === 'CASH') {
         const bookNo = savedTxRecord.receiptsBookNo || formData.receiptsBookNo || '-';
         detailSuffix = ` | 5. Receipts Book No: ${bookNo} | 3. Amount: ₹${formattedAmount}`;
       } else if (entryType === 'CHEQUE') {
@@ -1712,13 +2451,19 @@ export default function CashBookEntryForm({
       setLastSavedSuccessText(successText);
       setMsg({ type: '', text: '' });
 
-      // Track the saved receiptsBookNo to prevent duplicate repeat entry
+      // Track the saved receiptsBookNo / crBookNo to prevent duplicate repeat entry
       if (formData.receiptsBookNo) {
         setSessionReceiptsBookNos(prev => new Set([...prev, String(formData.receiptsBookNo).trim()]));
       }
+      if (entryType === 'CRBOOK' && formData.crBookNo) {
+        const savedCrStr = String(Number(String(formData.crBookNo).trim()));
+        setSessionCrBookNos(prev => new Set([...prev, savedCrStr, String(formData.crBookNo).trim()]));
+        setLastSavedCrNo(savedCrStr);
+        localStorage.setItem('ghvdm_last_saved_cr_book_no', savedCrStr);
+      }
 
       // Clear ONLY the UI Form input values for next clean entry (Preserve Date & Head, Auto Number increments)
-      resetFormInputs(parsedAutoNo + 1);
+      resetFormInputs(parsedAutoNo + 1, entryType === 'CRBOOK' ? String(formData.crBookNo).trim() : undefined);
 
       if (onSuccess) {
         onSuccess(formData.date, savedTxRecord, { stayOpen: !editTransaction });
@@ -1731,7 +2476,11 @@ export default function CashBookEntryForm({
       } else {
         // Continuous Fast Keyboard Entry: Stay on this form, immediately focus next entry field
         setTimeout(() => {
-          if (entryType === 'CHEQUE') {
+          if (entryType === 'CRBOOK') {
+            if (crRemitterInputRef.current) {
+              crRemitterInputRef.current.focus();
+            }
+          } else if (entryType === 'CHEQUE') {
             if (chequeNoInputRef.current) {
               chequeNoInputRef.current.focus();
               chequeNoInputRef.current.select?.();
@@ -1753,6 +2502,7 @@ export default function CashBookEntryForm({
   };
 
   const getThemeClass = () => {
+    if (entryType === 'CRBOOK') return 'theme-cheque';
     if (entryType === 'CHEQUE') return 'theme-cheque';
     if (entryType === 'ONLINE') return 'theme-online';
     if (entryType === 'DEPOSIT') return 'theme-deposit';
@@ -1763,9 +2513,10 @@ export default function CashBookEntryForm({
   return (
     <div className={'cb-modal-card ' + getThemeClass()}>
       {/* 1. TOP HEADER */}
-      <div className="cb-modal-header">
+      <div className="cb-modal-header" style={entryType === 'CRBOOK' ? { position: 'relative' } : undefined}>
         <div className="cb-header-left">
           <div className="cb-header-icon-book">
+            {entryType === 'CRBOOK' && <Landmark size={22} />}
             {entryType === 'CASH' && <IndianRupee size={22} />}
             {entryType === 'CHEQUE' && <Landmark size={22} />}
             {entryType === 'ONLINE' && <CreditCard size={22} />}
@@ -1774,6 +2525,7 @@ export default function CashBookEntryForm({
           </div>
           <div className="cb-header-titles">
             <h2 className="cb-modal-main-title">
+              {entryType === 'CRBOOK' && (editTransaction ? `CR BOOK Entry Form (Edit Mode - CR #${formData.crBookNo || editTransaction.crBookNo || 101})` : 'CR BOOK Entry Form')}
               {entryType === 'CASH' && (editTransaction ? `Cash Book Entry Form (Edit Mode - Auto #${editTransaction.autoNumber || 1})` : 'Cash Book Entry Form')}
               {entryType === 'CHEQUE' && (editTransaction ? `Cheque Entry Form (Edit Mode - Auto #${editTransaction.autoNumber || 1})` : 'Cheque Entry Form')}
               {entryType === 'ONLINE' && (editTransaction ? `Online Transaction Form (Edit Mode - Auto #${editTransaction.autoNumber || 1})` : 'Online Transaction Form')}
@@ -1781,6 +2533,7 @@ export default function CashBookEntryForm({
               {entryType === 'DUESHEET' && (editTransaction ? `Due Sheet Entry Form (Edit Mode - Auto #${editTransaction.autoNumber || 1})` : 'Due Sheet Entry Form (1st Input)')}
             </h2>
             <p className="cb-modal-sub-title">
+              {entryType === 'CRBOOK' && 'Standard Treasury Cash Receipt (CR) Book Registration'}
               {entryType === 'CASH' && 'Sequential 5-Step Cash Registration (Integer Only)'}
               {entryType === 'CHEQUE' && 'Standard 11-Step Treasury Cheque Registration'}
               {entryType === 'ONLINE' && '11-Step Digital UTR / NEFT / RTGS Transfer Registration'}
@@ -1789,6 +2542,24 @@ export default function CashBookEntryForm({
             </p>
           </div>
         </div>
+
+        {entryType === 'CRBOOK' && (
+          <div style={{
+            background: 'linear-gradient(180deg, #ef4444 0%, #b91c1c 100%)',
+            color: '#ffffff',
+            fontWeight: '900',
+            fontSize: '1.35rem',
+            letterSpacing: '0.06em',
+            padding: '5px 24px',
+            borderRadius: '10px',
+            border: '2px solid #fca5a5',
+            boxShadow: '0 4px 12px rgba(185, 28, 28, 0.45)',
+            textTransform: 'uppercase',
+            whiteSpace: 'nowrap'
+          }}>
+            CR BOOK
+          </div>
+        )}
 
         <div className="cb-header-right">
           <div className="cb-header-balances">
@@ -1950,56 +2721,90 @@ export default function CashBookEntryForm({
             </div>
           )}
 
-          {/* 2. MODE SELECTOR (ONE FORM ONLY - 5 MODES) */}
-          <div className="cb-type-selector-bar">
-        <div className="cb-type-label">Select Mode:</div>
-        <div className="cb-type-options">
-          <button
-            type="button"
-            className={'cb-type-btn ' + (entryType === 'CASH' ? 'active-cash' : '')}
-            onClick={() => { setEntryType('CASH'); setMsg({ type: '', text: '' }); }}
-          >
-            <input type="radio" checked={entryType === 'CASH'} readOnly />
-            <span>Cash Entry</span>
-          </button>
+          {/* 2. MODE SELECTOR (Show ONLY CR BOOK button when in CRBOOK mode; hide Cash, Cheque, Online, Deposit, Due Sheet) */}
+          {entryType === 'CRBOOK' ? (
+            <div className="cb-type-selector-bar" style={{ justifyContent: 'center', padding: '10px 16px', backgroundColor: '#f8fafc', borderBottom: '1.5px solid #cbd5e1' }}>
+              <button
+                type="button"
+                className="cb-type-btn active-cheque"
+                style={{
+                  minWidth: '240px',
+                  justifyContent: 'center',
+                  padding: '8px 28px',
+                  background: 'linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%)',
+                  border: '2px solid #60a5fa',
+                  borderRadius: '10px',
+                  color: '#1e3a8a',
+                  fontWeight: '900',
+                  fontSize: '1.08rem',
+                  letterSpacing: '0.03em',
+                  boxShadow: '0 2px 6px rgba(37, 99, 235, 0.16)'
+                }}
+              >
+                <span>CR BOOK ENTRY</span>
+              </button>
+            </div>
+          ) : (
+            <div className="cb-type-selector-bar">
+              <div className="cb-type-label">Select Mode:</div>
+              <div className="cb-type-options">
+                <button
+                  type="button"
+                  className={'cb-type-btn ' + (entryType === 'CASH' ? 'active-cash' : '')}
+                  onClick={() => { setEntryType('CASH'); setMsg({ type: '', text: '' }); }}
+                >
+                  <input type="radio" checked={entryType === 'CASH'} readOnly />
+                  <span>Cash Entry</span>
+                </button>
 
-          <button
-            type="button"
-            className={'cb-type-btn ' + (entryType === 'CHEQUE' ? 'active-cheque' : '')}
-            onClick={() => { setEntryType('CHEQUE'); setMsg({ type: '', text: '' }); }}
-          >
-            <input type="radio" checked={entryType === 'CHEQUE'} readOnly />
-            <span>Cheque Entry</span>
-          </button>
+                <button
+                  type="button"
+                  className={'cb-type-btn ' + (entryType === 'CHEQUE' ? 'active-cheque' : '')}
+                  onClick={() => { setEntryType('CHEQUE'); setMsg({ type: '', text: '' }); }}
+                >
+                  <input type="radio" checked={entryType === 'CHEQUE'} readOnly />
+                  <span>Cheque Entry</span>
+                </button>
 
-          <button
-            type="button"
-            className={'cb-type-btn ' + (entryType === 'ONLINE' ? 'active-online' : '')}
-            onClick={() => { setEntryType('ONLINE'); setMsg({ type: '', text: '' }); }}
-          >
-            <input type="radio" checked={entryType === 'ONLINE'} readOnly />
-            <span>Online Transaction</span>
-          </button>
+                <button
+                  type="button"
+                  className={'cb-type-btn ' + (entryType === 'ONLINE' ? 'active-online' : '')}
+                  onClick={() => { setEntryType('ONLINE'); setMsg({ type: '', text: '' }); }}
+                >
+                  <input type="radio" checked={entryType === 'ONLINE'} readOnly />
+                  <span>Online Transaction</span>
+                </button>
 
-          <button
-            type="button"
-            className={'cb-type-btn ' + (entryType === 'DEPOSIT' ? 'active-deposit' : '')}
-            onClick={() => { setEntryType('DEPOSIT'); setMsg({ type: '', text: '' }); }}
-          >
-            <input type="radio" checked={entryType === 'DEPOSIT'} readOnly />
-            <span>Cash Deposit (To Bank)</span>
-          </button>
+                <button
+                  type="button"
+                  className={'cb-type-btn ' + (entryType === 'DEPOSIT' ? 'active-deposit' : '')}
+                  onClick={() => { setEntryType('DEPOSIT'); setMsg({ type: '', text: '' }); }}
+                >
+                  <input type="radio" checked={entryType === 'DEPOSIT'} readOnly />
+                  <span>Cash Deposit (To Bank)</span>
+                </button>
 
-          <button
-            type="button"
-            className={'cb-type-btn ' + (entryType === 'DUESHEET' ? 'active-duesheet' : '')}
-            onClick={() => { setEntryType('DUESHEET'); setMsg({ type: '', text: '' }); }}
-          >
-            <input type="radio" checked={entryType === 'DUESHEET'} readOnly />
-            <span>Due Sheet Entry</span>
-          </button>
-        </div>
-      </div>
+                <button
+                  type="button"
+                  className={'cb-type-btn ' + (entryType === 'DUESHEET' ? 'active-duesheet' : '')}
+                  onClick={() => { setEntryType('DUESHEET'); setMsg({ type: '', text: '' }); }}
+                >
+                  <input type="radio" checked={entryType === 'DUESHEET'} readOnly />
+                  <span>Due Sheet Entry</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={'cb-type-btn ' + (entryType === 'CRBOOK' ? 'active-cheque' : '')}
+                  onClick={() => { setEntryType('CRBOOK'); setMsg({ type: '', text: '' }); }}
+                  style={{ borderColor: '#ef4444', backgroundColor: '#fef2f2', color: '#b91c1c', fontWeight: '800' }}
+                >
+                  <input type="radio" checked={entryType === 'CRBOOK'} readOnly />
+                  <span>CR BOOK</span>
+                </button>
+              </div>
+            </div>
+          )}
 
       {/* Feedback Alert: Red Error Banner */}
       {msg.text && msg.type === 'error' && (
@@ -2021,50 +2826,625 @@ export default function CashBookEntryForm({
       <form id="cb-active-form" onSubmit={handleSubmit} className="cb-modal-form">
         <div ref={formScrollRef} className="cb-form-scrollable">
 
-          {/* Universal Common Auto Number Row (Across all 13 Ledgers & Modes) — System Generated & Read Only */}
-          <div className="cb-form-row" style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '8px', padding: '10px 14px', marginBottom: '14px' }}>
-            <div className="cb-number-badge" style={{ backgroundColor: '#475569', color: '#ffffff', fontWeight: '800' }}>#</div>
-            <div className="cb-label-wrap">
-              <div className="cb-field-label" style={{ color: '#0f172a', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                Auto Number / வரிசை எண்
+          {/* Universal Common Auto Number Row (Hidden in CRBOOK mode so Field 1 CR Book Number starts at top) */}
+          {entryType !== 'CRBOOK' && (
+            <div className="cb-form-row" style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '8px', padding: '10px 14px', marginBottom: '14px' }}>
+              <div className="cb-number-badge" style={{ backgroundColor: '#475569', color: '#ffffff', fontWeight: '800' }}>#</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label" style={{ color: '#0f172a', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  Auto Number / வரிசை எண்
+                </div>
+                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                  Common sequential number across all 13 Ledgers
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#0369a1', fontWeight: '600', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  <Lock size={11} /> System Generated — Cannot be edited
+                </div>
               </div>
-              <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
-                Common sequential number across all 13 Ledgers
-              </div>
-              <div style={{ fontSize: '0.72rem', color: '#0369a1', fontWeight: '600', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <Lock size={11} /> System Generated — Cannot be edited
+              <div className="cb-control-wrap" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <div style={{ position: 'relative', width: '180px' }}>
+                  <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontWeight: '800', color: '#475569', fontSize: '1rem' }}>#</span>
+                  <input 
+                    type="text" 
+                    name="autoNo"
+                    value={formData.autoNo || (editTransaction ? (editTransaction.autoNo || editTransaction.autoNumber) : 1)} 
+                    readOnly
+                    tabIndex={-1}
+                    className="cb-text-input" 
+                    style={{ 
+                      paddingLeft: '28px', 
+                      fontWeight: '800', 
+                      fontSize: '1.1rem', 
+                      color: '#0f172a', 
+                      borderColor: '#cbd5e1', 
+                      backgroundColor: '#f1f5f9',
+                      cursor: 'not-allowed',
+                      userSelect: 'none',
+                      pointerEvents: 'none'
+                    }}
+                    placeholder="1"
+                    title="System Generated Sequential Auto Number — Cannot be edited"
+                  />
+                </div>
+                <span style={{ fontSize: '0.78rem', color: '#334155', backgroundColor: '#e2e8f0', border: '1px solid #cbd5e1', padding: '5px 12px', borderRadius: '6px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <Lock size={12} color="#475569" /> System Generated (Read Only)
+                </span>
               </div>
             </div>
-            <div className="cb-control-wrap" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <div style={{ position: 'relative', width: '180px' }}>
-                <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontWeight: '800', color: '#475569', fontSize: '1rem' }}>#</span>
-                <input 
-                  type="text" 
-                  name="autoNo"
-                  value={formData.autoNo || (editTransaction ? (editTransaction.autoNo || editTransaction.autoNumber) : 1)} 
-                  readOnly
-                  tabIndex={-1}
-                  className="cb-text-input" 
-                  style={{ 
-                    paddingLeft: '28px', 
-                    fontWeight: '800', 
-                    fontSize: '1.1rem', 
-                    color: '#0f172a', 
-                    borderColor: '#cbd5e1', 
-                    backgroundColor: '#f1f5f9',
-                    cursor: 'not-allowed',
-                    userSelect: 'none',
-                    pointerEvents: 'none'
-                  }}
-                  placeholder="1"
-                  title="System Generated Sequential Auto Number — Cannot be edited"
+          )}
+
+        {/* ========================================================= */}
+        {/* MODE 0: CR BOOK ENTRY FORM (DEDICATED 6-STEP REGISTRATION) */}
+        {/* ========================================================= */}
+        {entryType === 'CRBOOK' && (
+          <>
+            {/* 1. CR Book Number * */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">1</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">CR Book Number <span className="cb-req-star">*</span></div>
+                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                  Manual Initial Number<br />(e.g. 101, 200)
+                </div>
+              </div>
+              <div className="cb-control-wrap" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <div style={{ position: 'relative', width: '165px' }}>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      ref={crNoInputRef}
+                      name="crBookNo"
+                      placeholder="e.g. 101, 200"
+                      value={formData.crBookNo || ''}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/[^0-9]/g, '');
+                        setFormData(prev => ({ ...prev, crBookNo: val }));
+                        if (msg.type === 'error') setMsg({ type: '', text: '' });
+                      }}
+                      onKeyDown={handleCrBookNoKeyDown}
+                      required
+                      className="cb-text-input"
+                      style={{
+                        fontWeight: '800',
+                        fontSize: '1.08rem',
+                        paddingRight: '32px',
+                        ...(duplicateCrRecord ? { borderColor: '#dc2626', backgroundColor: '#fef2f2', color: '#991b1b' } : {})
+                      }}
+                    />
+                    <span
+                      style={{
+                        position: 'absolute',
+                        right: '10px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        color: '#475569',
+                        fontSize: '0.9rem',
+                        pointerEvents: 'none'
+                      }}
+                      title="Editable CR Book Number"
+                    >
+                      ✏️
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextNo = lastSavedCrNo ? Number(lastSavedCrNo) + 1 : nextAutoCrBookNo;
+                      setFormData(prev => ({ ...prev, crBookNo: String(nextNo) }));
+                      crNoInputRef.current?.focus();
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      borderRadius: '8px',
+                      border: '1.5px solid #93c5fd',
+                      background: 'linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%)',
+                      color: '#1e40af',
+                      fontWeight: '800',
+                      fontSize: '0.84rem',
+                      cursor: 'pointer'
+                    }}
+                    title="Fill next sequential CR Book Number"
+                  >
+                    <span>🔄 Auto (Next: {nextAutoCrBookNo})</span>
+                  </button>
+                </div>
+
+                {duplicateCrRecord && (
+                  <div style={{
+                    color: '#b91c1c',
+                    backgroundColor: '#fef2f2',
+                    border: '1.5px solid #fca5a5',
+                    borderRadius: '6px',
+                    padding: '5px 10px',
+                    fontSize: '0.78rem',
+                    fontWeight: '700',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}>
+                    <AlertCircle size={15} color="#dc2626" />
+                    <span>
+                      Duplicate CR Book Number #{formData.crBookNo} already exists in Ledger (Auto #{duplicateCrRecord.autoNo || duplicateCrRecord.voucherNo || 'Existing'}). Duplicate numbers are blocked.
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 2. Date * (Changed using mouse & calendar icon only, DD/MM/YYYY) */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">2</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Date <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap">
+                <StrictDateInput
+                  ref={crDateInputRef}
+                  name="date"
+                  value={formData.date}
+                  onChange={handleChange}
+                  onKeyDown={handleCrDateKeyDown}
+                  mouseOnly={true}
+                  required
+                  className="cb-text-input"
                 />
               </div>
-              <span style={{ fontSize: '0.78rem', color: '#334155', backgroundColor: '#e2e8f0', border: '1px solid #cbd5e1', padding: '5px 12px', borderRadius: '6px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                <Lock size={12} color="#475569" /> System Generated (Read Only)
-              </span>
             </div>
-          </div>
+
+            {/* 3. Remitter Name (Optional — NO mandatory red star) */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">3</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Remitter Name</div>
+              </div>
+              <div className="cb-control-wrap">
+                <input
+                  type="text"
+                  ref={crRemitterInputRef}
+                  name="remitterName"
+                  placeholder="Optional (e.g. S. Muthukumar)"
+                  value={formData.remitterName || ''}
+                  onChange={handleChange}
+                  onKeyDown={handleCrRemitterKeyDown}
+                  className="cb-text-input"
+                />
+              </div>
+            </div>
+
+            {/* 4. Head / Account Head * + Specific Type (If Head = Others) */}
+            <div className="cb-form-row" style={{ alignItems: 'flex-start' }}>
+              <div className="cb-number-badge cb-num-cheque" style={{ marginTop: '6px' }}>4</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Head / Account Head <span className="cb-req-star">*</span></div>
+                <div style={{ fontSize: '0.76rem', color: '#334155', marginTop: '22px', fontWeight: '600' }}>
+                  Specific Type<br />
+                  <span style={{ fontSize: '0.72rem', color: '#64748b' }}>(If Head = Others)</span>
+                  {resolveCrHeadOption(formData.crHead)?.code === 'OT' && <span className="cb-req-star"> *</span>}
+                </div>
+              </div>
+              <div className="cb-control-wrap" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <select
+                  ref={crHeadSelectRef}
+                  name="crHead"
+                  value={formData.crHead || 'HCS – Hospital Staffage'}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const opt = resolveCrHeadOption(val);
+                    setFormData(prev => ({
+                      ...prev,
+                      crHead: val,
+                      crSpecificType: opt?.code === 'OT' ? prev.crSpecificType : ''
+                    }));
+                  }}
+                  onKeyDown={handleCrHeadKeyDown}
+                  className="cb-select-input"
+                  style={{ fontWeight: '700' }}
+                  required
+                >
+                  {CR_BOOK_HEAD_OPTIONS.map(opt => (
+                    <option key={opt.code} value={opt.label}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+
+                <input
+                  type="text"
+                  ref={crSpecificTypeInputRef}
+                  name="crSpecificType"
+                  placeholder={resolveCrHeadOption(formData.crHead)?.code === 'OT' ? 'Enter Specific Type (Mandatory for Others) *' : ''}
+                  value={formData.crSpecificType || ''}
+                  onChange={handleChange}
+                  onKeyDown={handleCrSpecificTypeKeyDown}
+                  disabled={resolveCrHeadOption(formData.crHead)?.code !== 'OT'}
+                  required={resolveCrHeadOption(formData.crHead)?.code === 'OT'}
+                  className="cb-text-input"
+                  style={{
+                    backgroundColor: resolveCrHeadOption(formData.crHead)?.code === 'OT' ? '#ffffff' : '#f1f5f9',
+                    cursor: resolveCrHeadOption(formData.crHead)?.code === 'OT' ? 'text' : 'not-allowed'
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* 5. Amount (₹) * */}
+            <div className="cb-form-row">
+              <div className="cb-number-badge cb-num-cheque">5</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Amount (₹) <span className="cb-req-star">*</span></div>
+                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>(e.g. 1000, 2500.50)</div>
+              </div>
+              <div className="cb-control-wrap">
+                <div className="cb-currency-wrap">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    ref={crAmountInputRef}
+                    name="amount"
+                    placeholder="0.00"
+                    value={formData.amount}
+                    onKeyDown={handleCrAmountKeyDown}
+                    onChange={handleAmountChange}
+                    required
+                    className="cb-text-input cb-currency-input"
+                    style={{ textAlign: 'right', paddingRight: '14px', fontWeight: '800', fontSize: '1.12rem' }}
+                  />
+                </div>
+                {formData.amount && !isNaN(Number(formData.amount)) && Number(formData.amount) > 0 && (
+                  <div style={{ fontSize: '0.78rem', color: '#15803d', fontWeight: '700', marginTop: '4px', textAlign: 'right' }}>
+                    Indian Currency Format: ₹ {Number(formData.amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 6. Mode * (Cash / Cheque — Mouse selection only, Cash default) */}
+            <div className="cb-form-row" style={{ alignItems: 'flex-start' }}>
+              <div className="cb-number-badge cb-num-cheque" style={{ marginTop: '4px' }}>6</div>
+              <div className="cb-label-wrap">
+                <div className="cb-field-label">Mode <span className="cb-req-star">*</span></div>
+              </div>
+              <div className="cb-control-wrap" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => setFormData(prev => ({ ...prev, crMode: 'CASH' }))}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '7px 22px',
+                      borderRadius: '8px',
+                      border: formData.crMode !== 'CHEQUE' ? '2px solid #2563eb' : '1.5px solid #cbd5e1',
+                      backgroundColor: formData.crMode !== 'CHEQUE' ? '#dbeafe' : '#f8fafc',
+                      color: formData.crMode !== 'CHEQUE' ? '#1e3a8a' : '#334155',
+                      fontWeight: '800',
+                      fontSize: '0.95rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      checked={formData.crMode !== 'CHEQUE'}
+                      readOnly
+                      tabIndex={-1}
+                      style={{ accentColor: '#2563eb', width: '16px', height: '16px', pointerEvents: 'none' }}
+                    />
+                    <span>Cash</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => setFormData(prev => ({ ...prev, crMode: 'CHEQUE', crChequeDate: prev.crChequeDate || prev.date }))}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '7px 22px',
+                      borderRadius: '8px',
+                      border: formData.crMode === 'CHEQUE' ? '2px solid #2563eb' : '1.5px solid #cbd5e1',
+                      backgroundColor: formData.crMode === 'CHEQUE' ? '#dbeafe' : '#f8fafc',
+                      color: formData.crMode === 'CHEQUE' ? '#1e3a8a' : '#334155',
+                      fontWeight: '800',
+                      fontSize: '0.95rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      checked={formData.crMode === 'CHEQUE'}
+                      readOnly
+                      tabIndex={-1}
+                      style={{ accentColor: '#2563eb', width: '16px', height: '16px', pointerEvents: 'none' }}
+                    />
+                    <span>Cheque</span>
+                  </button>
+                </div>
+
+                {/* Conditional Cheque Fields when CHEQUE is selected */}
+                {formData.crMode === 'CHEQUE' && (
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                    gap: '10px',
+                    padding: '10px 12px',
+                    backgroundColor: '#eff6ff',
+                    border: '1.5px solid #93c5fd',
+                    borderRadius: '8px'
+                  }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#1e3a8a', marginBottom: '4px' }}>
+                        Cheque Number <span className="cb-req-star">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        name="crChequeNo"
+                        placeholder="e.g. 001245"
+                        value={formData.crChequeNo || ''}
+                        onChange={(e) => setFormData(prev => ({ ...prev, crChequeNo: e.target.value.replace(/[^0-9]/g, '') }))}
+                        className="cb-text-input"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#1e3a8a', marginBottom: '4px' }}>
+                        Cheque Date <span className="cb-req-star">*</span>
+                      </label>
+                      <StrictDateInput
+                        name="crChequeDate"
+                        value={formData.crChequeDate || formData.date}
+                        onChange={handleChange}
+                        mouseOnly={true}
+                        required
+                        className="cb-text-input"
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#1e3a8a', marginBottom: '4px' }}>
+                        Bank Name <span className="cb-req-star">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        name="crBankName"
+                        placeholder="e.g. State Bank of India"
+                        value={formData.crBankName || ''}
+                        onChange={handleChange}
+                        className="cb-text-input"
+                        required
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Excel Bulk Upload (CR Entries) Section */}
+            <div style={{
+              margin: '10px 0',
+              padding: '12px 14px',
+              border: '1.5px dashed #60a5fa',
+              borderRadius: '10px',
+              backgroundColor: '#f8fafc'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div style={{
+                    width: '38px',
+                    height: '38px',
+                    borderRadius: '8px',
+                    backgroundColor: '#15803d',
+                    color: '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontWeight: '900',
+                    fontSize: '1rem',
+                    flexShrink: 0
+                  }}>
+                    <FileSpreadsheet size={22} />
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: '800', color: '#1e3a8a', fontSize: '0.92rem' }}>
+                      Excel Bulk Upload (CR Entries)
+                    </div>
+                    <div style={{ fontSize: '0.76rem', color: '#475569' }}>
+                      Upload CR entries in bulk using Excel (<span style={{ color: '#dc2626', fontWeight: '700' }}>.csv</span>) file.
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <input
+                    ref={crCsvFileInputRef}
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={handleCrCsvFileSelect}
+                    style={{ display: 'none' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => crCsvFileInputRef.current?.click()}
+                    style={{
+                      backgroundColor: '#1d4ed8',
+                      color: '#ffffff',
+                      fontWeight: '700',
+                      fontSize: '0.82rem',
+                      padding: '7px 14px',
+                      borderRadius: '7px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      boxShadow: '0 2px 5px rgba(29, 78, 216, 0.25)'
+                    }}
+                  >
+                    <span>↑ Choose CSV File</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadCrCsvTemplate}
+                    style={{
+                      backgroundColor: '#ffffff',
+                      color: '#1e40af',
+                      fontWeight: '700',
+                      fontSize: '0.78rem',
+                      padding: '6px 10px',
+                      borderRadius: '7px',
+                      border: '1.5px solid #93c5fd',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}
+                    title="Download CSV Template (CR Number, Date, Remitter Name, Head, Specific Type, Amount, Mode)"
+                  >
+                    <span>⬇ Template</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* CSV Preview, Validation & Confirm Import Box */}
+              {showCrCsvPreview && (
+                <div style={{
+                  marginTop: '12px',
+                  padding: '10px 12px',
+                  backgroundColor: '#ffffff',
+                  border: '1.5px solid #cbd5e1',
+                  borderRadius: '8px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+                    <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0f172a' }}>
+                      📄 File: {crCsvFileName || 'CSV Upload'} — Valid: <span style={{ color: '#15803d' }}>{crCsvValidRows.length}</span> | Invalid: <span style={{ color: '#dc2626' }}>{crCsvInvalidRows.length}</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      {crCsvValidRows.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleConfirmCrBulkImport}
+                          disabled={crCsvImporting}
+                          style={{
+                            backgroundColor: '#16a34a',
+                            color: '#ffffff',
+                            fontWeight: '800',
+                            fontSize: '0.8rem',
+                            padding: '5px 12px',
+                            borderRadius: '6px',
+                            border: 'none',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {crCsvImporting ? 'Importing...' : `✅ Confirm Import (${crCsvValidRows.length} Valid)`}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowCrCsvPreview(false);
+                          setCrCsvValidRows([]);
+                          setCrCsvInvalidRows([]);
+                        }}
+                        style={{
+                          backgroundColor: '#f1f5f9',
+                          color: '#475569',
+                          fontWeight: '700',
+                          fontSize: '0.76rem',
+                          padding: '4px 9px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Close Preview
+                      </button>
+                    </div>
+                  </div>
+
+                  {crCsvInvalidRows.length > 0 && (
+                    <div style={{ marginBottom: '8px', padding: '6px 10px', backgroundColor: '#fef2f2', border: '1px solid #fca5a5', borderRadius: '6px', fontSize: '0.76rem', color: '#991b1b' }}>
+                      <div style={{ fontWeight: '800', marginBottom: '3px' }}>⚠️ Invalid / Duplicate Records ({crCsvInvalidRows.length} skipped):</div>
+                      <div style={{ maxHeight: '85px', overflowY: 'auto' }}>
+                        {crCsvInvalidRows.map((ir, idx) => (
+                          <div key={idx}>Row {ir.rowNo} (CR#{ir.crBookNo || '-'}): {ir.error}</div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {crCsvValidRows.length > 0 && (
+                    <div style={{ maxHeight: '120px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '6px' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.75rem' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#eff6ff', color: '#1e3a8a', textAlign: 'left' }}>
+                            <th style={{ padding: '4px 6px' }}>CR No</th>
+                            <th style={{ padding: '4px 6px' }}>Date</th>
+                            <th style={{ padding: '4px 6px' }}>Remitter Name</th>
+                            <th style={{ padding: '4px 6px' }}>Head</th>
+                            <th style={{ padding: '4px 6px', textAlign: 'right' }}>Amount (₹)</th>
+                            <th style={{ padding: '4px 6px' }}>Mode</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {crCsvValidRows.map((vr, idx) => (
+                            <tr key={idx} style={{ borderTop: '1px solid #f1f5f9' }}>
+                              <td style={{ padding: '4px 6px', fontWeight: '700' }}>#{vr.crBookNo}</td>
+                              <td style={{ padding: '4px 6px' }}>{vr.displayDate}</td>
+                              <td style={{ padding: '4px 6px', color: vr.remitterName ? '#0f172a' : '#94a3b8' }}>{vr.remitterName || '(Blank)'}</td>
+                              <td style={{ padding: '4px 6px' }}>{vr.headLabel}{vr.specificType ? ` (${vr.specificType})` : ''}</td>
+                              <td style={{ padding: '4px 6px', textAlign: 'right', fontWeight: '700', color: '#15803d' }}>
+                                ₹{vr.amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </td>
+                              <td style={{ padding: '4px 6px' }}>{vr.mode}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {crCsvImportResult && (
+                    <div style={{ marginTop: '8px', padding: '6px 10px', backgroundColor: '#dcfce7', border: '1px solid #86efac', borderRadius: '6px', fontSize: '0.78rem', fontWeight: '800', color: '#166534' }}>
+                      ✅ Import Summary — Total Records: {crCsvImportResult.total} | Successful: {crCsvImportResult.successful} | Failed: {crCsvImportResult.failed}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Entry Flow Info Box (Exact match to Screenshot 1) */}
+            <div style={{
+              margin: '8px 0 4px 0',
+              padding: '10px 14px',
+              backgroundColor: '#eff6ff',
+              border: '1.5px solid #bfdbfe',
+              borderRadius: '10px',
+              fontSize: '0.8rem',
+              color: '#1e3a8a',
+              lineHeight: '1.45'
+            }}>
+              <div style={{ fontWeight: '800', color: '#1d4ed8', marginBottom: '3px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span>ℹ️ Entry Flow :</span>
+              </div>
+              <div style={{ fontWeight: '700', color: '#0f172a', marginBottom: '4px', paddingLeft: '18px' }}>
+                Number → Date → Remitter Name → Head → Amount → Save
+              </div>
+              <ul style={{ margin: 0, paddingLeft: '32px', color: '#334155', fontWeight: '600', fontSize: '0.77rem' }}>
+                <li>First time enter Manual Number (e.g. 101, 200).</li>
+                <li>Next entries will be Auto Number (editable).</li>
+                <li>Default Mode is Cash. Select Cheque only if required.</li>
+              </ul>
+            </div>
+          </>
+        )}
 
         {/* ========================================================= */}
         {/* MODE 1: CASH ENTRY FORM (5 QUESTIONS) */}
@@ -3069,27 +4449,29 @@ export default function CashBookEntryForm({
         </div>
 
         {/* 4. FORM ACTIONS */}
-        <div className="cb-action-row">
-          <div className="cb-action-left-nav">
-            <button
-              type="button"
-              onClick={scrollFormUp}
-              className="cb-btn-nav-action"
-              title="Scroll Up (மேலே செல்ல)"
-            >
-              <ArrowUp size={16} strokeWidth={2.5} />
-              <span>Up</span>
-            </button>
-            <button
-              type="button"
-              onClick={scrollFormDown}
-              className="cb-btn-nav-action cb-btn-nav-action-down"
-              title="Scroll Down to Questions 8-11 (கீழே செல்ல)"
-            >
-              <ArrowDown size={16} strokeWidth={2.5} />
-              <span>Down (8-11)</span>
-            </button>
-          </div>
+        <div className="cb-action-row" style={entryType === 'CRBOOK' ? { justifyContent: 'center' } : undefined}>
+          {entryType !== 'CRBOOK' && (
+            <div className="cb-action-left-nav">
+              <button
+                type="button"
+                onClick={scrollFormUp}
+                className="cb-btn-nav-action"
+                title="Scroll Up (மேலே செல்ல)"
+              >
+                <ArrowUp size={16} strokeWidth={2.5} />
+                <span>Up</span>
+              </button>
+              <button
+                type="button"
+                onClick={scrollFormDown}
+                className="cb-btn-nav-action cb-btn-nav-action-down"
+                title="Scroll Down to Questions 8-11 (கீழே செல்ல)"
+              >
+                <ArrowDown size={16} strokeWidth={2.5} />
+                <span>Down (8-11)</span>
+              </button>
+            </div>
+          )}
 
           {entryType === 'CHEQUE' && !editTransaction && (
             <div style={{
@@ -3115,12 +4497,13 @@ export default function CashBookEntryForm({
             </div>
           )}
 
-          <div className="cb-action-right-buttons">
+          <div className="cb-action-right-buttons" style={entryType === 'CRBOOK' ? { justifyContent: 'center', width: '100%' } : undefined}>
             <button 
               type="submit" 
+              ref={entryType === 'CRBOOK' ? crSaveBtnRef : undefined}
               disabled={loading} 
               className={'cb-btn-submit ' + 
-                (entryType === 'CHEQUE' ? 'btn-save-cheque' : 
+                (entryType === 'CRBOOK' || entryType === 'CHEQUE' ? 'btn-save-cheque' : 
                  entryType === 'ONLINE' ? 'btn-save-online' : 
                  entryType === 'DEPOSIT' ? 'btn-save-deposit' : 
                  entryType === 'DUESHEET' ? 'btn-save-duesheet' : 'btn-save-cash')}
@@ -3129,7 +4512,8 @@ export default function CashBookEntryForm({
               <span>
                 {loading ? 'Posting...' : 
                   editTransaction ? 'Update Entry' :
-                  (entryType === 'DUESHEET' ? 'Save 1st Input Entry (' + (formData.dueSheetNo || nextDueSheetNo) + ')' :
+                  (entryType === 'CRBOOK' ? 'Save CR Book Entry' :
+                   entryType === 'DUESHEET' ? 'Save 1st Input Entry (' + (formData.dueSheetNo || nextDueSheetNo) + ')' :
                    entryType === 'DEPOSIT' ? 'Save Deposit to Bank' :
                    entryType === 'ONLINE' ? 'Save Online Transaction' :
                    entryType === 'CHEQUE' ? 'Save Cheque Entry' : 'Save Cash Entry')}
@@ -3149,11 +4533,12 @@ export default function CashBookEntryForm({
               </button>
             )}
 
-            {onClose && (
+            {(onClose || entryType === 'CRBOOK') && (
               <button 
                 type="button" 
-                onClick={onClose} 
+                onClick={handleCancelClick} 
                 className="cb-btn-cancel"
+                style={entryType === 'CRBOOK' ? { borderColor: '#f87171', color: '#dc2626', backgroundColor: '#ffffff', fontWeight: '800' } : undefined}
               >
                 <X size={18} />
                 <span>Cancel</span>
@@ -3167,7 +4552,7 @@ export default function CashBookEntryForm({
         {/* RIGHT PANE: LIVE LEDGER REPORT */}
         <div className="cb-report-pane">
           <LiveLedgerReport 
-            ledgerName={entryType === 'DEPOSIT' ? 'CASH DEPOSIT' : (entryType === 'DUESHEET' ? 'General Account' : (formData.head || defaultLedger || 'UDPR'))}
+            ledgerName={entryType === 'CRBOOK' ? 'UDPR' : (entryType === 'DEPOSIT' ? 'CASH DEPOSIT' : (entryType === 'DUESHEET' ? 'General Account' : (formData.head || defaultLedger || 'UDPR')))}
             ledgers={accountHeads}
             currentFormData={debouncedFormDataForReport}
             isCurrentModeReceipt={isCurrentModeReceipt}

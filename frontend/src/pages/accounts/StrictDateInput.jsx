@@ -76,6 +76,7 @@ const StrictDateInput = forwardRef(({
   placeholder = 'dd/mm/yyyy', 
   required = false, 
   disabled = false,
+  mouseOnly = false,
   className = '',
   style = {},
   containerStyle = {},
@@ -100,6 +101,7 @@ const StrictDateInput = forwardRef(({
 
   // Direct typing with auto-masking
   const handleTextChange = (e) => {
+    if (mouseOnly) return;
     const rawInput = e.target.value;
     
     // Allow digits and slashes/hyphens only
@@ -244,6 +246,8 @@ const StrictDateInput = forwardRef(({
         placeholder={placeholder}
         required={required}
         disabled={disabled}
+        readOnly={mouseOnly}
+        onClick={mouseOnly && !disabled ? openCalendarPicker : undefined}
         maxLength={10}
         onChange={handleTextChange}
         onKeyDown={onKeyDown}
@@ -255,6 +259,7 @@ const StrictDateInput = forwardRef(({
           width: '100%',
           paddingRight: '36px',
           boxSizing: 'border-box',
+          ...(mouseOnly ? { cursor: disabled ? 'not-allowed' : 'pointer' } : {}),
           ...style
         }}
       />

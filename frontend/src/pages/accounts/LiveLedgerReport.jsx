@@ -136,7 +136,7 @@ function LiveLedgerReport({
     setTimeout(() => setIsRefreshing(false), 500);
   };
 
-  const effectiveLedger = entryType === 'DEPOSIT' ? 'Cash Deposit to Bank' : (ledgerName || 'UDPR');
+  const effectiveLedger = entryType === 'DEPOSIT' ? 'Cash Deposit to Bank' : (entryType === 'CRBOOK' ? 'UDPR' : (ledgerName || 'UDPR'));
 
   // 1. Filter existing transactions for this ledger
   const existingLedgerTx = useMemo(() => {
@@ -195,6 +195,10 @@ function LiveLedgerReport({
         const isMatchCheque = (editTransaction.chequeNo && editTransaction.chequeNo !== '-' && t.chequeNo === editTransaction.chequeNo);
         if (isMatchId || isMatchVoucher || isMatchCheque) return false;
       }
+      const isCrBookTx = t.entryType === 'CRBOOK' || String(t.voucherNo || '').toUpperCase().startsWith('CR-');
+      if (isCrBookTx && String(effectiveLedger).trim().toUpperCase() === 'UDPR') {
+        return true;
+      }
       const lName = (typeof t.ledger === 'object' && t.ledger?.ledgerName) ? t.ledger.ledgerName : (t.ledgerName || t.ledger || t.head || '');
       return String(lName).trim().toLowerCase() === String(effectiveLedger).trim().toLowerCase();
     });
@@ -204,6 +208,29 @@ function LiveLedgerReport({
   const activeTypingRow = useMemo(() => {
     const rawAmt = currentFormData?.amount;
     const numericAmt = parseFloat(rawAmt) || 0;
+
+    if (entryType === 'CRBOOK') {
+      const crNum = String(currentFormData?.crBookNo || '').trim();
+      const vNo = crNum ? `CR-${crNum}` : 'CHQ-000001';
+      const headPart = String(currentFormData?.crHead || '').trim();
+      const specPart = headPart.startsWith('OT') && currentFormData?.crSpecificType ? ` (${currentFormData.crSpecificType.trim()})` : '';
+      const remitterPart = currentFormData?.remitterName && String(currentFormData.remitterName).trim()
+        ? `${String(currentFormData.remitterName).trim()} - `
+        : '';
+      const crDesc = (remitterPart || headPart)
+        ? `RECEIVED - ${remitterPart}${headPart}${specPart}`
+        : 'PAYMENT';
+      const dt = currentFormData?.date || new Date().toISOString().split('T')[0];
+      return {
+        id: 'active-typing-draft',
+        isLiveTyping: true,
+        transactionDate: dt,
+        voucherNo: vNo,
+        particulars: numericAmt > 0 || remitterPart ? crDesc : 'PAYMENT',
+        receiptAmount: numericAmt,
+        expenditureAmount: 0
+      };
+    }
 
     if (entryType === 'DEPOSIT') {
       const vNo = currentFormData?.payInSlipNo 

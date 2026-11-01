@@ -215,6 +215,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
   // New Entry Modal
   const [showEntryModal, setShowEntryModal] = useState(false);
   const [editingTx, setEditingTx] = useState(null);
+  const [modalInitialEntryType, setModalInitialEntryType] = useState(null);
 
   const isFetchingRef = useRef(false);
   const pendingFetchRef = useRef(null);
@@ -954,7 +955,25 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
         if (!isDep) match = false;
       } else {
         // ID-FIRST PRECEDENCE: Authoritative relational match by Ledger ID
-        if (targetId && txLedgerId && Number(txLedgerId) === Number(targetId)) {
+        const isCrBookEntry = Boolean(
+          tx.entryType === 'CRBOOK' ||
+          tx.crBookNo ||
+          (tx.voucherNo && String(tx.voucherNo).toUpperCase().startsWith('CR-')) ||
+          String(tx.details || tx.particulars || '').toUpperCase().includes('CR#')
+        );
+        const crMappedMatch = isCrBookEntry && (
+          ledgerFilter.toUpperCase() === 'UDPR' ||
+          (tx.crMappedLedger && tx.crMappedLedger.toLowerCase() === ledgerFilter.toLowerCase()) ||
+          (ledgerFilter === 'Blood Bank' && String(tx.details || '').includes('BB – Blood Bank')) ||
+          (ledgerFilter.includes('X-Ray') && String(tx.details || '').includes('XR – X-Ray')) ||
+          (ledgerFilter === 'Hospital Service' && String(tx.details || '').includes('HCS – Hospital Staffage')) ||
+          (ledgerFilter === 'Training Fee' && String(tx.details || '').includes('TR – Training')) ||
+          (ledgerFilter === 'Other Receipts' && String(tx.details || '').includes('OT – Others'))
+        );
+
+        if (crMappedMatch) {
+          match = true;
+        } else if (targetId && txLedgerId && Number(txLedgerId) === Number(targetId)) {
           match = !isDueTx;
         } else {
           const normFilter = ledgerFilter.replace(' + ECG', '').replace(' Act Bank', '').toLowerCase().trim();
@@ -1447,7 +1466,28 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           </h2>
         </div>
             <div className="action-buttons" style={{ display: 'flex', gap: '10px' }}>
-          <button className="btn btn-primary" onClick={() => { setEditingTx(null); setShowEntryModal(true); }} style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+          <button
+            className="btn"
+            onClick={() => {
+              setEditingTx(null);
+              setModalInitialEntryType('CRBOOK');
+              setShowEntryModal(true);
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              background: 'linear-gradient(180deg, #ef4444 0%, #b91c1c 100%)',
+              color: '#ffffff',
+              fontWeight: '800',
+              border: '1.5px solid #fca5a5',
+              boxShadow: '0 2px 6px rgba(185, 28, 28, 0.3)'
+            }}
+            title="Open Dedicated CR BOOK Entry Form"
+          >
+            <Book size={16} /> CR BOOK
+          </button>
+          <button className="btn btn-primary" onClick={() => { setEditingTx(null); setModalInitialEntryType(null); setShowEntryModal(true); }} style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
             <PlusCircle size={16} /> New Entry
           </button>
           <button className="btn btn-outline-primary" onClick={exportToPDF} title="Download PDF">
@@ -2145,6 +2185,7 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
             if (e.target === e.currentTarget) {
               setShowEntryModal(false);
               setEditingTx(null);
+              setModalInitialEntryType(null);
             }
           }}
         >
@@ -2153,15 +2194,18 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
               ledgers={ledgers} 
               transactions={transactions}
               defaultLedger={ledgerFilter}
+              initialEntryType={modalInitialEntryType}
               editTransaction={editingTx}
               onClose={() => {
                 setShowEntryModal(false);
                 setEditingTx(null);
+                setModalInitialEntryType(null);
               }}
               onSuccess={(savedDate, savedTx, deleteInfo) => {
                 if (!deleteInfo?.stayOpen) {
                   setShowEntryModal(false);
                   setEditingTx(null);
+                  setModalInitialEntryType(null);
                 }
                 if (deleteInfo && deleteInfo.deleted) {
                   if (deleteInfo.id) recentlySavedTxRef.current.delete(String(deleteInfo.id));
