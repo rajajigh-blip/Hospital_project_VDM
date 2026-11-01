@@ -1067,6 +1067,7 @@ export default function ETenderSystemPage() {
 
   const [wmoFormLocked, setWmoFormLocked] = useState(false);
   const [wmoCategory, setWmoCategory] = useState('Medicine Procurement (மருந்துகள் கொள்முதல்)');
+  const [wmoCustomCategory, setWmoCustomCategory] = useState('');
   const [showCategoryList, setShowCategoryList] = useState(false);
   const [generatedSeqNo, setGeneratedSeqNo] = useState('001');
   const [generatedAutoNo, setGeneratedAutoNo] = useState('');
@@ -1406,14 +1407,29 @@ export default function ETenderSystemPage() {
 
   const CATEGORY_OPTIONS = [
     'Medicine Procurement (மருந்துகள் கொள்முதல்)',
-    'Medical Equipment Repair (மருத்துவ உபகரணங்கள் பழுதுநீக்கம்)',
-    'Electrical Equipment Repair (மின் சாதனங்கள் பழுதுநீக்கம்)',
+    'Medical Equipment Repair (மருத்துவ உபகரணங்கள் பழுதுபார்த்தல்)',
+    'Electrical Equipment Repair (மின் சாதனங்கள் பழுதுபார்த்தல்)',
     'Pipeline Repair (பைப் லைன் சரிசெய்தல்)',
+    'Others (மற்றவை)',
   ];
+
+  const isOthersCategorySelected = (val) => {
+    const v = String(val || '').trim().toLowerCase();
+    return v === 'others' || v === 'others (மற்றவை)' || v.startsWith('others') || v.includes('மற்றவை');
+  };
+
+  const resolveEffectiveWmoCategory = (catVal = wmoCategory, customVal = wmoCustomCategory) => {
+    if (isOthersCategorySelected(catVal)) {
+      const cleanCustom = String(customVal || '').trim();
+      return cleanCustom || 'Others (மற்றவை)';
+    }
+    return String(catVal || 'Medicine Procurement (மருந்துகள் கொள்முதல்)').trim();
+  };
 
   // Normalize category string to one of the 4 keys or custom
   const resolveCategoryKey = (val) => {
     const v = (val || '').toLowerCase();
+    if (isOthersCategorySelected(v)) return 'CUSTOM';
     if (v.includes('medical equipment') || v.includes('மருத்துவ உபகரண')) return 'Medical Equipment Repair';
     if (v.includes('electrical') || v.includes('மின் சாதன')) return 'Electrical Equipment Repair';
     if (v.includes('pipeline') || v.includes('பைப் லைன்')) return 'Pipeline Repair';
@@ -1556,7 +1572,8 @@ export default function ETenderSystemPage() {
   // Always uses the latest updated Medical Officer Name from state / localStorage and Full Ward Name
   const handleDownloadLetter = (customTender = null) => {
     const isCustom = customTender && typeof customTender === 'object' && Array.isArray(customTender.items);
-    const targetCategory = isCustom ? (customTender.category || wmoCategory) : wmoCategory;
+    const effectiveLiveCat = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
+    const targetCategory = isCustom ? (customTender.category || effectiveLiveCat) : effectiveLiveCat;
     const targetRows = isCustom ? customTender.items : wmoRows;
     const letter = getOfficialLetterDetails(targetCategory, targetRows);
     const rawWard = isCustom
@@ -3102,12 +3119,16 @@ export default function ETenderSystemPage() {
         periodDisplay,
         quotedRate: 0,
         displayValue: '₹0.00',
+        displayRateText: '₹0.00',
+        statusCode: 'TENDER_NOT_CALLED',
         submissionStatus: 'TENDER_NOT_CALLED',
         taVerificationStatus: 'NOT_APPROVED',
         statusBadge: 'Tender Not Called',
+        statusLabel: 'Tender Not Called',
         isZeroPlaceholder: true,
         isApproved: false,
         companyName: '—',
+        approvedCompany: '—',
         companyId: '—',
         companySubmissionDate: '—',
         approvalDate: '—',
@@ -3134,6 +3155,7 @@ export default function ETenderSystemPage() {
         }
       });
       const rateNum = Number(minQ.rates[item.id]);
+      const vendorName = minQ.companyName || 'Approved Vendor';
       return {
         quarter: canonicalQ,
         quarterCode: qCode,
@@ -3142,12 +3164,16 @@ export default function ETenderSystemPage() {
         periodDisplay,
         quotedRate: rateNum,
         displayValue: `₹${rateNum.toFixed(2)}`,
+        displayRateText: `₹${rateNum.toFixed(2)}`,
+        statusCode: 'APPROVED',
         submissionStatus: 'SUBMITTED',
         taVerificationStatus: 'APPROVED',
         statusBadge: 'Approved',
+        statusLabel: 'Approved',
         isZeroPlaceholder: false,
         isApproved: true,
-        companyName: minQ.companyName || 'Approved Vendor',
+        companyName: vendorName,
+        approvedCompany: vendorName,
         companyId: minQ.companyId || '—',
         companySubmissionDate: minQ.companySubmissionDate || minQ.emailSentDate || '—',
         approvalDate: minQ.approvalDate || '—',
@@ -3163,6 +3189,7 @@ export default function ETenderSystemPage() {
       Number(itemQuarterApproved.quotedRate) > 0
     ) {
       const rateNum = Number(itemQuarterApproved.quotedRate);
+      const vendorName = itemQuarterApproved.companyName || 'Approved Vendor';
       return {
         quarter: canonicalQ,
         quarterCode: qCode,
@@ -3171,12 +3198,16 @@ export default function ETenderSystemPage() {
         periodDisplay,
         quotedRate: rateNum,
         displayValue: `₹${rateNum.toFixed(2)}`,
+        displayRateText: `₹${rateNum.toFixed(2)}`,
+        statusCode: 'APPROVED',
         submissionStatus: 'SUBMITTED',
         taVerificationStatus: 'APPROVED',
         statusBadge: 'Approved',
+        statusLabel: 'Approved',
         isZeroPlaceholder: false,
         isApproved: true,
-        companyName: itemQuarterApproved.companyName || 'Approved Vendor',
+        companyName: vendorName,
+        approvedCompany: vendorName,
         companyId: itemQuarterApproved.companyId || '—',
         companySubmissionDate: itemQuarterApproved.companySubmissionDate || '—',
         approvalDate: itemQuarterApproved.approvalDate || '—',
@@ -3189,6 +3220,7 @@ export default function ETenderSystemPage() {
       (q) => q.quotationReceivedStatus === 'Received' || Boolean(q.isSubmitted)
     );
     if (submittedPendingQuotes.length > 0) {
+      const vendorNames = submittedPendingQuotes.map((q) => q.companyName).join(', ');
       return {
         quarter: canonicalQ,
         quarterCode: qCode,
@@ -3197,12 +3229,16 @@ export default function ETenderSystemPage() {
         periodDisplay,
         quotedRate: 0,
         displayValue: 'Not Approved',
+        displayRateText: 'Not Approved',
+        statusCode: 'SUBMITTED_PENDING_APPROVAL',
         submissionStatus: 'SUBMITTED',
         taVerificationStatus: 'PENDING',
         statusBadge: 'Pending Verification (Not Approved)',
+        statusLabel: 'Not Approved',
         isZeroPlaceholder: false,
         isApproved: false,
-        companyName: submittedPendingQuotes.map((q) => q.companyName).join(', '),
+        companyName: vendorNames,
+        approvedCompany: 'Not Approved',
         companyId: submittedPendingQuotes[0]?.companyId || '—',
         companySubmissionDate: submittedPendingQuotes[0]?.companySubmissionDate || 'Submitted',
         approvalDate: '—',
@@ -3223,12 +3259,16 @@ export default function ETenderSystemPage() {
         periodDisplay,
         quotedRate: 0,
         displayValue: '₹0.00',
+        displayRateText: '₹0.00',
+        statusCode: 'NOT_RECEIVED',
         submissionStatus: 'NOT_RECEIVED',
         taVerificationStatus: 'NOT_APPROVED',
         statusBadge: 'Quotation Not Received (₹0.00)',
+        statusLabel: 'Quotation Not Received',
         isZeroPlaceholder: true,
         isApproved: false,
         companyName: '—',
+        approvedCompany: 'Quotation Not Received',
         companyId: '—',
         companySubmissionDate: 'Not Received',
         approvalDate: '—',
@@ -3245,12 +3285,16 @@ export default function ETenderSystemPage() {
       periodDisplay,
       quotedRate: 0,
       displayValue: '₹0.00',
+      displayRateText: '₹0.00',
+      statusCode: 'TENDER_NOT_CALLED',
       submissionStatus: 'TENDER_NOT_CALLED',
       taVerificationStatus: 'NOT_APPROVED',
       statusBadge: 'Tender Not Called (₹0.00)',
+      statusLabel: 'Tender Not Called',
       isZeroPlaceholder: true,
       isApproved: false,
       companyName: '—',
+      approvedCompany: 'Tender Not Called',
       companyId: '—',
       companySubmissionDate: 'Tender Not Called',
       approvalDate: '—',
@@ -3432,19 +3476,32 @@ export default function ETenderSystemPage() {
     return `${dd}-${mm}-${yyyy}`;
   };
 
-  // Tender Assistant Dashboard Date Entry State (DD-MM-YYYY)
+  // Tender Assistant Dashboard Date Entry State (DD-MM-YYYY) & Quotation Period Range State
   const [taOpenDateStr, setTaOpenDateStr] = useState('30-10-2026');
   const [taLastDateStr, setTaLastDateStr] = useState('05-11-2026');
+  const [taSelectedPeriodRange, setTaSelectedPeriodRange] = useState('01/10/2026 to 31/12/2026');
   const [taQuarterMismatchError, setTaQuarterMismatchError] = useState('');
 
   useEffect(() => {
     if (!activeTender) return;
     const openVal = toDashFormat(activeTender.tenderOpenDate || activeTender.tenderOpeningDate || '30-10-2026') || '30-10-2026';
     const lastVal = toDashFormat(activeTender.tenderLastDate || '05-11-2026') || '05-11-2026';
+    const mappedPeriodRange =
+      activeTender.quotationPeriodRange ||
+      getQuarterPeriodRange(activeTender.quarterPeriod) ||
+      '';
     setTaOpenDateStr(openVal);
     setTaLastDateStr(lastVal);
+    setTaSelectedPeriodRange(mappedPeriodRange);
     setTaQuarterMismatchError('');
-  }, [activeTender?.id, activeTender?.tenderOpenDate, activeTender?.tenderOpeningDate, activeTender?.tenderLastDate]);
+  }, [
+    activeTender?.id,
+    activeTender?.tenderOpenDate,
+    activeTender?.tenderOpeningDate,
+    activeTender?.tenderLastDate,
+    activeTender?.quarterPeriod,
+    activeTender?.quotationPeriodRange,
+  ]);
 
   const taAutoRateSubmissionLastDate = useMemo(() => {
     return computeRateSubmissionLastDate(taLastDateStr, '04-11-2026');
@@ -3456,6 +3513,7 @@ export default function ETenderSystemPage() {
     setTaQuarterMismatchError('');
     const opt = getQuarterOptionByKey(selectedQuarterVal);
     if (!opt) {
+      setTaSelectedPeriodRange('');
       updateActiveTender((t) => ({
         ...t,
         quarterPeriod: '',
@@ -3464,6 +3522,7 @@ export default function ETenderSystemPage() {
       return;
     }
 
+    setTaSelectedPeriodRange(opt.periodDisplay);
     updateActiveTender((t) => {
       const qQuotes = getQuarterQuotations(t, opt.quarter);
       const qDispatches = getQuarterDispatches(t, opt.quarter);
@@ -3499,7 +3558,10 @@ export default function ETenderSystemPage() {
     if (!activeTender) return;
     const currentQ = activeTender.quarterPeriod || '';
     const matchedOpt = QUARTER_PERIOD_OPTIONS.find((o) => o.periodDisplay === selectedPeriodDisplay);
-    if (!matchedOpt) return;
+    if (!matchedOpt) {
+      setTaSelectedPeriodRange('');
+      return;
+    }
 
     if (currentQ && currentQ !== matchedOpt.quarter) {
       const currentOpt = getQuarterOptionByKey(currentQ);
@@ -3511,6 +3573,7 @@ export default function ETenderSystemPage() {
 
     // If no Quarter was selected yet or it matches, set both cleanly
     setTaQuarterMismatchError('');
+    setTaSelectedPeriodRange(matchedOpt.periodDisplay);
     handleSelectQuarterAndAutoMapPeriod(matchedOpt.quarter);
   };
 
@@ -4116,11 +4179,12 @@ export default function ETenderSystemPage() {
         : allocateLockedQuotationRef(rawWard, tenders);
     const seqNum = lockedQuote.seqNum;
     const formattedRef = lockedQuote.fullLine || getFormattedRefLine(seqNum, wardCode);
+    const effectiveCategory = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
     const autoTitle = fullWardName
-      ? `${fullWardName} (${wardCode}) – ${wmoCategory}`
-      : wmoTitle.trim() || `${wmoCategory} Requirement`;
+      ? `${fullWardName} (${wardCode}) – ${effectiveCategory}`
+      : wmoTitle.trim() || `${effectiveCategory} Requirement`;
 
-    const catKey = resolveCategoryKey(wmoCategory);
+    const catKey = resolveCategoryKey(effectiveCategory);
     const defaultLetterType =
       catKey === 'Medical Equipment Repair' || catKey === 'Electrical Equipment Repair' || catKey === 'Pipeline Repair'
         ? 'REPAIR_RECTIFICATION'
@@ -4175,7 +4239,7 @@ export default function ETenderSystemPage() {
         doctorName: wmoDoctorName.trim() || 'Duty Medical Officer',
         requirementDate: fmtSlash(now),
         uploadedFileName: wmoUploadedFile?.name || '',
-        category: wmoCategory,
+        category: effectiveCategory,
         status: forwardImmediately ? 'PENDING_PHARMACIST' : 'WARD_PENDING',
         workflowStatus: forwardImmediately ? 'PHARMACIST_PENDING' : 'WARD_PENDING',
         forwardedToPharmacist: forwardImmediately,
@@ -4253,6 +4317,10 @@ export default function ETenderSystemPage() {
     }
     if (!wmoDoctorName.trim()) {
       alert('Please enter the Doctor Name before saving.');
+      return;
+    }
+    if (isOthersCategorySelected(wmoCategory) && !String(wmoCustomCategory || '').trim()) {
+      alert('Please type the custom Category name in the Others (மற்றவை) input box.');
       return;
     }
     try {
@@ -4384,6 +4452,10 @@ export default function ETenderSystemPage() {
     // If not saved yet, validate & save + lock + forward immediately to Chief Pharmacist
     if (!wmoWardName.trim() || !wmoDoctorName.trim()) {
       alert('Please select Ward Name and enter Doctor Name before forwarding to the Chief Pharmacist.');
+      return;
+    }
+    if (isOthersCategorySelected(wmoCategory) && !String(wmoCustomCategory || '').trim()) {
+      alert('Please type the custom Category name in the Others (மற்றவை) input box before forwarding.');
       return;
     }
     try {
@@ -8577,95 +8649,74 @@ export default function ETenderSystemPage() {
                       </button>
                     </div>
 
-                    {/* Category Selection Only (Duplicate Ward Name & Duplicate Medical Officer Name + Update Button Removed) */}
-                    <div style={{ marginBottom: '1rem', maxWidth: '520px' }}>
+                    {/* Category Selection Only (5 Options + Others Custom Typing Box) */}
+                    <div style={{ marginBottom: '1rem', maxWidth: '580px' }}>
                       <div style={{ position: 'relative' }}>
                         <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px', color: '#0f172a' }}>
                           Category * <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: '600' }}>(Select or Type)</span>
                         </label>
                         <div style={{ display: 'flex', position: 'relative' }}>
-                          <input
-                            type="text"
-                            required
-                            list="wmo-category-datalist"
-                            placeholder="Select from list or type category..."
-                            value={wmoCategory}
-                            onChange={(e) => setWmoCategory(e.target.value)}
-                            onFocus={() => setShowCategoryList(true)}
+                          <select
+                            disabled={wmoFormLocked}
+                            value={
+                              CATEGORY_OPTIONS.includes(wmoCategory)
+                                ? wmoCategory
+                                : isOthersCategorySelected(wmoCategory) || Boolean(wmoCustomCategory)
+                                ? 'Others (மற்றவை)'
+                                : CATEGORY_OPTIONS[0]
+                            }
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setWmoCategory(val);
+                              if (!isOthersCategorySelected(val)) {
+                                setWmoCustomCategory('');
+                              }
+                            }}
                             style={{
                               width: '100%',
-                              padding: '0.55rem 2.2rem 0.55rem 0.65rem',
+                              padding: '0.55rem 0.75rem',
                               borderRadius: '8px',
-                              border: '1px solid #cbd5e1',
+                              border: '1.5px solid #cbd5e1',
                               boxSizing: 'border-box',
                               fontWeight: '700',
-                              backgroundColor: '#ffffff',
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowCategoryList(!showCategoryList)}
-                            title="Show Category List"
-                            style={{
-                              position: 'absolute',
-                              right: '4px',
-                              top: '4px',
-                              bottom: '4px',
-                              width: '30px',
-                              border: 'none',
-                              background: '#f1f5f9',
-                              borderRadius: '6px',
-                              cursor: 'pointer',
-                              fontWeight: '900',
-                              color: '#334155',
-                              fontSize: '0.75rem',
-                            }}
-                          >
-                            ▼
-                          </button>
-                          <datalist id="wmo-category-datalist">
-                            {CATEGORY_OPTIONS.map((opt) => (
-                              <option key={opt} value={opt} />
-                            ))}
-                          </datalist>
-                        </div>
-
-                        {showCategoryList && (
-                          <div
-                            style={{
-                              position: 'absolute',
-                              top: '100%',
-                              left: 0,
-                              right: 0,
-                              zIndex: 30,
-                              backgroundColor: '#ffffff',
-                              border: '1px solid #94a3b8',
-                              borderRadius: '8px',
-                              marginTop: '4px',
-                              boxShadow: '0 8px 20px rgba(0,0,0,0.12)',
-                              overflow: 'hidden',
+                              fontSize: '0.84rem',
+                              color: '#0f172a',
+                              backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
+                              cursor: wmoFormLocked ? 'not-allowed' : 'pointer',
                             }}
                           >
                             {CATEGORY_OPTIONS.map((opt, idx) => (
-                              <div
-                                key={opt}
-                                onClick={() => {
-                                  setWmoCategory(opt);
-                                  setShowCategoryList(false);
-                                }}
-                                style={{
-                                  padding: '0.55rem 0.85rem',
-                                  fontSize: '0.82rem',
-                                  fontWeight: '700',
-                                  cursor: 'pointer',
-                                  borderBottom: idx < CATEGORY_OPTIONS.length - 1 ? '1px solid #e2e8f0' : 'none',
-                                  backgroundColor: wmoCategory === opt ? '#eff6ff' : '#ffffff',
-                                  color: wmoCategory === opt ? '#1d4ed8' : '#0f172a',
-                                }}
-                              >
+                              <option key={opt} value={opt}>
                                 {idx + 1}. {opt}
-                              </div>
+                              </option>
                             ))}
+                          </select>
+                        </div>
+
+                        {isOthersCategorySelected(wmoCategory) && (
+                          <div style={{ marginTop: '0.55rem' }}>
+                            <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', marginBottom: '4px', color: '#1e3a8a' }}>
+                              Enter Custom Category Name (Others – மற்றவை) *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              disabled={wmoFormLocked}
+                              placeholder="Type required Category name here..."
+                              value={wmoCustomCategory}
+                              onChange={(e) => setWmoCustomCategory(e.target.value)}
+                              style={{
+                                width: '100%',
+                                padding: '0.55rem 0.75rem',
+                                borderRadius: '8px',
+                                border: '1.5px solid #2563eb',
+                                boxSizing: 'border-box',
+                                fontWeight: '700',
+                                fontSize: '0.84rem',
+                                color: '#0f172a',
+                                backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
+                              }}
+                            />
                           </div>
                         )}
                       </div>
@@ -8932,7 +8983,7 @@ export default function ETenderSystemPage() {
                                         required
                                         disabled={wmoFormLocked}
                                         autoComplete="off"
-                                        placeholder="Type medicine / item name (e.g. A, Am, Para, S, ORS)..."
+                                        placeholder=""
                                         value={r.itemName}
                                         onFocus={() => {
                                           if (String(r.itemName || '').trim().length > 0) {
@@ -9007,6 +9058,7 @@ export default function ETenderSystemPage() {
                                           boxSizing: 'border-box',
                                           fontWeight: '700',
                                           color: '#0f172a',
+                                          backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
                                         }}
                                       />
 
