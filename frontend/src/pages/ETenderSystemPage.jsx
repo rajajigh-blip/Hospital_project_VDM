@@ -13858,7 +13858,7 @@ export default function ETenderSystemPage() {
                                       />
                                     </div>
 
-                                    {/* 4. Quotation Submission Last Date (Date Selection) */}
+                                    {/* 4. Quotation Submission Last Date (Date Selection - Strictly DD-MM-YYYY) */}
                                     <div
                                       style={{
                                         backgroundColor: '#eff6ff',
@@ -13870,29 +13870,74 @@ export default function ETenderSystemPage() {
                                       <div style={{ fontSize: '0.73rem', fontWeight: '800', color: '#1e3a8a', marginBottom: '5px', display: 'flex', justifyContent: 'space-between' }}>
                                         <span>4. Quotation Submission Last Date *</span>
                                         <span style={{ backgroundColor: '#dbeafe', padding: '1px 6px', borderRadius: '4px', fontSize: '0.65rem' }}>
-                                          {toDashFormat(taLastDateStr) || '-'}
+                                          DD-MM-YYYY
                                         </span>
                                       </div>
-                                      <input
-                                        type="date"
-                                        disabled={activeTender.isLocked}
-                                        value={toIsoDateFormat(taLastDateStr)}
-                                        onChange={(e) => setTaLastDateStr(toDashFormat(e.target.value))}
-                                        style={{
-                                          width: '100%',
-                                          boxSizing: 'border-box',
-                                          padding: '6px 9px',
-                                          borderRadius: '6px',
-                                          border: '1.5px solid #2563eb',
-                                          backgroundColor: '#ffffff',
-                                          color: '#0f172a',
-                                          fontWeight: '800',
-                                          fontSize: '0.84rem',
-                                        }}
-                                      />
+                                      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                        <input
+                                          type="text"
+                                          disabled={activeTender.isLocked}
+                                          placeholder="DD-MM-YYYY"
+                                          value={taLastDateStr}
+                                          onChange={(e) => setTaLastDateStr(e.target.value.replace(/\//g, '-'))}
+                                          onBlur={(e) => {
+                                            const formatted = toDashFormat(e.target.value);
+                                            if (formatted) setTaLastDateStr(formatted);
+                                          }}
+                                          style={{
+                                            width: '100%',
+                                            boxSizing: 'border-box',
+                                            padding: '6px 34px 6px 9px',
+                                            borderRadius: '6px',
+                                            border: '1.5px solid #2563eb',
+                                            backgroundColor: '#ffffff',
+                                            color: '#0f172a',
+                                            fontWeight: '800',
+                                            fontSize: '0.84rem',
+                                          }}
+                                        />
+                                        <div
+                                          style={{
+                                            position: 'absolute',
+                                            right: '6px',
+                                            top: '50%',
+                                            transform: 'translateY(-50%)',
+                                            width: '24px',
+                                            height: '24px',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            pointerEvents: activeTender.isLocked ? 'none' : 'auto',
+                                          }}
+                                          title="Pick Date (DD-MM-YYYY)"
+                                        >
+                                          <Calendar size={15} color="#1e3a8a" style={{ pointerEvents: 'none' }} />
+                                          <input
+                                            type="date"
+                                            disabled={activeTender.isLocked}
+                                            value={toIsoDateFormat(taLastDateStr)}
+                                            onChange={(e) => {
+                                              if (e.target.value) setTaLastDateStr(toDashFormat(e.target.value));
+                                            }}
+                                            onClick={(e) => {
+                                              try {
+                                                if (e.currentTarget.showPicker) e.currentTarget.showPicker();
+                                              } catch {}
+                                            }}
+                                            style={{
+                                              position: 'absolute',
+                                              inset: 0,
+                                              width: '100%',
+                                              height: '100%',
+                                              opacity: 0,
+                                              cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                            }}
+                                          />
+                                        </div>
+                                      </div>
                                     </div>
 
-                                    {/* 5. Tender Open Date (Date Selection) */}
+                                    {/* 5. Tender Open Date (Date Selection - Strictly DD-MM-YYYY) */}
                                     <div
                                       style={{
                                         backgroundColor: '#eff6ff',
@@ -13904,26 +13949,71 @@ export default function ETenderSystemPage() {
                                       <div style={{ fontSize: '0.73rem', fontWeight: '800', color: '#1e3a8a', marginBottom: '5px', display: 'flex', justifyContent: 'space-between' }}>
                                         <span>5. Tender Open Date *</span>
                                         <span style={{ backgroundColor: '#dbeafe', padding: '1px 6px', borderRadius: '4px', fontSize: '0.65rem' }}>
-                                          {toDashFormat(taOpenDateStr) || '-'}
+                                          DD-MM-YYYY
                                         </span>
                                       </div>
-                                      <input
-                                        type="date"
-                                        disabled={activeTender.isLocked}
-                                        value={toIsoDateFormat(taOpenDateStr)}
-                                        onChange={(e) => setTaOpenDateStr(toDashFormat(e.target.value))}
-                                        style={{
-                                          width: '100%',
-                                          boxSizing: 'border-box',
-                                          padding: '6px 9px',
-                                          borderRadius: '6px',
-                                          border: '1.5px solid #2563eb',
-                                          backgroundColor: '#ffffff',
-                                          color: '#0f172a',
-                                          fontWeight: '800',
-                                          fontSize: '0.84rem',
-                                        }}
-                                      />
+                                      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                        <input
+                                          type="text"
+                                          disabled={activeTender.isLocked}
+                                          placeholder="DD-MM-YYYY"
+                                          value={taOpenDateStr}
+                                          onChange={(e) => setTaOpenDateStr(e.target.value.replace(/\//g, '-'))}
+                                          onBlur={(e) => {
+                                            const formatted = toDashFormat(e.target.value);
+                                            if (formatted) setTaOpenDateStr(formatted);
+                                          }}
+                                          style={{
+                                            width: '100%',
+                                            boxSizing: 'border-box',
+                                            padding: '6px 34px 6px 9px',
+                                            borderRadius: '6px',
+                                            border: '1.5px solid #2563eb',
+                                            backgroundColor: '#ffffff',
+                                            color: '#0f172a',
+                                            fontWeight: '800',
+                                            fontSize: '0.84rem',
+                                          }}
+                                        />
+                                        <div
+                                          style={{
+                                            position: 'absolute',
+                                            right: '6px',
+                                            top: '50%',
+                                            transform: 'translateY(-50%)',
+                                            width: '24px',
+                                            height: '24px',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            pointerEvents: activeTender.isLocked ? 'none' : 'auto',
+                                          }}
+                                          title="Pick Date (DD-MM-YYYY)"
+                                        >
+                                          <Calendar size={15} color="#1e3a8a" style={{ pointerEvents: 'none' }} />
+                                          <input
+                                            type="date"
+                                            disabled={activeTender.isLocked}
+                                            value={toIsoDateFormat(taOpenDateStr)}
+                                            onChange={(e) => {
+                                              if (e.target.value) setTaOpenDateStr(toDashFormat(e.target.value));
+                                            }}
+                                            onClick={(e) => {
+                                              try {
+                                                if (e.currentTarget.showPicker) e.currentTarget.showPicker();
+                                              } catch {}
+                                            }}
+                                            style={{
+                                              position: 'absolute',
+                                              inset: 0,
+                                              width: '100%',
+                                              height: '100%',
+                                              opacity: 0,
+                                              cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                            }}
+                                          />
+                                        </div>
+                                      </div>
                                     </div>
 
                                     {/* 6. Quarter Selection (Manual Dropdown Q1 - Q4) */}
