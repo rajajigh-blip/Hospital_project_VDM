@@ -195,13 +195,82 @@ const INITIAL_MASTER_ITEMS = [
   { id: 'm5', itemCode: 'REP-001', itemName: 'ECG Machine Sensor & Lead Calibration', unit: 'Nos', category: 'Equipment Repair', tnmscRate: 4500.0, marketRate: 6000.0, availableStock: 0 },
 ];
 
-// Section 1: Quarter-Based Tender Period Selection Options (Exact Month Names Only — No Years or Numerical Date Ranges)
+// Section 1 & 2: Quarter Selection & Quotation Period – Automatic Date Mapping Options
 const QUARTER_PERIOD_OPTIONS = [
-  { slNo: 1, quarter: 'Quarter 1', displayName: 'January, February, March' },
-  { slNo: 2, quarter: 'Quarter 2', displayName: 'April, May, June' },
-  { slNo: 3, quarter: 'Quarter 3', displayName: 'July, August, September' },
-  { slNo: 4, quarter: 'Quarter 4', displayName: 'October, November, December' },
+  {
+    slNo: 1,
+    quarter: 'Quarter 1',
+    quarterCode: 'Q1',
+    quarterLabel: 'Quarter 1 (Q1)',
+    periodFrom: '01/04/2026',
+    periodTo: '30/06/2026',
+    periodDisplay: '01/04/2026 to 30/06/2026',
+    displayName: '01/04/2026 to 30/06/2026',
+    monthsText: 'April, May, June 2026',
+  },
+  {
+    slNo: 2,
+    quarter: 'Quarter 2',
+    quarterCode: 'Q2',
+    quarterLabel: 'Quarter 2 (Q2)',
+    periodFrom: '01/07/2026',
+    periodTo: '30/09/2026',
+    periodDisplay: '01/07/2026 to 30/09/2026',
+    displayName: '01/07/2026 to 30/09/2026',
+    monthsText: 'July, August, September 2026',
+  },
+  {
+    slNo: 3,
+    quarter: 'Quarter 3',
+    quarterCode: 'Q3',
+    quarterLabel: 'Quarter 3 (Q3)',
+    periodFrom: '01/10/2026',
+    periodTo: '31/12/2026',
+    periodDisplay: '01/10/2026 to 31/12/2026',
+    displayName: '01/10/2026 to 31/12/2026',
+    monthsText: 'October, November, December 2026',
+  },
+  {
+    slNo: 4,
+    quarter: 'Quarter 4',
+    quarterCode: 'Q4',
+    quarterLabel: 'Quarter 4 (Q4)',
+    periodFrom: '01/01/2027',
+    periodTo: '31/03/2027',
+    periodDisplay: '01/01/2027 to 31/03/2027',
+    displayName: '01/01/2027 to 31/03/2027',
+    monthsText: 'January, February, March 2027',
+  },
 ];
+
+const getQuarterOptionByKey = (qKey) => {
+  if (!qKey) return null;
+  const norm = String(qKey).trim().toUpperCase();
+  return (
+    QUARTER_PERIOD_OPTIONS.find(
+      (o) =>
+        o.quarter.toUpperCase() === norm ||
+        o.quarterCode.toUpperCase() === norm ||
+        o.quarterLabel.toUpperCase() === norm ||
+        o.periodDisplay.toUpperCase() === norm
+    ) || null
+  );
+};
+
+const getQuarterFullLabel = (qKey) => {
+  const opt = getQuarterOptionByKey(qKey);
+  return opt ? opt.quarterLabel : String(qKey || 'Not Selected');
+};
+
+const getQuarterPeriodRange = (qKey) => {
+  const opt = getQuarterOptionByKey(qKey);
+  return opt ? opt.periodDisplay : '';
+};
+
+const getQuarterCodeShort = (qKey) => {
+  const opt = getQuarterOptionByKey(qKey);
+  return opt ? opt.quarterCode : '';
+};
 
 const MAX_OTP_RETRY_LIMIT = 5;
 const CONFIDENTIAL_VAULT_STORAGE_KEY = 'ghvdm_etender_confidential_vault_v2';
@@ -245,55 +314,50 @@ const computeBoundCompanyOtp = (tenderId, quarterPeriod, companyId) => {
 
 const INITIAL_CONFIDENTIAL_VAULT = (() => {
   const seedEntries = {
-    [getVaultEntryKey('tnd-1', 'Quarter 4', 'comp-1')]: {
-      rates: { 'ti-1': 20.5, 'ti-2': 56.0 },
-      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 4', 'comp-1'),
-      resendCount: 0,
-      attemptCount: 0,
-      verified: true,
-    },
-    [getVaultEntryKey('tnd-1', 'Quarter 4', 'comp-2')]: {
+    // Quarter 1 (Q1: 01/04/2026 to 30/06/2026) — Historical Approved Quarter
+    [getVaultEntryKey('tnd-1', 'Quarter 1', 'comp-2')]: {
       rates: { 'ti-1': 19.2, 'ti-2': 54.0 },
-      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 4', 'comp-2'),
+      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 1', 'comp-2'),
       resendCount: 0,
       attemptCount: 0,
       verified: true,
     },
-    [getVaultEntryKey('tnd-1', 'Quarter 4', 'comp-3')]: {
+    // Quarter 3 (Q3: 01/10/2026 to 31/12/2026) — Current Active Quarter
+    [getVaultEntryKey('tnd-1', 'Quarter 3', 'comp-1')]: {
+      rates: { 'ti-1': 20.5, 'ti-2': 56.0 },
+      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 3', 'comp-1'),
+      resendCount: 0,
+      attemptCount: 0,
+      verified: true,
+    },
+    [getVaultEntryKey('tnd-1', 'Quarter 3', 'comp-2')]: {
+      rates: { 'ti-1': 19.2, 'ti-2': 54.0 },
+      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 3', 'comp-2'),
+      resendCount: 0,
+      attemptCount: 0,
+      verified: true,
+    },
+    [getVaultEntryKey('tnd-1', 'Quarter 3', 'comp-3')]: {
       rates: { 'ti-1': 21.0, 'ti-2': 58.0 },
-      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 4', 'comp-3'),
+      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 3', 'comp-3'),
       resendCount: 0,
       attemptCount: 0,
       verified: true,
     },
-    [getVaultEntryKey('tnd-1', 'Quarter 4', 'comp-4')]: {
+    [getVaultEntryKey('tnd-1', 'Quarter 3', 'comp-4')]: {
       rates: { 'ti-1': 19.8, 'ti-2': 55.0 },
-      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 4', 'comp-4'),
+      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 3', 'comp-4'),
       resendCount: 0,
       attemptCount: 0,
       verified: true,
     },
-    // Company 5 has submitted a quotation (Received), but OTP is NOT yet verified -> Rate is strictly sealed in vault!
-    [getVaultEntryKey('tnd-1', 'Quarter 4', 'comp-5')]: {
+    // Company 5 has submitted a quotation in Q3 (Received), but OTP / TA Approval is Pending -> Not Approved!
+    [getVaultEntryKey('tnd-1', 'Quarter 3', 'comp-5')]: {
       rates: { 'ti-1': 18.9, 'ti-2': 51.0 },
-      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 4', 'comp-5'),
+      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 3', 'comp-5'),
       resendCount: 0,
       attemptCount: 0,
       verified: false,
-    },
-    [getVaultEntryKey('tnd-1', 'Quarter 4', 'comp-6')]: {
-      rates: { 'ti-1': 20.0, 'ti-2': 55.5 },
-      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 4', 'comp-6'),
-      resendCount: 0,
-      attemptCount: 0,
-      verified: true,
-    },
-    [getVaultEntryKey('tnd-1', 'Quarter 4', 'comp-7')]: {
-      rates: { 'ti-1': 20.2, 'ti-2': 56.5 },
-      otp: computeBoundCompanyOtp('tnd-1', 'Quarter 4', 'comp-7'),
-      resendCount: 0,
-      attemptCount: 0,
-      verified: true,
     },
   };
   const encodedMap = {};
@@ -327,14 +391,15 @@ const INITIAL_TENDERS = [
     jaoApprovedRates: [],
     forwardedByPharmacistAt: '25-10-2026 15:00:00',
     forwardedByPharmacistUser: 'Chief Pharmacist (GH Virudhachalam)',
-    quarterPeriod: 'Quarter 4',
+    quarterPeriod: 'Quarter 3',
+    quotationPeriodRange: '01/10/2026 to 31/12/2026',
     tenderOpeningStatus: 'Opened',
     createdAt: '2026-10-25T10:00:00Z',
     dateRequestWMO: '2026-10-25T10:00:00Z',
     dateRequestPharmacist: '2026-10-25T15:00:00Z',
     dateQuotationCall: '2026-10-25T16:30:00Z',
-    tenderPeriodFrom: '25/10/2026',
-    tenderPeriodTo: '01/11/2026',
+    tenderPeriodFrom: '01/10/2026',
+    tenderPeriodTo: '31/12/2026',
     tenderOpeningDate: '26/10/2026',
     dateSuperintendent: null,
     dateTenderApproved: null,
@@ -362,6 +427,10 @@ const INITIAL_TENDERS = [
         lowestRate: 19.2,
         lowestCompany: 'MEDI SAGAR',
         isTie: false,
+        approvedRatesByQuarter: {
+          Q1: { quotedRate: 19.2, companyId: 'comp-2', companyName: 'MEDI SAGAR', approvalDate: '15-04-2026', approvedBy: 'Tender Assistant', taVerificationStatus: 'APPROVED' },
+          Q3: { quotedRate: 19.2, companyId: 'comp-2', companyName: 'MEDI SAGAR', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', taVerificationStatus: 'APPROVED' },
+        },
       },
       {
         id: 'ti-2',
@@ -377,29 +446,64 @@ const INITIAL_TENDERS = [
         lowestRate: 54.0,
         lowestCompany: 'MEDI SAGAR',
         isTie: false,
+        approvedRatesByQuarter: {
+          Q1: { quotedRate: 54.0, companyId: 'comp-2', companyName: 'MEDI SAGAR', approvalDate: '15-04-2026', approvedBy: 'Tender Assistant', taVerificationStatus: 'APPROVED' },
+          Q3: { quotedRate: 54.0, companyId: 'comp-2', companyName: 'MEDI SAGAR', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', taVerificationStatus: 'APPROVED' },
+        },
       },
     ],
     quotations: [
-      { companyId: 'comp-1', companyName: 'SANJAY MEDICAL AGENCY VRIDHACHALAM', email: 'sanjaymedical@gmail.com', quotationNo: 'Q-101', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 20.5, 'ti-2': 56.0 } },
-      { companyId: 'comp-2', companyName: 'MEDI SAGAR', email: 'medisagar@gmail.com', quotationNo: 'Q-102', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 19.2, 'ti-2': 54.0 } },
-      { companyId: 'comp-3', companyName: 'SRI RAJAIYAN AGENCIES, TRICHY', email: 'srirajaiyan@gmail.com', quotationNo: 'Q-103', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 21.0, 'ti-2': 58.0 } },
-      { companyId: 'comp-4', companyName: 'RELIANCE INSTRUMENTS CORPORATION', email: 'relianceinst@gmail.com', quotationNo: 'Q-104', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 19.8, 'ti-2': 55.0 } },
-      // Company 5 has submitted quotation, but OTP is Pending Verification -> rates object is empty ({}) in state so rate is never exposed before verification!
-      { companyId: 'comp-5', companyName: 'LAKSHMI AGENCY', email: 'lakshmiagency@gmail.com', quotationNo: 'Q-105', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'PENDING_OTP', rates: {} },
-      { companyId: 'comp-6', companyName: 'VIBHA HEALTHCARE', email: 'vibhahealthcare@gmail.com', quotationNo: 'Q-106', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 20.0, 'ti-2': 55.5 } },
-      { companyId: 'comp-7', companyName: 'SRIRAM PHARMA', email: 'srirampharma@gmail.com', quotationNo: 'Q-107', quarterPeriod: 'Quarter 4', gstPercent: 18, isSubmitted: true, quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', rates: { 'ti-1': 20.2, 'ti-2': 56.5 } },
+      { companyId: 'comp-1', companyName: 'SANJAY MEDICAL AGENCY VRIDHACHALAM', email: 'sanjaymedical@gmail.com', quotationNo: 'Q-101', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'APPROVED', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', rates: { 'ti-1': 20.5, 'ti-2': 56.0 } },
+      { companyId: 'comp-2', companyName: 'MEDI SAGAR', email: 'medisagar@gmail.com', quotationNo: 'Q-102', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'APPROVED', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', rates: { 'ti-1': 19.2, 'ti-2': 54.0 } },
+      { companyId: 'comp-3', companyName: 'SRI RAJAIYAN AGENCIES, TRICHY', email: 'srirajaiyan@gmail.com', quotationNo: 'Q-103', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'APPROVED', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', rates: { 'ti-1': 21.0, 'ti-2': 58.0 } },
+      { companyId: 'comp-4', companyName: 'RELIANCE INSTRUMENTS CORPORATION', email: 'relianceinst@gmail.com', quotationNo: 'Q-104', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'VERIFIED', approvalDate: null, approvedBy: null, rates: { 'ti-1': 19.8, 'ti-2': 55.0 } },
+      // Company 5 has submitted quotation, Pending Verification -> Not Approved!
+      { companyId: 'comp-5', companyName: 'LAKSHMI AGENCY', email: 'lakshmiagency@gmail.com', quotationNo: 'Q-105', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'PENDING_OTP', taVerificationStatus: 'PENDING', approvalDate: null, approvedBy: null, rates: {} },
+      // Company 6 & 7: Tender Called (Email Sent), Company Response NOT Received -> Display ₹0.00 (Not Received / Not Approved)!
+      { companyId: 'comp-6', companyName: 'VIBHA HEALTHCARE', email: 'vibhahealthcare@gmail.com', quotationNo: '', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: false, submissionStatus: 'NOT_RECEIVED', companySubmissionDate: null, quotationReceivedStatus: 'Not Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Not Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'INVITED', taVerificationStatus: 'NOT_APPROVED', approvalDate: null, approvedBy: null, isZeroPlaceholder: true, rates: {} },
+      { companyId: 'comp-7', companyName: 'SRIRAM PHARMA', email: 'srirampharma@gmail.com', quotationNo: '', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: false, submissionStatus: 'NOT_RECEIVED', companySubmissionDate: null, quotationReceivedStatus: 'Not Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Not Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'INVITED', taVerificationStatus: 'NOT_APPROVED', approvalDate: null, approvedBy: null, isZeroPlaceholder: true, rates: {} },
     ],
     companyDispatches: {
-      'comp-1': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 4' },
-      'comp-2': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 4' },
-      'comp-3': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 4' },
-      'comp-4': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 4' },
-      'comp-5': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 4' },
-      'comp-6': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 4' },
-      'comp-7': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 4' },
+      'comp-1': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
+      'comp-2': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
+      'comp-3': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
+      'comp-4': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
+      'comp-5': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
+      'comp-6': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
+      'comp-7': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
     },
-    quotationsByQuarter: {},
-    dispatchesByQuarter: {},
+    quotationsByQuarter: {
+      'Quarter 1': [
+        { companyId: 'comp-2', companyName: 'MEDI SAGAR', email: 'medisagar@gmail.com', quotationNo: 'Q1-102', quarterPeriod: 'Quarter 1', quotationPeriodFrom: '01/04/2026', quotationPeriodTo: '30/06/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '12-04-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '05-04-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'APPROVED', approvalDate: '15-04-2026', approvedBy: 'Tender Assistant', rates: { 'ti-1': 19.2, 'ti-2': 54.0 } },
+      ],
+      'Quarter 2': [],
+      'Quarter 3': [
+        { companyId: 'comp-1', companyName: 'SANJAY MEDICAL AGENCY VRIDHACHALAM', email: 'sanjaymedical@gmail.com', quotationNo: 'Q-101', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'APPROVED', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', rates: { 'ti-1': 20.5, 'ti-2': 56.0 } },
+        { companyId: 'comp-2', companyName: 'MEDI SAGAR', email: 'medisagar@gmail.com', quotationNo: 'Q-102', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'APPROVED', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', rates: { 'ti-1': 19.2, 'ti-2': 54.0 } },
+        { companyId: 'comp-3', companyName: 'SRI RAJAIYAN AGENCIES, TRICHY', email: 'srirajaiyan@gmail.com', quotationNo: 'Q-103', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'APPROVED', approvalDate: '26-10-2026', approvedBy: 'Tender Assistant', rates: { 'ti-1': 21.0, 'ti-2': 58.0 } },
+        { companyId: 'comp-4', companyName: 'RELIANCE INSTRUMENTS CORPORATION', email: 'relianceinst@gmail.com', quotationNo: 'Q-104', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Verified', quotationRateVisibility: 'Available', participationStatus: 'OTP_VERIFIED', taVerificationStatus: 'VERIFIED', approvalDate: null, approvedBy: null, rates: { 'ti-1': 19.8, 'ti-2': 55.0 } },
+        { companyId: 'comp-5', companyName: 'LAKSHMI AGENCY', email: 'lakshmiagency@gmail.com', quotationNo: 'Q-105', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: true, submissionStatus: 'SUBMITTED', companySubmissionDate: '25-10-2026', quotationReceivedStatus: 'Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'PENDING_OTP', taVerificationStatus: 'PENDING', approvalDate: null, approvedBy: null, rates: {} },
+        { companyId: 'comp-6', companyName: 'VIBHA HEALTHCARE', email: 'vibhahealthcare@gmail.com', quotationNo: '', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: false, submissionStatus: 'NOT_RECEIVED', companySubmissionDate: null, quotationReceivedStatus: 'Not Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Not Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'INVITED', taVerificationStatus: 'NOT_APPROVED', approvalDate: null, approvedBy: null, isZeroPlaceholder: true, rates: {} },
+        { companyId: 'comp-7', companyName: 'SRIRAM PHARMA', email: 'srirampharma@gmail.com', quotationNo: '', quarterPeriod: 'Quarter 3', quotationPeriodFrom: '01/10/2026', quotationPeriodTo: '31/12/2026', gstPercent: 18, isSubmitted: false, submissionStatus: 'NOT_RECEIVED', companySubmissionDate: null, quotationReceivedStatus: 'Not Received', emailDispatchStatus: 'Sent', emailSentDate: '25-10-2026', emailDeliveryStatus: 'Delivered', otpDispatchStatus: 'Not Sent', otpVerificationStatus: 'Pending', quotationRateVisibility: 'Locked', participationStatus: 'INVITED', taVerificationStatus: 'NOT_APPROVED', approvalDate: null, approvedBy: null, isZeroPlaceholder: true, rates: {} },
+      ],
+      'Quarter 4': [],
+    },
+    dispatchesByQuarter: {
+      'Quarter 1': {
+        'comp-2': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '05-04-2026', sentTime: '11:00:00', quarterPeriod: 'Quarter 1', quotationPeriodRange: '01/04/2026 to 30/06/2026' },
+      },
+      'Quarter 2': {},
+      'Quarter 3': {
+        'comp-1': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
+        'comp-2': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
+        'comp-3': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
+        'comp-4': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
+        'comp-5': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
+        'comp-6': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
+        'comp-7': { status: 'Sent', deliveryStatus: 'Delivered', sentDate: '25-10-2026', sentTime: '16:30:00', quarterPeriod: 'Quarter 3', quotationPeriodRange: '01/10/2026 to 31/12/2026' },
+      },
+      'Quarter 4': {},
+    },
     purchaseOrder: null,
   },
   {
@@ -2909,35 +3013,329 @@ export default function ETenderSystemPage() {
       : nonApprovedActiveTenders;
   const activeTender = activeTendersList.find((t) => t.id === selectedTenderId) || activeTendersList[0] || null;
 
-  // Section 1: Quarter-Based Helpers (Never mix quotations belonging to different quarters)
+  // Section 1, 2, 4, 5, 6, 7 & 9: Quarter Selection, Automatic Quotation Period Mapping & Strict Quarter-Wise Rate Isolation
   const getQuarterDisplayName = (qKey) => {
-    const found = QUARTER_PERIOD_OPTIONS.find((o) => o.quarter === qKey);
-    return found ? found.displayName : '';
+    const opt = getQuarterOptionByKey(qKey);
+    return opt ? opt.periodDisplay : '';
   };
 
+  // Validate that Quarter Selection and Quotation Period match each other
+  const validateQuarterAndPeriodMatch = (qKey, periodRangeStr) => {
+    const opt = getQuarterOptionByKey(qKey);
+    if (!opt) {
+      return {
+        valid: false,
+        expectedPeriod: '',
+        error: 'Validation Error: Please select a valid Quarter (Quarter 1 to Quarter 4).',
+      };
+    }
+    const normActual = String(periodRangeStr || '').trim().replace(/-/g, '/');
+    const normExpected = String(opt.periodDisplay || '').trim().replace(/-/g, '/');
+    if (normActual && normActual !== normExpected) {
+      return {
+        valid: false,
+        expectedPeriod: opt.periodDisplay,
+        error: `Validation Error: Selected Quarter (${opt.quarterLabel}) requires Quotation Period "${opt.periodDisplay}", but "${periodRangeStr}" was selected. Mismatched Quarter and Quotation Period are not allowed.`,
+      };
+    }
+    return {
+      valid: true,
+      expectedPeriod: opt.periodDisplay,
+      quarterOption: opt,
+      error: '',
+    };
+  };
+
+  // Strictly isolated Quarter Quotations: NEVER copy rates from one Quarter into another Quarter!
   const getQuarterQuotations = (tender, quarterKey) => {
     if (!tender || !quarterKey) return [];
+    const opt = getQuarterOptionByKey(quarterKey);
+    const canonicalQ = opt ? opt.quarter : quarterKey;
+    if (tender.quotationsByQuarter && Array.isArray(tender.quotationsByQuarter[canonicalQ])) {
+      return tender.quotationsByQuarter[canonicalQ];
+    }
     if (tender.quotationsByQuarter && Array.isArray(tender.quotationsByQuarter[quarterKey])) {
       return tender.quotationsByQuarter[quarterKey];
     }
-    // Fallback to top-level quotations only if they belong to the same quarterKey
-    const defaultQ = tender.quarterPeriod || 'Quarter 4';
-    if (quarterKey === defaultQ) {
-      return (tender.quotations || []).filter((q) => !q.quarterPeriod || q.quarterPeriod === quarterKey);
+    // Only use top-level quotations if they explicitly match canonicalQ
+    if ((tender.quarterPeriod || '') === canonicalQ) {
+      return (tender.quotations || []).filter((q) => q.quarterPeriod === canonicalQ);
     }
     return [];
   };
 
   const getQuarterDispatches = (tender, quarterKey) => {
     if (!tender || !quarterKey) return {};
+    const opt = getQuarterOptionByKey(quarterKey);
+    const canonicalQ = opt ? opt.quarter : quarterKey;
+    if (tender.dispatchesByQuarter && tender.dispatchesByQuarter[canonicalQ]) {
+      return tender.dispatchesByQuarter[canonicalQ];
+    }
     if (tender.dispatchesByQuarter && tender.dispatchesByQuarter[quarterKey]) {
       return tender.dispatchesByQuarter[quarterKey];
     }
-    const defaultQ = tender.quarterPeriod || 'Quarter 4';
-    if (quarterKey === defaultQ) {
+    if ((tender.quarterPeriod || '') === canonicalQ) {
       return tender.companyDispatches || {};
     }
     return {};
+  };
+
+  // Resolve 4-State Quarter-Wise Rate Status for an Item in a Specific Quarter (Q1, Q2, Q3, Q4)
+  // 1. Tender Not Called -> ₹0.00
+  // 2. Tender Called, Company Response Not Received -> ₹0.00
+  // 3. Company Submitted, Pending Verification / Approval -> Not Approved
+  // 4. Company Submitted & Approved -> Actual Quoted Rate
+  const resolveItemQuarterRateStatus = (tender, item, quarterKey) => {
+    const opt = getQuarterOptionByKey(quarterKey);
+    const canonicalQ = opt ? opt.quarter : quarterKey;
+    const qCode = opt ? opt.quarterCode : String(quarterKey || 'Q1');
+    const periodFrom = opt ? opt.periodFrom : '';
+    const periodTo = opt ? opt.periodTo : '';
+    const periodDisplay = opt ? opt.periodDisplay : '';
+
+    if (!tender || !item) {
+      return {
+        quarter: canonicalQ,
+        quarterCode: qCode,
+        periodFrom,
+        periodTo,
+        periodDisplay,
+        quotedRate: 0,
+        displayValue: '₹0.00',
+        submissionStatus: 'TENDER_NOT_CALLED',
+        taVerificationStatus: 'NOT_APPROVED',
+        statusBadge: 'Tender Not Called',
+        isZeroPlaceholder: true,
+        isApproved: false,
+        companyName: '—',
+        companyId: '—',
+        companySubmissionDate: '—',
+        approvalDate: '—',
+        approvedBy: '—',
+      };
+    }
+
+    const qQuotes = getQuarterQuotations(tender, canonicalQ);
+    const qDispatches = getQuarterDispatches(tender, canonicalQ);
+
+    // Check if Tender Assistant has explicitly approved a rate for this item in this specific quarter
+    const approvedQuotesWithRate = qQuotes.filter((q) => {
+      const isSub = q.quotationReceivedStatus === 'Received' || Boolean(q.isSubmitted);
+      const isApp = q.taVerificationStatus === 'APPROVED';
+      const rVal = Number(q.rates?.[item.id]);
+      return isSub && isApp && !isNaN(rVal) && rVal > 0;
+    });
+
+    if (approvedQuotesWithRate.length > 0) {
+      let minQ = approvedQuotesWithRate[0];
+      approvedQuotesWithRate.forEach((cand) => {
+        if (Number(cand.rates[item.id]) < Number(minQ.rates[item.id])) {
+          minQ = cand;
+        }
+      });
+      const rateNum = Number(minQ.rates[item.id]);
+      return {
+        quarter: canonicalQ,
+        quarterCode: qCode,
+        periodFrom: minQ.quotationPeriodFrom || periodFrom,
+        periodTo: minQ.quotationPeriodTo || periodTo,
+        periodDisplay,
+        quotedRate: rateNum,
+        displayValue: `₹${rateNum.toFixed(2)}`,
+        submissionStatus: 'SUBMITTED',
+        taVerificationStatus: 'APPROVED',
+        statusBadge: 'Approved',
+        isZeroPlaceholder: false,
+        isApproved: true,
+        companyName: minQ.companyName || 'Approved Vendor',
+        companyId: minQ.companyId || '—',
+        companySubmissionDate: minQ.companySubmissionDate || minQ.emailSentDate || '—',
+        approvalDate: minQ.approvalDate || '—',
+        approvedBy: minQ.approvedBy || 'Tender Assistant',
+      };
+    }
+
+    // Also check item-level approvedRatesByQuarter map if present for this exact quarterCode
+    const itemQuarterApproved = item.approvedRatesByQuarter?.[qCode];
+    if (
+      itemQuarterApproved &&
+      itemQuarterApproved.taVerificationStatus === 'APPROVED' &&
+      Number(itemQuarterApproved.quotedRate) > 0
+    ) {
+      const rateNum = Number(itemQuarterApproved.quotedRate);
+      return {
+        quarter: canonicalQ,
+        quarterCode: qCode,
+        periodFrom,
+        periodTo,
+        periodDisplay,
+        quotedRate: rateNum,
+        displayValue: `₹${rateNum.toFixed(2)}`,
+        submissionStatus: 'SUBMITTED',
+        taVerificationStatus: 'APPROVED',
+        statusBadge: 'Approved',
+        isZeroPlaceholder: false,
+        isApproved: true,
+        companyName: itemQuarterApproved.companyName || 'Approved Vendor',
+        companyId: itemQuarterApproved.companyId || '—',
+        companySubmissionDate: itemQuarterApproved.companySubmissionDate || '—',
+        approvalDate: itemQuarterApproved.approvalDate || '—',
+        approvedBy: itemQuarterApproved.approvedBy || 'Tender Assistant',
+      };
+    }
+
+    // Check if any company has submitted a quotation in this quarter that is Pending Verification / Approval
+    const submittedPendingQuotes = qQuotes.filter(
+      (q) => q.quotationReceivedStatus === 'Received' || Boolean(q.isSubmitted)
+    );
+    if (submittedPendingQuotes.length > 0) {
+      return {
+        quarter: canonicalQ,
+        quarterCode: qCode,
+        periodFrom,
+        periodTo,
+        periodDisplay,
+        quotedRate: 0,
+        displayValue: 'Not Approved',
+        submissionStatus: 'SUBMITTED',
+        taVerificationStatus: 'PENDING',
+        statusBadge: 'Pending Verification (Not Approved)',
+        isZeroPlaceholder: false,
+        isApproved: false,
+        companyName: submittedPendingQuotes.map((q) => q.companyName).join(', '),
+        companyId: submittedPendingQuotes[0]?.companyId || '—',
+        companySubmissionDate: submittedPendingQuotes[0]?.companySubmissionDate || 'Submitted',
+        approvalDate: '—',
+        approvedBy: '—',
+      };
+    }
+
+    // Check if Tender was called (Quotation Emails Sent) in this quarter, but no company response received
+    const hasEmailSentInQuarter =
+      Object.values(qDispatches || {}).some((d) => d?.status === 'Sent') ||
+      qQuotes.some((q) => q.emailDispatchStatus === 'Sent');
+    if (hasEmailSentInQuarter) {
+      return {
+        quarter: canonicalQ,
+        quarterCode: qCode,
+        periodFrom,
+        periodTo,
+        periodDisplay,
+        quotedRate: 0,
+        displayValue: '₹0.00',
+        submissionStatus: 'NOT_RECEIVED',
+        taVerificationStatus: 'NOT_APPROVED',
+        statusBadge: 'Quotation Not Received (₹0.00)',
+        isZeroPlaceholder: true,
+        isApproved: false,
+        companyName: '—',
+        companyId: '—',
+        companySubmissionDate: 'Not Received',
+        approvalDate: '—',
+        approvedBy: '—',
+      };
+    }
+
+    // Otherwise: Tender Not Called in this Quarter -> Display ₹0.00
+    return {
+      quarter: canonicalQ,
+      quarterCode: qCode,
+      periodFrom,
+      periodTo,
+      periodDisplay,
+      quotedRate: 0,
+      displayValue: '₹0.00',
+      submissionStatus: 'TENDER_NOT_CALLED',
+      taVerificationStatus: 'NOT_APPROVED',
+      statusBadge: 'Tender Not Called (₹0.00)',
+      isZeroPlaceholder: true,
+      isApproved: false,
+      companyName: '—',
+      companyId: '—',
+      companySubmissionDate: 'Tender Not Called',
+      approvalDate: '—',
+      approvedBy: '—',
+    };
+  };
+
+  // Build 11-Field Database Record for every Quotation Rate entry (Section 7)
+  const build11FieldQuotationRateRecords = (tender, quarterKey) => {
+    if (!tender) return [];
+    const opt = getQuarterOptionByKey(quarterKey || tender.quarterPeriod || 'Quarter 3');
+    const canonicalQ = opt ? opt.quarter : quarterKey || 'Quarter 3';
+    const qCode = opt ? opt.quarterCode : 'Q3';
+    const periodFrom = opt ? opt.periodFrom : tender.tenderPeriodFrom || '01/10/2026';
+    const periodTo = opt ? opt.periodTo : tender.tenderPeriodTo || '31/12/2026';
+    const qQuotes = getQuarterQuotations(tender, canonicalQ);
+    const qDispatches = getQuarterDispatches(tender, canonicalQ);
+    const mappedComps = getMappedCompaniesForTender(tender);
+    const openingOk = isTenderEligibleForOpening(tender);
+
+    const records = [];
+    (tender.items || []).forEach((item) => {
+      mappedComps.forEach((comp) => {
+        const quote = qQuotes.find((q) => String(q.companyId) === String(comp.id)) || {};
+        const dispatch = qDispatches?.[comp.id];
+        const isEmailSent = quote.emailDispatchStatus === 'Sent' || dispatch?.status === 'Sent';
+        const isSubmitted = quote.quotationReceivedStatus === 'Received' || Boolean(quote.isSubmitted);
+        const isOtpVerified =
+          quote.otpVerificationStatus === 'Verified' || quote.participationStatus === 'OTP_VERIFIED';
+        const isRateUnlocked =
+          openingOk && isSubmitted && isOtpVerified && quote.quotationRateVisibility === 'Available';
+        const rawRate = isRateUnlocked ? Number(quote.rates?.[item.id]) : 0;
+        const validQuotedRate = !isNaN(rawRate) && rawRate > 0 ? rawRate : 0;
+
+        let submissionStatus = 'TENDER_NOT_CALLED';
+        if (isSubmitted) {
+          submissionStatus = 'SUBMITTED';
+        } else if (isEmailSent) {
+          submissionStatus = 'NOT_RECEIVED';
+        }
+
+        let taVerificationStatus = 'NOT_APPROVED';
+        if (isSubmitted) {
+          if (quote.taVerificationStatus === 'APPROVED' && validQuotedRate > 0) {
+            taVerificationStatus = 'APPROVED';
+          } else if (isRateUnlocked && validQuotedRate > 0) {
+            taVerificationStatus = 'VERIFIED';
+          } else {
+            taVerificationStatus = 'PENDING';
+          }
+        }
+
+        records.push({
+          // 1. Item ID
+          itemId: item.itemCode || item.id,
+          itemInternalId: item.id,
+          itemName: item.itemName,
+          // 2. Company ID
+          companyId: comp.code || comp.id,
+          companyInternalId: comp.id,
+          companyName: comp.name,
+          // 3. Quarter ID (Q1, Q2, Q3, Q4)
+          quarterId: qCode,
+          quarterLabel: opt ? opt.quarterLabel : canonicalQ,
+          // 4. Quotation Period From Date
+          quotationPeriodFrom: quote.quotationPeriodFrom || periodFrom,
+          // 5. Quotation Period To Date
+          quotationPeriodTo: quote.quotationPeriodTo || periodTo,
+          // 6. Quoted Rate (₹0.00 when Not Called / Not Received)
+          quotedRate: isSubmitted && isRateUnlocked ? validQuotedRate : 0,
+          // 7. Company Submission Date
+          companySubmissionDate: isSubmitted ? (quote.companySubmissionDate || quote.emailSentDate || 'Submitted') : '—',
+          // 8. Submission Status
+          submissionStatus,
+          // 9. Tender Assistant Verification Status
+          taVerificationStatus,
+          // 10. Approval Date
+          approvalDate: taVerificationStatus === 'APPROVED' ? (quote.approvalDate || getBritishDateNow()) : '—',
+          // 11. Approved By
+          approvedBy: taVerificationStatus === 'APPROVED' ? (quote.approvedBy || 'Tender Assistant') : '—',
+          isZeroPlaceholder: !isSubmitted || validQuotedRate <= 0,
+        });
+      });
+    });
+    return records;
   };
 
   // Section 4 & 5B: Check if Tender Opening Conditions are satisfied
@@ -3037,21 +3435,241 @@ export default function ETenderSystemPage() {
   // Tender Assistant Dashboard Date Entry State (DD-MM-YYYY)
   const [taOpenDateStr, setTaOpenDateStr] = useState('30-10-2026');
   const [taLastDateStr, setTaLastDateStr] = useState('05-11-2026');
+  const [taQuarterMismatchError, setTaQuarterMismatchError] = useState('');
 
   useEffect(() => {
     if (!activeTender) return;
     const openVal = toDashFormat(activeTender.tenderOpenDate || activeTender.tenderOpeningDate || '30-10-2026') || '30-10-2026';
-    const lastVal = toDashFormat(activeTender.tenderLastDate || activeTender.tenderPeriodTo || '05-11-2026') || '05-11-2026';
+    const lastVal = toDashFormat(activeTender.tenderLastDate || '05-11-2026') || '05-11-2026';
     setTaOpenDateStr(openVal);
     setTaLastDateStr(lastVal);
-  }, [activeTender?.id, activeTender?.tenderOpenDate, activeTender?.tenderOpeningDate, activeTender?.tenderLastDate, activeTender?.tenderPeriodTo]);
+    setTaQuarterMismatchError('');
+  }, [activeTender?.id, activeTender?.tenderOpenDate, activeTender?.tenderOpeningDate, activeTender?.tenderLastDate]);
 
   const taAutoRateSubmissionLastDate = useMemo(() => {
     return computeRateSubmissionLastDate(taLastDateStr, '04-11-2026');
   }, [taLastDateStr]);
 
+  // Handler when Tender Assistant manually selects a Quarter -> Automatically maps Quotation Period!
+  const handleSelectQuarterAndAutoMapPeriod = (selectedQuarterVal) => {
+    if (!activeTender) return;
+    setTaQuarterMismatchError('');
+    const opt = getQuarterOptionByKey(selectedQuarterVal);
+    if (!opt) {
+      updateActiveTender((t) => ({
+        ...t,
+        quarterPeriod: '',
+        quotationPeriodRange: '',
+      }));
+      return;
+    }
+
+    updateActiveTender((t) => {
+      const qQuotes = getQuarterQuotations(t, opt.quarter);
+      const qDispatches = getQuarterDispatches(t, opt.quarter);
+      return {
+        ...t,
+        quarterPeriod: opt.quarter,
+        quotationPeriodRange: opt.periodDisplay,
+        tenderPeriodFrom: opt.periodFrom,
+        tenderPeriodTo: opt.periodTo,
+        quotations: qQuotes,
+        companyDispatches: qDispatches,
+      };
+    });
+
+    fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        quarterPeriod: opt.quarter,
+        quotationPeriodRange: opt.periodDisplay,
+        tenderPeriodFrom: opt.periodFrom,
+        tenderPeriodTo: opt.periodTo,
+      }),
+    }).catch(() => {});
+
+    showToast(
+      `✓ Selected ${opt.quarterLabel} → Automatically mapped Quotation Period: ${opt.periodDisplay} (Isolated rates loaded for ${opt.quarterCode} only).`
+    );
+  };
+
+  // Handler when Quotation Period List Box is changed -> Validates match with Quarter Selection
+  const handleSelectQuotationPeriodRange = (selectedPeriodDisplay) => {
+    if (!activeTender) return;
+    const currentQ = activeTender.quarterPeriod || '';
+    const matchedOpt = QUARTER_PERIOD_OPTIONS.find((o) => o.periodDisplay === selectedPeriodDisplay);
+    if (!matchedOpt) return;
+
+    if (currentQ && currentQ !== matchedOpt.quarter) {
+      const currentOpt = getQuarterOptionByKey(currentQ);
+      const errMsg = `⚠️ Quarter & Quotation Period Mismatch: Selected Quarter is "${currentOpt?.quarterLabel || currentQ}" (${currentOpt?.periodDisplay}), which does not match Quotation Period "${selectedPeriodDisplay}" (${matchedOpt.quarterLabel}). Quarter and Quotation Period must match!`;
+      setTaQuarterMismatchError(errMsg);
+      alert(errMsg);
+      return;
+    }
+
+    // If no Quarter was selected yet or it matches, set both cleanly
+    setTaQuarterMismatchError('');
+    handleSelectQuarterAndAutoMapPeriod(matchedOpt.quarter);
+  };
+
+  // Section 6: Tender Assistant Explicitly Accepts / Approves a Company's Verified Quotation Rate for the Selected Quarter ONLY
+  const handleApproveCompanyRateForQuarter = (comp) => {
+    if (!activeTender || !comp) return;
+    const activeQuarter = activeTender.quarterPeriod || 'Quarter 3';
+    const opt = getQuarterOptionByKey(activeQuarter);
+    const canonicalQ = opt ? opt.quarter : activeQuarter;
+    const qCode = opt ? opt.quarterCode : 'Q3';
+    const periodFrom = opt ? opt.periodFrom : activeTender.tenderPeriodFrom || '01/10/2026';
+    const periodTo = opt ? opt.periodTo : activeTender.tenderPeriodTo || '31/12/2026';
+
+    const qQuotes = getQuarterQuotations(activeTender, canonicalQ);
+    const quoteRec = qQuotes.find((q) => String(q.companyId) === String(comp.id));
+    if (!quoteRec || (!quoteRec.isSubmitted && quoteRec.quotationReceivedStatus !== 'Received')) {
+      alert(`Cannot Approve Rate: ${comp.name} has not submitted a quotation for ${opt?.quarterLabel || canonicalQ}. Non-submitted rates remain ₹0.00 (Not Approved).`);
+      return;
+    }
+    const isOtpVerified =
+      quoteRec.otpVerificationStatus === 'Verified' || quoteRec.participationStatus === 'OTP_VERIFIED';
+    if (!isOtpVerified || quoteRec.quotationRateVisibility !== 'Available') {
+      alert(`Cannot Approve Rate: Please complete OTP Verification for ${comp.name} first so the submitted rates can be verified before approval.`);
+      return;
+    }
+
+    const approvalDateStr = getBritishDateNow();
+    const approvedByStr = loginEmail || 'Tender Assistant';
+
+    setTenders((prev) =>
+      prev.map((t) => {
+        if (t.id !== activeTender.id) return t;
+        const currQQuotes = getQuarterQuotations(t, canonicalQ);
+        const nextQQuotes = currQQuotes.map((q) =>
+          String(q.companyId) === String(comp.id)
+            ? {
+                ...q,
+                quarterPeriod: canonicalQ,
+                quotationPeriodFrom: periodFrom,
+                quotationPeriodTo: periodTo,
+                submissionStatus: 'SUBMITTED',
+                taVerificationStatus: 'APPROVED',
+                approvalDate: approvalDateStr,
+                approvedBy: approvedByStr,
+                isZeroPlaceholder: false,
+              }
+            : q
+        );
+
+        const nextQuotationsByQuarter = {
+          ...(t.quotationsByQuarter || {}),
+          [canonicalQ]: nextQQuotes,
+        };
+
+        // Recompute approved L1 per item for this specific Quarter ONLY (never modifying other quarters!)
+        const approvedForQ = nextQQuotes.filter(
+          (q) =>
+            (q.isSubmitted || q.quotationReceivedStatus === 'Received') &&
+            q.taVerificationStatus === 'APPROVED' &&
+            q.quotationRateVisibility === 'Available'
+        );
+
+        const nextItems = (t.items || []).map((item) => {
+          let minRate = null;
+          let minComp = null;
+          let winners = [];
+          approvedForQ.forEach((q) => {
+            const r = Number(q.rates?.[item.id]);
+            if (!isNaN(r) && r > 0) {
+              if (minRate === null || r < minRate) {
+                minRate = r;
+                minComp = q;
+                winners = [q.companyName];
+              } else if (r === minRate) {
+                winners.push(q.companyName);
+              }
+            }
+          });
+
+          const nextApprovedRatesByQuarter = { ...(item.approvedRatesByQuarter || {}) };
+          if (minRate !== null && minComp) {
+            nextApprovedRatesByQuarter[qCode] = {
+              itemId: item.itemCode || item.id,
+              companyId: minComp.companyId,
+              companyName: winners.length > 1 ? `TIE: ${winners.join(' & ')}` : minComp.companyName,
+              quarterId: qCode,
+              quotationPeriodFrom: periodFrom,
+              quotationPeriodTo: periodTo,
+              quotedRate: minRate,
+              companySubmissionDate: minComp.companySubmissionDate || minComp.emailSentDate || approvalDateStr,
+              submissionStatus: 'SUBMITTED',
+              taVerificationStatus: 'APPROVED',
+              approvalDate: approvalDateStr,
+              approvedBy: approvedByStr,
+            };
+          }
+
+          return {
+            ...item,
+            approvedRatesByQuarter: nextApprovedRatesByQuarter,
+            lowestRate: minRate !== null ? minRate : item.lowestRate,
+            lowestCompany:
+              minRate !== null
+                ? winners.length > 1
+                  ? `TIE: ${winners.join(' & ')}`
+                  : winners[0]
+                : item.lowestCompany,
+            isTie: winners.length > 1,
+          };
+        });
+
+        return {
+          ...t,
+          items: nextItems,
+          quotationsByQuarter: nextQuotationsByQuarter,
+          quotations: (t.quarterPeriod || 'Quarter 3') === canonicalQ ? nextQQuotes : t.quotations,
+        };
+      })
+    );
+
+    showToast(
+      `✓ Verified & Approved ${comp.name}'s Quotation Rates for ${opt?.quarterLabel || canonicalQ} (${periodFrom} to ${periodTo}) ONLY! Approved Rate Table updated.`
+    );
+  };
+
+  // Approve all OTP-verified company rates in the currently selected Quarter
+  const handleApproveAllVerifiedRatesForQuarter = () => {
+    if (!activeTender) return;
+    const activeQuarter = activeTender.quarterPeriod || 'Quarter 3';
+    const opt = getQuarterOptionByKey(activeQuarter);
+    const canonicalQ = opt ? opt.quarter : activeQuarter;
+    const qQuotes = getQuarterQuotations(activeTender, canonicalQ);
+    const verifiedQuotes = qQuotes.filter(
+      (q) =>
+        (q.isSubmitted || q.quotationReceivedStatus === 'Received') &&
+        (q.otpVerificationStatus === 'Verified' || q.participationStatus === 'OTP_VERIFIED') &&
+        q.quotationRateVisibility === 'Available'
+    );
+    if (verifiedQuotes.length === 0) {
+      alert(`No OTP-verified company quotations found in ${opt?.quarterLabel || canonicalQ} to approve.`);
+      return;
+    }
+    verifiedQuotes.forEach((q) => {
+      handleApproveCompanyRateForQuarter({ id: q.companyId, name: q.companyName, email: q.email });
+    });
+  };
+
   const handleSaveTenderDatesInAssistant = () => {
     if (!activeTender) return;
+    const activeQuarter = activeTender.quarterPeriod;
+    const currentPeriodRange = activeTender.quotationPeriodRange || getQuarterPeriodRange(activeQuarter);
+    const qMatch = validateQuarterAndPeriodMatch(activeQuarter, currentPeriodRange);
+    if (!qMatch.valid) {
+      setTaQuarterMismatchError(qMatch.error);
+      alert(qMatch.error);
+      return;
+    }
+    setTaQuarterMismatchError('');
+
     const dOpen = parseDashboardDate(taOpenDateStr);
     const dLast = parseDashboardDate(taLastDateStr);
     if (!dOpen || !dLast) {
@@ -3065,15 +3683,19 @@ export default function ETenderSystemPage() {
     const openFormatted = toDashFormat(taOpenDateStr);
     const lastFormatted = toDashFormat(taLastDateStr);
     const rateSubFormatted = computeRateSubmissionLastDate(lastFormatted, '04-11-2026');
+    const qOpt = qMatch.quarterOption;
 
     const nextTenders = tenders.map((t) => {
       if (t.id !== activeTender.id) return t;
       return {
         ...t,
+        quarterPeriod: qOpt.quarter,
+        quotationPeriodRange: qOpt.periodDisplay,
+        tenderPeriodFrom: qOpt.periodFrom,
+        tenderPeriodTo: qOpt.periodTo,
         tenderOpenDate: openFormatted,
         tenderOpeningDate: toSlashFormat(openFormatted),
         tenderLastDate: lastFormatted,
-        tenderPeriodTo: toSlashFormat(lastFormatted),
         rateSubmissionLastDate: rateSubFormatted,
       };
     });
@@ -4335,8 +4957,11 @@ export default function ETenderSystemPage() {
   const getQuotationLetterData = (tender, companyObj) => {
     const refNo = getOfficialRefNo(tender);
     const letterDate = getBritishDateNow();
-    const periodFrom = toDashFormat(tender?.tenderPeriodFrom || '20/10/2026');
-    const periodTo = toDashFormat(tender?.tenderPeriodTo || '27/10/2026');
+    const qOpt = getQuarterOptionByKey(tender?.quarterPeriod || 'Quarter 3') || QUARTER_PERIOD_OPTIONS[2];
+    const quarterLabel = qOpt.quarterLabel;
+    const periodFrom = qOpt.periodFrom;
+    const periodTo = qOpt.periodTo;
+    const quotationPeriodDisplay = qOpt.periodDisplay;
     const openingDate = toDashFormat(tender?.tenderOpeningDate || '28/10/2026');
     const selectedItems = getSelectedItemsForTender(tender);
     const firstItem = selectedItems[0]?.itemName || '[First Selected Item]';
@@ -4360,6 +4985,8 @@ export default function ETenderSystemPage() {
         subBoxBorder: '#1e3a8a',
         refNo,
         letterDate,
+        quarterLabel,
+        quotationPeriodDisplay,
         periodFrom,
         periodTo,
         openingDate,
@@ -4368,17 +4995,17 @@ export default function ETenderSystemPage() {
         isValidSelection: selectedItems.length >= 1,
         validationMessage:
           selectedItems.length < 1 ? 'Please select at least 1 item for the Tender Opening Letter.' : '',
-        subject: `Government Hospital, Virudhachalam – Tender Opening Notice & OTP Verification for Tender File ${tender?.tenderFileNo || ''} (${firstItem}${selectedItems.length > 1 ? ` and ${secondItem}` : ''}) – Reg.`,
+        subject: `Government Hospital, Virudhachalam – Tender Opening Notice & OTP Verification for Tender File ${tender?.tenderFileNo || ''} [${quarterLabel}: ${quotationPeriodDisplay}] (${firstItem}${selectedItems.length > 1 ? ` and ${secondItem}` : ''}) – Reg.`,
         bodyParagraphs: [
-          `With reference to the quotation call under ${refNo} for Government Hospital, Virudhachalam, this is to inform that the sealed / electronic quotations received during the tender period from ${periodFrom} to ${periodTo} will be opened on the scheduled Tender Opening Date: ${openingDate}.`,
+          `With reference to the quotation call under ${refNo} for Government Hospital, Virudhachalam for Quotation Quarter: ${quarterLabel} (Quotation Period: ${quotationPeriodDisplay}), this is to inform that the sealed / electronic quotations received will be opened on the scheduled Tender Opening Date: ${openingDate}.`,
           `All participating registered companies / vendors are requested to keep their registered Gmail ID (${comp.email || 'registered email'}) active to receive and verify the Opening Day OTP for unlocking their submitted quotation rates in the presence of the Hospital Tender Committee.`,
         ],
         tableThirdColHeader: 'Unit',
         tableFourthColHeader: 'Required Quantity',
         terms: [
+          `Quotation Quarter: ${quarterLabel} | Quotation Period: ${quotationPeriodDisplay}.`,
           `Tender Opening Date is scheduled on ${openingDate} at Government Hospital, Virudhachalam.`,
-          `Only quotations submitted within the validity period (${periodFrom} to ${periodTo}) and verified via Opening Day OTP will be eligible for Comparative Statement (L1) evaluation.`,
-          `Incomplete, unverified, or late quotations will be excluded from L1 calculation as per hospital procurement rules.`,
+          `Only quotations submitted for ${quarterLabel} (${quotationPeriodDisplay}) and verified & approved by the Tender Assistant will be added to the Approved Rate Table for ${quarterLabel}.`,
           `The Chief Civil Surgeon Medical Officer reserves the right to postpone or cancel the tender opening with recorded administrative reasons.`,
         ],
         enclosureText: 'List of Tender Items & Participating Registered Vendors.',
@@ -4394,6 +5021,8 @@ export default function ETenderSystemPage() {
         subBoxBorder: '#16a34a',
         refNo,
         letterDate,
+        quarterLabel,
+        quotationPeriodDisplay,
         periodFrom,
         periodTo,
         openingDate,
@@ -4404,20 +5033,20 @@ export default function ETenderSystemPage() {
           selectedItems.length < 2
             ? 'Validation Required: Please select at least two (2) items in the Comparative Statement table to generate the Quotation Request Letter.'
             : '',
-        subject: `Government Hospital, Virudhachalam – Calling for Quotation for Supply of Medical Equipment – ${firstItem} and ${secondItem} – Reg.`,
+        subject: `Government Hospital, Virudhachalam – Calling for Quotation for Supply of Medical Equipment [${quarterLabel}: ${quotationPeriodDisplay}] – ${firstItem} and ${secondItem} – Reg.`,
         bodyParagraphs: [
-          `Quotations are invited from eligible and authorized firms for the supply of the following medical equipment required for Government Hospital, Virudhachalam. The quotation should be submitted in a sealed cover so as to reach this office on or before the last date mentioned. The rates should be quoted as per the technical specifications, warranty requirements and quantities given below.`,
+          `Quotations are invited from eligible and authorized firms for the supply of the following medical equipment required for Government Hospital, Virudhachalam for Quotation Quarter: ${quarterLabel} (Quotation Period: ${quotationPeriodDisplay}). The quotation should be submitted in a sealed cover so as to reach this office on or before the last date mentioned. The rates should be quoted as per the technical specifications, warranty requirements and quantities given below.`,
         ],
         tableThirdColHeader: 'Unit',
         tableFourthColHeader: 'Required Quantity',
         terms: [
+          `Quotation Quarter: ${quarterLabel} | Quotation Period: ${quotationPeriodDisplay}.`,
           `Rates should be inclusive of all taxes, packing, installation and delivery charges at Government Hospital, Virudhachalam.`,
           `The brand name, make, model, technical specifications, warranty period, AMC details and after-sales service details should be clearly mentioned.`,
-          `The quotation should be valid for the period mentioned above (From ${periodFrom} to ${periodTo}).`,
+          `The quotation should be valid for ${quarterLabel} (${quotationPeriodDisplay}).`,
           `The medical equipment should be supplied and installed as per the requirement and within the stipulated time.`,
           `The undersigned reserves the right to accept or reject any or all the quotations without assigning any reason.`,
-          `The sealed quotation should be superscribed as "Quotation for Supply of Medical Equipment".`,
-          `Any other relevant technical catalogue or certification, if any, may also be furnished.`,
+          `The sealed quotation should be superscribed as "Quotation for Supply of Medical Equipment – ${quarterLabel}".`,
         ],
         enclosureText: 'List of Medical Equipment required.',
       };
@@ -4432,6 +5061,8 @@ export default function ETenderSystemPage() {
         subBoxBorder: '#ea580c',
         refNo,
         letterDate,
+        quarterLabel,
+        quotationPeriodDisplay,
         periodFrom,
         periodTo,
         openingDate,
@@ -4442,20 +5073,20 @@ export default function ETenderSystemPage() {
           selectedItems.length < 2
             ? 'Validation Required: Please select at least two (2) items in the Comparative Statement table to generate the Quotation Request Letter.'
             : '',
-        subject: `Government Hospital, Virudhachalam – Calling for Quotation for Repair / Rectification of ${firstItem} and ${secondItem} – Reg.`,
+        subject: `Government Hospital, Virudhachalam – Calling for Quotation for Repair / Rectification [${quarterLabel}: ${quotationPeriodDisplay}] of ${firstItem} and ${secondItem} – Reg.`,
         bodyParagraphs: [
-          `Quotations are invited from authorized service providers for the repair and rectification works of the following equipment / installations in Government Hospital, Virudhachalam. The quotation should be submitted in a sealed cover so as to reach this office on or before the last date mentioned. The rates should be quoted for the specific repair / rectification works detailed below.`,
+          `Quotations are invited from authorized service providers for the repair and rectification works of the following equipment / installations in Government Hospital, Virudhachalam for Quotation Quarter: ${quarterLabel} (Quotation Period: ${quotationPeriodDisplay}). The quotation should be submitted in a sealed cover so as to reach this office on or before the last date mentioned. The rates should be quoted for the specific repair / rectification works detailed below.`,
         ],
         tableThirdColHeader: 'Unit',
         tableFourthColHeader: 'Work Details',
         terms: [
+          `Quotation Quarter: ${quarterLabel} | Quotation Period: ${quotationPeriodDisplay}.`,
           `Rates should be inclusive of all taxes, labour charges, spares and service charges at Government Hospital, Virudhachalam.`,
           `Detailed estimate, spare parts cost, service conditions and warranty period for the repaired items should be clearly mentioned.`,
-          `The quotation should be valid for the period mentioned above (From ${periodFrom} to ${periodTo}).`,
+          `The quotation should be valid for ${quarterLabel} (${quotationPeriodDisplay}).`,
           `The repair / rectification works should be completed as per the requirement and within the stipulated time.`,
           `The undersigned reserves the right to accept or reject any or all the quotations without assigning any reason.`,
-          `The sealed quotation should be superscribed as "Quotation for Repair & Rectification Works".`,
-          `Any other relevant service certification or information, if any, may also be furnished.`,
+          `The sealed quotation should be superscribed as "Quotation for Repair & Rectification Works – ${quarterLabel}".`,
         ],
         enclosureText: 'List of Equipment / Works for Repair & Rectification.',
       };
@@ -4470,6 +5101,8 @@ export default function ETenderSystemPage() {
       subBoxBorder: '#2563eb',
       refNo,
       letterDate,
+      quarterLabel,
+      quotationPeriodDisplay,
       periodFrom,
       periodTo,
       openingDate,
@@ -4480,20 +5113,20 @@ export default function ETenderSystemPage() {
         selectedItems.length < 2
           ? 'Validation Required: Please select at least two (2) items in the Comparative Statement table to generate the Quotation Request Letter.'
           : '',
-      subject: `Government Hospital, Virudhachalam – Calling for Quotation for Supply of Medicines – ${firstItem} and ${secondItem} – Reg.`,
+      subject: `Government Hospital, Virudhachalam – Calling for Quotation for Supply of Medicines [${quarterLabel}: ${quotationPeriodDisplay}] – ${firstItem} and ${secondItem} – Reg.`,
       bodyParagraphs: [
-        `Quotations are invited from eligible and authorized suppliers for the supply of the following medicines required for Government Hospital, Virudhachalam. The quotation should be submitted in a sealed cover so as to reach this office on or before the last date mentioned. The rates should be quoted as per the specifications and quantities given below.`,
+        `Quotations are invited from eligible and authorized suppliers for the supply of the following medicines required for Government Hospital, Virudhachalam for Quotation Quarter: ${quarterLabel} (Quotation Period: ${quotationPeriodDisplay}). The quotation should be submitted in a sealed cover so as to reach this office on or before the last date mentioned. The rates should be quoted as per the specifications and quantities given below.`,
       ],
       tableThirdColHeader: 'Unit',
       tableFourthColHeader: 'Required Quantity',
       terms: [
+        `Quotation Quarter: ${quarterLabel} | Quotation Period: ${quotationPeriodDisplay}.`,
         `Rates should be inclusive of all taxes, packing, forwarding and delivery charges at Government Hospital, Virudhachalam.`,
         `The brand name, manufacturer, expiry period and packing details should be clearly mentioned.`,
-        `The quotation should be valid for the period mentioned above (From ${periodFrom} to ${periodTo}).`,
+        `The quotation should be valid for ${quarterLabel} (${quotationPeriodDisplay}).`,
         `The medicines should be supplied as per the requirement and within the stipulated time.`,
         `The undersigned reserves the right to accept or reject any or all the quotations without assigning any reason.`,
-        `The sealed quotation should be superscribed as "Quotation for Supply of Medicines".`,
-        `Any other relevant information, if any, may also be furnished.`,
+        `The sealed quotation should be superscribed as "Quotation for Supply of Medicines – ${quarterLabel}".`,
       ],
       enclosureText: 'List of Medicines required.',
     };
@@ -4510,8 +5143,15 @@ export default function ETenderSystemPage() {
       return;
     }
     const activeQuarter = activeTender.quarterPeriod;
-    if (!activeQuarter || !QUARTER_PERIOD_OPTIONS.some((o) => o.quarter === activeQuarter)) {
-      alert('Validation Error: Please select the applicable Quarter Period (Quarter 1 to Quarter 4) before initiating the Quotation Call.');
+    const qOpt = getQuarterOptionByKey(activeQuarter);
+    if (!qOpt) {
+      alert('Validation Error: Please select the applicable Quarter Selection (Quarter 1 to Quarter 4) before initiating the Quotation Call.');
+      return;
+    }
+    const currentPeriodRange = activeTender.quotationPeriodRange || qOpt.periodDisplay;
+    const qMatch = validateQuarterAndPeriodMatch(qOpt.quarter, currentPeriodRange);
+    if (!qMatch.valid) {
+      alert(qMatch.error);
       return;
     }
     const selItems = getSelectedItemsForTender(activeTender);
@@ -4519,24 +5159,20 @@ export default function ETenderSystemPage() {
       alert('Validation Error: Please select at least one item in the Comparative Statement table before initiating Quotation Call.');
       return;
     }
-    const dateCheck = validateTenderDates(
-      activeTender.tenderPeriodFrom,
-      activeTender.tenderPeriodTo,
-      activeTender.tenderOpeningDate
-    );
-    if (!dateCheck.valid) {
-      alert(dateCheck.error);
-      return;
-    }
     setTaEmailConfirmModalOpen(true);
   };
 
-  // Helper to update a company's quotation & dispatch state within a specific Quarter Period without mixing quarters
+  // Helper to update a company's quotation & dispatch state within a specific Quarter Period without mixing quarters or auto-filling rates
   const updateQuarterCompanyRecord = (tenderId, quarterKey, companyObj, quoteUpdater, dispatchUpdater = null) => {
+    const qOpt = getQuarterOptionByKey(quarterKey);
+    const canonicalQ = qOpt ? qOpt.quarter : quarterKey;
+    const periodFrom = qOpt ? qOpt.periodFrom : '01/10/2026';
+    const periodTo = qOpt ? qOpt.periodTo : '31/12/2026';
+
     setTenders((prev) =>
       prev.map((t) => {
         if (t.id !== tenderId) return t;
-        const currentQuarterQuotes = getQuarterQuotations(t, quarterKey);
+        const currentQuarterQuotes = getQuarterQuotations(t, canonicalQ);
         const existsInQuarter = currentQuarterQuotes.some((q) => q.companyId === companyObj.id);
         const baseQuote = existsInQuarter
           ? currentQuarterQuotes.find((q) => q.companyId === companyObj.id)
@@ -4545,9 +5181,13 @@ export default function ETenderSystemPage() {
               companyName: companyObj.name,
               email: companyObj.email,
               quotationNo: '',
-              quarterPeriod: quarterKey,
+              quarterPeriod: canonicalQ,
+              quotationPeriodFrom: periodFrom,
+              quotationPeriodTo: periodTo,
               gstPercent: 18,
               isSubmitted: false,
+              submissionStatus: 'NOT_RECEIVED',
+              companySubmissionDate: null,
               emailDispatchStatus: 'Pending',
               emailSentDate: '',
               emailDeliveryStatus: 'Unknown',
@@ -4556,6 +5196,10 @@ export default function ETenderSystemPage() {
               otpVerificationStatus: 'Pending',
               quotationRateVisibility: 'Locked',
               participationStatus: 'INVITED',
+              taVerificationStatus: 'NOT_APPROVED',
+              approvalDate: null,
+              approvedBy: null,
+              isZeroPlaceholder: true,
               rates: {},
             };
         const updatedQuote = typeof quoteUpdater === 'function' ? quoteUpdater(baseQuote, t) : { ...baseQuote, ...quoteUpdater };
@@ -4565,10 +5209,10 @@ export default function ETenderSystemPage() {
 
         const nextQuotationsByQuarter = {
           ...(t.quotationsByQuarter || {}),
-          [quarterKey]: nextQuarterQuotes,
+          [canonicalQ]: nextQuarterQuotes,
         };
 
-        const currentQuarterDispatches = getQuarterDispatches(t, quarterKey);
+        const currentQuarterDispatches = getQuarterDispatches(t, canonicalQ);
         const existingDispatch = currentQuarterDispatches[companyObj.id] || {};
         const nextDispatch = dispatchUpdater
           ? typeof dispatchUpdater === 'function'
@@ -4578,26 +5222,26 @@ export default function ETenderSystemPage() {
 
         const nextDispatchesByQuarter = {
           ...(t.dispatchesByQuarter || {}),
-          [quarterKey]: {
+          [canonicalQ]: {
             ...currentQuarterDispatches,
             ...(dispatchUpdater ? { [companyObj.id]: nextDispatch } : {}),
           },
         };
 
-        // Keep top-level quotations synced with the currently active quarter on this tender
-        const isActiveQuarter = (t.quarterPeriod || 'Quarter 4') === quarterKey;
+        // Keep top-level quotations synced ONLY if the active quarter matches canonicalQ
+        const isActiveQuarter = (t.quarterPeriod || 'Quarter 3') === canonicalQ;
         return {
           ...t,
           quotationsByQuarter: nextQuotationsByQuarter,
           dispatchesByQuarter: nextDispatchesByQuarter,
           quotations: isActiveQuarter ? nextQuarterQuotes : t.quotations,
-          companyDispatches: isActiveQuarter ? nextDispatchesByQuarter[quarterKey] : t.companyDispatches,
+          companyDispatches: isActiveQuarter ? nextDispatchesByQuarter[canonicalQ] : t.companyDispatches,
         };
       })
     );
   };
 
-  // Section 3 & Step 1: Send Quotation Email to a SINGLE Company (Never auto-sends to other companies)
+  // Section 3 & Step 1: Send Quotation Email to a SINGLE Company (NEVER auto-fills rates; includes Quotation Quarter & Quotation Period)
   const handleSendSingleCompanyQuotationEmail = (comp) => {
     if (!activeTender || !comp) return;
     if (!isForwardedByChiefPharmacist(activeTender)) {
@@ -4605,10 +5249,18 @@ export default function ETenderSystemPage() {
       return;
     }
     const activeQuarter = activeTender.quarterPeriod;
-    if (!activeQuarter || !QUARTER_PERIOD_OPTIONS.some((o) => o.quarter === activeQuarter)) {
-      alert('Please select a Quarter Period (Quarter 1 to Quarter 4) before sending quotation emails.');
+    const qOpt = getQuarterOptionByKey(activeQuarter);
+    if (!qOpt) {
+      alert('Please select a Quarter Selection (Quarter 1 to Quarter 4) before sending quotation emails.');
       return;
     }
+    const currentPeriodRange = activeTender.quotationPeriodRange || qOpt.periodDisplay;
+    const qMatch = validateQuarterAndPeriodMatch(qOpt.quarter, currentPeriodRange);
+    if (!qMatch.valid) {
+      alert(qMatch.error);
+      return;
+    }
+
     const dateNow = getBritishDateNow();
     const timeNow = new Date().toTimeString().slice(0, 8);
     const fullTimestamp = `${dateNow} ${timeNow}`;
@@ -4618,19 +5270,28 @@ export default function ETenderSystemPage() {
 
     updateQuarterCompanyRecord(
       activeTender.id,
-      activeQuarter,
+      qOpt.quarter,
       comp,
       (q) => ({
         ...q,
-        quarterPeriod: activeQuarter,
+        quarterPeriod: qOpt.quarter,
+        quotationPeriodFrom: qOpt.periodFrom,
+        quotationPeriodTo: qOpt.periodTo,
         emailDispatchStatus: 'Sent',
         emailSentDate: dateNow,
         emailDeliveryStatus: 'Delivered',
+        // Stop Automatic Rate Filling: if company has not submitted in this quarter, keep rate empty (₹0.00 / NOT_RECEIVED / NOT_APPROVED)
+        submissionStatus: q.isSubmitted ? 'SUBMITTED' : 'NOT_RECEIVED',
+        taVerificationStatus: q.isSubmitted ? q.taVerificationStatus || 'PENDING' : 'NOT_APPROVED',
+        isZeroPlaceholder: !q.isSubmitted,
+        rates: q.isSubmitted ? q.rates || {} : {},
       }),
       (d) => ({
         ...d,
         tenderId: activeTender.id,
-        quarterPeriod: activeQuarter,
+        quarterPeriod: qOpt.quarter,
+        quarterLabel: qOpt.quarterLabel,
+        quotationPeriodRange: qOpt.periodDisplay,
         companyId: comp.id,
         companyName: comp.name,
         email: comp.email,
@@ -4648,7 +5309,11 @@ export default function ETenderSystemPage() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        quarterPeriod: activeQuarter,
+        quarterPeriod: qOpt.quarter,
+        quarterLabel: qOpt.quarterLabel,
+        quotationPeriod: qOpt.periodDisplay,
+        quotationPeriodFrom: qOpt.periodFrom,
+        quotationPeriodTo: qOpt.periodTo,
         companyId: comp.id,
         companyName: comp.name,
         registeredEmail: comp.email,
@@ -4660,28 +5325,31 @@ export default function ETenderSystemPage() {
       {
         id: `e-q-${Date.now()}-${comp.id}`,
         sentAt: fullTimestamp,
-        event: `QUOTATION_INVITATION (${activeQuarter})`,
+        event: `QUOTATION_INVITATION (${qOpt.quarterLabel} | ${qOpt.periodDisplay})`,
         to: `${comp.name} <${comp.email}>`,
         tenderNo: activeTender.tenderFileNo,
         refNo,
-        subject: `[${activeQuarter} – ${getQuarterDisplayName(activeQuarter)}] ${letterInfo.subject}`,
+        subject: `[Quotation Quarter: ${qOpt.quarterLabel} | Quotation Period: ${qOpt.periodDisplay}] ${letterInfo.subject}`,
         status: 'Sent',
         initiatedBy: loginEmail || 'Tender Assistant',
       },
       ...prev,
     ]);
 
-    showToast(`✓ Quotation Email Sent to ${comp.name} (${comp.email}) on ${dateNow} for ${activeQuarter} (${getQuarterDisplayName(activeQuarter)})!`);
+    showToast(
+      `✓ Quotation Email Sent to ${comp.name} (${comp.email}) — Quotation Quarter: ${qOpt.quarterLabel} | Quotation Period: ${qOpt.periodDisplay} (No auto-filled rates; awaiting company submission).`
+    );
   };
 
-  // Section 4 (Steps 2 & 3) & Section 5A: Vendor Submits Confidential Quotation -> Sealed in Vault & Generates 1 Bound OTP
+  // Section 4, 6 & 7: Vendor Submits Confidential Quotation -> Sealed in Vault & Generates 1 Bound OTP (Status: Pending TA Verification & Approval)
   const handleVendorSubmitConfidentialQuotation = (targetComp, quarterKey) => {
     if (!activeTender || !targetComp) return;
     if (!isForwardedByChiefPharmacist(activeTender)) {
       alert('Quotation cannot be submitted for an unforwarded requirement.');
       return;
     }
-    const qKey = quarterKey || activeTender.quarterPeriod || 'Quarter 4';
+    const qOpt = getQuarterOptionByKey(quarterKey || activeTender.quarterPeriod || 'Quarter 3') || QUARTER_PERIOD_OPTIONS[2];
+    const qKey = qOpt.quarter;
     const hasAnyRate = Object.values(vendorRates || {}).some((v) => v !== undefined && v !== '' && Number(v) > 0);
     if (!hasAnyRate) {
       alert('Please enter a valid unit rate (₹) for at least one item before submitting your confidential quotation.');
@@ -4689,7 +5357,6 @@ export default function ETenderSystemPage() {
     }
 
     const existingVault = readVaultEntry(activeTender.id, qKey, targetComp.id);
-    // Section 5A & 5B: Generate OTP once for (tenderId, quarter, companyId); retain the same OTP if already generated
     const companySpecificOtp = existingVault?.otp || computeBoundCompanyOtp(activeTender.id, qKey, targetComp.id);
     const mergedRates = { ...(existingVault?.rates || {}), ...vendorRates };
 
@@ -4710,16 +5377,24 @@ export default function ETenderSystemPage() {
       (q) => ({
         ...q,
         quarterPeriod: qKey,
+        quotationPeriodFrom: qOpt.periodFrom,
+        quotationPeriodTo: qOpt.periodTo,
         isSubmitted: true,
-        emailDispatchStatus: q.emailDispatchStatus === 'Sent' ? 'Sent' : 'Sent',
+        submissionStatus: 'SUBMITTED',
+        companySubmissionDate: dateNow,
+        emailDispatchStatus: 'Sent',
         emailSentDate: q.emailSentDate || dateNow,
         emailDeliveryStatus: 'Delivered',
         quotationReceivedStatus: 'Received',
         otpDispatchStatus: 'Sent',
         otpVerificationStatus: 'Pending',
-        // Crucial Requirement 4: Rate MUST remain Locked and hidden from Tender Assistant state until OTP verification!
+        // Crucial Requirement 4 & 6: Rate remains Locked until OTP verification and Pending Approval until TA approves!
         quotationRateVisibility: 'Locked',
         participationStatus: 'PENDING_OTP',
+        taVerificationStatus: 'PENDING',
+        approvalDate: null,
+        approvedBy: null,
+        isZeroPlaceholder: false,
         rates: {},
       })
     );
@@ -4729,6 +5404,8 @@ export default function ETenderSystemPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         quarterPeriod: qKey,
+        quotationPeriodFrom: qOpt.periodFrom,
+        quotationPeriodTo: qOpt.periodTo,
         companyId: targetComp.id,
         companyName: targetComp.name,
         registeredEmail: targetComp.email,
@@ -4736,28 +5413,29 @@ export default function ETenderSystemPage() {
       }),
     }).catch(() => {});
 
-    // Audit log records OTP dispatch event WITHOUT exposing the OTP code or quotation rate
     setEmailLogs((prev) => [
       {
         id: `e-sub-otp-${Date.now()}-${targetComp.id}`,
         sentAt: getBritishDateTimeNow(),
-        event: `QUOTATION_RECEIVED_OTP_SENT (${qKey})`,
+        event: `QUOTATION_RECEIVED_OTP_SENT (${qOpt.quarterLabel})`,
         to: `${targetComp.name} <${targetComp.email}>`,
         tenderNo: activeTender.tenderFileNo,
         refNo: getOfficialRefNo(activeTender),
-        subject: `[Confidential Vault] Quotation Received & Company-Specific OTP Dispatched to ${targetComp.email} (${qKey})`,
+        subject: `[Confidential Vault] Quotation Received (${qOpt.quarterLabel}: ${qOpt.periodDisplay}) & OTP Dispatched to ${targetComp.email}`,
         status: 'Sent',
       },
       ...prev,
     ]);
 
-    showToast(`✓ Confidential Quotation Received from ${targetComp.name} (${qKey}). Rate is Locked; Company-Specific OTP sent to ${targetComp.email}!`);
+    showToast(
+      `✓ Confidential Quotation Submitted by ${targetComp.name} for ${qOpt.quarterLabel} (${qOpt.periodDisplay}). Status: Pending Tender Assistant Verification & Approval!`
+    );
   };
 
   // Section 5B: Resend OTP -> Retains and resends the EXACT SAME OTP instead of generating a new one
   const handleResendSameCompanyOtp = (comp) => {
     if (!activeTender || !comp) return;
-    const activeQuarter = activeTender.quarterPeriod || 'Quarter 4';
+    const activeQuarter = activeTender.quarterPeriod || 'Quarter 3';
     const quarterQuotes = getQuarterQuotations(activeTender, activeQuarter);
     const quoteRec = quarterQuotes.find((q) => q.companyId === comp.id);
 
@@ -4830,7 +5508,7 @@ export default function ETenderSystemPage() {
     showToast(`✓ Resent the SAME OTP to ${comp.name} (${comp.email}) — Resend #${nextResendCount} recorded!`);
   };
 
-  // Section 4 (Steps 5 & 6) & Section 5C: Validate Company-Bound OTP & Opening Conditions (Verify Only)
+  // Section 4 (Steps 5 & 6) & Section 5C: Validate Company-Bound OTP & Opening Conditions (Verify Only; Rate Approval is a separate explicit TA action)
   const handleVerifyCompanyOtpOnly = (comp) => {
     if (!activeTender || !comp) return false;
     if (!isForwardedByChiefPharmacist(activeTender)) {
@@ -4838,12 +5516,13 @@ export default function ETenderSystemPage() {
       return false;
     }
     const activeQuarter = activeTender.quarterPeriod;
-    if (!activeQuarter || !QUARTER_PERIOD_OPTIONS.some((o) => o.quarter === activeQuarter)) {
+    const qOpt = getQuarterOptionByKey(activeQuarter);
+    if (!qOpt) {
       alert('Please select a Quarter Period first.');
       return false;
     }
 
-    const msgKey = `${activeTender.id}::${activeQuarter}::${comp.id}`;
+    const msgKey = `${activeTender.id}::${qOpt.quarter}::${comp.id}`;
     const enteredOtp = String(taCompanyOtpInputs[comp.id] || '').trim();
     if (!enteredOtp) {
       setTaOtpStatusMessages((prev) => ({
@@ -4853,18 +5532,18 @@ export default function ETenderSystemPage() {
       return false;
     }
 
-    const quarterQuotes = getQuarterQuotations(activeTender, activeQuarter);
+    const quarterQuotes = getQuarterQuotations(activeTender, qOpt.quarter);
     const quoteRec = quarterQuotes.find((q) => q.companyId === comp.id);
     if (!quoteRec || (quoteRec.quotationReceivedStatus !== 'Received' && !quoteRec.isSubmitted)) {
       setTaOtpStatusMessages((prev) => ({
         ...prev,
-        [msgKey]: { type: 'error', text: `Quotation has not been received from ${comp.name} for ${activeQuarter}.` },
+        [msgKey]: { type: 'error', text: `Quotation has not been received from ${comp.name} for ${qOpt.quarterLabel}.` },
       }));
       return false;
     }
 
-    const vaultEntry = readVaultEntry(activeTender.id, activeQuarter, comp.id);
-    const expectedOtp = vaultEntry?.otp || computeBoundCompanyOtp(activeTender.id, activeQuarter, comp.id);
+    const vaultEntry = readVaultEntry(activeTender.id, qOpt.quarter, comp.id);
+    const expectedOtp = vaultEntry?.otp || computeBoundCompanyOtp(activeTender.id, qOpt.quarter, comp.id);
     const currentAttempts = vaultEntry?.attemptCount || 0;
 
     if (currentAttempts >= MAX_OTP_RETRY_LIMIT) {
@@ -4881,17 +5560,18 @@ export default function ETenderSystemPage() {
     // Check if entered OTP belongs to this exact company, tender, and quarter
     if (enteredOtp !== expectedOtp) {
       const nextAttempts = currentAttempts + 1;
-      writeVaultEntry(activeTender.id, activeQuarter, comp.id, {
+      writeVaultEntry(activeTender.id, qOpt.quarter, comp.id, {
         ...(vaultEntry || { rates: {}, otp: expectedOtp, resendCount: 0 }),
         attemptCount: nextAttempts,
         verified: false,
       });
 
-      updateQuarterCompanyRecord(activeTender.id, activeQuarter, comp, (q) => ({
+      updateQuarterCompanyRecord(activeTender.id, qOpt.quarter, comp, (q) => ({
         ...q,
         otpVerificationStatus: 'Failed',
         quotationRateVisibility: 'Locked',
         participationStatus: 'PENDING_OTP',
+        taVerificationStatus: 'PENDING',
         rates: {},
       }));
 
@@ -4917,11 +5597,11 @@ export default function ETenderSystemPage() {
       return false;
     }
 
-    // Both OTP Verification AND Tender Opening conditions are satisfied -> Unlock & Disclose Rate!
+    // Both OTP Verification AND Tender Opening conditions are satisfied -> Unlock Rate for TA Verification (Pending Approval until TA clicks Accept / Approve)
     const unlockedRates = vaultEntry?.rates || {};
     const verifiedAtStr = getBritishDateTimeNow();
 
-    writeVaultEntry(activeTender.id, activeQuarter, comp.id, {
+    writeVaultEntry(activeTender.id, qOpt.quarter, comp.id, {
       ...(vaultEntry || { rates: unlockedRates, otp: expectedOtp, resendCount: 0 }),
       attemptCount: 0,
       verified: true,
@@ -4929,13 +5609,18 @@ export default function ETenderSystemPage() {
       verifiedBy: loginEmail || 'Tender Assistant',
     });
 
-    updateQuarterCompanyRecord(activeTender.id, activeQuarter, comp, (q) => ({
+    updateQuarterCompanyRecord(activeTender.id, qOpt.quarter, comp, (q) => ({
       ...q,
+      quotationPeriodFrom: qOpt.periodFrom,
+      quotationPeriodTo: qOpt.periodTo,
+      submissionStatus: 'SUBMITTED',
       otpVerificationStatus: 'Verified',
       quotationRateVisibility: 'Available',
       participationStatus: 'OTP_VERIFIED',
+      taVerificationStatus: q.taVerificationStatus === 'APPROVED' ? 'APPROVED' : 'VERIFIED',
       verifiedAt: verifiedAtStr,
       verifiedBy: loginEmail || 'Tender Assistant',
+      isZeroPlaceholder: false,
       rates: unlockedRates,
     }));
 
@@ -10012,53 +10697,83 @@ export default function ETenderSystemPage() {
                       <span>{taShowStatusPanel ? '▲' : '▼'}</span>
                     </button>
 
-                    {/* 2. Tender Period (Quarter Selection) */}
-                    <div>
-                      <label style={{ fontSize: '0.76rem', fontWeight: '800', color: '#4c1d95', display: 'block', marginBottom: '4px' }}>
-                        Tender Period (Quarter Selection) *
-                      </label>
-                      <select
-                        disabled={activeTender.isLocked}
-                        value={activeQuarter}
-                        onChange={(e) => {
-                          const selectedQ = e.target.value;
-                          updateActiveTender((t) => {
-                            const qQuotes = getQuarterQuotations(t, selectedQ);
-                            const qDispatches = getQuarterDispatches(t, selectedQ);
-                            return {
-                              ...t,
-                              quarterPeriod: selectedQ,
-                              quotations: qQuotes,
-                              companyDispatches: qDispatches,
-                            };
-                          });
-                          fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}`, {
-                            method: 'PUT',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ quarterPeriod: selectedQ }),
-                          }).catch(() => {});
-                          if (selectedQ) {
-                            showToast(`Selected ${selectedQ} (${getQuarterDisplayName(selectedQ)}). Displaying quotation records for ${selectedQ}.`);
-                          }
-                        }}
-                        style={{
-                          width: '100%',
-                          padding: '0.5rem 0.6rem',
-                          borderRadius: '8px',
-                          border: '2px solid #6d28d9',
-                          fontWeight: '800',
-                          fontSize: '0.78rem',
-                          backgroundColor: activeTender.isLocked ? '#f1f5f9' : '#f5f3ff',
-                          color: '#4c1d95',
-                        }}
-                      >
-                        <option value="">-- Select Quarter Period --</option>
-                        {QUARTER_PERIOD_OPTIONS.map((opt) => (
-                          <option key={opt.quarter} value={opt.quarter}>
-                            {opt.slNo}. {opt.quarter} – {opt.displayName}
-                          </option>
-                        ))}
-                      </select>
+                    {/* 2. Quarter Selection (Manual Selection) & Quotation Period (Automatic Date Mapping) */}
+                    <div style={{ backgroundColor: '#f5f3ff', border: '1.5px solid #a78bfa', borderRadius: '8px', padding: '0.55rem 0.65rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px' }}>
+                          <label style={{ fontSize: '0.74rem', fontWeight: '900', color: '#4c1d95' }}>
+                            Quarter Selection *
+                          </label>
+                          <span style={{ fontSize: '0.62rem', fontWeight: '900', color: '#5b21b6', backgroundColor: '#ede9fe', padding: '1px 5px', borderRadius: '4px' }}>
+                            Manual Selection
+                          </span>
+                        </div>
+                        <select
+                          disabled={activeTender.isLocked}
+                          value={activeQuarter}
+                          onChange={(e) => handleSelectQuarterAndAutoMapPeriod(e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '0.45rem 0.55rem',
+                            borderRadius: '7px',
+                            border: '2px solid #6d28d9',
+                            fontWeight: '800',
+                            fontSize: '0.76rem',
+                            backgroundColor: activeTender.isLocked ? '#f1f5f9' : '#ffffff',
+                            color: '#4c1d95',
+                          }}
+                        >
+                          <option value="">-- Select Quarter --</option>
+                          {QUARTER_PERIOD_OPTIONS.map((opt) => (
+                            <option key={opt.quarter} value={opt.quarter}>
+                              {opt.quarterLabel}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px' }}>
+                          <label style={{ fontSize: '0.74rem', fontWeight: '900', color: '#1e3a8a' }}>
+                            Quotation Period *
+                          </label>
+                          <span style={{ fontSize: '0.62rem', fontWeight: '900', color: '#1d4ed8', backgroundColor: '#dbeafe', padding: '1px 5px', borderRadius: '4px' }}>
+                            Auto Date Mapped
+                          </span>
+                        </div>
+                        <select
+                          disabled={activeTender.isLocked}
+                          value={taSelectedPeriodRange || getQuarterPeriodRange(activeQuarter)}
+                          onChange={(e) => handleSelectQuotationPeriodRange(e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '0.45rem 0.55rem',
+                            borderRadius: '7px',
+                            border: '2px solid #2563eb',
+                            fontWeight: '800',
+                            fontSize: '0.75rem',
+                            backgroundColor: activeTender.isLocked ? '#f1f5f9' : '#eff6ff',
+                            color: '#1e3a8a',
+                          }}
+                        >
+                          <option value="">-- Auto-Mapped Quotation Period --</option>
+                          {QUARTER_PERIOD_OPTIONS.map((opt) => (
+                            <option key={opt.quarterCode} value={opt.periodDisplay}>
+                              {opt.periodDisplay} ({opt.quarterCode})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {taQuarterMismatchError ? (
+                        <div style={{ fontSize: '0.69rem', fontWeight: '800', color: '#b91c1c', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '5px', padding: '4px 6px' }}>
+                          ⚠️ {taQuarterMismatchError}
+                        </div>
+                      ) : activeQuarter ? (
+                        <div style={{ fontSize: '0.69rem', fontWeight: '800', color: '#166534', backgroundColor: '#dcfce7', border: '1px solid #86efac', borderRadius: '5px', padding: '4px 6px' }}>
+                          ✓ Matched: {getQuarterFullLabel(activeQuarter)} → {getQuarterPeriodRange(activeQuarter)}
+                        </div>
+                      ) : null}
                     </div>
 
                     {/* 3. Quotation & Email (Opens Quotation & Email Window ONLY – never sends emails immediately) */}
@@ -10648,40 +11363,20 @@ export default function ETenderSystemPage() {
                               />
                             </div>
 
-                            {/* 6. Tender Quotation Quarter (Manual List Box next to Tender Open Date) */}
+                            {/* 6. Quarter Selection (Manual Selection List Box) */}
                             <div style={{ backgroundColor: '#f5f3ff', border: '1.5px solid #a78bfa', borderRadius: '8px', padding: '0.55rem 0.75rem' }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
                                 <label style={{ fontSize: '0.72rem', fontWeight: '900', color: '#4c1d95' }}>
-                                  Tender Quotation Quarter *
+                                  6. Quarter Selection *
                                 </label>
                                 <span style={{ fontSize: '0.66rem', fontWeight: '900', color: '#5b21b6', backgroundColor: '#ede9fe', padding: '1px 6px', borderRadius: '4px' }}>
-                                  Manual
+                                  Manual Selection
                                 </span>
                               </div>
                               <select
                                 disabled={activeTender.isLocked}
                                 value={activeQuarter}
-                                onChange={(e) => {
-                                  const selectedQ = e.target.value;
-                                  updateActiveTender((t) => {
-                                    const qQuotes = getQuarterQuotations(t, selectedQ);
-                                    const qDispatches = getQuarterDispatches(t, selectedQ);
-                                    return {
-                                      ...t,
-                                      quarterPeriod: selectedQ,
-                                      quotations: qQuotes,
-                                      companyDispatches: qDispatches,
-                                    };
-                                  });
-                                  fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}`, {
-                                    method: 'PUT',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({ quarterPeriod: selectedQ }),
-                                  }).catch(() => {});
-                                  if (selectedQ) {
-                                    showToast(`Selected ${selectedQ} (${getQuarterDisplayName(selectedQ)}).`);
-                                  }
-                                }}
+                                onChange={(e) => handleSelectQuarterAndAutoMapPeriod(e.target.value)}
                                 style={{
                                   width: '100%',
                                   padding: '0.42rem 0.55rem',
@@ -10697,7 +11392,42 @@ export default function ETenderSystemPage() {
                                 <option value="">-- Select Quarter --</option>
                                 {QUARTER_PERIOD_OPTIONS.map((opt) => (
                                   <option key={opt.quarter} value={opt.quarter}>
-                                    {opt.quarter} ({opt.displayName})
+                                    {opt.quarterLabel}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            {/* 7. Quotation Period (Automatic Date Mapping List Box) */}
+                            <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #60a5fa', borderRadius: '8px', padding: '0.55rem 0.75rem' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                                <label style={{ fontSize: '0.72rem', fontWeight: '900', color: '#1e3a8a' }}>
+                                  7. Quotation Period *
+                                </label>
+                                <span style={{ fontSize: '0.66rem', fontWeight: '900', color: '#1d4ed8', backgroundColor: '#dbeafe', padding: '1px 6px', borderRadius: '4px' }}>
+                                  Auto Date Mapped
+                                </span>
+                              </div>
+                              <select
+                                disabled={activeTender.isLocked}
+                                value={taSelectedPeriodRange || getQuarterPeriodRange(activeQuarter)}
+                                onChange={(e) => handleSelectQuotationPeriodRange(e.target.value)}
+                                style={{
+                                  width: '100%',
+                                  padding: '0.42rem 0.55rem',
+                                  borderRadius: '6px',
+                                  border: '1.5px solid #2563eb',
+                                  fontWeight: '900',
+                                  fontSize: '0.8rem',
+                                  color: '#1e3a8a',
+                                  backgroundColor: '#ffffff',
+                                  boxSizing: 'border-box',
+                                }}
+                              >
+                                <option value="">-- Auto-Mapped Quotation Period --</option>
+                                {QUARTER_PERIOD_OPTIONS.map((opt) => (
+                                  <option key={opt.quarterCode} value={opt.periodDisplay}>
+                                    {opt.periodDisplay} ({opt.quarterCode})
                                   </option>
                                 ))}
                               </select>
@@ -10816,19 +11546,35 @@ export default function ETenderSystemPage() {
                       <span>
                         Comparative Statement – {activeTender.tenderFileNo} ({activeTender.title})
                       </span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', fontSize: '0.77rem', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '0.77rem', flexWrap: 'wrap' }}>
                         <span style={{ backgroundColor: '#6d28d9', color: '#ffffff', padding: '3px 10px', borderRadius: '999px', fontWeight: '800' }}>
-                          {activeQuarter ? `${activeQuarter}: ${activeQuarterDisplay}` : 'Quarter Not Selected'}
+                          {activeQuarter ? `${getQuarterFullLabel(activeQuarter)} (${getQuarterPeriodRange(activeQuarter)})` : 'Quarter Not Selected'}
                         </span>
                         <span style={{ backgroundColor: 'rgba(255,255,255,0.15)', padding: '3px 10px', borderRadius: '999px' }}>
                           Selected Items: {selectedItems.length} / {activeTender.items.length}
                         </span>
-                        <span>
-                          Period: {getQuarterDisplayName(activeTender.quarterPeriod || '')}
-                        </span>
                         <span style={{ color: '#fde047' }}>
                           Opening Date: {activeTender.tenderOpeningDate} ({activeTender.tenderOpeningStatus || 'Not Opened'})
                         </span>
+                        <button
+                          type="button"
+                          disabled={activeTender.isLocked}
+                          onClick={handleApproveAllVerifiedRatesForQuarter}
+                          style={{
+                            backgroundColor: '#16a34a',
+                            color: '#ffffff',
+                            border: '1px solid #86efac',
+                            borderRadius: '6px',
+                            padding: '4px 10px',
+                            fontSize: '0.74rem',
+                            fontWeight: '900',
+                            cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                            boxShadow: '0 2px 4px rgba(22,163,74,0.35)',
+                          }}
+                          title="Verify and approve all submitted company rates into the selected Quarter ONLY"
+                        >
+                          ✓ Approve Verified Rates ({getQuarterCodeShort(activeQuarter || 'Quarter 3')})
+                        </button>
                       </div>
                     </div>
 
@@ -10865,13 +11611,18 @@ export default function ETenderSystemPage() {
                             <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '95px', backgroundColor: '#fffbeb', color: '#92400e' }}>Old Rate (₹)</th>
                             {/* 8. Dynamic Company Quotation Columns */}
                             {dynamicCompanyColumns.map(({ company, quote }) => {
-                              const isSubmitted = quote.quotationReceivedStatus === 'Received' || quote.isSubmitted;
-                              const isOtpVerified = quote.otpVerificationStatus === 'Verified' || quote.participationStatus === 'OTP_VERIFIED';
-                              const isRateAvailable =
-                                openingEligible &&
-                                isSubmitted &&
-                                isOtpVerified &&
-                                quote.quotationRateVisibility === 'Available';
+                              const isTenderNotCalled =
+                                quote.submissionStatus === 'TENDER_NOT_CALLED' ||
+                                quote.emailDispatchStatus === 'Not Called' ||
+                                quote.quotationReceivedStatus === 'Tender Not Called';
+                              const isSubmitted =
+                                !isTenderNotCalled &&
+                                (quote.submissionStatus === 'SUBMITTED' ||
+                                  quote.quotationReceivedStatus === 'Received' ||
+                                  Boolean(quote.isSubmitted));
+                              const isOtpVerified =
+                                quote.otpVerificationStatus === 'Verified' || quote.participationStatus === 'OTP_VERIFIED';
+                              const isTaApproved = quote.taVerificationStatus === 'APPROVED';
 
                               return (
                                 <th
@@ -10879,24 +11630,57 @@ export default function ETenderSystemPage() {
                                   style={{
                                     padding: '8px',
                                     border: '1px solid #cbd5e1',
-                                    backgroundColor: isRateAvailable ? '#eff6ff' : isSubmitted ? '#fffbeb' : '#f8fafc',
-                                    minWidth: '115px',
+                                    backgroundColor: isTaApproved
+                                      ? '#dcfce7'
+                                      : isSubmitted
+                                      ? '#fffbeb'
+                                      : '#f8fafc',
+                                    minWidth: '135px',
                                   }}
                                 >
                                   <div style={{ fontWeight: '800', color: '#0f172a' }}>{company.name}</div>
-                                  <span
+                                  <div
                                     style={{
                                       fontSize: '0.64rem',
-                                      fontWeight: '700',
-                                      color: isRateAvailable ? '#15803d' : isSubmitted ? '#b45309' : '#64748b',
+                                      fontWeight: '800',
+                                      color: isTaApproved
+                                        ? '#15803d'
+                                        : isSubmitted
+                                        ? '#b45309'
+                                        : '#64748b',
+                                      marginTop: '2px',
                                     }}
                                   >
-                                    {isRateAvailable
-                                      ? '✓ OTP Verified (Available)'
-                                      : isSubmitted
-                                      ? '🔒 Received (Pending OTP)'
-                                      : '⏳ Not Received'}
-                                  </span>
+                                    {isTenderNotCalled
+                                      ? '₹0.00 (Tender Not Called)'
+                                      : !isSubmitted
+                                      ? '₹0.00 (Not Received)'
+                                      : isTaApproved
+                                      ? `✓ Approved (${getQuarterCodeShort(activeQuarter || 'Quarter 3')})`
+                                      : isOtpVerified
+                                      ? '⏳ Verified – Pending Approval'
+                                      : '🔒 Submitted – Pending Verification'}
+                                  </div>
+                                  {isSubmitted && !isTaApproved && !activeTender.isLocked && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleApproveCompanyRateForQuarter(company)}
+                                      style={{
+                                        marginTop: '4px',
+                                        backgroundColor: '#15803d',
+                                        color: '#ffffff',
+                                        border: 'none',
+                                        borderRadius: '4px',
+                                        padding: '2px 7px',
+                                        fontSize: '0.64rem',
+                                        fontWeight: '800',
+                                        cursor: 'pointer',
+                                      }}
+                                      title={`Verify and Approve ${company.name} rate in ${getQuarterFullLabel(activeQuarter)}`}
+                                    >
+                                      ✓ Accept / Approve Rate
+                                    </button>
+                                  )}
                                 </th>
                               );
                             })}
@@ -10913,15 +11697,22 @@ export default function ETenderSystemPage() {
                         <tbody>
                           {activeTender.items.map((item, idx) => {
                             const isChecked = currentSelectedItemIds.includes(item.id);
-                            // Compute L1 dynamically for the active Quarter Period ONLY when opening conditions are met
+                            // Compute L1 dynamically for the active Quarter Period ONLY from APPROVED company quotations
                             let quarterItemMinRate = null;
                             let quarterItemWinners = [];
                             if (openingEligible && activeQuarter) {
                               dynamicCompanyColumns.forEach(({ company, quote }) => {
-                                const isSub = quote.quotationReceivedStatus === 'Received' || quote.isSubmitted;
-                                const isVer = quote.otpVerificationStatus === 'Verified' || quote.participationStatus === 'OTP_VERIFIED';
-                                const isAvail = isSub && isVer && quote.quotationRateVisibility === 'Available';
-                                if (isAvail) {
+                                const isTenderNotCalled =
+                                  quote.submissionStatus === 'TENDER_NOT_CALLED' ||
+                                  quote.emailDispatchStatus === 'Not Called' ||
+                                  quote.quotationReceivedStatus === 'Tender Not Called';
+                                const isSub =
+                                  !isTenderNotCalled &&
+                                  (quote.submissionStatus === 'SUBMITTED' ||
+                                    quote.quotationReceivedStatus === 'Received' ||
+                                    Boolean(quote.isSubmitted));
+                                const isTaApproved = quote.taVerificationStatus === 'APPROVED';
+                                if (isSub && isTaApproved && !quote.isZeroPlaceholder) {
                                   const rVal = Number(quote.rates?.[item.id]);
                                   if (!isNaN(rVal) && rVal > 0) {
                                     if (quarterItemMinRate === null || rVal < quarterItemMinRate) {
@@ -11012,18 +11803,22 @@ export default function ETenderSystemPage() {
                                   ₹{Number(item.oldRate ?? item.marketRate ?? 0).toFixed(2)}
                                 </td>
                                 {dynamicCompanyColumns.map(({ company, quote }) => {
-                                  const isSubmitted = quote.quotationReceivedStatus === 'Received' || quote.isSubmitted;
-                                  const isOtpVerified = quote.otpVerificationStatus === 'Verified' || quote.participationStatus === 'OTP_VERIFIED';
-                                  const isRateDisclosed =
-                                    openingEligible &&
-                                    isSubmitted &&
-                                    isOtpVerified &&
-                                    quote.quotationRateVisibility === 'Available';
-                                  const rawRate = isRateDisclosed ? quote.rates?.[item.id] : null;
+                                  const isTenderNotCalled =
+                                    quote.submissionStatus === 'TENDER_NOT_CALLED' ||
+                                    quote.emailDispatchStatus === 'Not Called' ||
+                                    quote.quotationReceivedStatus === 'Tender Not Called';
+                                  const isSubmitted =
+                                    !isTenderNotCalled &&
+                                    (quote.submissionStatus === 'SUBMITTED' ||
+                                      quote.quotationReceivedStatus === 'Received' ||
+                                      Boolean(quote.isSubmitted));
+                                  const isTaApproved = quote.taVerificationStatus === 'APPROVED';
+                                  const rawRate = isSubmitted ? quote.rates?.[item.id] : 0;
                                   const hasValidNumber =
                                     rawRate !== undefined && rawRate !== null && String(rawRate).trim() !== '' && Number(rawRate) > 0;
                                   const isL1 =
-                                    isRateDisclosed &&
+                                    isSubmitted &&
+                                    isTaApproved &&
                                     hasValidNumber &&
                                     quarterItemMinRate !== null &&
                                     Number(rawRate) === Number(quarterItemMinRate);
@@ -11035,42 +11830,61 @@ export default function ETenderSystemPage() {
                                         padding: '8px',
                                         border: '1px solid #cbd5e1',
                                         textAlign: 'right',
-                                        fontWeight: isL1 ? '900' : '600',
+                                        fontWeight: isL1 ? '900' : '700',
                                         backgroundColor: isL1
                                           ? '#bbf7d0'
-                                          : isSubmitted && !isRateDisclosed
+                                          : isSubmitted && !isTaApproved
                                           ? '#fffbeb'
+                                          : !isSubmitted
+                                          ? '#f8fafc'
                                           : '#ffffff',
                                         color: isL1 ? '#14532d' : '#0f172a',
                                       }}
                                     >
-                                      {!isSubmitted ? (
-                                        <span style={{ color: '#94a3b8', fontSize: '0.72rem' }}>— (Not Received)</span>
-                                      ) : !isRateDisclosed ? (
+                                      {isTenderNotCalled ? (
+                                        <div>
+                                          <div style={{ fontWeight: '900', color: '#64748b', fontSize: '0.82rem' }}>₹0.00</div>
+                                          <div style={{ fontSize: '0.62rem', color: '#94a3b8', fontWeight: '700' }}>
+                                            Tender Not Called
+                                          </div>
+                                        </div>
+                                      ) : !isSubmitted ? (
+                                        <div>
+                                          <div style={{ fontWeight: '900', color: '#64748b', fontSize: '0.82rem' }}>₹0.00</div>
+                                          <div style={{ fontSize: '0.62rem', color: '#b91c1c', fontWeight: '700' }}>
+                                            Quotation Not Received
+                                          </div>
+                                        </div>
+                                      ) : !isTaApproved ? (
                                         <div style={{ textAlign: 'center' }}>
                                           <span
                                             style={{
                                               display: 'inline-block',
-                                              backgroundColor: '#fef2f2',
-                                              color: '#b91c1c',
-                                              border: '1px solid #fecaca',
+                                              backgroundColor: '#fef3c7',
+                                              color: '#92400e',
+                                              border: '1px solid #fcd34d',
                                               borderRadius: '4px',
                                               padding: '2px 6px',
-                                              fontSize: '0.68rem',
-                                              fontWeight: '800',
+                                              fontSize: '0.69rem',
+                                              fontWeight: '900',
                                             }}
                                           >
-                                            🔒 Locked
+                                            Not Approved
                                           </span>
-                                          <div style={{ fontSize: '0.62rem', color: '#92400e', fontWeight: '700', marginTop: '2px' }}>
+                                          <div style={{ fontSize: '0.61rem', color: '#b45309', fontWeight: '700', marginTop: '2px' }}>
                                             Pending Verification
                                           </div>
                                         </div>
                                       ) : !hasValidNumber ? (
-                                        <span style={{ color: '#94a3b8', fontSize: '0.72rem' }}>— (Not Quoted)</span>
+                                        <div>
+                                          <div style={{ fontWeight: '900', color: '#64748b', fontSize: '0.82rem' }}>₹0.00</div>
+                                          <div style={{ fontSize: '0.62rem', color: '#94a3b8', fontWeight: '700' }}>
+                                            Not Quoted
+                                          </div>
+                                        </div>
                                       ) : (
                                         <div>
-                                          <span>₹{Number(rawRate).toFixed(2)}</span>
+                                          <span style={{ fontSize: '0.84rem', fontWeight: '900' }}>₹{Number(rawRate).toFixed(2)}</span>
                                           {isL1 && (
                                             <span
                                               style={{
@@ -11085,6 +11899,9 @@ export default function ETenderSystemPage() {
                                               L1
                                             </span>
                                           )}
+                                          <div style={{ fontSize: '0.6rem', color: '#15803d', fontWeight: '800' }}>
+                                            ✓ Approved ({getQuarterCodeShort(activeQuarter || 'Quarter 3')})
+                                          </div>
                                         </div>
                                       )}
                                     </td>
@@ -11100,12 +11917,15 @@ export default function ETenderSystemPage() {
                                     color: '#15803d',
                                   }}
                                 >
-                                  {!openingEligible ? (
-                                    <span style={{ fontSize: '0.7rem', color: '#b91c1c' }}>🔒 Locked</span>
-                                  ) : quarterItemMinRate !== null && quarterItemMinRate > 0 ? (
+                                  {quarterItemMinRate !== null && quarterItemMinRate > 0 ? (
                                     `₹${Number(quarterItemMinRate).toFixed(2)}`
                                   ) : (
-                                    '—'
+                                    <div>
+                                      <div style={{ color: '#64748b', fontWeight: '900' }}>₹0.00</div>
+                                      <div style={{ fontSize: '0.6rem', color: '#94a3b8', fontWeight: '700' }}>
+                                        {resolveItemQuarterRateStatus(activeTender, item, activeQuarter || 'Quarter 3').statusLabel}
+                                      </div>
+                                    </div>
                                   )}
                                 </td>
                                 <td
@@ -11117,11 +11937,9 @@ export default function ETenderSystemPage() {
                                     color: '#166534',
                                   }}
                                 >
-                                  {!openingEligible
-                                    ? 'Awaiting Opening'
-                                    : quarterItemWinners.length > 1
+                                  {quarterItemWinners.length > 1
                                     ? `TIE: ${quarterItemWinners.join(' & ')}`
-                                    : quarterItemWinners[0] || 'Pending'}
+                                    : quarterItemWinners[0] || resolveItemQuarterRateStatus(activeTender, item, activeQuarter || 'Quarter 3').statusLabel}
                                 </td>
                               </tr>
                             );
@@ -11233,6 +12051,195 @@ export default function ETenderSystemPage() {
                       </div>
                     )}
                   </div>
+
+                  {/* ── SECTION 3A: QUARTER-WISE RATE ISOLATION TABLE (Q1, Q2, Q3, Q4) & 11-FIELD DATABASE RECORD VIEW ── */}
+                  {(() => {
+                    const activeQKey = activeQuarter || 'Quarter 3';
+                    const dbRecordsForQuarter = build11FieldQuotationRateRecords(activeTender, activeQKey);
+                    return (
+                      <div
+                        style={{
+                          backgroundColor: '#ffffff',
+                          border: '1.5px solid #6d28d9',
+                          borderRadius: '12px',
+                          overflow: 'hidden',
+                          boxShadow: '0 2px 8px rgba(109,40,217,0.08)',
+                        }}
+                      >
+                        <div
+                          style={{
+                            backgroundColor: '#4c1d95',
+                            color: '#ffffff',
+                            padding: '0.65rem 1rem',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: '0.5rem',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: '900', fontSize: '0.88rem' }}>
+                              📊 Quarter-wise Rate Isolation Table (Q1, Q2, Q3, Q4) – Zero Value (₹0.00) &amp; Approved Rate Verification
+                            </div>
+                            <div style={{ fontSize: '0.72rem', color: '#ddd6fe', marginTop: '2px' }}>
+                              Rule: Tender Not Called → ₹0.00 | Response Not Received → ₹0.00 | Submitted &amp; Not Approved → Not Approved | Approved → Actual Quoted Rate (Selected Quarter Only)
+                            </div>
+                          </div>
+                          <span
+                            style={{
+                              backgroundColor: '#ddd6fe',
+                              color: '#4c1d95',
+                              borderRadius: '999px',
+                              padding: '3px 10px',
+                              fontSize: '0.73rem',
+                              fontWeight: '900',
+                            }}
+                          >
+                            Active: {getQuarterFullLabel(activeQKey)} ({getQuarterPeriodRange(activeQKey)})
+                          </span>
+                        </div>
+
+                        <div style={{ overflowX: 'auto', padding: '0.75rem 1rem' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#f5f3ff', color: '#4c1d95' }}>
+                                <th style={{ padding: '7px 10px', border: '1px solid #c4b5fd', textAlign: 'center', width: '50px' }}>Sl.No.</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #c4b5fd', textAlign: 'left' }}>Item Name</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #c4b5fd', textAlign: 'center', backgroundColor: activeQKey === 'Quarter 1' ? '#ede9fe' : '#f5f3ff' }}>
+                                  <div>Q1 (01/04/2026 to 30/06/2026)</div>
+                                </th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #c4b5fd', textAlign: 'center', backgroundColor: activeQKey === 'Quarter 2' ? '#ede9fe' : '#f5f3ff' }}>
+                                  <div>Q2 (01/07/2026 to 30/09/2026)</div>
+                                </th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #c4b5fd', textAlign: 'center', backgroundColor: activeQKey === 'Quarter 3' ? '#ede9fe' : '#f5f3ff' }}>
+                                  <div>Q3 (01/10/2026 to 31/12/2026)</div>
+                                </th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #c4b5fd', textAlign: 'center', backgroundColor: activeQKey === 'Quarter 4' ? '#ede9fe' : '#f5f3ff' }}>
+                                  <div>Q4 (01/01/2027 to 31/03/2027)</div>
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(activeTender.items || []).map((it, idx) => {
+                                const q1Stat = resolveItemQuarterRateStatus(activeTender, it, 'Quarter 1');
+                                const q2Stat = resolveItemQuarterRateStatus(activeTender, it, 'Quarter 2');
+                                const q3Stat = resolveItemQuarterRateStatus(activeTender, it, 'Quarter 3');
+                                const q4Stat = resolveItemQuarterRateStatus(activeTender, it, 'Quarter 4');
+                                const renderQuarterCell = (qStat, qName) => {
+                                  const isApproved = qStat.statusCode === 'APPROVED';
+                                  const isPending = qStat.statusCode === 'SUBMITTED_PENDING_APPROVAL';
+                                  return (
+                                    <td
+                                      key={qName}
+                                      style={{
+                                        padding: '7px 10px',
+                                        border: '1px solid #cbd5e1',
+                                        textAlign: 'center',
+                                        backgroundColor: isApproved
+                                          ? '#f0fdf4'
+                                          : isPending
+                                          ? '#fffbeb'
+                                          : '#f8fafc',
+                                      }}
+                                    >
+                                      <div
+                                        style={{
+                                          fontWeight: '900',
+                                          fontSize: '0.83rem',
+                                          color: isApproved
+                                            ? '#15803d'
+                                            : isPending
+                                            ? '#b45309'
+                                            : '#64748b',
+                                        }}
+                                      >
+                                        {qStat.displayRateText}
+                                      </div>
+                                      <div
+                                        style={{
+                                          fontSize: '0.64rem',
+                                          fontWeight: '700',
+                                          color: isApproved
+                                            ? '#166534'
+                                            : isPending
+                                            ? '#92400e'
+                                            : '#94a3b8',
+                                          marginTop: '2px',
+                                        }}
+                                      >
+                                        {isApproved
+                                          ? `✓ Approved (${qStat.approvedCompany || 'L1'})`
+                                          : qStat.statusLabel}
+                                      </div>
+                                    </td>
+                                  );
+                                };
+                                return (
+                                  <tr key={it.id}>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a' }}>{it.itemName}</td>
+                                    {renderQuarterCell(q1Stat, 'Quarter 1')}
+                                    {renderQuarterCell(q2Stat, 'Quarter 2')}
+                                    {renderQuarterCell(q3Stat, 'Quarter 3')}
+                                    {renderQuarterCell(q4Stat, 'Quarter 4')}
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* 11-Field Quotation Rate Database Record Inspector for Selected Quarter */}
+                        <details style={{ borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', padding: '0.55rem 1rem' }}>
+                          <summary style={{ cursor: 'pointer', fontSize: '0.78rem', fontWeight: '900', color: '#1e3a8a' }}>
+                            🗄️ View 11-Field Database Records for {getQuarterFullLabel(activeQKey)} ({dbRecordsForQuarter.length} Item × Company Rate Records)
+                          </summary>
+                          <div style={{ overflowX: 'auto', marginTop: '0.6rem' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.72rem', backgroundColor: '#ffffff' }}>
+                              <thead>
+                                <tr style={{ backgroundColor: '#eff6ff', color: '#1e3a8a' }}>
+                                  <th style={{ padding: '5px 7px', border: '1px solid #cbd5e1' }}>1. Item ID</th>
+                                  <th style={{ padding: '5px 7px', border: '1px solid #cbd5e1' }}>2. Company ID</th>
+                                  <th style={{ padding: '5px 7px', border: '1px solid #cbd5e1' }}>3. Quarter ID</th>
+                                  <th style={{ padding: '5px 7px', border: '1px solid #cbd5e1' }}>4. Period From</th>
+                                  <th style={{ padding: '5px 7px', border: '1px solid #cbd5e1' }}>5. Period To</th>
+                                  <th style={{ padding: '5px 7px', border: '1px solid #cbd5e1', textAlign: 'right' }}>6. Quoted Rate</th>
+                                  <th style={{ padding: '5px 7px', border: '1px solid #cbd5e1' }}>7. Submission Date</th>
+                                  <th style={{ padding: '5px 7px', border: '1px solid #cbd5e1' }}>8. Submission Status</th>
+                                  <th style={{ padding: '5px 7px', border: '1px solid #cbd5e1' }}>9. TA Verification Status</th>
+                                  <th style={{ padding: '5px 7px', border: '1px solid #cbd5e1' }}>10. Approval Date</th>
+                                  <th style={{ padding: '5px 7px', border: '1px solid #cbd5e1' }}>11. Approved By</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {dbRecordsForQuarter.map((rec, rIdx) => (
+                                  <tr key={`${rec.itemId}-${rec.companyId}-${rIdx}`}>
+                                    <td style={{ padding: '4px 7px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{rec.itemId} ({rec.itemName})</td>
+                                    <td style={{ padding: '4px 7px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{rec.companyId} ({rec.companyName})</td>
+                                    <td style={{ padding: '4px 7px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#4c1d95' }}>{rec.quarterId}</td>
+                                    <td style={{ padding: '4px 7px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{rec.quotationPeriodFrom}</td>
+                                    <td style={{ padding: '4px 7px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{rec.quotationPeriodTo}</td>
+                                    <td style={{ padding: '4px 7px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: rec.taVerificationStatus === 'APPROVED' ? '#15803d' : '#64748b' }}>
+                                      ₹{Number(rec.quotedRate || 0).toFixed(2)}
+                                      {rec.isZeroPlaceholder ? ' (Zero Placeholder)' : ''}
+                                    </td>
+                                    <td style={{ padding: '4px 7px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{rec.companySubmissionDate}</td>
+                                    <td style={{ padding: '4px 7px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{rec.submissionStatus}</td>
+                                    <td style={{ padding: '4px 7px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: rec.taVerificationStatus === 'APPROVED' ? '#15803d' : rec.taVerificationStatus === 'NOT_APPROVED' ? '#b91c1c' : '#b45309' }}>
+                                      {rec.taVerificationStatus}
+                                    </td>
+                                    <td style={{ padding: '4px 7px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{rec.approvalDate}</td>
+                                    <td style={{ padding: '4px 7px', border: '1px solid #cbd5e1' }}>{rec.approvedBy}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </details>
+                      </div>
+                    );
+                  })()}
 
                   {/* ── AUTO-LOCK BANNER WHEN FORWARDED TO SUPERINTENDENT ── */}
                   {getCentralWorkflowStage(activeTender) >= 4 && (
@@ -11589,25 +12596,27 @@ export default function ETenderSystemPage() {
                           </p>
                         ))}
 
-                        {/* 7. Bordered Quotation Validity Period Section (DD-MM-YYYY) */}
+                        {/* 7. Bordered Quotation Quarter & Quotation Period Section (Mandatory Period Display) */}
                         <div
                           style={{
                             backgroundColor: letterData.subBoxBg,
                             border: `1.5px solid ${letterData.subBoxBorder}`,
                             borderRadius: '6px',
-                            padding: '0.5rem 0.9rem',
+                            padding: '0.55rem 0.9rem',
                             marginBottom: '0.9rem',
                             textAlign: 'center',
                             fontWeight: '800',
                             fontSize: '0.9rem',
                             color: '#0b3558',
+                            lineHeight: 1.5,
                           }}
                         >
-                          Quotation Period: From {letterData.periodFrom} to {letterData.periodTo}
+                          <div>Quotation Quarter: {letterData.quarterLabel}</div>
+                          <div>Quotation Period: {letterData.quotationPeriodDisplay}</div>
                           {letterData.templateType === 'TENDER_OPENING' && (
-                            <span style={{ marginLeft: '1.25rem', color: '#b91c1c' }}>
-                              | Tender Opening Date: {letterData.openingDate}
-                            </span>
+                            <div style={{ color: '#b91c1c', marginTop: '2px' }}>
+                              Tender Opening Date: {letterData.openingDate}
+                            </div>
                           )}
                         </div>
 
@@ -12424,43 +13433,86 @@ export default function ETenderSystemPage() {
                                             )}
                                           </td>
 
-                                          {/* 9. Proceed Button Column (Dedicated column, enabled only after OTP verification) */}
-                                          <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1', textAlign: 'center', minWidth: '125px' }}>
-                                            <button
-                                              type="button"
-                                              disabled={!isOtpVerified || activeTender.isLocked}
-                                              onClick={() => handleProceedWithCompany(comp)}
-                                              title={
-                                                isOtpVerified
-                                                  ? `Proceed with ${comp.name}'s verified quotation`
-                                                  : 'OTP சரிபார்ப்பு வெற்றிகரமாக முடிந்த பின்னரே Proceed செயல்படுத்தப்படும் (Complete OTP Verification First)'
-                                              }
-                                              style={{
-                                                backgroundColor:
-                                                  isOtpVerified && !activeTender.isLocked ? '#7c3aed' : '#e2e8f0',
-                                                color:
-                                                  isOtpVerified && !activeTender.isLocked ? '#ffffff' : '#94a3b8',
-                                                border:
-                                                  isOtpVerified ? 'none' : '1px solid #cbd5e1',
-                                                borderRadius: '8px',
-                                                padding: '6px 14px',
-                                                fontSize: '0.78rem',
-                                                fontWeight: '800',
-                                                cursor:
-                                                  isOtpVerified && !activeTender.isLocked ? 'pointer' : 'not-allowed',
-                                                width: '100%',
-                                                whiteSpace: 'nowrap',
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'center',
-                                                gap: '4px',
-                                                boxShadow:
-                                                  isOtpVerified ? '0 2px 5px rgba(124, 58, 237, 0.3)' : 'none',
-                                                transition: 'all 0.15s ease',
-                                              }}
-                                            >
-                                              Proceed
-                                            </button>
+                                            {/* 9. Proceed / Accept & Approve Rate Column (Dedicated column) */}
+                                          <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1', textAlign: 'center', minWidth: '145px' }}>
+                                            {quoteObj.taVerificationStatus === 'APPROVED' ? (
+                                              <button
+                                                type="button"
+                                                onClick={() => handleProceedWithCompany(comp)}
+                                                style={{
+                                                  backgroundColor: '#15803d',
+                                                  color: '#ffffff',
+                                                  border: 'none',
+                                                  borderRadius: '8px',
+                                                  padding: '6px 12px',
+                                                  fontSize: '0.76rem',
+                                                  fontWeight: '800',
+                                                  cursor: 'pointer',
+                                                  width: '100%',
+                                                  whiteSpace: 'nowrap',
+                                                  display: 'inline-flex',
+                                                  alignItems: 'center',
+                                                  justifyContent: 'center',
+                                                  gap: '4px',
+                                                  boxShadow: '0 2px 5px rgba(21,128,61,0.3)',
+                                                }}
+                                                title={`Rate approved in ${getQuarterFullLabel(activeQuarter)}. Click to open Comparative Statement.`}
+                                              >
+                                                <Check size={14} /> Approved ({getQuarterCodeShort(activeQuarter || 'Quarter 3')})
+                                              </button>
+                                            ) : (
+                                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                                <button
+                                                  type="button"
+                                                  disabled={!isSubmitted || activeTender.isLocked}
+                                                  onClick={() => handleApproveCompanyRateForQuarter(comp)}
+                                                  title={
+                                                    isSubmitted
+                                                      ? `Verify & Approve ${comp.name}'s submitted rate in ${getQuarterFullLabel(activeQuarter)} ONLY`
+                                                      : 'Company must submit its quotation first (Non-submitted rates remain ₹0.00)'
+                                                  }
+                                                  style={{
+                                                    backgroundColor:
+                                                      isSubmitted && !activeTender.isLocked ? '#16a34a' : '#e2e8f0',
+                                                    color:
+                                                      isSubmitted && !activeTender.isLocked ? '#ffffff' : '#94a3b8',
+                                                    border: isSubmitted ? 'none' : '1px solid #cbd5e1',
+                                                    borderRadius: '7px',
+                                                    padding: '5px 10px',
+                                                    fontSize: '0.73rem',
+                                                    fontWeight: '800',
+                                                    cursor:
+                                                      isSubmitted && !activeTender.isLocked ? 'pointer' : 'not-allowed',
+                                                    width: '100%',
+                                                    whiteSpace: 'nowrap',
+                                                  }}
+                                                >
+                                                  ✓ Accept / Approve Rate
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  disabled={!isOtpVerified || activeTender.isLocked}
+                                                  onClick={() => handleProceedWithCompany(comp)}
+                                                  style={{
+                                                    backgroundColor:
+                                                      isOtpVerified && !activeTender.isLocked ? '#7c3aed' : '#f1f5f9',
+                                                    color:
+                                                      isOtpVerified && !activeTender.isLocked ? '#ffffff' : '#94a3b8',
+                                                    border: isOtpVerified ? 'none' : '1px solid #cbd5e1',
+                                                    borderRadius: '7px',
+                                                    padding: '4px 10px',
+                                                    fontSize: '0.71rem',
+                                                    fontWeight: '800',
+                                                    cursor:
+                                                      isOtpVerified && !activeTender.isLocked ? 'pointer' : 'not-allowed',
+                                                    width: '100%',
+                                                    whiteSpace: 'nowrap',
+                                                  }}
+                                                >
+                                                  Proceed
+                                                </button>
+                                              </div>
+                                            )}
                                           </td>
                                         </tr>
                                       );
@@ -13870,30 +14922,46 @@ export default function ETenderSystemPage() {
 
                 const liveRows = (tenders || []).flatMap((t) =>
                   (t.items || []).map((item) => {
-                    const qKey = t.quarterPeriod || 'Quarter 4';
-                    const isQ1 = qKey.includes('1');
-                    const isQ2 = qKey.includes('2');
-                    const isQ3 = qKey.includes('3');
-                    const isQ4 = !isQ1 && !isQ2 && !isQ3;
+                    const qKey = t.quarterPeriod || 'Quarter 3';
+                    const q1Stat = resolveItemQuarterRateStatus(t, item, 'Quarter 1');
+                    const q2Stat = resolveItemQuarterRateStatus(t, item, 'Quarter 2');
+                    const q3Stat = resolveItemQuarterRateStatus(t, item, 'Quarter 3');
+                    const q4Stat = resolveItemQuarterRateStatus(t, item, 'Quarter 4');
+                    const activeStat = resolveItemQuarterRateStatus(t, item, qKey);
                     const tnmscVal = Number(item.tnmscRate || 18.5).toFixed(2);
                     const oldVal = Number(item.oldRate || item.marketRate || 24.0).toFixed(2);
-                    const compVal = Number(item.lowestRate || item.approvedRate || item.tnmscRate || 19.2).toFixed(2);
+                    const compQ1Val = q1Stat.statusCode === 'APPROVED' ? Number(q1Stat.quotedRate).toFixed(2) : '0.00';
+                    const compQ2Val = q2Stat.statusCode === 'APPROVED' ? Number(q2Stat.quotedRate).toFixed(2) : '0.00';
+                    const compQ3Val = q3Stat.statusCode === 'APPROVED' ? Number(q3Stat.quotedRate).toFixed(2) : '0.00';
+                    const compQ4Val = q4Stat.statusCode === 'APPROVED' ? Number(q4Stat.quotedRate).toFixed(2) : '0.00';
+                    const activeApprovedVal =
+                      activeStat.statusCode === 'APPROVED'
+                        ? Number(activeStat.quotedRate).toFixed(2)
+                        : q3Stat.statusCode === 'APPROVED'
+                        ? Number(q3Stat.quotedRate).toFixed(2)
+                        : q1Stat.statusCode === 'APPROVED'
+                        ? Number(q1Stat.quotedRate).toFixed(2)
+                        : '0.00';
                     return {
                       itemName: item.itemName || '—',
                       unit: item.unit || 'Box',
-                      approvedRate: compVal,
-                      tnmscQ1: item.tnmscRateQ1 || (isQ1 ? tnmscVal : tnmscVal),
-                      tnmscQ2: item.tnmscRateQ2 || (isQ2 ? tnmscVal : tnmscVal),
-                      tnmscQ3: item.tnmscRateQ3 || (isQ3 ? tnmscVal : tnmscVal),
-                      tnmscQ4: item.tnmscRateQ4 || (isQ4 ? tnmscVal : tnmscVal),
-                      oldQ1: item.oldRateQ1 || (isQ1 ? oldVal : oldVal),
-                      oldQ2: item.oldRateQ2 || (isQ2 ? oldVal : oldVal),
-                      oldQ3: item.oldRateQ3 || (isQ3 ? oldVal : oldVal),
-                      oldQ4: item.oldRateQ4 || (isQ4 ? oldVal : oldVal),
-                      compQ1: item.compRateQ1 || (isQ1 ? compVal : compVal),
-                      compQ2: item.compRateQ2 || (isQ2 ? compVal : compVal),
-                      compQ3: item.compRateQ3 || (isQ3 ? compVal : compVal),
-                      compQ4: item.compRateQ4 || (isQ4 ? compVal : compVal),
+                      approvedRate: activeApprovedVal,
+                      tnmscQ1: item.tnmscRateQ1 || tnmscVal,
+                      tnmscQ2: item.tnmscRateQ2 || tnmscVal,
+                      tnmscQ3: item.tnmscRateQ3 || tnmscVal,
+                      tnmscQ4: item.tnmscRateQ4 || tnmscVal,
+                      oldQ1: item.oldRateQ1 || oldVal,
+                      oldQ2: item.oldRateQ2 || oldVal,
+                      oldQ3: item.oldRateQ3 || oldVal,
+                      oldQ4: item.oldRateQ4 || oldVal,
+                      compQ1: compQ1Val,
+                      compQ2: compQ2Val,
+                      compQ3: compQ3Val,
+                      compQ4: compQ4Val,
+                      q1StatusLabel: q1Stat.statusLabel,
+                      q2StatusLabel: q2Stat.statusLabel,
+                      q3StatusLabel: q3Stat.statusLabel,
+                      q4StatusLabel: q4Stat.statusLabel,
                     };
                   })
                 );
@@ -14044,10 +15112,22 @@ export default function ETenderSystemPage() {
                               <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#fffbeb' }}>₹{r.oldQ2}</td>
                               <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#fffbeb' }}>₹{r.oldQ3}</td>
                               <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#fffbeb' }}>₹{r.oldQ4}</td>
-                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', backgroundColor: '#f0fdf4', color: '#166534' }}>₹{r.compQ1}</td>
-                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', backgroundColor: '#f0fdf4', color: '#166534' }}>₹{r.compQ2}</td>
-                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', backgroundColor: '#f0fdf4', color: '#166534' }}>₹{r.compQ3}</td>
-                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', backgroundColor: '#f0fdf4', color: '#166534' }}>₹{r.compQ4}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', backgroundColor: Number(r.compQ1) > 0 ? '#f0fdf4' : '#f8fafc', color: Number(r.compQ1) > 0 ? '#166534' : '#64748b' }}>
+                                <div>₹{r.compQ1}</div>
+                                <div style={{ fontSize: '0.6rem', color: Number(r.compQ1) > 0 ? '#15803d' : '#94a3b8' }}>{r.q1StatusLabel || (Number(r.compQ1) > 0 ? 'Approved' : '₹0.00')}</div>
+                              </td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', backgroundColor: Number(r.compQ2) > 0 ? '#f0fdf4' : '#f8fafc', color: Number(r.compQ2) > 0 ? '#166534' : '#64748b' }}>
+                                <div>₹{r.compQ2}</div>
+                                <div style={{ fontSize: '0.6rem', color: Number(r.compQ2) > 0 ? '#15803d' : '#94a3b8' }}>{r.q2StatusLabel || (Number(r.compQ2) > 0 ? 'Approved' : '₹0.00')}</div>
+                              </td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', backgroundColor: Number(r.compQ3) > 0 ? '#f0fdf4' : '#f8fafc', color: Number(r.compQ3) > 0 ? '#166534' : '#64748b' }}>
+                                <div>₹{r.compQ3}</div>
+                                <div style={{ fontSize: '0.6rem', color: Number(r.compQ3) > 0 ? '#15803d' : '#94a3b8' }}>{r.q3StatusLabel || (Number(r.compQ3) > 0 ? 'Approved' : '₹0.00')}</div>
+                              </td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', backgroundColor: Number(r.compQ4) > 0 ? '#f0fdf4' : '#f8fafc', color: Number(r.compQ4) > 0 ? '#166534' : '#64748b' }}>
+                                <div>₹{r.compQ4}</div>
+                                <div style={{ fontSize: '0.6rem', color: Number(r.compQ4) > 0 ? '#15803d' : '#94a3b8' }}>{r.q4StatusLabel || (Number(r.compQ4) > 0 ? 'Approved' : '₹0.00')}</div>
+                              </td>
                             </tr>
                           ))}
                         </tbody>
