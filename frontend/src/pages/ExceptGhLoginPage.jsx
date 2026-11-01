@@ -673,19 +673,32 @@ const ExceptGhLoginPage = () => {
     return existingCode || generateSixDigitOtpCode();
   };
 
-  // Dispatch Email OTP to Registered Email via backend API
-  const dispatchOtpToRegisteredEmail = (registeredEmail, companyName, tenderRefNo, otpCode, stage) => {
+  // Dispatch Email OTP to Registered Email via Vercel Serverless SMTP API (with Backend fallback)
+  const dispatchOtpToRegisteredEmail = async (registeredEmail, companyName, tenderRefNo, otpCode, stage) => {
     if (!registeredEmail || !otpCode) return;
-    fetch('/api/tenders/etender/send-vendor-otp', {
+    const payload = JSON.stringify({
+      registeredEmail,
+      companyName,
+      tenderReferenceNo: tenderRefNo,
+      otpCode,
+      stage
+    });
+    const apiBase = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+    try {
+      const res = await fetch('/api/send-vendor-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data && data.sent) return;
+      }
+    } catch {}
+    fetch(`${apiBase}/api/tenders/etender/send-vendor-otp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        registeredEmail,
-        companyName,
-        tenderReferenceNo: tenderRefNo,
-        otpCode,
-        stage
-      })
+      body: payload
     }).catch(() => {});
   };
 
@@ -850,7 +863,7 @@ const ExceptGhLoginPage = () => {
 
     setLoginOtpInput('');
     setIsUnlocked(false);
-    setLoginOtpSentNotice(`🔄 Same 6-Digit Login OTP (${sameOtpCode}) resent to Registered Email: ${matchedCompany.email}`);
+    setLoginOtpSentNotice(`🔄 6-Digit Login OTP resent to Registered Email ID: ${matchedCompany.email}`);
   };
 
   // Stage 1: Verify Login OTP & Open Rate Table
@@ -959,7 +972,7 @@ const ExceptGhLoginPage = () => {
       );
       setEnteredOtp('');
       setOtpError('');
-      setOtpSuccessMsg(`📧 Same 6-Digit OTP (${sameOtp}) sent to Registered Email ID: ${matchedCompany.email}`);
+      setOtpSuccessMsg(`📧 6-Digit OTP sent to Registered Email ID: ${matchedCompany.email}`);
       setOtpModalOpen(true);
       return;
     }
@@ -1168,7 +1181,7 @@ const ExceptGhLoginPage = () => {
     // Open Email OTP Verification Popup
     setEnteredOtp('');
     setOtpError('');
-    setOtpSuccessMsg(`📧 6-Digit OTP (${sameOtpCode}) has been sent to Registered Email ID: ${matchedCompany.email}`);
+    setOtpSuccessMsg(`📧 6-Digit OTP has been sent to Registered Email ID: ${matchedCompany.email}`);
     setOtpModalOpen(true);
     setSaveMessage(
       `📝 Rate Table saved in Draft Status & Locked (SAVED – OTP VERIFICATION PENDING). Verify Email OTP to complete Rate Submission.`
@@ -1200,7 +1213,7 @@ const ExceptGhLoginPage = () => {
     );
     setEnteredOtp('');
     setOtpError('');
-    setOtpSuccessMsg(`🔄 Same 6-Digit OTP (${sameOtp}) resent to Registered Email: ${matchedCompany.email}!`);
+    setOtpSuccessMsg(`🔄 6-Digit OTP resent to Registered Email ID: ${matchedCompany.email}!`);
   };
 
   // Stage 2: Verify OTP -> Confirm Rate Submission (Status: OTP VERIFIED – RATE SUBMITTED) & Disclose to Comparative Statement
@@ -1943,7 +1956,7 @@ const ExceptGhLoginPage = () => {
                     </span>
                   </div>
 
-                  {/* Dispatched Login OTP Display & Expiry Countdown */}
+                  {/* Dispatched Login OTP Notice & Expiry Countdown (OTP sent strictly to Email only, never displayed on screen) */}
                   {matchedCompany && currentSameOtpEntry?.otp_code && (
                     <div
                       style={{
@@ -1967,19 +1980,6 @@ const ExceptGhLoginPage = () => {
                           <Clock size={12} style={{ verticalAlign: 'middle', marginRight: '3px' }} />
                           OTP Validity: {formatCountdown(loginOtpRemainingSeconds)}
                         </div>
-                      </div>
-                      <div
-                        style={{
-                          backgroundColor: '#1e3a8a',
-                          color: '#facc15',
-                          fontWeight: 900,
-                          fontSize: '1.02rem',
-                          letterSpacing: '0.16em',
-                          padding: '0.25rem 0.7rem',
-                          borderRadius: '7px'
-                        }}
-                      >
-                        {currentSameOtpEntry.otp_code}
                       </div>
                     </div>
                   )}
@@ -2728,7 +2728,7 @@ const ExceptGhLoginPage = () => {
                 </div>
               </div>
 
-              {/* Registered Email OTP Dispatch Notification Box */}
+              {/* Registered Email OTP Dispatch Notification Box (OTP sent strictly to Email only, never displayed on screen) */}
               {currentDraftRecord?.otp_code && (
                 <div
                   style={{
@@ -2746,24 +2746,11 @@ const ExceptGhLoginPage = () => {
                 >
                   <div>
                     <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#1e3a8a' }}>
-                      📧 OTP Dispatched to Registered Email ({matchedCompany.email})
+                      📧 6-Digit OTP Dispatched to Registered Email ID: {matchedCompany.email}
                     </div>
                     <div style={{ fontSize: '0.74rem', color: '#475569', marginTop: '2px' }}>
-                      Enter this 6-digit OTP below to confirm &amp; lock your Rate Table:
+                      Please open your email inbox, view the 6-digit OTP, and type it below to confirm &amp; lock your Rate Table:
                     </div>
-                  </div>
-                  <div
-                    style={{
-                      backgroundColor: '#1e3a8a',
-                      color: '#facc15',
-                      fontWeight: 900,
-                      fontSize: '1.15rem',
-                      letterSpacing: '0.18em',
-                      padding: '0.35rem 0.85rem',
-                      borderRadius: '8px'
-                    }}
-                  >
-                    {currentDraftRecord.otp_code}
                   </div>
                 </div>
               )}

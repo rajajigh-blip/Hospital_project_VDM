@@ -2697,16 +2697,27 @@ export default function ETenderSystemPage() {
     setTimeout(() => setBannerMsg(''), 4500);
   };
 
-  // Send OTP for Company Registration
+  // Send OTP for Company Registration (strictly sent to Email only, never displayed on screen)
   const handleSendCompanyOtp = () => {
     if (!compEmail || !compEmail.includes('@')) {
       alert('Please enter a valid Company Gmail ID first.');
       return;
     }
-    const code = '123456'; // Standard test OTP or random 6-digit
+    const code = String(Math.floor(100000 + Math.random() * 900000));
     setGeneratedCompOtp(code);
-    setCompOtp(code);
-    showToast(`6-digit Verification OTP (${code}) sent to ${compEmail}`);
+    setCompOtp('');
+    fetch('/api/send-vendor-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        registeredEmail: compEmail.trim(),
+        companyName: compName.trim() || 'Registered Vendor',
+        tenderReferenceNo: 'Company Registration Verification',
+        otpCode: code,
+        stage: 'LOGIN_OTP',
+      }),
+    }).catch(() => {});
+    showToast(`✓ 6-Digit Verification OTP sent to Registered Email ID: ${compEmail.trim()}. Please check your email and type the OTP.`);
   };
 
   // Register New Company
@@ -5526,6 +5537,18 @@ export default function ETenderSystemPage() {
       })
     );
 
+    fetch('/api/send-vendor-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        registeredEmail: targetComp.email,
+        companyName: targetComp.name,
+        tenderReferenceNo: getOfficialRefNo(activeTender),
+        otpCode: companySpecificOtp,
+        stage: 'RATE_SUBMISSION_OTP',
+      }),
+    }).catch(() => {});
+
     fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}/submit-quotation`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -5599,6 +5622,18 @@ export default function ETenderSystemPage() {
       otpResendCount: nextResendCount,
       otpVerificationStatus: q.otpVerificationStatus === 'Verified' ? 'Verified' : 'Pending',
     }));
+
+    fetch('/api/send-vendor-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        registeredEmail: comp.email,
+        companyName: comp.name,
+        tenderReferenceNo: getOfficialRefNo(activeTender),
+        otpCode: existingVault.otp,
+        stage: 'RESEND_OTP',
+      }),
+    }).catch(() => {});
 
     fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}/resend-otp`, {
       method: 'POST',

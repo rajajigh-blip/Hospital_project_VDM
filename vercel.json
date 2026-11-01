@@ -3,6 +3,8 @@
   "buildCommand": "cd frontend && npm install --no-audit && NODE_OPTIONS='--max-old-space-size=4096' npm run build && cd .. && node -e \"const fs=require('fs'); fs.mkdirSync('dist', {recursive: true}); fs.cpSync('frontend/dist', 'dist', {recursive: true});\"",
   "outputDirectory": "dist",
   "rewrites": [
+    { "source": "/api/send-vendor-otp", "destination": "/api/send-vendor-otp" },
+    { "source": "/api/tenders/etender/send-vendor-otp", "destination": "/api/send-vendor-otp" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
   "headers": [
