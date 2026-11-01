@@ -14943,6 +14943,9 @@ export default function ETenderSystemPage() {
                             activeTender.quotationPeriodRange ||
                             getQuarterPeriodRange(activeQuarter || 'Quarter 3') ||
                             '01/10/2026 to 31/12/2026';
+                          const getCleanUnitOnly = (it) => String(it?.unit || '1 No').trim();
+                          const getCleanNumericQtyOnly = (val) =>
+                            String(val ?? 1).replace(/[^0-9.]/g, '') || String(val ?? 1);
 
                           return (
                             <>
