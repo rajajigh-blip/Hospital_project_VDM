@@ -4035,6 +4035,10 @@ export default function ETenderSystemPage() {
 
   const handleSaveTenderDatesInAssistant = () => {
     if (!activeTender) return;
+    if (activeTender.isLocked || activeTender.tenderDatesLocked) {
+      showToast('🔒 Tender Dates & Quarter Selection are already saved and locked.');
+      return;
+    }
     const activeQuarter = activeTender.quarterPeriod;
     const currentPeriodRange = activeTender.quotationPeriodRange || getQuarterPeriodRange(activeQuarter);
     const qMatch = validateQuarterAndPeriodMatch(activeQuarter, currentPeriodRange);
@@ -4072,6 +4076,8 @@ export default function ETenderSystemPage() {
         tenderOpeningDate: toSlashFormat(openFormatted),
         tenderLastDate: lastFormatted,
         rateSubmissionLastDate: rateSubFormatted,
+        tenderDatesLocked: true,
+        tenderDatesSavedAt: getBritishDateTimeNow(),
       };
     });
 
@@ -4100,7 +4106,7 @@ export default function ETenderSystemPage() {
     }).catch(() => {});
 
     showToast(
-      `✓ Tender Dates Saved & Synchronised to Company Login Page! Open: ${openFormatted} | Last: ${lastFormatted} | Rate Submission Last: ${rateSubFormatted}`
+      `🔒 Tender Dates Saved & Locked! Open: ${openFormatted} | Last: ${lastFormatted} | Quarter: ${qOpt.quarterLabel}`
     );
   };
 
@@ -14229,22 +14235,23 @@ export default function ETenderSystemPage() {
                                     {/* 4. Quotation Submission Last Date (Date Selection - Strictly DD-MM-YYYY) */}
                                     <div
                                       style={{
-                                        backgroundColor: '#eff6ff',
-                                        border: '1.5px solid #93c5fd',
+                                        backgroundColor: activeTender.isLocked || activeTender.tenderDatesLocked ? '#f1f5f9' : '#eff6ff',
+                                        border: `1.5px solid ${activeTender.isLocked || activeTender.tenderDatesLocked ? '#cbd5e1' : '#93c5fd'}`,
                                         borderRadius: '9px',
                                         padding: '0.7rem 0.85rem',
+                                        opacity: activeTender.isLocked || activeTender.tenderDatesLocked ? 0.72 : 1,
                                       }}
                                     >
                                       <div style={{ fontSize: '0.73rem', fontWeight: '800', color: '#1e3a8a', marginBottom: '5px', display: 'flex', justifyContent: 'space-between' }}>
                                         <span>4. Quotation Submission Last Date *</span>
                                         <span style={{ backgroundColor: '#dbeafe', padding: '1px 6px', borderRadius: '4px', fontSize: '0.65rem' }}>
-                                          DD-MM-YYYY
+                                          {activeTender.isLocked || activeTender.tenderDatesLocked ? '🔒 Locked' : 'DD-MM-YYYY'}
                                         </span>
                                       </div>
                                       <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                                         <input
                                           type="text"
-                                          disabled={activeTender.isLocked}
+                                          disabled={activeTender.isLocked || activeTender.tenderDatesLocked}
                                           placeholder="DD-MM-YYYY"
                                           value={taLastDateStr}
                                           onChange={(e) => setTaLastDateStr(e.target.value.replace(/\//g, '-'))}
@@ -14257,11 +14264,12 @@ export default function ETenderSystemPage() {
                                             boxSizing: 'border-box',
                                             padding: '6px 34px 6px 9px',
                                             borderRadius: '6px',
-                                            border: '1.5px solid #2563eb',
-                                            backgroundColor: '#ffffff',
+                                            border: `1.5px solid ${activeTender.isLocked || activeTender.tenderDatesLocked ? '#94a3b8' : '#2563eb'}`,
+                                            backgroundColor: activeTender.isLocked || activeTender.tenderDatesLocked ? '#e2e8f0' : '#ffffff',
                                             color: '#0f172a',
                                             fontWeight: '800',
                                             fontSize: '0.84rem',
+                                            cursor: activeTender.isLocked || activeTender.tenderDatesLocked ? 'not-allowed' : 'text',
                                           }}
                                         />
                                         <div
@@ -14275,14 +14283,14 @@ export default function ETenderSystemPage() {
                                             display: 'flex',
                                             alignItems: 'center',
                                             justifyContent: 'center',
-                                            pointerEvents: activeTender.isLocked ? 'none' : 'auto',
+                                            pointerEvents: activeTender.isLocked || activeTender.tenderDatesLocked ? 'none' : 'auto',
                                           }}
                                           title="Pick Date (DD-MM-YYYY)"
                                         >
                                           <Calendar size={15} color="#1e3a8a" style={{ pointerEvents: 'none' }} />
                                           <input
                                             type="date"
-                                            disabled={activeTender.isLocked}
+                                            disabled={activeTender.isLocked || activeTender.tenderDatesLocked}
                                             value={toIsoDateFormat(taLastDateStr)}
                                             onChange={(e) => {
                                               if (e.target.value) setTaLastDateStr(toDashFormat(e.target.value));
@@ -14298,7 +14306,7 @@ export default function ETenderSystemPage() {
                                               width: '100%',
                                               height: '100%',
                                               opacity: 0,
-                                              cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                              cursor: activeTender.isLocked || activeTender.tenderDatesLocked ? 'not-allowed' : 'pointer',
                                             }}
                                           />
                                         </div>
@@ -14308,22 +14316,23 @@ export default function ETenderSystemPage() {
                                     {/* 5. Tender Open Date (Date Selection - Strictly DD-MM-YYYY) */}
                                     <div
                                       style={{
-                                        backgroundColor: '#eff6ff',
-                                        border: '1.5px solid #93c5fd',
+                                        backgroundColor: activeTender.isLocked || activeTender.tenderDatesLocked ? '#f1f5f9' : '#eff6ff',
+                                        border: `1.5px solid ${activeTender.isLocked || activeTender.tenderDatesLocked ? '#cbd5e1' : '#93c5fd'}`,
                                         borderRadius: '9px',
                                         padding: '0.7rem 0.85rem',
+                                        opacity: activeTender.isLocked || activeTender.tenderDatesLocked ? 0.72 : 1,
                                       }}
                                     >
                                       <div style={{ fontSize: '0.73rem', fontWeight: '800', color: '#1e3a8a', marginBottom: '5px', display: 'flex', justifyContent: 'space-between' }}>
                                         <span>5. Tender Open Date *</span>
                                         <span style={{ backgroundColor: '#dbeafe', padding: '1px 6px', borderRadius: '4px', fontSize: '0.65rem' }}>
-                                          DD-MM-YYYY
+                                          {activeTender.isLocked || activeTender.tenderDatesLocked ? '🔒 Locked' : 'DD-MM-YYYY'}
                                         </span>
                                       </div>
                                       <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                                         <input
                                           type="text"
-                                          disabled={activeTender.isLocked}
+                                          disabled={activeTender.isLocked || activeTender.tenderDatesLocked}
                                           placeholder="DD-MM-YYYY"
                                           value={taOpenDateStr}
                                           onChange={(e) => setTaOpenDateStr(e.target.value.replace(/\//g, '-'))}
@@ -14336,11 +14345,12 @@ export default function ETenderSystemPage() {
                                             boxSizing: 'border-box',
                                             padding: '6px 34px 6px 9px',
                                             borderRadius: '6px',
-                                            border: '1.5px solid #2563eb',
-                                            backgroundColor: '#ffffff',
+                                            border: `1.5px solid ${activeTender.isLocked || activeTender.tenderDatesLocked ? '#94a3b8' : '#2563eb'}`,
+                                            backgroundColor: activeTender.isLocked || activeTender.tenderDatesLocked ? '#e2e8f0' : '#ffffff',
                                             color: '#0f172a',
                                             fontWeight: '800',
                                             fontSize: '0.84rem',
+                                            cursor: activeTender.isLocked || activeTender.tenderDatesLocked ? 'not-allowed' : 'text',
                                           }}
                                         />
                                         <div
@@ -14354,14 +14364,14 @@ export default function ETenderSystemPage() {
                                             display: 'flex',
                                             alignItems: 'center',
                                             justifyContent: 'center',
-                                            pointerEvents: activeTender.isLocked ? 'none' : 'auto',
+                                            pointerEvents: activeTender.isLocked || activeTender.tenderDatesLocked ? 'none' : 'auto',
                                           }}
                                           title="Pick Date (DD-MM-YYYY)"
                                         >
                                           <Calendar size={15} color="#1e3a8a" style={{ pointerEvents: 'none' }} />
                                           <input
                                             type="date"
-                                            disabled={activeTender.isLocked}
+                                            disabled={activeTender.isLocked || activeTender.tenderDatesLocked}
                                             value={toIsoDateFormat(taOpenDateStr)}
                                             onChange={(e) => {
                                               if (e.target.value) setTaOpenDateStr(toDashFormat(e.target.value));
@@ -14377,7 +14387,7 @@ export default function ETenderSystemPage() {
                                               width: '100%',
                                               height: '100%',
                                               opacity: 0,
-                                              cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                              cursor: activeTender.isLocked || activeTender.tenderDatesLocked ? 'not-allowed' : 'pointer',
                                             }}
                                           />
                                         </div>
@@ -14387,19 +14397,21 @@ export default function ETenderSystemPage() {
                                     {/* 6. Quarter Selection (Manual Dropdown Q1 - Q4) */}
                                     <div
                                       style={{
-                                        backgroundColor: '#f5f3ff',
-                                        border: '1.5px solid #c4b5fd',
+                                        backgroundColor: activeTender.isLocked || activeTender.tenderDatesLocked ? '#f1f5f9' : '#f5f3ff',
+                                        border: `1.5px solid ${activeTender.isLocked || activeTender.tenderDatesLocked ? '#cbd5e1' : '#c4b5fd'}`,
                                         borderRadius: '9px',
                                         padding: '0.7rem 0.85rem',
+                                        opacity: activeTender.isLocked || activeTender.tenderDatesLocked ? 0.72 : 1,
                                       }}
                                     >
                                       <div style={{ fontSize: '0.73rem', fontWeight: '800', color: '#4c1d95', marginBottom: '5px', display: 'flex', justifyContent: 'space-between' }}>
                                         <span>6. Quarter Selection *</span>
                                         <span style={{ backgroundColor: '#ede9fe', padding: '1px 6px', borderRadius: '4px', fontSize: '0.65rem' }}>
-                                          Manual Selection
+                                          {activeTender.isLocked || activeTender.tenderDatesLocked ? '🔒 Locked' : 'Manual Selection'}
                                         </span>
                                       </div>
                                       <select
+                                        disabled={activeTender.isLocked || activeTender.tenderDatesLocked}
                                         value={activeQuarter || ''}
                                         onChange={(e) => handleSelectQuarterAndAutoMapPeriod(e.target.value)}
                                         style={{
@@ -14407,12 +14419,12 @@ export default function ETenderSystemPage() {
                                           boxSizing: 'border-box',
                                           padding: '7px 9px',
                                           borderRadius: '6px',
-                                          border: '1.5px solid #6d28d9',
-                                          backgroundColor: '#ffffff',
+                                          border: `1.5px solid ${activeTender.isLocked || activeTender.tenderDatesLocked ? '#94a3b8' : '#6d28d9'}`,
+                                          backgroundColor: activeTender.isLocked || activeTender.tenderDatesLocked ? '#e2e8f0' : '#ffffff',
                                           color: '#3b0764',
                                           fontWeight: '800',
                                           fontSize: '0.83rem',
-                                          cursor: 'pointer',
+                                          cursor: activeTender.isLocked || activeTender.tenderDatesLocked ? 'not-allowed' : 'pointer',
                                         }}
                                       >
                                         <option value="">-- Select Quarter (Q1–Q4) --</option>
@@ -14427,19 +14439,21 @@ export default function ETenderSystemPage() {
                                     {/* 7. Quotation Period (Automatically Mapped According to Selected Quarter) */}
                                     <div
                                       style={{
-                                        backgroundColor: '#f5f3ff',
-                                        border: '1.5px solid #c4b5fd',
+                                        backgroundColor: activeTender.isLocked || activeTender.tenderDatesLocked ? '#f1f5f9' : '#f5f3ff',
+                                        border: `1.5px solid ${activeTender.isLocked || activeTender.tenderDatesLocked ? '#cbd5e1' : '#c4b5fd'}`,
                                         borderRadius: '9px',
                                         padding: '0.7rem 0.85rem',
+                                        opacity: activeTender.isLocked || activeTender.tenderDatesLocked ? 0.72 : 1,
                                       }}
                                     >
                                       <div style={{ fontSize: '0.73rem', fontWeight: '800', color: '#4c1d95', marginBottom: '5px', display: 'flex', justifyContent: 'space-between' }}>
                                         <span>7. Quotation Period *</span>
                                         <span style={{ backgroundColor: '#ede9fe', padding: '1px 6px', borderRadius: '4px', fontSize: '0.65rem' }}>
-                                          Auto Date Mapped
+                                          {activeTender.isLocked || activeTender.tenderDatesLocked ? '🔒 Locked' : 'Auto Date Mapped'}
                                         </span>
                                       </div>
                                       <select
+                                        disabled={activeTender.isLocked || activeTender.tenderDatesLocked}
                                         value={taSelectedPeriodRange || activeQuarterDisplay || ''}
                                         onChange={(e) => handleSelectQuotationPeriodRange(e.target.value)}
                                         style={{
@@ -14447,12 +14461,12 @@ export default function ETenderSystemPage() {
                                           boxSizing: 'border-box',
                                           padding: '7px 9px',
                                           borderRadius: '6px',
-                                          border: '1.5px solid #6d28d9',
-                                          backgroundColor: '#ffffff',
+                                          border: `1.5px solid ${activeTender.isLocked || activeTender.tenderDatesLocked ? '#94a3b8' : '#6d28d9'}`,
+                                          backgroundColor: activeTender.isLocked || activeTender.tenderDatesLocked ? '#e2e8f0' : '#ffffff',
                                           color: '#3b0764',
                                           fontWeight: '800',
                                           fontSize: '0.81rem',
-                                          cursor: 'pointer',
+                                          cursor: activeTender.isLocked || activeTender.tenderDatesLocked ? 'not-allowed' : 'pointer',
                                         }}
                                       >
                                         <option value="">-- Auto-Mapped Quotation Period --</option>
@@ -14475,22 +14489,32 @@ export default function ETenderSystemPage() {
                                     >
                                       <button
                                         type="button"
-                                        disabled={activeTender.isLocked}
+                                        disabled={activeTender.isLocked || activeTender.tenderDatesLocked}
                                         onClick={handleSaveTenderDatesInAssistant}
                                         style={{
                                           width: '100%',
                                           padding: '10px 12px',
                                           borderRadius: '8px',
                                           border: 'none',
-                                          backgroundColor: activeTender.isLocked ? '#94a3b8' : '#1d4ed8',
+                                          backgroundColor:
+                                            activeTender.isLocked || activeTender.tenderDatesLocked ? '#64748b' : '#1d4ed8',
                                           color: '#ffffff',
                                           fontWeight: '900',
                                           fontSize: '0.84rem',
-                                          cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
-                                          boxShadow: '0 2px 6px rgba(29,78,216,0.28)',
+                                          cursor:
+                                            activeTender.isLocked || activeTender.tenderDatesLocked
+                                              ? 'not-allowed'
+                                              : 'pointer',
+                                          opacity: activeTender.isLocked || activeTender.tenderDatesLocked ? 0.72 : 1,
+                                          boxShadow:
+                                            activeTender.isLocked || activeTender.tenderDatesLocked
+                                              ? 'none'
+                                              : '0 2px 6px rgba(29,78,216,0.28)',
                                         }}
                                       >
-                                        💾 Save Tender Dates
+                                        {activeTender.isLocked || activeTender.tenderDatesLocked
+                                          ? '🔒 Tender Dates Locked'
+                                          : '💾 Save Tender Dates'}
                                       </button>
                                       <button
                                         type="button"
