@@ -446,9 +446,9 @@ export default function ManualTenderDashboard({
 
   // Handlers
   const handleAddCompany = () => {
-    const trimmed = newCompanyName.trim().slice(0, 10);
+    const trimmed = newCompanyName.trim();
     if (!trimmed) {
-      showToast('⚠️ தயவுசெய்து Company Name உள்ளிடவும் (அதிகபட்சம் 10 எழுத்துகள்).');
+      showToast('⚠️ தயவுசெய்து Company Name உள்ளிடவும்.');
       return;
     }
     if (
@@ -464,6 +464,7 @@ export default function ManualTenderDashboard({
       id: `mcomp-${Date.now()}-${nextIdx}`,
       label: `Company ${nextIdx}`,
       name: trimmed,
+      shortHeaderName: trimmed.slice(0, 10),
       address:
         newCompanyAddress.trim() ||
         'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.',
@@ -1422,7 +1423,12 @@ export default function ManualTenderDashboard({
                         marginTop: '1px',
                       }}
                     >
-                      <span style={{ fontSize: '0.84rem', fontWeight: '900' }}>{comp.name}</span>
+                      <span
+                        title={comp.name}
+                        style={{ fontSize: '0.84rem', fontWeight: '900', whiteSpace: 'nowrap' }}
+                      >
+                        {String(comp.name || '').slice(0, 10)}
+                      </span>
                       {!refProp && !currentManualRecord.isLocked && (
                         <button
                           type="button"
@@ -2599,17 +2605,16 @@ export default function ManualTenderDashboard({
               }}
             >
               Company Name *{' '}
-              <span style={{ color: '#dc2626' }}>
-                (Max 10 Chars: {newCompanyName.length}/10)
+              <span style={{ color: '#1d4ed8', fontWeight: '700' }}>
+                (No Char Limit — Header displays first 10 chars)
               </span>
             </label>
             <input
               type="text"
-              maxLength={10}
               disabled={currentManualRecord.isLocked}
-              placeholder="e.g. MediSearch (Max 10)"
+              placeholder="e.g. Sri Rajaya Agency"
               value={newCompanyName}
-              onChange={(e) => setNewCompanyName(e.target.value.slice(0, 10))}
+              onChange={(e) => setNewCompanyName(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
