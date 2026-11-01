@@ -50,6 +50,17 @@ import {
 import CompanyManagementPage from './CompanyManagementPage';
 import ManualTenderDashboard from './ManualTenderDashboard';
 import {
+  EtenderPortalAuthView,
+  CcsmoUserApprovalModule,
+} from '../components/EtenderRegistrationApprovalPanel';
+import {
+  loadActiveAuthSession,
+  clearActiveAuthSession,
+  isSessionAuthorisedForView,
+  PROTECTED_DASHBOARD_VIEWS,
+  getRoleOptionByKeyOrLabel,
+} from '../utils/etenderAuthSecurityHelper';
+import {
   loadApprovedRateMasterList,
   upsertItemsToApprovedRateMaster,
 } from '../utils/approvedRateMasterHelper';
@@ -859,7 +870,7 @@ export default function ETenderSystemPage() {
     } catch (e) {}
   }, []);
 
-  // Portal Login / Staff Registration State
+  // Portal Login / Staff Registration & Mandatory Role-Based Auth Session State
   const [loginEmail, setLoginEmail] = useState('Admin');
   const [loginPassword, setLoginPassword] = useState('123456');
   const [regRole, setRegRole] = useState('Ward Medical Officer');
@@ -867,6 +878,49 @@ export default function ETenderSystemPage() {
   const [regMobile, setRegMobile] = useState('');
   const [regPassword, setRegPassword] = useState('123456');
   const [regConfirmPassword, setRegConfirmPassword] = useState('123456');
+  const [activeAuthSession, setActiveAuthSession] = useState(() => loadActiveAuthSession());
+  const [requestedTargetView, setRequestedTargetView] = useState(null);
+
+  // Enforce Mandatory Login & Role-Based Access Control on all protected Dashboards
+  const openProtectedDashboardView = (targetView) => {
+    const liveSession = loadActiveAuthSession();
+    setActiveAuthSession(liveSession);
+    if (!PROTECTED_DASHBOARD_VIEWS.includes(targetView)) {
+      setActiveView(targetView);
+      return;
+    }
+    if (isSessionAuthorisedForView(liveSession, targetView)) {
+      setRequestedTargetView(null);
+      setActiveView(targetView);
+      return;
+    }
+    setRequestedTargetView(targetView);
+    setActiveView('PORTAL_LOGIN');
+    const roleTitle =
+      targetView === 'HIGHER_OFFICIAL'
+        ? 'Higher Official (CCSMO) Dashboard'
+        : getRoleOptionByKeyOrLabel(targetView)?.dashboardTitle || 'Dashboard';
+    showToast(`🔒 Password Login Required: Please sign in with an approved "${roleTitle}" account.`);
+  };
+
+  const handleLogoutSession = () => {
+    clearActiveAuthSession();
+    setActiveAuthSession(null);
+    setRequestedTargetView(null);
+    setActiveView('HUB');
+    showToast('🔒 Logged out successfully. Session cleared.');
+  };
+
+  useEffect(() => {
+    if (PROTECTED_DASHBOARD_VIEWS.includes(activeView)) {
+      const liveSession = loadActiveAuthSession();
+      if (!isSessionAuthorisedForView(liveSession, activeView)) {
+        setActiveAuthSession(liveSession);
+        setRequestedTargetView(activeView);
+        setActiveView('PORTAL_LOGIN');
+      }
+    }
+  }, [activeView]);
 
   // WMO New Requirement Form State
   const [wmoTitle, setWmoTitle] = useState('');
@@ -6926,7 +6980,10 @@ export default function ETenderSystemPage() {
                     Login for all users<br />Access your dashboard
                   </p>
                   <button
-                    onClick={() => setActiveView('PORTAL_LOGIN')}
+                    onClick={() => {
+                      setRequestedTargetView(null);
+                      setActiveView('PORTAL_LOGIN');
+                    }}
                     style={{
                       backgroundColor: '#1d4ed8',
                       color: '#ffffff',
@@ -6985,7 +7042,7 @@ export default function ETenderSystemPage() {
                     Overall monitoring, approvals<br />and reports (rajaji.gh@gmail.com)
                   </p>
                   <button
-                    onClick={() => setActiveView('HIGHER_OFFICIAL')}
+                    onClick={() => openProtectedDashboardView('HIGHER_OFFICIAL')}
                     style={{
                       backgroundColor: '#b91c1c',
                       color: '#ffffff',
@@ -7044,7 +7101,7 @@ export default function ETenderSystemPage() {
                     Search Billing Master (`COMP-XXXX`),<br />Selective E-Tender Onboarding & Edit
                   </p>
                   <button
-                    onClick={() => setActiveView('COMPANY_MANAGEMENT')}
+                    onClick={() => openProtectedDashboardView('COMPANY_MANAGEMENT')}
                     style={{
                       backgroundColor: '#0f766e',
                       color: '#ffffff',
@@ -7178,7 +7235,7 @@ export default function ETenderSystemPage() {
                       </p>
                     </div>
                     <button
-                      onClick={() => setActiveView(roleCard.id)}
+                      onClick={() => openProtectedDashboardView(roleCard.id)}
                       style={{
                         backgroundColor: roleCard.btnBg,
                         color: '#ffffff',
@@ -8198,178 +8255,107 @@ export default function ETenderSystemPage() {
                 </h2>
               </div>
 
-              {/* 1. Type of Tender Mode Dropdown next to Tender Assistant Dashboard Title */}
-              {activeView === 'TENDER_ASST' && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.65rem',
-                    backgroundColor: tenderModeType === 'MANUAL' ? '#f3e8ff' : '#eff6ff',
-                    border: `2px solid ${tenderModeType === 'MANUAL' ? '#7c3aed' : '#2563eb'}`,
-                    borderRadius: '10px',
-                    padding: '0.4rem 0.85rem',
-                  }}
-                >
-                  <label
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                {/* 1. Type of Tender Mode Dropdown next to Tender Assistant Dashboard Title */}
+                {activeView === 'TENDER_ASST' && (
+                  <div
                     style={{
-                      fontSize: '0.84rem',
-                      fontWeight: '900',
-                      color: tenderModeType === 'MANUAL' ? '#4c1d95' : '#0b3558',
-                      whiteSpace: 'nowrap',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.65rem',
+                      backgroundColor: tenderModeType === 'MANUAL' ? '#f3e8ff' : '#eff6ff',
+                      border: `2px solid ${tenderModeType === 'MANUAL' ? '#7c3aed' : '#2563eb'}`,
+                      borderRadius: '10px',
+                      padding: '0.4rem 0.85rem',
                     }}
                   >
-                    Type of Tender Mode :
-                  </label>
-                  <select
-                    value={tenderModeType}
-                    onChange={(e) => setTenderModeType(e.target.value)}
+                    <label
+                      style={{
+                        fontSize: '0.84rem',
+                        fontWeight: '900',
+                        color: tenderModeType === 'MANUAL' ? '#4c1d95' : '#0b3558',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      Type of Tender Mode :
+                    </label>
+                    <select
+                      value={tenderModeType}
+                      onChange={(e) => setTenderModeType(e.target.value)}
+                      style={{
+                        padding: '0.42rem 0.75rem',
+                        borderRadius: '8px',
+                        border: `1.5px solid ${tenderModeType === 'MANUAL' ? '#7c3aed' : '#1d4ed8'}`,
+                        backgroundColor: '#ffffff',
+                        color: '#0f172a',
+                        fontWeight: '900',
+                        fontSize: '0.86rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <option value="AUTO">1. Auto Tender</option>
+                      <option value="MANUAL">2. Manual Tender</option>
+                    </select>
+                  </div>
+                )}
+
+                {/* Active Authenticated User Badge & Mandatory Logout Button */}
+                {activeAuthSession && (
+                  <div
                     style={{
-                      padding: '0.42rem 0.75rem',
-                      borderRadius: '8px',
-                      border: `1.5px solid ${tenderModeType === 'MANUAL' ? '#7c3aed' : '#1d4ed8'}`,
-                      backgroundColor: '#ffffff',
-                      color: '#0f172a',
-                      fontWeight: '900',
-                      fontSize: '0.86rem',
-                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.55rem',
+                      backgroundColor: '#f0fdf4',
+                      border: '1.5px solid #16a34a',
+                      borderRadius: '10px',
+                      padding: '0.35rem 0.75rem',
                     }}
                   >
-                    <option value="AUTO">1. Auto Tender</option>
-                    <option value="MANUAL">2. Manual Tender</option>
-                  </select>
-                </div>
-              )}
+                    <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#14532d' }}>
+                      👤 {activeAuthSession.staffName} ({activeAuthSession.dashboardRoleLabel})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleLogoutSession}
+                      style={{
+                        backgroundColor: '#dc2626',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '6px',
+                        padding: '0.3rem 0.65rem',
+                        fontSize: '0.75rem',
+                        fontWeight: '900',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      🔒 Logout
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
 
             {activeView === 'COMPANY_MANAGEMENT' && (
               <CompanyManagementPage embedded={true} onBack={() => setActiveView('HUB')} />
             )}
 
+            {activeView === 'HIGHER_OFFICIAL' && (
+              <CcsmoUserApprovalModule showToast={showToast} />
+            )}
+
             {/* 1. PORTAL LOGIN & TENDER REGISTRATION VIEW */}
             {activeView === 'PORTAL_LOGIN' && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.5rem' }}>
-                {/* Left: Role Login */}
-                <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.25rem', backgroundColor: '#f8fafc' }}>
-                  <h3 style={{ marginTop: 0, color: '#0b3558', fontWeight: '800' }}>Official & Vendor Login</h3>
-                  <p style={{ fontSize: '0.8rem', color: '#475569' }}>
-                    Test Password for all roles & companies: <strong>123456</strong> (Higher Official CCSMO: <strong>rajaji.gh@gmail.com</strong>)
-                  </p>
-                  <div style={{ marginBottom: '0.85rem' }}>
-                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px' }}>Username / Email</label>
-                    <input
-                      type="text"
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                      style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                  <div style={{ marginBottom: '1rem' }}>
-                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px' }}>Password</label>
-                    <input
-                      type="password"
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      style={{ width: '100%', padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                  <button
-                    onClick={() => {
-                      const em = loginEmail.toLowerCase();
-                      if (em.includes('company')) {
-                        const found = companies.find((c) => c.email.toLowerCase() === em) || companies[0];
-                        setSelectedCompanyForPortal(found);
-                        setActiveView('VENDOR_PORTAL');
-                      } else if (em.includes('rajaji') || em === 'admin') {
-                        setActiveView('HIGHER_OFFICIAL');
-                      } else {
-                        setActiveView('WARD_MO');
-                      }
-                      showToast(`Logged in as ${loginEmail}`);
-                    }}
-                    style={{ width: '100%', backgroundColor: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.65rem', fontWeight: '800', cursor: 'pointer' }}
-                  >
-                    Sign In to Dashboard
-                  </button>
-                </div>
-
-                {/* Right: TENDER Registration (Staff / Nurse) */}
-                <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.25rem', backgroundColor: '#ffffff' }}>
-                  <div style={{ backgroundColor: '#0b3558', color: '#fff', padding: '0.75rem', borderRadius: '8px', textAlign: 'center', marginBottom: '1rem' }}>
-                    <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '900' }}>TENDER Registration</h3>
-                    <div style={{ fontSize: '0.75rem', color: '#bfdbfe' }}>Government Hospital, Virudhachalam (Approval Required)</div>
-                  </div>
-                  <div style={{ marginBottom: '0.75rem' }}>
-                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', marginBottom: '4px' }}>Designation / Dashboard Role *</label>
-                    <select
-                      value={regRole}
-                      onChange={(e) => setRegRole(e.target.value)}
-                      style={{ width: '100%', padding: '0.5rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}
-                    >
-                      <option value="Ward Medical Officer">1. Ward Medical Officer</option>
-                      <option value="Chief Pharmacist">2. Chief Pharmacist</option>
-                      <option value="Tender Assistant">3. Tender Assistant</option>
-                      <option value="Superintendent">4. Superintendent</option>
-                      <option value="JAO – Final Approval">5. JAO – Final Approval</option>
-                    </select>
-                  </div>
-                  <div style={{ marginBottom: '0.75rem' }}>
-                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', marginBottom: '4px' }}>
-                      Staff Name / Staff Nurse Name (செவிலியர் பெயர்) *
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Enter staff nurse name / செவிலியர் பெயர்"
-                      value={regStaffName}
-                      onChange={(e) => setRegStaffName(e.target.value)}
-                      style={{ width: '100%', padding: '0.5rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                  <div style={{ marginBottom: '0.75rem' }}>
-                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', marginBottom: '4px' }}>Mobile Number (10 digits) *</label>
-                    <input
-                      type="text"
-                      maxLength={10}
-                      placeholder="9999999999"
-                      value={regMobile}
-                      onChange={(e) => setRegMobile(e.target.value.replace(/\D/g, ''))}
-                      style={{ width: '100%', padding: '0.5rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', marginBottom: '0.85rem' }}>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', marginBottom: '4px' }}>Password *</label>
-                      <input
-                        type="password"
-                        value={regPassword}
-                        onChange={(e) => setRegPassword(e.target.value)}
-                        style={{ width: '100%', padding: '0.5rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', marginBottom: '4px' }}>Confirm Password *</label>
-                      <input
-                        type="password"
-                        value={regConfirmPassword}
-                        onChange={(e) => setRegConfirmPassword(e.target.value)}
-                        style={{ width: '100%', padding: '0.5rem', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                      />
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => {
-                      if (regMobile.length !== 10) {
-                        alert('Mobile number must be 10 digits.');
-                        return;
-                      }
-                      showToast(`Registration submitted for ${regStaffName} (${regRole})!`);
-                    }}
-                    style={{ width: '100%', backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.65rem', fontWeight: '800', cursor: 'pointer' }}
-                  >
-                    Submit Registration for Approval
-                  </button>
-                </div>
-              </div>
+              <EtenderPortalAuthView
+                requestedTargetView={requestedTargetView}
+                showToast={showToast}
+                onLoginSuccess={(sessionObj, redirectView) => {
+                  setActiveAuthSession(sessionObj);
+                  setRequestedTargetView(null);
+                  setLoginEmail(sessionObj.emailAddress || sessionObj.staffName || 'Official');
+                  setActiveView(redirectView);
+                }}
+              />
             )}
 
             {/* 2. WARD MEDICAL OFFICER VIEW */}
