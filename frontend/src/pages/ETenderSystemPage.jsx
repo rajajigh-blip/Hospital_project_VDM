@@ -1286,13 +1286,414 @@ export default function ETenderSystemPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wmoSubTab]);
 
-  const CATEGORY_OPTIONS = [
+  const DEFAULT_WMO_CATEGORY_OPTIONS = [
     'Medicine Procurement (மருந்துகள் கொள்முதல்)',
     'Medical Equipment Repair (மருத்துவ உபகரணங்கள் பழுதுபார்த்தல்)',
     'Electrical Equipment Repair (மின் சாதனங்கள் பழுதுபார்த்தல்)',
-    'Pipeline Repair (பைப் லைன் சரிசெய்தல்)',
+    'Pipeline Repair (குழாய் லைன் சரிசெய்தல்)',
     'Others (மற்றவை)',
   ];
+
+  const [CATEGORY_OPTIONS, setCategoryOptionsState] = useState(() => {
+    try {
+      const raw = localStorage.getItem('ghvdm_wmo_category_titles_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch {}
+    return DEFAULT_WMO_CATEGORY_OPTIONS;
+  });
+
+  const [wmoTitleActionMode, setWmoTitleActionMode] = useState(null); // 'ADD' | 'EDIT' | null
+  const [wmoTitleInputText, setWmoTitleInputText] = useState('');
+
+  const persistCategoryOptions = (nextList) => {
+    setCategoryOptionsState(nextList);
+    try {
+      localStorage.setItem('ghvdm_wmo_category_titles_v1', JSON.stringify(nextList));
+    } catch {}
+  };
+
+  const handleOpenAddCategoryTitle = () => {
+    setWmoTitleActionMode('ADD');
+    setWmoTitleInputText('');
+  };
+
+  const handleOpenEditCategoryTitle = () => {
+    const currentVal = CATEGORY_OPTIONS.includes(wmoCategory)
+      ? wmoCategory
+      : wmoCustomCategory || wmoCategory || CATEGORY_OPTIONS[0];
+    setWmoTitleActionMode('EDIT');
+    setWmoTitleInputText(currentVal);
+  };
+
+  const handleSaveCategoryTitle = () => {
+    const cleanText = String(wmoTitleInputText || '').trim().replace(/^\d+\.\s*/, '');
+    if (!cleanText) {
+      alert('தயவுசெய்து தலைப்பை உள்ளிடவும் (Please enter a Category / Requirement Title).');
+      return;
+    }
+
+    if (wmoTitleActionMode === 'ADD') {
+      if (CATEGORY_OPTIONS.some((opt) => opt.toLowerCase() === cleanText.toLowerCase())) {
+        setWmoCategory(
+          CATEGORY_OPTIONS.find((opt) => opt.toLowerCase() === cleanText.toLowerCase()) || cleanText
+        );
+        setWmoCustomCategory('');
+        setWmoTitleActionMode(null);
+        setWmoTitleInputText('');
+        showToast(`✓ Title Selected: ${cleanText}`);
+        return;
+      }
+      // Insert right before 'Others (மற்றவை)' if present
+      const othersIdx = CATEGORY_OPTIONS.findIndex((o) => isOthersCategorySelected(o));
+      const nextList = [...CATEGORY_OPTIONS];
+      if (othersIdx >= 0) {
+        nextList.splice(othersIdx, 0, cleanText);
+      } else {
+        nextList.push(cleanText);
+      }
+      persistCategoryOptions(nextList);
+      setWmoCategory(cleanText);
+      setWmoCustomCategory('');
+      setWmoTitleActionMode(null);
+      setWmoTitleInputText('');
+      showToast(`✓ New Title Added to List Box: "${cleanText}"`);
+      return;
+    }
+
+    if (wmoTitleActionMode === 'EDIT') {
+      const targetIdx = CATEGORY_OPTIONS.indexOf(wmoCategory);
+      const nextList = [...CATEGORY_OPTIONS];
+      if (targetIdx >= 0) {
+        nextList[targetIdx] = cleanText;
+      } else {
+        const othersIdx = nextList.findIndex((o) => isOthersCategorySelected(o));
+        if (othersIdx >= 0) nextList.splice(othersIdx, 0, cleanText);
+        else nextList.push(cleanText);
+      }
+      persistCategoryOptions(nextList);
+      setWmoCategory(cleanText);
+      setWmoCustomCategory('');
+      setWmoTitleActionMode(null);
+      setWmoTitleInputText('');
+      showToast(`✓ Title Updated in List Box: "${cleanText}"`);
+    }
+  };
+
+  const handleDeleteSelectedCategoryTitle = () => {
+    if (isOthersCategorySelected(wmoCategory) || CATEGORY_OPTIONS.length <= 2) {
+      alert('Default "Others (மற்றவை)" option cannot be removed.');
+      return;
+    }
+    const nextList = CATEGORY_OPTIONS.filter((opt) => opt !== wmoCategory);
+    persistCategoryOptions(nextList);
+    setWmoCategory(nextList[0] || DEFAULT_WMO_CATEGORY_OPTIONS[0]);
+    setWmoCustomCategory('');
+    setWmoTitleActionMode(null);
+    setWmoTitleInputText('');
+    showToast('🗑 Title removed from List Box.');
+  };
+
+  const renderWmoCategoryTitleSelector = ({ isLocked = false } = {}) => {
+    const selectedDropdownValue = CATEGORY_OPTIONS.includes(wmoCategory)
+      ? wmoCategory
+      : isOthersCategorySelected(wmoCategory) || Boolean(wmoCustomCategory)
+      ? CATEGORY_OPTIONS.find((o) => isOthersCategorySelected(o)) || 'Others (மற்றவை)'
+      : CATEGORY_OPTIONS[0];
+
+    return (
+      <div style={{ maxWidth: '580px' }}>
+        <div
+          style={{
+            border: '1.5px solid #cbd5e1',
+            borderRadius: '10px',
+            padding: '0.6rem 0.75rem',
+            backgroundColor: '#f5f3ff',
+          }}
+        >
+          {/* Top Header Row: Category / Requirement Title * + Add Title + Edit Title */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '0.5rem',
+              marginBottom: '0.45rem',
+            }}
+          >
+            <label
+              style={{
+                fontSize: '0.84rem',
+                fontWeight: '900',
+                color: '#0f172a',
+                margin: 0,
+              }}
+            >
+              Category / <span style={{ color: '#1d4ed8' }}>Requirement Title</span>{' '}
+              <span style={{ color: '#dc2626' }}>*</span>
+            </label>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <button
+                type="button"
+                disabled={isLocked}
+                onClick={handleOpenAddCategoryTitle}
+                style={{
+                  backgroundColor: '#16a34a',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '6px',
+                  padding: '4px 10px',
+                  fontSize: '0.76rem',
+                  fontWeight: '800',
+                  cursor: isLocked ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  boxShadow: '0 2px 4px rgba(22,163,74,0.25)',
+                }}
+              >
+                + Add Title
+              </button>
+              <button
+                type="button"
+                disabled={isLocked}
+                onClick={handleOpenEditCategoryTitle}
+                style={{
+                  backgroundColor: '#2563eb',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '6px',
+                  padding: '4px 10px',
+                  fontSize: '0.76rem',
+                  fontWeight: '800',
+                  cursor: isLocked ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  boxShadow: '0 2px 4px rgba(37,99,235,0.25)',
+                }}
+              >
+                ✏️ Edit Title
+              </button>
+            </div>
+          </div>
+
+          {/* Inline Add / Edit Title Box */}
+          {wmoTitleActionMode && !isLocked && (
+            <div
+              style={{
+                backgroundColor: '#ffffff',
+                border: `1.5px solid ${wmoTitleActionMode === 'ADD' ? '#16a34a' : '#2563eb'}`,
+                borderRadius: '8px',
+                padding: '0.55rem 0.65rem',
+                marginBottom: '0.5rem',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '0.75rem',
+                  fontWeight: '800',
+                  color: wmoTitleActionMode === 'ADD' ? '#15803d' : '#1e40af',
+                  marginBottom: '4px',
+                }}
+              >
+                {wmoTitleActionMode === 'ADD'
+                  ? '➕ Add New Category / Requirement Title to List Box:'
+                  : '✏️ Edit Selected Category / Requirement Title:'}
+              </div>
+              <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="Type Category / Requirement Title (Tamil / English)..."
+                  value={wmoTitleInputText}
+                  onChange={(e) => setWmoTitleInputText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleSaveCategoryTitle();
+                    }
+                  }}
+                  style={{
+                    flex: '1 1 220px',
+                    padding: '0.45rem 0.65rem',
+                    borderRadius: '6px',
+                    border: '1.5px solid #94a3b8',
+                    fontSize: '0.82rem',
+                    fontWeight: '700',
+                    color: '#0f172a',
+                    boxSizing: 'border-box',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveCategoryTitle}
+                  style={{
+                    backgroundColor: wmoTitleActionMode === 'ADD' ? '#16a34a' : '#2563eb',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '6px',
+                    padding: '0.45rem 0.85rem',
+                    fontSize: '0.78rem',
+                    fontWeight: '800',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {wmoTitleActionMode === 'ADD' ? '✓ Save Title' : '✓ Update Title'}
+                </button>
+                {wmoTitleActionMode === 'EDIT' && !isOthersCategorySelected(wmoCategory) && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteSelectedCategoryTitle}
+                    style={{
+                      backgroundColor: '#fee2e2',
+                      color: '#b91c1c',
+                      border: '1px solid #fca5a5',
+                      borderRadius: '6px',
+                      padding: '0.45rem 0.65rem',
+                      fontSize: '0.75rem',
+                      fontWeight: '800',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    🗑 Delete
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWmoTitleActionMode(null);
+                    setWmoTitleInputText('');
+                  }}
+                  style={{
+                    backgroundColor: '#f1f5f9',
+                    color: '#475569',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '6px',
+                    padding: '0.45rem 0.65rem',
+                    fontSize: '0.75rem',
+                    fontWeight: '800',
+                    cursor: 'pointer',
+                  }}
+                >
+                  ✕ Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Category / Requirement Title List Box Dropdown */}
+          <div style={{ display: 'flex', position: 'relative' }}>
+            <select
+              disabled={isLocked}
+              value={selectedDropdownValue}
+              onChange={(e) => {
+                const val = e.target.value;
+                setWmoCategory(val);
+                if (!isOthersCategorySelected(val)) {
+                  setWmoCustomCategory('');
+                }
+              }}
+              style={{
+                width: '100%',
+                padding: '0.55rem 0.75rem',
+                borderRadius: '8px',
+                border: '1.5px solid #cbd5e1',
+                boxSizing: 'border-box',
+                fontWeight: '800',
+                fontSize: '0.85rem',
+                color: '#0f172a',
+                backgroundColor: isLocked ? '#e2e8f0' : '#ffffff',
+                cursor: isLocked ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {CATEGORY_OPTIONS.map((opt, idx) => (
+                <option key={`${opt}-${idx}`} value={opt}>
+                  {idx + 1}. {opt}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* When "Others (மற்றவை)" is selected from dropdown */}
+          {isOthersCategorySelected(wmoCategory) && (
+            <div style={{ marginTop: '0.55rem' }}>
+              <label
+                style={{
+                  display: 'block',
+                  fontSize: '0.76rem',
+                  fontWeight: '800',
+                  marginBottom: '4px',
+                  color: '#1e3a8a',
+                }}
+              >
+                Enter Custom Category / Requirement Title (Others – மற்றவை) *
+              </label>
+              <div style={{ display: 'flex', gap: '0.45rem' }}>
+                <input
+                  type="text"
+                  required
+                  disabled={isLocked}
+                  placeholder="Type required Category / Requirement Title here..."
+                  value={wmoCustomCategory}
+                  onChange={(e) => setWmoCustomCategory(e.target.value)}
+                  style={{
+                    flex: 1,
+                    padding: '0.52rem 0.75rem',
+                    borderRadius: '8px',
+                    border: '1.5px solid #2563eb',
+                    boxSizing: 'border-box',
+                    fontWeight: '700',
+                    fontSize: '0.84rem',
+                    color: '#0f172a',
+                    backgroundColor: isLocked ? '#e2e8f0' : '#ffffff',
+                  }}
+                />
+                {wmoCustomCategory && wmoCustomCategory.trim() && !isLocked && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cleanCustom = wmoCustomCategory.trim().replace(/^\d+\.\s*/, '');
+                      if (!cleanCustom) return;
+                      if (!CATEGORY_OPTIONS.some((o) => o.toLowerCase() === cleanCustom.toLowerCase())) {
+                        const othersIdx = CATEGORY_OPTIONS.findIndex((o) => isOthersCategorySelected(o));
+                        const nextList = [...CATEGORY_OPTIONS];
+                        if (othersIdx >= 0) nextList.splice(othersIdx, 0, cleanCustom);
+                        else nextList.push(cleanCustom);
+                        persistCategoryOptions(nextList);
+                      }
+                      setWmoCategory(cleanCustom);
+                      setWmoCustomCategory('');
+                      showToast(`✓ Added "${cleanCustom}" to Category / Requirement Title List Box!`);
+                    }}
+                    style={{
+                      backgroundColor: '#16a34a',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '0 0.85rem',
+                      fontSize: '0.76rem',
+                      fontWeight: '800',
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    + Add to List Box
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   const isOthersCategorySelected = (val) => {
     const v = String(val || '').trim().toLowerCase();
@@ -1313,7 +1714,7 @@ export default function ETenderSystemPage() {
     if (isOthersCategorySelected(v)) return 'CUSTOM';
     if (v.includes('medical equipment') || v.includes('மருத்துவ உபகரண')) return 'Medical Equipment Repair';
     if (v.includes('electrical') || v.includes('மின் சாதன')) return 'Electrical Equipment Repair';
-    if (v.includes('pipeline') || v.includes('பைப் லைன்')) return 'Pipeline Repair';
+    if (v.includes('pipeline') || v.includes('பைப் லைன்') || v.includes('குழாய்')) return 'Pipeline Repair';
     if (v.includes('medicine') || v.includes('மருந்து') || !v.trim()) return 'Medicine Procurement';
     return 'CUSTOM';
   };
@@ -8653,76 +9054,8 @@ export default function ETenderSystemPage() {
                         </div>
                       </div>
 
-                      {/* Category Selection (5 Options + Others Custom Typing Box) */}
-                      <div style={{ maxWidth: '580px' }}>
-                        <div style={{ position: 'relative' }}>
-                          <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px', color: '#0f172a' }}>
-                            Category * <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: '600' }}>(Select or Type)</span>
-                          </label>
-                          <div style={{ display: 'flex', position: 'relative' }}>
-                            <select
-                              value={
-                                CATEGORY_OPTIONS.includes(wmoCategory)
-                                  ? wmoCategory
-                                  : isOthersCategorySelected(wmoCategory) || Boolean(wmoCustomCategory)
-                                  ? 'Others (மற்றவை)'
-                                  : CATEGORY_OPTIONS[0]
-                              }
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setWmoCategory(val);
-                                if (!isOthersCategorySelected(val)) {
-                                  setWmoCustomCategory('');
-                                }
-                              }}
-                              style={{
-                                width: '100%',
-                                padding: '0.55rem 0.75rem',
-                                borderRadius: '8px',
-                                border: '1.5px solid #cbd5e1',
-                                boxSizing: 'border-box',
-                                fontWeight: '700',
-                                fontSize: '0.84rem',
-                                color: '#0f172a',
-                                backgroundColor: '#ffffff',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              {CATEGORY_OPTIONS.map((opt, idx) => (
-                                <option key={opt} value={opt}>
-                                  {idx + 1}. {opt}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          {isOthersCategorySelected(wmoCategory) && (
-                            <div style={{ marginTop: '0.55rem' }}>
-                              <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', marginBottom: '4px', color: '#1e3a8a' }}>
-                                Enter Custom Category Name (Others – மற்றவை) *
-                              </label>
-                              <input
-                                type="text"
-                                required
-                                placeholder="Type required Category name here..."
-                                value={wmoCustomCategory}
-                                onChange={(e) => setWmoCustomCategory(e.target.value)}
-                                style={{
-                                  width: '100%',
-                                  padding: '0.55rem 0.75rem',
-                                  borderRadius: '8px',
-                                  border: '1.5px solid #2563eb',
-                                  boxSizing: 'border-box',
-                                  fontWeight: '700',
-                                  fontSize: '0.84rem',
-                                  color: '#0f172a',
-                                  backgroundColor: '#ffffff',
-                                }}
-                              />
-                            </div>
-                          )}
-                        </div>
-                      </div>
+                      {/* Category / Requirement Title Selection (+ Add Title & Edit Title) */}
+                      {renderWmoCategoryTitleSelector({ isLocked: false })}
 
                       {/* 1. Search & Select Approved Items by Permanent 4-Digit Drug Code (0001, 0002...) or Item Name */}
                       <div style={{ border: '1px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
@@ -9321,77 +9654,9 @@ export default function ETenderSystemPage() {
                       </button>
                     </div>
 
-                    {/* Category Selection Only (5 Options + Others Custom Typing Box) */}
-                    <div style={{ marginBottom: '1rem', maxWidth: '580px' }}>
-                      <div style={{ position: 'relative' }}>
-                        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '700', marginBottom: '4px', color: '#0f172a' }}>
-                          Category * <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: '600' }}>(Select or Type)</span>
-                        </label>
-                        <div style={{ display: 'flex', position: 'relative' }}>
-                          <select
-                            disabled={wmoFormLocked}
-                            value={
-                              CATEGORY_OPTIONS.includes(wmoCategory)
-                                ? wmoCategory
-                                : isOthersCategorySelected(wmoCategory) || Boolean(wmoCustomCategory)
-                                ? 'Others (மற்றவை)'
-                                : CATEGORY_OPTIONS[0]
-                            }
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setWmoCategory(val);
-                              if (!isOthersCategorySelected(val)) {
-                                setWmoCustomCategory('');
-                              }
-                            }}
-                            style={{
-                              width: '100%',
-                              padding: '0.55rem 0.75rem',
-                              borderRadius: '8px',
-                              border: '1.5px solid #cbd5e1',
-                              boxSizing: 'border-box',
-                              fontWeight: '700',
-                              fontSize: '0.84rem',
-                              color: '#0f172a',
-                              backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
-                              cursor: wmoFormLocked ? 'not-allowed' : 'pointer',
-                            }}
-                          >
-                            {CATEGORY_OPTIONS.map((opt, idx) => (
-                              <option key={opt} value={opt}>
-                                {idx + 1}. {opt}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        {isOthersCategorySelected(wmoCategory) && (
-                          <div style={{ marginTop: '0.55rem' }}>
-                            <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', marginBottom: '4px', color: '#1e3a8a' }}>
-                              Enter Custom Category Name (Others – மற்றவை) *
-                            </label>
-                            <input
-                              type="text"
-                              required
-                              disabled={wmoFormLocked}
-                              placeholder="Type required Category name here..."
-                              value={wmoCustomCategory}
-                              onChange={(e) => setWmoCustomCategory(e.target.value)}
-                              style={{
-                                width: '100%',
-                                padding: '0.55rem 0.75rem',
-                                borderRadius: '8px',
-                                border: '1.5px solid #2563eb',
-                                boxSizing: 'border-box',
-                                fontWeight: '700',
-                                fontSize: '0.84rem',
-                                color: '#0f172a',
-                                backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
-                              }}
-                            />
-                          </div>
-                        )}
-                      </div>
+                    {/* Category / Requirement Title Selection (+ Add Title & Edit Title) */}
+                    <div style={{ marginBottom: '1rem' }}>
+                      {renderWmoCategoryTitleSelector({ isLocked: wmoFormLocked })}
                     </div>
 
                     {/* Mandatory Quarterly Duplicate Tender Item Warning Banner / Modal */}
