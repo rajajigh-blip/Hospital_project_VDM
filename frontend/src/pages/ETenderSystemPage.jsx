@@ -2824,6 +2824,85 @@ export default function ETenderSystemPage() {
     );
   });
 
+  // ── DATE & REFERENCE NUMBER HELPERS (DYNAMIC YEAR & BRITISH DD-MM-YYYY / DD/MM/YYYY) ──
+  function getBritishDateNow() {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    return `${dd}-${mm}-${yyyy}`;
+  }
+
+  function getBritishDateTimeNow() {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const min = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    return `${dd}-${mm}-${yyyy} ${hh}:${min}:${ss}`;
+  }
+
+  function toDashFormat(val) {
+    if (!val) return getBritishDateNow();
+    const s = String(val).trim();
+    if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s.replace(/\//g, '-');
+    if (/^\d{2}-\d{2}-\d{4}$/.test(s)) return s;
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+      const [yyyy, mm, dd] = s.slice(0, 10).split('-');
+      return `${dd}-${mm}-${yyyy}`;
+    }
+    return s;
+  }
+
+  function toSlashFormat(val) {
+    if (!val) return '';
+    const s = String(val).trim();
+    if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
+    if (/^\d{2}-\d{2}-\d{4}$/.test(s)) return s.replace(/-/g, '/');
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+      const [yyyy, mm, dd] = s.slice(0, 10).split('-');
+      return `${dd}/${mm}/${yyyy}`;
+    }
+    return s;
+  }
+
+  function toIsoDateFormat(val) {
+    if (!val) return '';
+    const s = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const m = s.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+    return '';
+  }
+
+  function parseDashboardDate(val) {
+    if (!val) return null;
+    const s = String(val).trim();
+    const m = s.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+    if (m) {
+      const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+      if (!isNaN(d.getTime())) return d;
+    }
+    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (iso) {
+      const d = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+      if (!isNaN(d.getTime())) return d;
+    }
+    return null;
+  }
+
+  function computeRateSubmissionLastDate(lastDateStr, fallback = '04-11-2026') {
+    const d = parseDashboardDate(lastDateStr);
+    if (!d) return fallback;
+    const prev = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
+    const dd = String(prev.getDate()).padStart(2, '0');
+    const mm = String(prev.getMonth() + 1).padStart(2, '0');
+    const yyyy = prev.getFullYear();
+    return `${dd}-${mm}-${yyyy}`;
+  }
+
   // Section 2: Forwarding Dependency from Chief Pharmacist Dashboard (while keeping input columns visible on empty state)
   const isForwardedByChiefPharmacist = (t) =>
     Boolean(t && !t.isDeleted && (t.chiefPharmacistForwarded || t.isPlaceholderTender || t.status !== 'PENDING_PHARMACIST'));
@@ -3300,86 +3379,6 @@ export default function ETenderSystemPage() {
       if (todayEnd < openDateObj) return false;
     }
     return true;
-  };
-
-  // ── DATE & REFERENCE NUMBER HELPERS (DYNAMIC YEAR & BRITISH DD-MM-YYYY / DD/MM/YYYY) ──
-  const getBritishDateNow = () => {
-    const now = new Date();
-    const dd = String(now.getDate()).padStart(2, '0');
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const yyyy = now.getFullYear();
-    return `${dd}-${mm}-${yyyy}`;
-  };
-
-  const getBritishDateTimeNow = () => {
-    const now = new Date();
-    const dd = String(now.getDate()).padStart(2, '0');
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const yyyy = now.getFullYear();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const min = String(now.getMinutes()).padStart(2, '0');
-    const ss = String(now.getSeconds()).padStart(2, '0');
-    return `${dd}-${mm}-${yyyy} ${hh}:${min}:${ss}`;
-  };
-
-  const toDashFormat = (val) => {
-    if (!val) return getBritishDateNow();
-    const s = String(val).trim();
-    if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s.replace(/\//g, '-');
-    if (/^\d{2}-\d{2}-\d{4}$/.test(s)) return s;
-    if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-      const [yyyy, mm, dd] = s.slice(0, 10).split('-');
-      return `${dd}-${mm}-${yyyy}`;
-    }
-    return s;
-  };
-
-  const toSlashFormat = (val) => {
-    if (!val) return '';
-    const s = String(val).trim();
-    if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
-    if (/^\d{2}-\d{2}-\d{4}$/.test(s)) return s.replace(/-/g, '/');
-    if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-      const [yyyy, mm, dd] = s.slice(0, 10).split('-');
-      return `${dd}/${mm}/${yyyy}`;
-    }
-    return s;
-  };
-
-  const toIsoDateFormat = (val) => {
-    if (!val) return '';
-    const s = String(val).trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-    const m = s.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
-    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
-    return '';
-  };
-
-  const parseDashboardDate = (val) => {
-    if (!val) return null;
-    const s = String(val).trim();
-    const m = s.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
-    if (m) {
-      const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
-      if (!isNaN(d.getTime())) return d;
-    }
-    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (iso) {
-      const d = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
-      if (!isNaN(d.getTime())) return d;
-    }
-    return null;
-  };
-
-  // Automatic calculation: Rate Submission Last Date = 1 day before Tender Last Date (DD-MM-YYYY)
-  const computeRateSubmissionLastDate = (lastDateStr, fallback = '04-11-2026') => {
-    const d = parseDashboardDate(lastDateStr);
-    if (!d) return fallback;
-    const prev = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
-    const dd = String(prev.getDate()).padStart(2, '0');
-    const mm = String(prev.getMonth() + 1).padStart(2, '0');
-    const yyyy = prev.getFullYear();
-    return `${dd}-${mm}-${yyyy}`;
   };
 
   // Tender Assistant Dashboard Date Entry State (DD-MM-YYYY), Quotation Period Range & Quotation & Email Two-Tab State
@@ -4270,15 +4269,15 @@ export default function ETenderSystemPage() {
   };
 
   // Tender Period From/To fields were removed (Quarter selection is used instead); only Opening Date is validated.
-  const validateTenderDates = (_fromStr, _toStr, openStr) => {
+  function validateTenderDates(_fromStr, _toStr, openStr) {
     const dOpen = parseDashboardDate(openStr);
     if (!dOpen) {
       return { valid: false, error: 'Please enter a valid Tender Opening Date (DD/MM/YYYY).' };
     }
     return { valid: true, error: '' };
-  };
+  }
 
-  const getOfficialRefNo = (tender) => {
+  function getOfficialRefNo(tender) {
     const year = new Date().getFullYear();
     if (!tender) return `R.No. 126/Tender/${year}`;
     const code =
@@ -4287,7 +4286,7 @@ export default function ETenderSystemPage() {
       tender.tenderFileNo?.match(/\/(\d{3})\b/)?.[1] ||
       '126';
     return `R.No. ${code}/Tender/${year}`;
-  };
+  }
 
   const updateActiveTender = (updater) => {
     if (!activeTender) return;
