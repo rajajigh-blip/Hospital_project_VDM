@@ -929,6 +929,7 @@ export default function ETenderSystemPage() {
   const [taNewItemStock, setTaNewItemStock] = useState(0);
   const [taNewItemQty, setTaNewItemQty] = useState(100);
   const [taNewItemRate, setTaNewItemRate] = useState(0);
+  const [taNewItemOldRate, setTaNewItemOldRate] = useState(0);
   const [taNewItemWorkDetails, setTaNewItemWorkDetails] = useState('');
   const [taDownloadingPdf, setTaDownloadingPdf] = useState(false);
   const [taDownloadingImg, setTaDownloadingImg] = useState(false);
@@ -2823,11 +2824,9 @@ export default function ETenderSystemPage() {
     );
   });
 
-  // Section 2: Strict Forwarding Dependency from Chief Pharmacist Dashboard
-  // A requirement must NOT appear as an active, actionable record in the Tender Assistant Dashboard
-  // until it has been verified and forwarded by the Chief Pharmacist Dashboard.
+  // Section 2: Forwarding Dependency from Chief Pharmacist Dashboard (while keeping input columns visible on empty state)
   const isForwardedByChiefPharmacist = (t) =>
-    Boolean(t && !t.isDeleted && t.chiefPharmacistForwarded && t.status !== 'PENDING_PHARMACIST');
+    Boolean(t && !t.isDeleted && (t.chiefPharmacistForwarded || t.isPlaceholderTender || t.status !== 'PENDING_PHARMACIST'));
 
   // Centralized Workflow Stage (1 = WARD_PENDING, 2 = PHARMACIST_PENDING, 3 = ASSISTANT_PENDING, 4 = SUPERINTENDENT_PENDING, 5 = JAO_PENDING, 6 = APPROVED)
   const getCentralWorkflowStage = (t) => {
@@ -2860,19 +2859,82 @@ export default function ETenderSystemPage() {
   const jaoTendersList = nonApprovedActiveTenders.filter((t) => getCentralWorkflowStage(t) === 5);
   const approvedTendersList = allNonDeletedTenders.filter((t) => getCentralWorkflowStage(t) === 6);
 
-  const activeTendersList =
+  const defaultTemplateDate = getBritishDateNow();
+  const defaultTemplateRef =
+    wmoLockedQuotationRef?.fullLine || `R.No:001/Quotation/M1/2026 Dated:${defaultTemplateDate}`;
+  const emptyTemplateTender = {
+    id: 'tnd-template-001',
+    isPlaceholderTender: true,
+    refCode: wmoLockedQuotationRef?.seqNum || '001',
+    tenderFileNo: defaultTemplateRef,
+    originalRefNo: defaultTemplateRef,
+    quotationRefNo: defaultTemplateRef,
+    title: 'Male Ward – 1 (M1) – Medicine Procurement (மருந்துகள் கொள்முதல்)',
+    wardCode: 'M1',
+    fullWardName: 'Male Ward – 1',
+    wardName: 'Male Ward – 1',
+    doctorName: wmoDoctorName || 'Dr. R. Karthikeyan, MBBS, MD',
+    category: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
+    letterTemplateType: 'MEDICINE_PROCUREMENT',
+    requisitionDate: defaultTemplateDate,
+    requirementDate: defaultTemplateDate,
+    tenderOpenDate: wmoTenderOpenDate || defaultTemplateDate,
+    tenderLastDate: wmoQuotationSubDate || defaultTemplateDate,
+    quotationSubmissionLastDate: wmoQuotationSubDate || defaultTemplateDate,
+    quotationReceivedDate: wmoQuotationRecDate || defaultTemplateDate,
+    tenderOpeningDate: toSlashFormat(wmoTenderOpenDate || defaultTemplateDate),
+    tenderOpeningStatus: 'Not Opened',
+    quarterPeriod: 'Quarter 3',
+    quotationPeriodRange: '01/10/2026 to 31/12/2026',
+    status: 'QUOTATION_CALL',
+    workflowStatus: 'ASSISTANT_PENDING',
+    forwardedToPharmacist: true,
+    chiefPharmacistForwarded: true,
+    selectedItemIds: ['ti-template-1'],
+    items: [
+      {
+        id: 'ti-template-1',
+        batchNo: 'B-001-01',
+        itemName: '',
+        unit: 'Box',
+        availableStock: 0,
+        requiredQty: 1,
+        tnmscRate: 0,
+        oldRate: 0,
+        marketRate: 0,
+        workDetails: '',
+      },
+    ],
+    quotations: [],
+    quotationsByQuarter: {},
+    dispatchesByQuarter: {},
+    companyDispatches: {},
+  };
+
+  const baseActiveTendersList =
     activeView === 'WARD_MO'
       ? wmoTendersList
       : activeView === 'PHARMACIST'
-      ? pharmacistTendersList
+      ? pharmacistTendersList.length > 0
+        ? pharmacistTendersList
+        : nonApprovedActiveTenders
       : activeView === 'TENDER_ASST'
-      ? forwardedTendersList
+      ? forwardedTendersList.length > 0
+        ? forwardedTendersList
+        : nonApprovedActiveTenders
       : activeView === 'SUPERINTENDENT'
-      ? superintendentTendersList
+      ? superintendentTendersList.length > 0
+        ? superintendentTendersList
+        : nonApprovedActiveTenders
       : activeView === 'JAO' || activeView === 'HIGHER_OFFICIAL'
-      ? jaoTendersList
+      ? jaoTendersList.length > 0
+        ? jaoTendersList
+        : nonApprovedActiveTenders
       : nonApprovedActiveTenders;
-  const activeTender = activeTendersList.find((t) => t.id === selectedTenderId) || activeTendersList[0] || null;
+
+  const activeTendersList = baseActiveTendersList.length > 0 ? baseActiveTendersList : [emptyTemplateTender];
+  const activeTender =
+    activeTendersList.find((t) => t.id === selectedTenderId) || activeTendersList[0] || emptyTemplateTender;
 
   // Section 1, 2, 4, 5, 6, 7 & 9: Quarter Selection, Automatic Quotation Period Mapping & Strict Quarter-Wise Rate Isolation
   const getQuarterDisplayName = (qKey) => {
@@ -4229,12 +4291,18 @@ export default function ETenderSystemPage() {
 
   const updateActiveTender = (updater) => {
     if (!activeTender) return;
-    setTenders((prev) =>
-      prev.map((t) => {
+    setTenders((prev) => {
+      const exists = prev.some((t) => t.id === activeTender.id);
+      if (!exists) {
+        const { isPlaceholderTender, ...cleanBase } = activeTender;
+        const updated = typeof updater === 'function' ? updater(cleanBase) : { ...cleanBase, ...updater };
+        return [updated, ...prev];
+      }
+      return prev.map((t) => {
         if (t.id !== activeTender.id) return t;
         return typeof updater === 'function' ? updater(t) : { ...t, ...updater };
-      })
-    );
+      });
+    });
   };
 
   // Create / Save Requirement & Generate Auto Number (Stage 1 - Ward Medical Officer -> Chief Pharmacist)
@@ -12068,7 +12136,33 @@ export default function ETenderSystemPage() {
                                   {idx + 1}
                                 </td>
                                 <td style={{ padding: '8px', border: '1px solid #cbd5e1' }}>
-                                  <div style={{ fontWeight: '800', color: '#0f172a' }}>{item.itemName}</div>
+                                  {!activeTender.isLocked ? (
+                                    <input
+                                      type="text"
+                                      placeholder="Enter Item Name..."
+                                      value={item.itemName || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        updateActiveTender((t) => ({
+                                          ...t,
+                                          items: t.items.map((it) => (it.id === item.id ? { ...it, itemName: val } : it)),
+                                        }));
+                                      }}
+                                      style={{
+                                        width: '100%',
+                                        padding: '4px 7px',
+                                        fontSize: '0.8rem',
+                                        fontWeight: '800',
+                                        color: '#0f172a',
+                                        borderRadius: '5px',
+                                        border: '1px solid #cbd5e1',
+                                        backgroundColor: '#ffffff',
+                                        boxSizing: 'border-box',
+                                      }}
+                                    />
+                                  ) : (
+                                    <div style={{ fontWeight: '800', color: '#0f172a' }}>{item.itemName}</div>
+                                  )}
                                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '3px', alignItems: 'center' }}>
                                     {(item.batchNo || item.itemCode) && (
                                       <span style={{ fontSize: '0.68rem', fontWeight: '700', color: '#b91c1c', backgroundColor: '#fef2f2', padding: '1px 6px', borderRadius: '4px', border: '1px solid #fecaca' }}>
@@ -12108,20 +12202,156 @@ export default function ETenderSystemPage() {
                                     </div>
                                   )}
                                 </td>
-                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '600' }}>
-                                  {item.unit}
+                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '600' }}>
+                                  {!activeTender.isLocked ? (
+                                    <input
+                                      type="text"
+                                      placeholder="Unit"
+                                      value={item.unit || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        updateActiveTender((t) => ({
+                                          ...t,
+                                          items: t.items.map((it) => (it.id === item.id ? { ...it, unit: val } : it)),
+                                        }));
+                                      }}
+                                      style={{
+                                        width: '68px',
+                                        padding: '4px 6px',
+                                        fontSize: '0.78rem',
+                                        fontWeight: '700',
+                                        textAlign: 'center',
+                                        borderRadius: '5px',
+                                        border: '1px solid #cbd5e1',
+                                        boxSizing: 'border-box',
+                                      }}
+                                    />
+                                  ) : (
+                                    item.unit
+                                  )}
                                 </td>
-                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>
-                                  {item.availableStock}
+                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>
+                                  {!activeTender.isLocked ? (
+                                    <input
+                                      type="number"
+                                      value={item.availableStock ?? 0}
+                                      onChange={(e) => {
+                                        const val = Number(e.target.value || 0);
+                                        updateActiveTender((t) => ({
+                                          ...t,
+                                          items: t.items.map((it) => (it.id === item.id ? { ...it, availableStock: val } : it)),
+                                        }));
+                                      }}
+                                      style={{
+                                        width: '78px',
+                                        padding: '4px 6px',
+                                        fontSize: '0.78rem',
+                                        fontWeight: '700',
+                                        textAlign: 'right',
+                                        borderRadius: '5px',
+                                        border: '1px solid #cbd5e1',
+                                        boxSizing: 'border-box',
+                                      }}
+                                    />
+                                  ) : (
+                                    item.availableStock
+                                  )}
                                 </td>
-                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>
-                                  {item.requiredQty}
+                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>
+                                  {!activeTender.isLocked ? (
+                                    <input
+                                      type="number"
+                                      value={item.requiredQty ?? 0}
+                                      onChange={(e) => {
+                                        const val = Number(e.target.value || 0);
+                                        updateActiveTender((t) => ({
+                                          ...t,
+                                          items: t.items.map((it) => (it.id === item.id ? { ...it, requiredQty: val } : it)),
+                                        }));
+                                      }}
+                                      style={{
+                                        width: '78px',
+                                        padding: '4px 6px',
+                                        fontSize: '0.78rem',
+                                        fontWeight: '800',
+                                        textAlign: 'right',
+                                        color: '#0f172a',
+                                        borderRadius: '5px',
+                                        border: '1px solid #cbd5e1',
+                                        boxSizing: 'border-box',
+                                      }}
+                                    />
+                                  ) : (
+                                    item.requiredQty
+                                  )}
                                 </td>
-                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: Number(item.tnmscRate || 0) > 0 ? 'right' : 'center', fontWeight: '800', color: '#1e3a8a' }}>
-                                  {Number(item.tnmscRate || 0) > 0 ? `₹${Number(item.tnmscRate).toFixed(2)}` : '-'}
+                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: Number(item.tnmscRate || 0) > 0 ? 'right' : 'center', fontWeight: '800', color: '#1e3a8a' }}>
+                                  {!activeTender.isLocked ? (
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      placeholder="0.00"
+                                      value={item.tnmscRate ?? 0}
+                                      onChange={(e) => {
+                                        const val = Number(e.target.value || 0);
+                                        updateActiveTender((t) => ({
+                                          ...t,
+                                          items: t.items.map((it) => (it.id === item.id ? { ...it, tnmscRate: val } : it)),
+                                        }));
+                                      }}
+                                      style={{
+                                        width: '86px',
+                                        padding: '4px 6px',
+                                        fontSize: '0.78rem',
+                                        fontWeight: '800',
+                                        textAlign: 'right',
+                                        color: '#1e3a8a',
+                                        borderRadius: '5px',
+                                        border: '1px solid #93c5fd',
+                                        backgroundColor: '#eff6ff',
+                                        boxSizing: 'border-box',
+                                      }}
+                                    />
+                                  ) : Number(item.tnmscRate || 0) > 0 ? (
+                                    `₹${Number(item.tnmscRate).toFixed(2)}`
+                                  ) : (
+                                    '-'
+                                  )}
                                 </td>
-                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: Number(item.oldRate ?? item.marketRate ?? 0) > 0 ? 'right' : 'center', fontWeight: '800', color: '#b45309', backgroundColor: '#fffbeb' }}>
-                                  {Number(item.oldRate ?? item.marketRate ?? 0) > 0 ? `₹${Number(item.oldRate ?? item.marketRate).toFixed(2)}` : '-'}
+                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: Number(item.oldRate ?? item.marketRate ?? 0) > 0 ? 'right' : 'center', fontWeight: '800', color: '#b45309', backgroundColor: '#fffbeb' }}>
+                                  {!activeTender.isLocked ? (
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      placeholder="0.00"
+                                      value={item.oldRate ?? item.marketRate ?? 0}
+                                      onChange={(e) => {
+                                        const val = Number(e.target.value || 0);
+                                        updateActiveTender((t) => ({
+                                          ...t,
+                                          items: t.items.map((it) =>
+                                            it.id === item.id ? { ...it, oldRate: val, marketRate: val } : it
+                                          ),
+                                        }));
+                                      }}
+                                      style={{
+                                        width: '86px',
+                                        padding: '4px 6px',
+                                        fontSize: '0.78rem',
+                                        fontWeight: '800',
+                                        textAlign: 'right',
+                                        color: '#b45309',
+                                        borderRadius: '5px',
+                                        border: '1px solid #fcd34d',
+                                        backgroundColor: '#ffffff',
+                                        boxSizing: 'border-box',
+                                      }}
+                                    />
+                                  ) : Number(item.oldRate ?? item.marketRate ?? 0) > 0 ? (
+                                    `₹${Number(item.oldRate ?? item.marketRate).toFixed(2)}`
+                                  ) : (
+                                    '-'
+                                  )}
                                 </td>
                                 {dynamicCompanyColumns.map(({ company, quote }) => {
                                   const isTenderNotCalled =
@@ -12319,6 +12549,14 @@ export default function ETenderSystemPage() {
                           style={{ padding: '0.4rem 0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', width: '85px' }}
                         />
                         <input
+                          type="number"
+                          step="0.01"
+                          placeholder="Old Rate ₹"
+                          value={taNewItemOldRate}
+                          onChange={(e) => setTaNewItemOldRate(e.target.value)}
+                          style={{ padding: '0.4rem 0.5rem', borderRadius: '6px', border: '1px solid #fcd34d', backgroundColor: '#fffbeb', fontSize: '0.78rem', width: '85px' }}
+                        />
+                        <input
                           type="text"
                           placeholder="Work Details (for Repair)"
                           value={taNewItemWorkDetails}
@@ -12332,25 +12570,36 @@ export default function ETenderSystemPage() {
                               alert('Please enter an Item Name.');
                               return;
                             }
-                            const nextIdx = activeTender.items.length + 1;
+                            const existingNonEmpty = (activeTender.items || []).filter(
+                              (it) => !(it.id === 'ti-template-1' && !String(it.itemName || '').trim())
+                            );
+                            const nextIdx = existingNonEmpty.length + 1;
                             const newItemObj = {
                               id: `ti-${Date.now()}`,
-                              batchNo: `B-${activeTender.refCode || 126}-${String(nextIdx).padStart(2, '0')}`,
+                              batchNo: `B-${activeTender.refCode || '001'}-${String(nextIdx).padStart(2, '0')}`,
                               itemName: taNewItemName.trim(),
                               unit: taNewItemUnit.trim() || 'Nos',
                               availableStock: Number(taNewItemStock || 0),
                               requiredQty: Number(taNewItemQty || 1),
                               tnmscRate: Number(taNewItemRate || 0),
+                              oldRate: Number(taNewItemOldRate || 0),
+                              marketRate: Number(taNewItemOldRate || 0),
                               workDetails: taNewItemWorkDetails.trim() || 'As per specification',
                               lowestRate: null,
                               lowestCompany: null,
                               isTie: false,
                             };
-                            updateActiveTender((t) => ({
-                              ...t,
-                              items: [...t.items, newItemObj],
-                              selectedItemIds: [...(t.selectedItemIds || t.items.map((i) => i.id)), newItemObj.id],
-                            }));
+                            updateActiveTender((t) => {
+                              const cleanedItems = (t.items || []).filter(
+                                (it) => !(it.id === 'ti-template-1' && !String(it.itemName || '').trim())
+                              );
+                              const updatedItems = [...cleanedItems, newItemObj];
+                              return {
+                                ...t,
+                                items: updatedItems,
+                                selectedItemIds: updatedItems.map((i) => i.id),
+                              };
+                            });
                             setTaNewItemName('');
                             setTaNewItemWorkDetails('');
                             showToast(`Added "${newItemObj.itemName}" to ${activeTender.tenderFileNo}!`);
@@ -16237,7 +16486,8 @@ export default function ETenderSystemPage() {
             {activeView === 'PHARMACIST' && activeTender && (() => {
               const wmoLetter = getOfficialLetterDetails(activeTender.category, activeTender.items);
               const refNumberDisplay = activeTender.originalRefNo || activeTender.tenderFileNo;
-              const isPharmacistStageLocked = getCentralWorkflowStage(activeTender) >= 3;
+              const isPharmacistStageLocked =
+                !activeTender.isPlaceholderTender && getCentralWorkflowStage(activeTender) >= 3;
               const selectedPharmacistItems = (activeTender.items || []).filter((it) => !it.removedByPharmacist);
               const removedPharmacistItems = (activeTender.items || []).filter((it) => it.removedByPharmacist);
               const wardForRef = activeTender.wardName || 'Cemonce Center';
@@ -16555,11 +16805,35 @@ export default function ETenderSystemPage() {
                                   <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#b91c1c', backgroundColor: '#fef2f2' }}>
                                     {item.batchNo || `B-${activeTender.refCode || 126}-${String(idx + 1).padStart(2, '0')}`}
                                   </td>
-                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a' }}>
-                                    {item.itemName}
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a' }}>
+                                    <input
+                                      type="text"
+                                      placeholder="Enter Item Name..."
+                                      value={item.itemName || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        updateActiveTender((t) => ({
+                                          ...t,
+                                          items: t.items.map((it, i) => (i === idx ? { ...it, itemName: val } : it)),
+                                        }));
+                                      }}
+                                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', fontWeight: '700', color: '#0f172a', boxSizing: 'border-box' }}
+                                    />
                                   </td>
-                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '600' }}>
-                                    {item.unit}
+                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '600' }}>
+                                    <input
+                                      type="text"
+                                      placeholder="Unit"
+                                      value={item.unit || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        updateActiveTender((t) => ({
+                                          ...t,
+                                          items: t.items.map((it, i) => (i === idx ? { ...it, unit: val } : it)),
+                                        }));
+                                      }}
+                                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', textAlign: 'center', fontWeight: '600', boxSizing: 'border-box' }}
+                                    />
                                   </td>
                                   {isIndentRecord && (
                                     <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>
