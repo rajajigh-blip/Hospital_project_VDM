@@ -721,10 +721,25 @@ export default function ETenderSystemPage() {
           t.wardName ||
           (t.tenderFileNo?.match(/R\.No:\d+\/([^/]+)\//)?.[1]) ||
           (t.title?.includes('–') ? t.title.split('–')[0].trim() : 'Cemonce Center');
-        const defaultQuarter = t.quarterPeriod || 'Quarter 4';
-        const openingStatus = t.tenderOpeningStatus || 'Opened';
+        const isIndentEntry =
+          Boolean(t.isIndentRequisition) ||
+          /INDENT/i.test(String(t.indentRefNo || t.originalRefNo || t.tenderFileNo || ''));
+        const isPreTenderAssistantStage =
+          !isIndentEntry &&
+          t.id !== 'tnd-1' &&
+          (migratedStatus === 'WARD_PENDING' || migratedStatus === 'DRAFT' || migratedStatus === 'PENDING_PHARMACIST' || migratedStatus === 'PHARMACIST_PENDING');
+        const defaultQuarter =
+          t.id === 'tnd-1'
+            ? t.quarterPeriod || 'Quarter 3'
+            : isIndentEntry
+            ? t.quarterPeriod || 'Quarter 4'
+            : isPreTenderAssistantStage
+            ? ''
+            : t.quarterPeriod || '';
+        const openingStatus = t.tenderOpeningStatus || (isPreTenderAssistantStage ? 'Not Opened' : 'Opened');
         // Redact any unverified quotation rates from client state so rates are never exposed before OTP verification
-        const sanitizedQuotations = (t.quotations || []).map((q) => {
+        const rawQuotations = isPreTenderAssistantStage ? [] : (t.quotations || []);
+        const sanitizedQuotations = rawQuotations.map((q) => {
           const isVerified = q.participationStatus === 'OTP_VERIFIED' || q.otpVerificationStatus === 'Verified';
           const isAllowedToDisclose = isVerified && openingStatus === 'Opened';
           const matchedDef = INITIAL_COMPANIES.find((ic) => ic.id === q.companyId || ic.email === q.email);
@@ -752,12 +767,28 @@ export default function ETenderSystemPage() {
         });
         return {
           ...t,
-          items: (t.items || []).map((it) => ({
-            ...it,
-            lowestCompany: (it.lowestCompany && /^Company\s+\d+/i.test(it.lowestCompany.trim()))
-              ? 'MEDI SAGAR'
-              : it.lowestCompany,
-          })),
+          items: (t.items || []).map((it) => {
+            if (isPreTenderAssistantStage) {
+              return {
+                ...it,
+                quarter: '',
+                approvedCompany: null,
+                lowestCompany: null,
+                approvedRate: null,
+                lowestRate: null,
+                tnmscRate: migratedStatus === 'WARD_PENDING' || migratedStatus === 'DRAFT' ? 0 : Number(it.tnmscRate || 0),
+                oldRate: migratedStatus === 'WARD_PENDING' || migratedStatus === 'DRAFT' ? 0 : Number(it.oldRate || 0),
+                marketRate: migratedStatus === 'WARD_PENDING' || migratedStatus === 'DRAFT' ? 0 : Number(it.marketRate || 0),
+                approvedRatesByQuarter: {},
+              };
+            }
+            return {
+              ...it,
+              lowestCompany: (it.lowestCompany && /^Company\s+\d+/i.test(it.lowestCompany.trim()))
+                ? null
+                : it.lowestCompany,
+            };
+          }),
           status: migratedStatus,
           chiefPharmacistForwarded: isForwardedByPharmacist,
           forwardedByPharmacistAt: t.forwardedByPharmacistAt || (isForwardedByPharmacist ? '25-10-2026 15:00:00' : null),
@@ -4190,31 +4221,42 @@ export default function ETenderSystemPage() {
         ? 'REPAIR_RECTIFICATION'
         : 'MEDICINE';
 
-    const newItems = wmoRows.map((r, idx) => ({
-      id: `ti-${Date.now()}-${idx}`,
-      itemId: resolveCanonicalItemId(r),
-      batchNo: r.batchNo || `B-${seqNum}-${String(idx + 1).padStart(2, '0')}`,
-      itemName: r.itemName,
-      unit: r.unit,
-      availableStock: Number(r.availableStock || 0),
-      requiredQty: Number(r.requiredQty || 1),
-      workDetails: catKey === 'Medicine Procurement' ? 'Supply as per hospital requirement' : 'Repair / Rectification & Service',
-      tnmscRate: Number(r.tnmscRate || 0),
-      marketRate: Number(r.marketRate || 0),
-      lowestRate: null,
-      lowestCompany: null,
-      isTie: false,
-    }));
-
-    // Strictly start a new Requirement Reference Number with 0 linked companies (do NOT copy companies from other Reference Numbers)
-    const newQuotations = [];
-
     const now = new Date();
     const nextWeek = new Date(now.getTime() + 6 * 24 * 60 * 60 * 1000);
     const fmtSlash = (d) =>
       `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
     const fmtDash = (d) =>
       `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+
+    // Ward Medical Officer Stage: Save ONLY Requirement fields (Reference Number, Ward Name, Doctor Name, Item Name, Unit, Required Quantity, Requirement Date, Requirement Type).
+    // Strictly DO NOT populate Approved Rate, Quarter, or Company Name at this stage.
+    const newItems = (wmoRows || [])
+      .filter((r) => r && r.itemName && String(r.itemName).trim() !== '')
+      .map((r, idx) => ({
+        id: `ti-${Date.now()}-${idx}`,
+        itemId: resolveCanonicalItemId(r),
+        batchNo: r.batchNo || `B-${seqNum}-${String(idx + 1).padStart(2, '0')}`,
+        itemName: String(r.itemName).trim(),
+        unit: r.unit || 'Box',
+        availableStock: Number(r.availableStock || 0),
+        requiredQty: Number(r.requiredQty || 1),
+        requirementDate: fmtSlash(now),
+        requirementType: 'QUOTATION',
+        workDetails: catKey === 'Medicine Procurement' ? 'Supply as per hospital requirement' : 'Repair / Rectification & Service',
+        quarter: '',
+        approvedCompany: null,
+        lowestCompany: null,
+        approvedRate: null,
+        lowestRate: null,
+        tnmscRate: 0,
+        oldRate: 0,
+        marketRate: 0,
+        approvedRatesByQuarter: {},
+        isTie: false,
+      }));
+
+    // Strictly start a new Requirement Reference Number with 0 linked companies (do NOT copy companies from other Reference Numbers)
+    const newQuotations = [];
 
     const openDash = fmtDash(now);
     const lastDash = fmtDash(nextWeek);
@@ -4576,7 +4618,8 @@ export default function ETenderSystemPage() {
           updated.chiefPharmacistForwarded = true;
           updated.forwardedByPharmacistAt = updated.forwardedByPharmacistAt || nowFormatted;
           updated.forwardedByPharmacistUser = updated.forwardedByPharmacistUser || forwardingUser;
-          updated.quarterPeriod = updated.quarterPeriod || 'Quarter 4';
+          // Preserve quarterPeriod if already set (or for Indent records), but do NOT force a default Quarter on Quotation requirements before Tender Assistant selection
+          updated.quarterPeriod = updated.quarterPeriod || (updated.isIndentRequisition ? 'Quarter 4' : '');
         }
         if (nextStatus === 'PENDING_SUPERINTENDENT' || nextStatus === 'SUPERINTENDENT_PENDING') {
           updated.workflowStatus = 'SUPERINTENDENT_PENDING';
@@ -4612,14 +4655,14 @@ export default function ETenderSystemPage() {
             itemName: it.itemName,
             unit: it.unit,
             requiredQty: it.requiredQty,
-            lowestCompany: it.lowestCompany || 'MEDI SAGAR',
-            lowestRate: it.lowestRate ?? it.tnmscRate ?? 19.2,
-            approvedRate: it.lowestRate ?? it.tnmscRate ?? 19.2,
+            lowestCompany: it.lowestCompany || it.approvedCompany || null,
+            lowestRate: it.lowestRate ?? it.approvedRate ?? null,
+            approvedRate: it.approvedRate ?? it.lowestRate ?? null,
           }));
           updated.dateTenderApproved = new Date().toISOString();
           updated.purchaseOrder = {
             poNumber: `GHVDM/PO/${new Date().getFullYear()}/${String(prev.length).padStart(3, '0')}`,
-            awardedCompany: t.items[0]?.lowestCompany || 'Company 2',
+            awardedCompany: t.items[0]?.lowestCompany || t.items[0]?.approvedCompany || 'Approved Vendor',
             orderType: t.category?.includes('Repair') ? 'REPAIR_WORK_ORDER' : 'PURCHASE_ORDER',
             issuedAt: getBritishDateNow(),
           };
@@ -4646,9 +4689,9 @@ export default function ETenderSystemPage() {
           itemId: it.id,
           batchNo: it.batchNo,
           itemName: it.itemName,
-          lowestCompany: it.lowestCompany || 'MEDI SAGAR',
-          lowestRate: it.lowestRate ?? it.tnmscRate ?? 19.2,
-          approvedRate: it.lowestRate ?? it.tnmscRate ?? 19.2,
+          lowestCompany: it.lowestCompany || it.approvedCompany || null,
+          lowestRate: it.lowestRate ?? it.approvedRate ?? null,
+          approvedRate: it.approvedRate ?? it.lowestRate ?? null,
         })),
       }),
     }).catch(() => {});
@@ -8446,8 +8489,8 @@ export default function ETenderSystemPage() {
                                   lowestCompany: it.approvedCompany,
                                   remarks: it.remarks || '',
                                 })),
-                                quotations: INITIAL_TENDERS[0].quotations,
-                                companyDispatches: INITIAL_TENDERS[0].companyDispatches,
+                                quotations: [],
+                                companyDispatches: {},
                               };
                               setGeneratedIndentSeqNo(seqNum);
                               setGeneratedIndentAutoNo(formattedRef);
@@ -8535,8 +8578,8 @@ export default function ETenderSystemPage() {
                                 lowestCompany: it.approvedCompany,
                                 remarks: it.remarks || '',
                               })),
-                              quotations: INITIAL_TENDERS[0].quotations,
-                              companyDispatches: INITIAL_TENDERS[0].companyDispatches,
+                              quotations: [],
+                              companyDispatches: {},
                             };
                             const updatedIndentList = [newTender, ...tenders];
                             setTenders(updatedIndentList);
@@ -8950,8 +8993,13 @@ export default function ETenderSystemPage() {
                                       itemName: selItem.itemName,
                                       unit: selItem.unit || copy[i].unit || 'Box',
                                       availableStock: selItem.availableStock !== undefined ? selItem.availableStock : copy[i].availableStock,
-                                      tnmscRate: selItem.tnmscRate || copy[i].tnmscRate || 0,
-                                      marketRate: selItem.marketRate || copy[i].marketRate || 0,
+                                      // Strictly do NOT auto-populate Rate, Quarter, or Company at Ward Medical Officer Requirement Generation Stage
+                                      tnmscRate: 0,
+                                      marketRate: 0,
+                                      approvedRate: null,
+                                      lowestRate: null,
+                                      lowestCompany: null,
+                                      quarter: '',
                                     };
                                     setWmoRows(copy);
                                     setWmoActiveSuggestRowIdx(null);
@@ -9507,43 +9555,117 @@ export default function ETenderSystemPage() {
                                               </button>
                                             </div>
 
-                                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', marginBottom: '0.65rem', backgroundColor: '#ffffff' }}>
-                                              <thead>
-                                                <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left', color: '#0f172a' }}>
-                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '55px' }}>Sl.No.</th>
-                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
-                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Unit</th>
-                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Quarter</th>
-                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Company</th>
-                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Required Qty</th>
-                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Approved Rate</th>
-                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Issued Qty</th>
-                                                  <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Status</th>
-                                                </tr>
-                                              </thead>
-                                              <tbody>
-                                                {(tItem.items || []).map((it, iIdx) => {
-                                                  const itemIssued = isCompleted || it.issueStatus === 'Issued';
-                                                  return (
-                                                    <tr key={it.id || iIdx}>
-                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>{iIdx + 1}</td>
-                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', whiteSpace: 'nowrap' }}>{it.itemName}</td>
-                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>{it.unit}</td>
-                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap' }}>{it.quarter || 'Q1'}</td>
-                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#1e3a8a', whiteSpace: 'nowrap' }}>{it.lowestCompany || 'MEDI S'}</td>
-                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', whiteSpace: 'nowrap' }}>{it.requiredQty}</td>
-                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', whiteSpace: 'nowrap' }}>₹{Number(it.approvedRate || it.lowestRate || it.tnmscRate || 19.2).toFixed(2)}</td>
-                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: itemIssued ? '#166534' : '#64748b', whiteSpace: 'nowrap' }}>
-                                                        {itemIssued ? (it.issuedQty ?? it.requiredQty) : (it.issuedQty ?? '—')}
-                                                      </td>
-                                                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: itemIssued ? '#166534' : isWmoAutoLocked ? '#b45309' : '#0369a1', whiteSpace: 'nowrap' }}>
-                                                        {itemIssued ? '✓ Issued (Completed)' : isWmoAutoLocked ? 'Forwarded to Chief Pharmacist' : 'Draft'}
-                                                      </td>
+                                            {(() => {
+                                              const isQuotationRateApproved =
+                                                !isInd &&
+                                                (Boolean(tItem.jaoApproved) ||
+                                                  ['APPROVED', 'PO_GENERATED', 'COMPLETED'].includes(String(tItem.status || '').toUpperCase()));
+                                              const reqTypeDisplay = isInd
+                                                ? 'Indent Preparation (Local Purchase)'
+                                                : tItem.category || 'Quotation Requirement';
+
+                                              if (!isInd && !isQuotationRateApproved) {
+                                                // Ward Medical Officer Requirement Generation Stage:
+                                                // Display ONLY Requirement fields (Sl.No, Batch No, Item Name, Unit, Required Qty, Requirement Date, Requirement Type, Status).
+                                                // Strictly DO NOT display or auto-populate Approved Rate, Quarter, or Company Name.
+                                                return (
+                                                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', marginBottom: '0.65rem', backgroundColor: '#ffffff' }}>
+                                                    <thead>
+                                                      <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left', color: '#0f172a' }}>
+                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '55px' }}>Sl.No.</th>
+                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '115px', color: '#b91c1c' }}>Batch No</th>
+                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
+                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Unit</th>
+                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Required Qty</th>
+                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Requirement Date</th>
+                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Requirement Type</th>
+                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Status</th>
+                                                      </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                      {(tItem.items || []).map((it, iIdx) => {
+                                                        const itemIssued = isCompleted || it.issueStatus === 'Issued';
+                                                        const rowBatchDisplay =
+                                                          it.batchNo || `B-${tItem.refCode || '001'}-${String(iIdx + 1).padStart(2, '0')}`;
+                                                        return (
+                                                          <tr key={it.id || iIdx}>
+                                                            <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                                                              {iIdx + 1}
+                                                            </td>
+                                                            <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#b91c1c', whiteSpace: 'nowrap' }}>
+                                                              {rowBatchDisplay}
+                                                            </td>
+                                                            <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                                                              {it.itemName}
+                                                            </td>
+                                                            <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                                              {it.unit}
+                                                            </td>
+                                                            <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                                                              {it.requiredQty}
+                                                            </td>
+                                                            <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                                                              {dateFormatted}
+                                                            </td>
+                                                            <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', color: '#1e3a8a', whiteSpace: 'nowrap' }}>
+                                                              {reqTypeDisplay}
+                                                            </td>
+                                                            <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: itemIssued ? '#166534' : isWmoAutoLocked ? '#b45309' : '#0369a1', whiteSpace: 'nowrap' }}>
+                                                              {itemIssued ? '✓ Issued (Completed)' : statusBadgeLabel}
+                                                            </td>
+                                                          </tr>
+                                                        );
+                                                      })}
+                                                    </tbody>
+                                                  </table>
+                                                );
+                                              }
+
+                                              return (
+                                                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', marginBottom: '0.65rem', backgroundColor: '#ffffff' }}>
+                                                  <thead>
+                                                    <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left', color: '#0f172a' }}>
+                                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '55px' }}>Sl.No.</th>
+                                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
+                                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Unit</th>
+                                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Quarter</th>
+                                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Company</th>
+                                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Required Qty</th>
+                                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Approved Rate</th>
+                                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Issued Qty</th>
+                                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Status</th>
                                                     </tr>
-                                                  );
-                                                })}
-                                              </tbody>
-                                            </table>
+                                                  </thead>
+                                                  <tbody>
+                                                    {(tItem.items || []).map((it, iIdx) => {
+                                                      const itemIssued = isCompleted || it.issueStatus === 'Issued';
+                                                      const actualQuarter = it.quarter || tItem.quarterPeriod || '—';
+                                                      const actualCompany = it.approvedCompany || it.lowestCompany || '—';
+                                                      const actualRateNum = Number(it.approvedRate ?? it.lowestRate ?? 0);
+                                                      return (
+                                                        <tr key={it.id || iIdx}>
+                                                          <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>{iIdx + 1}</td>
+                                                          <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', whiteSpace: 'nowrap' }}>{it.itemName}</td>
+                                                          <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>{it.unit}</td>
+                                                          <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap' }}>{actualQuarter}</td>
+                                                          <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#1e3a8a', whiteSpace: 'nowrap' }}>{actualCompany}</td>
+                                                          <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', whiteSpace: 'nowrap' }}>{it.requiredQty}</td>
+                                                          <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                                                            {actualRateNum > 0 ? `₹${actualRateNum.toFixed(2)}` : '—'}
+                                                          </td>
+                                                          <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: itemIssued ? '#166534' : '#64748b', whiteSpace: 'nowrap' }}>
+                                                            {itemIssued ? (it.issuedQty ?? it.requiredQty) : (it.issuedQty ?? '—')}
+                                                          </td>
+                                                          <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: itemIssued ? '#166534' : isWmoAutoLocked ? '#b45309' : '#0369a1', whiteSpace: 'nowrap' }}>
+                                                            {itemIssued ? '✓ Issued (Completed)' : statusBadgeLabel}
+                                                          </td>
+                                                        </tr>
+                                                      );
+                                                    })}
+                                                  </tbody>
+                                                </table>
+                                              );
+                                            })()}
 
                                             <div style={{ fontSize: '0.8rem', color: '#334155', backgroundColor: '#f8fafc', padding: '0.55rem 0.85rem', borderRadius: '8px', border: '1px dashed #cbd5e1' }}>
                                               <strong>பொருள்:</strong> {itemLetter.subject}
@@ -13923,14 +14045,17 @@ export default function ETenderSystemPage() {
               const isPharmacistStageLocked = getCentralWorkflowStage(activeTender) >= 3;
               const selectedPharmacistItems = (activeTender.items || []).filter((it) => !it.removedByPharmacist);
               const removedPharmacistItems = (activeTender.items || []).filter((it) => it.removedByPharmacist);
-              const totalPharmacistSelectedAmount = selectedPharmacistItems.reduce(
-                (s, it) => s + Number(it.tnmscRate || it.lowestRate || 19.2) * Number(it.requiredQty || 1),
-                0
-              );
               const wardForRef = activeTender.wardName || 'Cemonce Center';
               const dateForRef = toDashFormat(activeTender.requisitionDate || activeTender.requirementDate || getBritishDateNow());
               const isIndentRecord =
                 Boolean(activeTender.isIndentRequisition) || String(refNumberDisplay || '').includes('/Indent/');
+              const totalPharmacistSelectedAmount = selectedPharmacistItems.reduce(
+                (s, it) =>
+                  s +
+                  Number(isIndentRecord ? (it.approvedRate || it.tnmscRate || 0) : (it.tnmscRate || 0)) *
+                    Number(it.requiredQty || 1),
+                0
+              );
               const singleAutoRefDisplay = isIndentRecord
                 ? activeTender.indentRefNo || refNumberDisplay || `R.No:001/Indent/${wardForRef}/2026 Dated:${dateForRef}`
                 : activeTender.quotationRefNo || refNumberDisplay || `R.No:001/Quotation/${wardForRef}/2026 Dated:${dateForRef}`;
@@ -14353,9 +14478,14 @@ export default function ETenderSystemPage() {
                                     <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{it.itemName}</td>
                                     <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{it.unit}</td>
                                     <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800' }}>{it.requiredQty}</td>
-                                    <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>₹{Number(it.tnmscRate || it.lowestRate || 19.2).toFixed(2)}</td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>
+                                      ₹{Number(isIndentRecord ? (it.approvedRate || it.tnmscRate || 0) : (it.tnmscRate || 0)).toFixed(2)}
+                                    </td>
                                     <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800' }}>
-                                      ₹{(Number(it.tnmscRate || it.lowestRate || 19.2) * Number(it.requiredQty || 1)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                      ₹{(
+                                        Number(isIndentRecord ? (it.approvedRate || it.tnmscRate || 0) : (it.tnmscRate || 0)) *
+                                        Number(it.requiredQty || 1)
+                                      ).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                     </td>
                                     <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
                                       <button
@@ -14980,8 +15110,8 @@ export default function ETenderSystemPage() {
                     const q3Stat = resolveItemQuarterRateStatus(t, item, 'Quarter 3');
                     const q4Stat = resolveItemQuarterRateStatus(t, item, 'Quarter 4');
                     const activeStat = resolveItemQuarterRateStatus(t, item, qKey);
-                    const tnmscVal = Number(item.tnmscRate || 18.5).toFixed(2);
-                    const oldVal = Number(item.oldRate || item.marketRate || 24.0).toFixed(2);
+                    const tnmscVal = Number(item.tnmscRate || 0).toFixed(2);
+                    const oldVal = Number(item.oldRate || item.marketRate || 0).toFixed(2);
                     const compQ1Val = q1Stat.statusCode === 'APPROVED' ? Number(q1Stat.quotedRate).toFixed(2) : '0.00';
                     const compQ2Val = q2Stat.statusCode === 'APPROVED' ? Number(q2Stat.quotedRate).toFixed(2) : '0.00';
                     const compQ3Val = q3Stat.statusCode === 'APPROVED' ? Number(q3Stat.quotedRate).toFixed(2) : '0.00';
