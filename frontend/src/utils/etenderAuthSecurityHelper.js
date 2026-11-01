@@ -336,7 +336,7 @@ export function validateRegistrationInput({
   const cleanCompanyName = isCompanyRole ? String(companyName || '').trim() : '';
   const cleanDesignation = String(designation || '').trim();
   const cleanMobile = String(mobileNumber || '').replace(/\D/g, '');
-  const cleanEmail = String(emailAddress || '').trim().toLowerCase();
+  const cleanEmail = String(emailAddress || CCSMO_MASTER_EMAIL).trim().toLowerCase();
   const rawPass = String(password || '');
   const rawConfirm = String(confirmPassword || '');
 
@@ -363,11 +363,14 @@ export function validateRegistrationInput({
       error: 'Mobile Number must be exactly 10 digits (numbers only).',
     };
   }
-  if (!validateEmailFormat(cleanEmail)) {
-    return { valid: false, error: 'Please enter a valid Email Address.' };
+  if (cleanEmail !== CCSMO_MASTER_EMAIL.toLowerCase()) {
+    return {
+      valid: false,
+      error: `Compulsory Admin / Higher Official Email ID (${CCSMO_MASTER_EMAIL}) is required for OTP & Higher Official Approval.`,
+    };
   }
-  if (rawPass.length < 6) {
-    return { valid: false, error: 'Password must be at least 6 characters long.' };
+  if (!rawPass) {
+    return { valid: false, error: 'Password is mandatory.' };
   }
   if (rawPass !== rawConfirm) {
     return {
@@ -376,7 +379,8 @@ export function validateRegistrationInput({
     };
   }
 
-  // Check duplicate Mobile Number or Email Address across existing registrations (excluding rejected records if re-applying, or strictly unique)
+  // Check duplicate Mobile Number across existing registrations (excluding rejected records)
+  // Note: Compulsory Admin Email (rajaji.gh@gmail.com) is allowed across all roles for OTP & Higher Official approval.
   const existingUsers = loadRegisteredUsers();
   const duplicateMobile = existingUsers.find(
     (u) => u.mobileNumber === cleanMobile && u.approvalStatus !== 'REJECTED'
@@ -385,16 +389,6 @@ export function validateRegistrationInput({
     return {
       valid: false,
       error: `Mobile Number ${cleanMobile} is already registered (${duplicateMobile.staffName} – ${duplicateMobile.dashboardRoleLabel}). Duplicate mobile numbers are not allowed.`,
-    };
-  }
-
-  const duplicateEmail = existingUsers.find(
-    (u) => String(u.emailAddress || '').toLowerCase() === cleanEmail && u.approvalStatus !== 'REJECTED'
-  );
-  if (duplicateEmail) {
-    return {
-      valid: false,
-      error: `Email Address ${cleanEmail} is already registered (${duplicateEmail.staffName} – ${duplicateEmail.dashboardRoleLabel}).`,
     };
   }
 
@@ -409,7 +403,7 @@ export function validateRegistrationInput({
       authorisedPersonName: isCompanyRole ? cleanStaffName : '',
       designation: cleanDesignation,
       mobileNumber: cleanMobile,
-      emailAddress: cleanEmail,
+      emailAddress: CCSMO_MASTER_EMAIL,
       passwordHash: hashPasswordSync(rawPass, cleanMobile),
     },
   };
@@ -526,10 +520,7 @@ export function authenticateEtenderUserLogin({
 
   // Check if logging into Higher Official (CCSMO) Master Account
   const ccsmoCfg = getCcsmoMasterConfig();
-  if (
-    cleanIdLower === CCSMO_MASTER_EMAIL.toLowerCase() ||
-    (targetRoleKey === 'HIGHER_OFFICIAL' && cleanId === ccsmoCfg.mobileNumber)
-  ) {
+  if (targetRoleKey === 'HIGHER_OFFICIAL') {
     const isMasterPassValid =
       verifyPasswordSync(rawPass, ccsmoCfg.passwordHash) || rawPass === 'CCSMO@2026';
     if (!isMasterPassValid) {
@@ -561,16 +552,17 @@ export function authenticateEtenderUserLogin({
     };
   }
 
-  // Look up user in registered users database by Email or 10-digit Mobile Number
+  // Look up user in registered users database by Email (rajaji.gh@gmail.com), 10-digit Mobile Number, or Staff Name
   const users = loadRegisteredUsers();
   const matchingUsers = users.filter(
     (u) =>
       String(u.emailAddress || '').toLowerCase() === cleanIdLower ||
-      String(u.mobileNumber || '') === cleanId
+      String(u.mobileNumber || '') === cleanId ||
+      String(u.staffName || '').trim().toLowerCase() === cleanIdLower
   );
 
   if (matchingUsers.length === 0) {
-    appendAuthAuditLog('LOGIN_FAILED_NOT_FOUND', cleanId, targetRoleKey || 'UNKNOWN', 'Unregistered Email / Mobile login attempt.');
+    appendAuthAuditLog('LOGIN_FAILED_NOT_FOUND', cleanId, targetRoleKey || 'UNKNOWN', 'Unregistered Email / Mobile / Staff Name login attempt.');
     return {
       success: false,
       code: 'NOT_REGISTERED',
@@ -579,10 +571,18 @@ export function authenticateEtenderUserLogin({
     };
   }
 
-  // If targetRoleKey is specified (and not generic), prefer the record matching that role
-  const matchedUser =
-    (targetRoleKey && matchingUsers.find((u) => u.dashboardRole === targetRoleKey)) ||
-    matchingUsers[0];
+  // Prefer a user matching BOTH the selected targetRoleKey AND the entered password,
+  // then a user matching targetRoleKey, then a user matching the password
+  const roleAndPassMatch =
+    targetRoleKey &&
+    matchingUsers.find(
+      (u) => u.dashboardRole === targetRoleKey && verifyPasswordSync(rawPass, u.passwordHash)
+    );
+  const roleOnlyMatch =
+    targetRoleKey && matchingUsers.find((u) => u.dashboardRole === targetRoleKey);
+  const passOnlyMatch = matchingUsers.find((u) => verifyPasswordSync(rawPass, u.passwordHash));
+
+  const matchedUser = roleAndPassMatch || roleOnlyMatch || passOnlyMatch || matchingUsers[0];
 
   // Verify encrypted password hash
   const passOk = verifyPasswordSync(rawPass, matchedUser.passwordHash);

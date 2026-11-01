@@ -24,9 +24,7 @@ export function EtenderPortalAuthView({
 
   // Left Panel: Login State
   const [loginRoleKey, setLoginRoleKey] = useState(initialRoleKey);
-  const [loginIdentifier, setLoginIdentifier] = useState(
-    initialRoleKey === 'HIGHER_OFFICIAL' ? CCSMO_MASTER_EMAIL : ''
-  );
+  const [loginIdentifier, setLoginIdentifier] = useState(CCSMO_MASTER_EMAIL);
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginErrorMsg, setLoginErrorMsg] = useState('');
@@ -56,7 +54,8 @@ export function EtenderPortalAuthView({
   const [regAuthorisedPerson, setRegAuthorisedPerson] = useState('');
   const [regDesignation, setRegDesignation] = useState('');
   const [regMobile, setRegMobile] = useState('');
-  const [regEmail, setRegEmail] = useState('');
+  // Compulsory Admin / Higher Official Email ID (rajaji.gh@gmail.com) for OTP & Higher Official Approval
+  const [regEmail, setRegEmail] = useState(CCSMO_MASTER_EMAIL);
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [showRegPassword, setShowRegPassword] = useState(false);
@@ -344,15 +343,17 @@ export function EtenderPortalAuthView({
               marginBottom: '1rem',
             }}
           >
-            <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '900' }}>
+            <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '900', color: '#ffffff' }}>
               🔐 Dashboard Sign In (Mandatory Password Login)
             </h3>
             <div style={{ fontSize: '0.76rem', color: '#dbeafe', marginTop: '3px', fontWeight: '600' }}>
-              Login with Registered Email / 10-Digit Mobile Number &amp; Password
+              Login with Admin Email (rajaji.gh@gmail.com) / 10-Digit Mobile Number &amp; Password
             </div>
           </div>
 
-          <form onSubmit={handleLoginSubmit}>
+          <form onSubmit={handleLoginSubmit} autoComplete="off">
+            <input type="text" name="fake_user_trap" style={{ display: 'none' }} tabIndex={-1} autoComplete="off" />
+            <input type="password" name="fake_pass_trap" style={{ display: 'none' }} tabIndex={-1} autoComplete="new-password" />
             {/* 1. Select Dashboard / Role to Open */}
             <div style={{ marginBottom: '0.85rem' }}>
               <label
@@ -372,10 +373,8 @@ export function EtenderPortalAuthView({
                   const val = e.target.value;
                   setLoginRoleKey(val);
                   setLoginErrorMsg('');
-                  if (val === 'HIGHER_OFFICIAL') {
+                  if (!loginIdentifier) {
                     setLoginIdentifier(CCSMO_MASTER_EMAIL);
-                  } else if (loginIdentifier === CCSMO_MASTER_EMAIL) {
-                    setLoginIdentifier('');
                   }
                 }}
                 style={{
@@ -415,13 +414,14 @@ export function EtenderPortalAuthView({
               </label>
               <input
                 type="text"
-                placeholder={
-                  loginRoleKey === 'HIGHER_OFFICIAL'
-                    ? CCSMO_MASTER_EMAIL
-                    : 'Enter registered Email or 10-digit Mobile No.'
-                }
+                autoComplete="off"
+                name="etender_login_identifier_field"
+                placeholder={CCSMO_MASTER_EMAIL}
                 value={loginIdentifier}
-                onChange={(e) => setLoginIdentifier(e.target.value)}
+                onChange={(e) => {
+                  setLoginIdentifier(e.target.value);
+                  setLoginErrorMsg('');
+                }}
                 style={{
                   width: '100%',
                   padding: '0.58rem 0.75rem',
@@ -464,13 +464,18 @@ export function EtenderPortalAuthView({
               </div>
               <input
                 type={showLoginPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                name="etender_login_password_field"
                 placeholder={
                   loginRoleKey === 'HIGHER_OFFICIAL'
                     ? 'Enter CCSMO Master Password (default: CCSMO@2026)'
                     : 'Enter your registered password'
                 }
                 value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
+                onChange={(e) => {
+                  setLoginPassword(e.target.value);
+                  setLoginErrorMsg('');
+                }}
                 style={{
                   width: '100%',
                   padding: '0.58rem 0.75rem',
@@ -655,7 +660,7 @@ export function EtenderPortalAuthView({
               marginBottom: '1rem',
             }}
           >
-            <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: '900' }}>
+            <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: '900', color: '#ffffff' }}>
               TENDER Registration (First-Time User Registration)
             </h3>
             <div style={{ fontSize: '0.76rem', color: '#bfdbfe', marginTop: '3px', fontWeight: '600' }}>
@@ -664,7 +669,9 @@ export function EtenderPortalAuthView({
           </div>
 
           {regStep === 'FORM' && (
-            <form onSubmit={handleInitiateRegistration}>
+            <form onSubmit={handleInitiateRegistration} autoComplete="off">
+              <input type="text" name="fake_reg_user_trap" style={{ display: 'none' }} tabIndex={-1} autoComplete="off" />
+              <input type="password" name="fake_reg_pass_trap" style={{ display: 'none' }} tabIndex={-1} autoComplete="new-password" />
               {/* Field 1: Select Dashboard / Role */}
               <div style={{ marginBottom: '0.75rem' }}>
                 <label
@@ -720,9 +727,13 @@ export function EtenderPortalAuthView({
                     </label>
                     <input
                       type="text"
+                      autoComplete="off"
                       placeholder="Enter full Company / Vendor Name"
                       value={regCompanyName}
-                      onChange={(e) => setRegCompanyName(e.target.value)}
+                      onChange={(e) => {
+                        setRegCompanyName(e.target.value);
+                        setRegErrorMsg('');
+                      }}
                       style={{
                         width: '100%',
                         padding: '0.5rem 0.7rem',
@@ -748,9 +759,13 @@ export function EtenderPortalAuthView({
                     </label>
                     <input
                       type="text"
+                      autoComplete="off"
                       placeholder="Enter Authorised Person Name"
                       value={regAuthorisedPerson}
-                      onChange={(e) => setRegAuthorisedPerson(e.target.value)}
+                      onChange={(e) => {
+                        setRegAuthorisedPerson(e.target.value);
+                        setRegErrorMsg('');
+                      }}
                       style={{
                         width: '100%',
                         padding: '0.5rem 0.7rem',
@@ -779,9 +794,14 @@ export function EtenderPortalAuthView({
                   </label>
                   <input
                     type="text"
+                    autoComplete="off"
+                    name="etender_reg_staff_name"
                     placeholder="Enter Staff Name / பணியாளர் பெயர்"
                     value={regStaffName}
-                    onChange={(e) => setRegStaffName(e.target.value)}
+                    onChange={(e) => {
+                      setRegStaffName(e.target.value);
+                      setRegErrorMsg('');
+                    }}
                     style={{
                       width: '100%',
                       padding: '0.5rem 0.7rem',
@@ -810,13 +830,18 @@ export function EtenderPortalAuthView({
                 </label>
                 <input
                   type="text"
+                  autoComplete="off"
+                  name="etender_reg_designation"
                   placeholder={
                     isCompanyReg
                       ? 'e.g. Managing Partner / Authorised Signatory'
                       : 'e.g. Ward Medical Officer / Chief Pharmacist / Tender Assistant'
                   }
                   value={regDesignation}
-                  onChange={(e) => setRegDesignation(e.target.value)}
+                  onChange={(e) => {
+                    setRegDesignation(e.target.value);
+                    setRegErrorMsg('');
+                  }}
                   style={{
                     width: '100%',
                     padding: '0.5rem 0.7rem',
@@ -829,7 +854,7 @@ export function EtenderPortalAuthView({
                 />
               </div>
 
-              {/* Field 4 & 5: Mobile Number (Strictly 10 Digits) & Email Address */}
+              {/* Field 4 & 5: Mobile Number (Strictly 10 Digits) & Compulsory Admin Email Address (rajaji.gh@gmail.com) */}
               <div
                 style={{
                   display: 'grid',
@@ -862,10 +887,15 @@ export function EtenderPortalAuthView({
                   </div>
                   <input
                     type="text"
+                    autoComplete="off"
+                    name="etender_reg_mobile"
                     maxLength={10}
                     placeholder="10-digit Mobile No."
                     value={regMobile}
-                    onChange={(e) => setRegMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    onChange={(e) => {
+                      setRegMobile(e.target.value.replace(/\D/g, '').slice(0, 10));
+                      setRegErrorMsg('');
+                    }}
                     style={{
                       width: '100%',
                       padding: '0.5rem 0.7rem',
@@ -885,29 +915,42 @@ export function EtenderPortalAuthView({
                 </div>
 
                 <div>
-                  <label
+                  <div
                     style={{
-                      display: 'block',
-                      fontSize: '0.78rem',
-                      fontWeight: '800',
-                      color: '#0f172a',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
                       marginBottom: '4px',
                     }}
                   >
-                    5. Email Address (For OTP) *
-                  </label>
+                    <label style={{ fontSize: '0.78rem', fontWeight: '800', color: '#0f172a' }}>
+                      5. Email Address (For OTP) *
+                    </label>
+                    <span
+                      style={{
+                        fontSize: '0.66rem',
+                        fontWeight: '900',
+                        color: '#15803d',
+                      }}
+                    >
+                      ✓ Compulsory Admin Email
+                    </span>
+                  </div>
                   <input
                     type="email"
-                    placeholder="staff@gmail.com"
-                    value={regEmail}
-                    onChange={(e) => setRegEmail(e.target.value)}
+                    readOnly
+                    value={CCSMO_MASTER_EMAIL}
+                    onChange={() => setRegEmail(CCSMO_MASTER_EMAIL)}
+                    title="Compulsory Admin / Higher Official Email ID (rajaji.gh@gmail.com) for OTP & Higher Official Approval"
                     style={{
                       width: '100%',
                       padding: '0.5rem 0.7rem',
                       borderRadius: '8px',
-                      border: '1px solid #cbd5e1',
+                      border: '1.5px solid #16a34a',
+                      backgroundColor: '#f0fdf4',
+                      color: '#14532d',
                       fontSize: '0.84rem',
-                      fontWeight: '700',
+                      fontWeight: '800',
                       boxSizing: 'border-box',
                     }}
                   />
@@ -937,9 +980,14 @@ export function EtenderPortalAuthView({
                   </label>
                   <input
                     type={showRegPassword ? 'text' : 'password'}
-                    placeholder="Min 6 characters"
+                    autoComplete="new-password"
+                    name="etender_reg_new_password"
+                    placeholder="Enter password"
                     value={regPassword}
-                    onChange={(e) => setRegPassword(e.target.value)}
+                    onChange={(e) => {
+                      setRegPassword(e.target.value);
+                      setRegErrorMsg('');
+                    }}
                     style={{
                       width: '100%',
                       padding: '0.5rem 0.7rem',
@@ -980,9 +1028,14 @@ export function EtenderPortalAuthView({
                   </div>
                   <input
                     type={showRegPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    name="etender_reg_confirm_password"
                     placeholder="Re-enter password"
                     value={regConfirmPassword}
-                    onChange={(e) => setRegConfirmPassword(e.target.value)}
+                    onChange={(e) => {
+                      setRegConfirmPassword(e.target.value);
+                      setRegErrorMsg('');
+                    }}
                     style={{
                       width: '100%',
                       padding: '0.5rem 0.7rem',
@@ -1234,7 +1287,7 @@ export function EtenderPortalAuthView({
                   setRegAuthorisedPerson('');
                   setRegDesignation('');
                   setRegMobile('');
-                  setRegEmail('');
+                  setRegEmail(CCSMO_MASTER_EMAIL);
                   setRegPassword('');
                   setRegConfirmPassword('');
                   setRegSuccessRecord(null);
