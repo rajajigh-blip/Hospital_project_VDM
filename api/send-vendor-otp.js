@@ -1,9 +1,25 @@
 import tls from 'node:tls';
+import crypto from 'node:crypto';
 
-const SMTP_HOST = 'smtp.gmail.com';
-const SMTP_PORT = 465;
-const SMTP_USER = process.env.SMTP_USER || 'rajaji.gh@gmail.com';
-const SMTP_PASS = (process.env.SMTP_PASS || 'qmph qclv cmle voww').replace(/\s+/g, '');
+const SMTP_HOST = process.env.SMTP_HOST || 'smtp.gmail.com';
+const SMTP_PORT = Number(process.env.SMTP_PORT || 465);
+const SMTP_USER = process.env.SMTP_USER || process.env.MAIL_USERNAME || 'rajaji.gh@gmail.com';
+const SMTP_PASS = (process.env.SMTP_PASS || process.env.MAIL_PASSWORD || 'qmph qclv cmle voww').replace(/\s+/g, '');
+
+// 5 Minutes OTP Expiry (in milliseconds)
+const OTP_EXPIRY_MS = 5 * 60 * 1000;
+
+function generateSecureSixDigitOtp() {
+  let code = String(crypto.randomInt(100000, 1000000));
+  if (code === '123456') code = '654321';
+  return code;
+}
+
+function computeEmailOtpSha256(otpCode, salt, email, expiresAt) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const payload = `${String(otpCode).trim()}:${salt}:${normalizedEmail}:${expiresAt}`;
+  return crypto.createHash('sha256').update(payload, 'utf8').digest('hex');
+}
 
 function sendGmailSmtpOverTls({ to, subject, textBody, htmlBody }) {
   return new Promise((resolve, reject) => {
@@ -72,7 +88,6 @@ function sendGmailSmtpOverTls({ to, subject, textBody, htmlBody }) {
 
       for (const line of lines) {
         if (!line) continue;
-        // Multi-line SMTP response continues if 4th char is '-'
         if (line.length >= 4 && line[3] === '-') continue;
         const code = parseInt(line.slice(0, 3), 10);
 
@@ -133,18 +148,25 @@ export default async function handler(req, res) {
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
-    const registeredEmail = String(body.registeredEmail || body.email || '').trim();
+    const registeredEmail = String(body.registeredEmail || body.email || '').trim().toLowerCase();
     const companyName = String(body.companyName || 'Registered Vendor').trim();
-    const tenderReferenceNo = String(body.tenderReferenceNo || 'E-Tender').trim();
-    const otpCode = String(body.otpCode || '').trim();
-    const stage = String(body.stage || 'LOGIN_OTP').trim();
+    const tenderReferenceNo = String(body.tenderReferenceNo || 'E-Tender Email Verification').trim();
+    const stage = String(body.stage || 'EMAIL_REGISTRATION_OTP').trim();
 
-    if (!registeredEmail || !otpCode) {
-      return res.status(400).json({ error: 'registeredEmail and otpCode are required.' });
+    if (!registeredEmail || !registeredEmail.includes('@')) {
+      return res.status(400).json({ error: 'A valid registeredEmail is required.' });
     }
 
+    // Generate fresh 6-digit OTP strictly on the server (never exposed in API response)
+    const otpCode = generateSecureSixDigitOtp();
+    const salt = crypto.randomBytes(16).toString('hex');
+    const expiresAt = Date.now() + OTP_EXPIRY_MS; // 5 minutes validity
+    const otpHash = computeEmailOtpSha256(otpCode, salt, registeredEmail, expiresAt);
+
     const stageTitle =
-      stage.toUpperCase() === 'RATE_SUBMISSION_OTP'
+      stage.toUpperCase() === 'EMAIL_REGISTRATION_OTP'
+        ? 'Email ID Registration & Change Verification OTP'
+        : stage.toUpperCase() === 'RATE_SUBMISSION_OTP'
         ? 'Rate Submission Confirmation OTP (Stage 2)'
         : stage.toUpperCase() === 'RESEND_OTP'
         ? 'Resent E-Tender Verification OTP'
@@ -160,10 +182,11 @@ export default async function handler(req, res) {
       `OTP: ${otpCode}`,
       ``,
       `Purpose: ${stageTitle}`,
-      `Tender Reference Number: ${tenderReferenceNo}`,
-      `Registered Email ID: ${registeredEmail}`,
+      `Reference: ${tenderReferenceNo}`,
+      `Email ID: ${registeredEmail}`,
+      `OTP Validity: 5 Minutes (One-Time Use Only)`,
       ``,
-      `Please open the E-Tender Portal and type this 6-digit OTP to complete verification. Do not share this OTP with unauthorized persons.`,
+      `Please enter this 6-digit OTP in the E-Tender Dashboard to verify your Email ID. Do not share this OTP with anyone.`,
       ``,
       `Regards,`,
       `Government Hospital, Virudhachalam - E-Tender Cell`,
@@ -173,31 +196,31 @@ export default async function handler(req, res) {
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 2px solid #1e3a8a; border-radius: 10px; overflow: hidden;">
         <div style="background: #0b3558; color: #ffffff; padding: 16px 20px; text-align: center;">
           <h2 style="margin: 0; font-size: 18px; letter-spacing: 0.04em;">GOVERNMENT HOSPITAL, VIRUDHACHALAM</h2>
-          <p style="margin: 4px 0 0; font-size: 13px; color: #bae6fd; font-weight: bold;">E-TENDER MANAGEMENT SYSTEM — OFFICIAL OTP VERIFICATION</p>
+          <p style="margin: 4px 0 0; font-size: 13px; color: #bae6fd; font-weight: bold;">E-TENDER MANAGEMENT SYSTEM — EMAIL OTP VERIFICATION</p>
         </div>
         <div style="padding: 22px 24px; background: #ffffff; color: #0f172a; line-height: 1.6;">
           <p style="margin: 0 0 12px;">Dear <strong>${companyName}</strong>,</p>
           <p style="margin: 0 0 14px;">Your 6-Digit One-Time Password (OTP) for <strong>${stageTitle}</strong> is:</p>
           <div style="background: #eff6ff; border: 2px dashed #2563eb; border-radius: 10px; padding: 16px; text-align: center; margin: 18px 0;">
-            <div style="font-size: 12px; font-weight: bold; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.06em;">6-Digit Verification OTP</div>
+            <div style="font-size: 12px; font-weight: bold; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.06em;">6-Digit One-Time Password (OTP)</div>
             <div style="font-size: 32px; font-weight: 900; color: #1e3a8a; letter-spacing: 0.25em; margin-top: 6px;">${otpCode}</div>
           </div>
           <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin: 14px 0;">
             <tr>
-              <td style="padding: 6px 8px; border: 1px solid #cbd5e1; background: #f8fafc; font-weight: bold; width: 40%;">Tender Reference No.</td>
+              <td style="padding: 6px 8px; border: 1px solid #cbd5e1; background: #f8fafc; font-weight: bold; width: 40%;">Reference</td>
               <td style="padding: 6px 8px; border: 1px solid #cbd5e1;"><strong>${tenderReferenceNo}</strong></td>
             </tr>
             <tr>
-              <td style="padding: 6px 8px; border: 1px solid #cbd5e1; background: #f8fafc; font-weight: bold;">Registered Email ID</td>
+              <td style="padding: 6px 8px; border: 1px solid #cbd5e1; background: #f8fafc; font-weight: bold;">Email ID</td>
               <td style="padding: 6px 8px; border: 1px solid #cbd5e1;">${registeredEmail}</td>
             </tr>
             <tr>
               <td style="padding: 6px 8px; border: 1px solid #cbd5e1; background: #f8fafc; font-weight: bold;">OTP Validity</td>
-              <td style="padding: 6px 8px; border: 1px solid #cbd5e1; color: #15803d; font-weight: bold;">10 Minutes</td>
+              <td style="padding: 6px 8px; border: 1px solid #cbd5e1; color: #dc2626; font-weight: bold;">5 Minutes (Single Use Only)</td>
             </tr>
           </table>
           <p style="font-size: 12.5px; color: #475569; margin-top: 14px;">
-            Please enter this 6-digit OTP in the E-Tender Portal to complete verification. For security reasons, this OTP is sent strictly to your registered email address and is never displayed on the portal screen.
+            Please enter this 6-digit OTP in the E-Tender Dashboard to complete verification. This OTP expires in 5 minutes, can be used only once, and is never displayed on the screen.
           </p>
         </div>
         <div style="background: #f1f5f9; padding: 10px 20px; text-align: center; font-size: 12px; color: #475569; border-top: 1px solid #cbd5e1;">
@@ -213,11 +236,16 @@ export default async function handler(req, res) {
       htmlBody,
     });
 
+    // Return ONLY the salted SHA-256 hash and expiry timestamp — NEVER return otpCode!
     return res.status(200).json({
       sent: true,
       registeredEmail,
       stage,
-      message: `6-Digit OTP sent to Registered Email ID: ${registeredEmail}`,
+      salt,
+      otpHash,
+      expiresAt,
+      validitySeconds: 300,
+      message: `6-Digit OTP sent to ${registeredEmail} (Valid for 5 minutes)`,
     });
   } catch (err) {
     console.error('Failed to send vendor OTP email:', err);

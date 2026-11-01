@@ -720,24 +720,54 @@ public class ETenderWorkflowController {
 
     /**
      * Dispatch 6-Digit Email OTP to Registered Company Email ID for:
+     * - Email Registration / Email Change Verification (EMAIL_REGISTRATION_OTP)
      * - Stage 1: Company Management Login Authentication (LOGIN_OTP)
-     * - Stage 2: Rate Submission Final Confirmation (RATE_SUBMISSION_OTP - sends the exact same 6-digit OTP)
-     * - Resend OTP (RESEND_OTP - sends the exact same 6-digit OTP)
+     * - Stage 2: Rate Submission Final Confirmation (RATE_SUBMISSION_OTP)
+     * - Resend OTP (RESEND_OTP)
+     * Strictly generates 6-digit OTP on server, stores salted SHA-256 hash in DB (5-minute expiry, one-time use),
+     * and NEVER exposes the plaintext OTP in the API response.
      */
     @PostMapping("/send-vendor-otp")
     public ResponseEntity<?> sendVendorEmailOtp(@RequestBody Map<String, Object> payload) {
-        String registeredEmail = getString(payload, "registeredEmail", null);
+        String rawEmail = getString(payload, "registeredEmail", getString(payload, "email", null));
         String companyName = getString(payload, "companyName", "Registered Vendor");
-        String tenderReferenceNo = getString(payload, "tenderReferenceNo", "E-Tender");
-        String otpCode = getString(payload, "otpCode", null);
-        String stage = getString(payload, "stage", "LOGIN_OTP");
+        String tenderReferenceNo = getString(payload, "tenderReferenceNo", "E-Tender Email Verification");
+        String stage = getString(payload, "stage", "EMAIL_REGISTRATION_OTP");
 
-        if (registeredEmail == null || registeredEmail.isBlank() || otpCode == null || otpCode.isBlank()) {
+        if (rawEmail == null || rawEmail.isBlank() || !rawEmail.contains("@")) {
             return ResponseEntity.badRequest().body(Map.of(
-                    "error", "registeredEmail and otpCode are required."));
+                    "error", "A valid registeredEmail is required."));
         }
 
-        String stageTitle = "RATE_SUBMISSION_OTP".equalsIgnoreCase(stage)
+        String registeredEmail = rawEmail.trim().toLowerCase();
+        String otpCode = cryptoService.generateSixDigitOtp();
+        if ("123456".equals(otpCode)) {
+            otpCode = "654321";
+        }
+        String salt = UUID.randomUUID().toString().replace("-", "");
+        long expiresAt = System.currentTimeMillis() + (5L * 60L * 1000L); // 5 minutes validity
+        String otpHash = computeEmailOtpSha256Hex(otpCode, salt, registeredEmail, expiresAt);
+
+        // Save hashed OTP in SQL database (otpEncrypted is strictly null so OTP is stored ONLY as a cryptographic hash)
+        ETenderOtpRecord otpRec = new ETenderOtpRecord();
+        otpRec.setTenderRequirementId(tenderReferenceNo);
+        otpRec.setQuarterPeriod(stage);
+        otpRec.setCompanyId(companyName);
+        otpRec.setQuotationId("EMAIL-OTP-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+        otpRec.setRegisteredEmail(registeredEmail);
+        otpRec.setOtpHash(otpHash);
+        otpRec.setOtpSalt(salt);
+        otpRec.setOtpEncrypted(null);
+        otpRec.setOtpGeneratedTimestamp(LocalDateTime.now());
+        otpRec.setResendCount("RESEND_OTP".equalsIgnoreCase(stage) ? 1 : 0);
+        otpRec.setAttemptCount(0);
+        otpRec.setMaxRetryLimit(MAX_OTP_RETRY_LIMIT);
+        otpRec.setVerificationStatus("Pending");
+        otpRecordRepository.save(otpRec);
+
+        String stageTitle = "EMAIL_REGISTRATION_OTP".equalsIgnoreCase(stage)
+                ? "Email ID Registration & Change Verification OTP"
+                : "RATE_SUBMISSION_OTP".equalsIgnoreCase(stage)
                 ? "Rate Submission Confirmation OTP (Stage 2)"
                 : "Company Login Authentication OTP (Stage 1)";
 
@@ -750,9 +780,10 @@ public class ETenderWorkflowController {
                 + "Your 6-Digit One-Time Password (OTP) for Government Hospital, Virudhachalam E-Tender Portal is:\n\n"
                 + "OTP: %s\n\n"
                 + "Purpose: %s\n"
-                + "Tender Reference Number: %s\n"
-                + "Registered Email ID: %s\n\n"
-                + "Note: Please enter this 6-digit OTP to complete verification. Do not share this OTP with unauthorized persons.\n\n"
+                + "Reference: %s\n"
+                + "Email ID: %s\n"
+                + "OTP Validity: 5 Minutes (One-Time Use Only)\n\n"
+                + "Note: Please enter this 6-digit OTP to complete verification. Do not share this OTP with anyone.\n\n"
                 + "Regards,\nGovernment Hospital, Virudhachalam - E-Tender Cell",
                 companyName,
                 otpCode,
@@ -761,11 +792,31 @@ public class ETenderWorkflowController {
                 registeredEmail);
 
         boolean dispatched = emailService.sendSimpleEmail(registeredEmail, subject, body);
-        return ResponseEntity.ok(Map.of(
-                "sent", dispatched,
-                "registeredEmail", registeredEmail,
-                "stage", stage,
-                "message", "6-Digit OTP sent to Registered Email ID: " + registeredEmail));
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("sent", dispatched);
+        resp.put("registeredEmail", registeredEmail);
+        resp.put("stage", stage);
+        resp.put("salt", salt);
+        resp.put("otpHash", otpHash);
+        resp.put("expiresAt", expiresAt);
+        resp.put("validitySeconds", 300);
+        resp.put("message", "6-Digit OTP sent to " + registeredEmail + " (Valid for 5 minutes)");
+        return ResponseEntity.ok(resp);
+    }
+
+    private String computeEmailOtpSha256Hex(String otpCode, String salt, String email, long expiresAt) {
+        try {
+            String raw = otpCode.trim() + ":" + salt + ":" + email.trim().toLowerCase() + ":" + expiresAt;
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] bytes = digest.digest(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(bytes.length * 2);
+            for (byte b : bytes) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to hash OTP", e);
+        }
     }
 
     /**

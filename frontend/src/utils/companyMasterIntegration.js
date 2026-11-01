@@ -1064,3 +1064,275 @@ export const unlockCompaniesForReferenceNumber = (refNo, reason = 'Authorised Of
   };
 };
 
+// ============================================================================
+// E-TENDER EMAIL OTP VERIFICATION & HASHED OTP REGISTRY
+// Workflow:
+//   Dashboard – Email Registration -> Send 6-Digit OTP -> Enter OTP -> Verify OTP -> Email Verified -> Enable Email Sending
+// Rules:
+//   1. 6-Digit OTP sent strictly to Email ID (never exposed on screen or in plaintext storage)
+//   2. Salted SHA-256 Hash stored in database / localStorage (`otpHash` + `salt`)
+//   3. Strict 5-Minute Expiry (`5 * 60 * 1000` ms = 300 seconds)
+//   4. Single-Use / One-Time Use Only (`used: true` immediately upon verification)
+//   5. Wrong OTP strictly blocks Email ID registration or change
+//   6. Only Verified Email IDs are permitted to receive E-Tender Quotation Emails
+// ============================================================================
+
+export const EMAIL_OTP_HASH_STORAGE_KEY = 'ghvdm_etender_email_otp_hashes_v1';
+export const VERIFIED_EMAILS_STORAGE_KEY = 'ghvdm_etender_verified_emails_v1';
+export const EMAIL_OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
+
+export const computeEmailOtpSha256Browser = async (otpCode, salt, email, expiresAt) => {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const payload = `${String(otpCode || '').trim()}:${salt}:${normalizedEmail}:${expiresAt}`;
+  const encoder = new TextEncoder();
+  const data = encoder.encode(payload);
+  const hashBuffer = await window.crypto.subtle.digest('SHA-256', data);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+};
+
+export const getEmailOtpHashStore = () => {
+  try {
+    const raw = localStorage.getItem(EMAIL_OTP_HASH_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+};
+
+export const saveEmailOtpHashStore = (store) => {
+  try {
+    localStorage.setItem(EMAIL_OTP_HASH_STORAGE_KEY, JSON.stringify(store));
+  } catch {}
+};
+
+export const getVerifiedEmailsMap = () => {
+  try {
+    const raw = localStorage.getItem(VERIFIED_EMAILS_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+};
+
+export const saveVerifiedEmailsMap = (map) => {
+  try {
+    localStorage.setItem(VERIFIED_EMAILS_STORAGE_KEY, JSON.stringify(map));
+    broadcastCompanySync('ETENDER_EMAIL_VERIFIED_UPDATED', { timestamp: Date.now() });
+  } catch {}
+};
+
+export const isEtenderEmailVerified = (email) => {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) return false;
+  const map = getVerifiedEmailsMap();
+  return Boolean(map[cleanEmail]?.verified);
+};
+
+export const markEtenderEmailVerified = (email, companyId = null, companyName = '') => {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) return false;
+  const verifiedMap = getVerifiedEmailsMap();
+  verifiedMap[cleanEmail] = {
+    email: cleanEmail,
+    verified: true,
+    verifiedAt: new Date().toISOString(),
+    companyId: companyId || null,
+    companyName: companyName || ''
+  };
+  saveVerifiedEmailsMap(verifiedMap);
+  return true;
+};
+
+export const getEtenderEmailOtpSession = (email) => {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return null;
+  const store = getEmailOtpHashStore();
+  const sess = store[cleanEmail];
+  if (!sess) return null;
+  const remainingMs = Math.max(0, Number(sess.expiresAt || 0) - Date.now());
+  return {
+    ...sess,
+    remainingSeconds: sess.used ? 0 : Math.ceil(remainingMs / 1000)
+  };
+};
+
+export const sendEtenderEmailVerificationOtp = async ({
+  email,
+  companyName = 'Registered Vendor',
+  referenceNo = 'E-Tender Email Registration',
+  stage = 'EMAIL_REGISTRATION_OTP'
+}) => {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    return {
+      success: false,
+      message: 'தயவுசெய்து சரியான Email ID-யை உள்ளிடவும் (Please enter a valid Email ID).'
+    };
+  }
+
+  const bodyPayload = JSON.stringify({
+    registeredEmail: cleanEmail,
+    companyName: String(companyName || 'Registered Vendor').trim(),
+    tenderReferenceNo: String(referenceNo || 'E-Tender Email Verification').trim(),
+    stage
+  });
+
+  let serverData = null;
+
+  try {
+    const res = await fetch('/api/send-vendor-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: bodyPayload
+    });
+    if (res.ok) {
+      const parsed = await res.json().catch(() => null);
+      if (parsed && parsed.otpHash && parsed.salt) {
+        serverData = parsed;
+      }
+    }
+  } catch {}
+
+  if (!serverData) {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/tenders/etender/send-vendor-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: bodyPayload
+      });
+      if (res.ok) {
+        const parsed = await res.json().catch(() => null);
+        if (parsed && parsed.otpHash && parsed.salt) {
+          serverData = parsed;
+        }
+      }
+    } catch {}
+  }
+
+  if (!serverData || !serverData.otpHash || !serverData.salt) {
+    return {
+      success: false,
+      message: `OTP மெயில் அனுப்புவதில் சிக்கல் ஏற்பட்டது (${cleanEmail}). தயவுசெய்து மீண்டும் முயற்சிக்கவும்.`
+    };
+  }
+
+  const expiresAt = Number(serverData.expiresAt) || Date.now() + EMAIL_OTP_EXPIRY_MS;
+  const store = getEmailOtpHashStore();
+  const prev = store[cleanEmail] || {};
+  const sessionRecord = {
+    email: cleanEmail,
+    companyName: String(companyName || '').trim(),
+    salt: serverData.salt,
+    otpHash: serverData.otpHash,
+    expiresAt,
+    sentAt: Date.now(),
+    used: false,
+    attempts: 0,
+    resendCount: stage === 'RESEND_OTP' ? (Number(prev.resendCount || 0) + 1) : 0
+  };
+
+  store[cleanEmail] = sessionRecord;
+  saveEmailOtpHashStore(store);
+
+  return {
+    success: true,
+    email: cleanEmail,
+    expiresAt,
+    validitySeconds: 300,
+    resendCount: sessionRecord.resendCount,
+    message: `📧 6-இலக்க OTP ${cleanEmail} முகவரிக்கு அனுப்பப்பட்டுள்ளது (காலாவதி நேரம்: 5 நிமிடங்கள்).`
+  };
+};
+
+export const verifyEtenderEmailOtp = async (arg1, arg2 = '') => {
+  const isObj = arg1 && typeof arg1 === 'object';
+  const email = isObj ? arg1.email : arg1;
+  const enteredOtp = isObj ? arg1.enteredOtp : arg2;
+  const companyId = isObj ? arg1.companyId || null : null;
+  const companyName = isObj ? arg1.companyName || '' : '';
+
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanOtp = String(enteredOtp || '').replace(/\D/g, '').trim();
+
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    return { valid: false, verified: false, error: 'தயவுசெய்து சரியான Email ID-யை உள்ளிடவும்.' };
+  }
+  if (!cleanOtp || cleanOtp.length !== 6) {
+    return { valid: false, verified: false, error: 'மெயிலுக்கு வந்த 6-இலக்க OTP எண்ணை உள்ளிடவும் (Enter 6-Digit OTP).' };
+  }
+
+  const store = getEmailOtpHashStore();
+  const session = store[cleanEmail];
+  if (!session || !session.otpHash || !session.salt) {
+    return {
+      valid: false,
+      verified: false,
+      error: 'இந்த Email ID-க்கு OTP இன்னும் அனுப்பப்படவில்லை. முதலில் "Send 6-Digit OTP" அழுத்தவும்.'
+    };
+  }
+
+  // Rule 8: One-Time Use Only
+  if (session.used) {
+    return {
+      valid: false,
+      verified: false,
+      error: '🚫 இந்த OTP ஏற்கனவே ஒருமுறை பயன்படுத்தப்பட்டுவிட்டது! ஒரு OTP-ஐ ஒருமுறை மட்டுமே பயன்படுத்த முடியும். "Resend OTP" அழுத்தவும்.'
+    };
+  }
+
+  // Rule 6: 5-Minute Expiry
+  if (Date.now() > Number(session.expiresAt || 0)) {
+    return {
+      valid: false,
+      verified: false,
+      error: '⏰ OTP காலாவதி நேரம் (5 நிமிடங்கள்) முடிந்துவிட்டது! தயவுசெய்து "Resend OTP" அழுத்தி புதிய OTP பெறவும்.'
+    };
+  }
+
+  const computedHash = await computeEmailOtpSha256Browser(
+    cleanOtp,
+    session.salt,
+    cleanEmail,
+    session.expiresAt
+  );
+
+  // Rule 5: Wrong OTP must block Email ID change/registration
+  if (computedHash !== session.otpHash) {
+    session.attempts = Number(session.attempts || 0) + 1;
+    store[cleanEmail] = session;
+    saveEmailOtpHashStore(store);
+    return {
+      valid: false,
+      verified: false,
+      error: '❌ தவறான OTP! OTP சரியாக இருந்தால் மட்டுமே Email ID மாற்றம் மற்றும் பதிவு அனுமதிக்கப்படும்.'
+    };
+  }
+
+  // Rule 4 & Rule 8: Mark OTP as used (Single Use) and mark Email ID as Verified!
+  session.used = true;
+  session.usedAt = new Date().toISOString();
+  store[cleanEmail] = session;
+  saveEmailOtpHashStore(store);
+
+  const verifiedMap = getVerifiedEmailsMap();
+  const verifiedAt = new Date().toISOString();
+  verifiedMap[cleanEmail] = {
+    email: cleanEmail,
+    verified: true,
+    verifiedAt,
+    companyId: companyId || null,
+    companyName: companyName || session.companyName || ''
+  };
+  saveVerifiedEmailsMap(verifiedMap);
+
+  return {
+    valid: true,
+    verified: true,
+    email: cleanEmail,
+    verifiedAt,
+    message: `✅ Email Verified! (${cleanEmail}) — E-Tender Email அனுப்பும் வசதி (Enabled) செய்யப்பட்டது.`
+  };
+};
+
+

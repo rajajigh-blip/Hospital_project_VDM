@@ -27,7 +27,10 @@ import {
   formatCompanyCode,
   fetchMasterCompanies,
   fetchEtenderMappedCompanies,
-  getCompaniesForReferenceNumber
+  getCompaniesForReferenceNumber,
+  computeEmailOtpSha256Browser,
+  markEtenderEmailVerified,
+  EMAIL_OTP_EXPIRY_MS
 } from '../utils/companyMasterIntegration';
 
 const VENDOR_DRAFT_STORAGE_KEY = 'ghvdm_etender_vendor_drafts_v1';
@@ -661,26 +664,14 @@ const ExceptGhLoginPage = () => {
     return sameOtpStore[draftKey] || null;
   }, [sameOtpStore, draftKey]);
 
-  // Helper to get or create the SINGLE 6-digit OTP for this company + tender (Stage 1 Login, Stage 2 Rate Submission, and Resend ALWAYS use this same OTP!)
-  const getOrCreateSameCompanyOtp = (targetKey, comp, existingDraft, existingOtpEntry) => {
-    const existingCode =
-      (existingOtpEntry?.otp_code && /^\d{6}$/.test(String(existingOtpEntry.otp_code)) && String(existingOtpEntry.otp_code) !== '123456'
-        ? String(existingOtpEntry.otp_code)
-        : null) ||
-      (existingDraft?.otp_code && /^\d{6}$/.test(String(existingDraft.otp_code)) && String(existingDraft.otp_code) !== '123456'
-        ? String(existingDraft.otp_code)
-        : null);
-    return existingCode || generateSixDigitOtpCode();
-  };
-
-  // Dispatch Email OTP to Registered Email via Vercel Serverless SMTP API (with Backend fallback)
-  const dispatchOtpToRegisteredEmail = async (registeredEmail, companyName, tenderRefNo, otpCode, stage) => {
-    if (!registeredEmail || !otpCode) return;
+  // Dispatch Email OTP to Registered Email via Vercel Serverless SMTP API (with Backend fallback).
+  // Server generates the 6-digit OTP, emails it, and returns ONLY { salt, otpHash, expiresAt } (5-min expiry, no plaintext OTP).
+  const dispatchOtpToRegisteredEmail = async (registeredEmail, companyName, tenderRefNo, stage) => {
+    if (!registeredEmail) return null;
     const payload = JSON.stringify({
       registeredEmail,
       companyName,
       tenderReferenceNo: tenderRefNo,
-      otpCode,
       stage
     });
     const apiBase = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -692,14 +683,33 @@ const ExceptGhLoginPage = () => {
       });
       if (res.ok) {
         const data = await res.json().catch(() => null);
-        if (data && data.sent) return;
+        if (data && data.sent && data.otpHash && data.salt) {
+          return {
+            otpHash: data.otpHash,
+            salt: data.salt,
+            expiresAt: Number(data.expiresAt) || Date.now() + EMAIL_OTP_EXPIRY_MS
+          };
+        }
       }
     } catch {}
-    fetch(`${apiBase}/api/tenders/etender/send-vendor-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: payload
-    }).catch(() => {});
+    try {
+      const res2 = await fetch(`${apiBase}/api/tenders/etender/send-vendor-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload
+      });
+      if (res2.ok) {
+        const data2 = await res2.json().catch(() => null);
+        if (data2 && data2.otpHash && data2.salt) {
+          return {
+            otpHash: data2.otpHash,
+            salt: data2.salt,
+            expiresAt: Number(data2.expiresAt) || Date.now() + EMAIL_OTP_EXPIRY_MS
+          };
+        }
+      }
+    } catch {}
+    return null;
   };
 
   // Stage 1: Automatically send Login OTP to Registered Email when Company is selected
@@ -713,37 +723,43 @@ const ExceptGhLoginPage = () => {
       return;
     }
 
-    const sameOtpCode = getOrCreateSameCompanyOtp(draftKey, matchedCompany, vendorDrafts[draftKey], sameOtpStore[draftKey]);
+    let cancelled = false;
     const nowStr = formatBritishDateTime(new Date());
-    const expiresAtMs = Date.now() + 10 * 60 * 1000; // 10 minutes validity
-
-    const nextOtpEntry = {
-      ...(sameOtpStore[draftKey] || {}),
-      company_id: matchedCompany.id,
-      company_name: matchedCompany.name,
-      registered_email: matchedCompany.email,
-      tender_id: activeTender.id,
-      tender_reference_no: activeTender.originalRefNo || activeTender.tenderFileNo,
-      otp_code: sameOtpCode,
-      login_otp_sent_at: nowStr,
-      login_otp_expires_at: expiresAtMs,
-      login_otp_verified: false,
-      login_otp_verified_at: null
-    };
-    saveSameOtpStore({
-      ...sameOtpStore,
-      [draftKey]: nextOtpEntry
-    });
+    const fallbackExpiresAtMs = Date.now() + EMAIL_OTP_EXPIRY_MS; // 5 minutes validity
 
     dispatchOtpToRegisteredEmail(
       matchedCompany.email,
       matchedCompany.name,
       activeTender.originalRefNo || activeTender.tenderFileNo,
-      sameOtpCode,
       'LOGIN_OTP'
-    );
+    ).then((otpMeta) => {
+      if (cancelled) return;
+      const nextOtpEntry = {
+        ...(sameOtpStore[draftKey] || {}),
+        company_id: matchedCompany.id,
+        company_name: matchedCompany.name,
+        registered_email: matchedCompany.email,
+        tender_id: activeTender.id,
+        tender_reference_no: activeTender.originalRefNo || activeTender.tenderFileNo,
+        otp_hash: otpMeta?.otpHash || '',
+        otp_salt: otpMeta?.salt || '',
+        login_otp_sent_at: nowStr,
+        login_otp_expires_at: otpMeta?.expiresAt || fallbackExpiresAtMs,
+        login_otp_used: false,
+        login_otp_verified: false,
+        login_otp_verified_at: null
+      };
+      delete nextOtpEntry.otp_code;
+      saveSameOtpStore({
+        ...sameOtpStore,
+        [draftKey]: nextOtpEntry
+      });
+    });
 
-    setLoginOtpSentNotice(`📧 6-Digit Login OTP sent to Registered Email ID: ${matchedCompany.email}`);
+    setLoginOtpSentNotice(`📧 6-Digit Login OTP sent to Registered Email ID: ${matchedCompany.email} (Valid for 5 minutes)`);
+    return () => {
+      cancelled = true;
+    };
   }, [selectedTenderId, activeTender?.id, matchedCompany?.id]);
 
   // Is Stage 2 OTP verified (Final Rate Submitted)?
@@ -825,16 +841,22 @@ const ExceptGhLoginPage = () => {
     setEditedPrices(nextPrices);
   }, [activeTender, matchedCompany, currentDraftRecord, currentCompanyQuote]);
 
-  // Stage 1: Resend Login OTP (Strictly resends the SAME 6-digit OTP to Registered Email)
-  const handleResendLoginOtp = () => {
+  // Stage 1: Resend Login OTP (Generates a new 6-digit OTP on the server with 5-minute validity)
+  const handleResendLoginOtp = async () => {
     setAuthError('');
     if (!selectedTenderId || !activeTender || !matchedCompany || !draftKey) {
       setAuthError('Please select a Requirement Reference Number and Company first.');
       return;
     }
-    const sameOtpCode = getOrCreateSameCompanyOtp(draftKey, matchedCompany, currentDraftRecord, currentSameOtpEntry);
     const nowStr = formatBritishDateTime(new Date());
-    const expiresAtMs = Date.now() + 10 * 60 * 1000;
+    const fallbackExpiresAtMs = Date.now() + EMAIL_OTP_EXPIRY_MS;
+
+    const otpMeta = await dispatchOtpToRegisteredEmail(
+      matchedCompany.email,
+      matchedCompany.name,
+      activeTender.originalRefNo || activeTender.tenderFileNo,
+      'LOGIN_OTP'
+    );
 
     const nextOtpEntry = {
       ...(currentSameOtpEntry || {}),
@@ -843,31 +865,26 @@ const ExceptGhLoginPage = () => {
       registered_email: matchedCompany.email,
       tender_id: activeTender.id,
       tender_reference_no: activeTender.originalRefNo || activeTender.tenderFileNo,
-      otp_code: sameOtpCode,
+      otp_hash: otpMeta?.otpHash || '',
+      otp_salt: otpMeta?.salt || '',
       login_otp_sent_at: nowStr,
-      login_otp_expires_at: expiresAtMs,
+      login_otp_expires_at: otpMeta?.expiresAt || fallbackExpiresAtMs,
+      login_otp_used: false,
       login_otp_verified: false
     };
+    delete nextOtpEntry.otp_code;
     saveSameOtpStore({
       ...sameOtpStore,
       [draftKey]: nextOtpEntry
     });
 
-    dispatchOtpToRegisteredEmail(
-      matchedCompany.email,
-      matchedCompany.name,
-      activeTender.originalRefNo || activeTender.tenderFileNo,
-      sameOtpCode,
-      'LOGIN_OTP'
-    );
-
     setLoginOtpInput('');
     setIsUnlocked(false);
-    setLoginOtpSentNotice(`🔄 6-Digit Login OTP resent to Registered Email ID: ${matchedCompany.email}`);
+    setLoginOtpSentNotice(`🔄 6-Digit Login OTP resent to Registered Email ID: ${matchedCompany.email} (Valid for 5 minutes)`);
   };
 
-  // Stage 1: Verify Login OTP & Open Rate Table
-  const handleLoginSubmit = (e) => {
+  // Stage 1: Verify Login OTP & Open Rate Table (5-min expiry, Single-Use, Salted SHA-256 Hash check)
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setAuthError('');
     if (!selectedTenderId || !activeTender) {
@@ -888,31 +905,53 @@ const ExceptGhLoginPage = () => {
       return;
     }
 
-    const expectedOtp = getOrCreateSameCompanyOtp(draftKey, matchedCompany, currentDraftRecord, currentSameOtpEntry);
+    if (currentSameOtpEntry?.login_otp_used) {
+      setIsUnlocked(false);
+      setAuthError('⚠️ This 6-digit OTP has already been used once (One-Time Use only). Please click "Resend OTP" to get a new 6-digit OTP.');
+      return;
+    }
+
     const expiresAt = Number(currentSameOtpEntry?.login_otp_expires_at || 0);
-
-    if (expiresAt && Date.now() > expiresAt) {
+    if (!expiresAt || Date.now() > expiresAt) {
       setIsUnlocked(false);
-      setAuthError('⏰ Login OTP has expired! Login is not permitted with an expired OTP. Please click "Resend OTP".');
+      setAuthError('⏰ Login OTP has expired (5-minute validity limit)! Please click "Resend OTP".');
       return;
     }
 
-    if (enteredCode !== String(expectedOtp)) {
+    const storedHash = currentSameOtpEntry?.otp_hash || '';
+    const storedSalt = currentSameOtpEntry?.otp_salt || '';
+    if (!storedHash || !storedSalt) {
       setIsUnlocked(false);
-      setAuthError('❌ Invalid Login OTP! Please enter the valid 6-digit OTP sent to the company Registered Email ID.');
+      setAuthError('⚠️ Please click "Resend OTP" to receive a 6-digit OTP in your Registered Email inbox.');
       return;
     }
 
-    // Stage 1 Login OTP Verified!
+    const computedHash = await computeEmailOtpSha256Browser(
+      enteredCode,
+      storedSalt,
+      matchedCompany.email,
+      expiresAt
+    );
+
+    if (!computedHash || computedHash !== storedHash) {
+      setIsUnlocked(false);
+      setAuthError('❌ Invalid Login OTP! Please open your email inbox and enter the valid 6-digit OTP.');
+      return;
+    }
+
+    // Stage 1 Login OTP Verified (mark single-use OTP as used and mark email as verified)!
     const verifiedAtStr = formatBritishDateTime(new Date());
+    markEtenderEmailVerified(matchedCompany.email, matchedCompany.id);
+    const updatedEntry = {
+      ...(currentSameOtpEntry || {}),
+      login_otp_used: true,
+      login_otp_verified: true,
+      login_otp_verified_at: verifiedAtStr
+    };
+    delete updatedEntry.otp_code;
     saveSameOtpStore({
       ...sameOtpStore,
-      [draftKey]: {
-        ...(currentSameOtpEntry || {}),
-        otp_code: expectedOtp,
-        login_otp_verified: true,
-        login_otp_verified_at: verifiedAtStr
-      }
+      [draftKey]: updatedEntry
     });
 
     appendAuditLog({
@@ -928,8 +967,8 @@ const ExceptGhLoginPage = () => {
     setIsUnlocked(true);
   };
 
-  // Stage 2: Save & Lock & OTP Button Click -> Save Draft + Lock Rate Table + Send SAME 6-Digit OTP + Open Verification Popup
-  const handleSaveAndLockAndSendOtp = () => {
+  // Stage 2: Save & Lock & OTP Button Click -> Save Draft + Lock Rate Table + Send 6-Digit OTP (5-Min Expiry) + Open Verification Popup
+  const handleSaveAndLockAndSendOtp = async () => {
     if (!activeTender || !matchedCompany) return;
 
     // Deadline Validation: Block Rate Submission after Rate Submission Last Date
@@ -946,33 +985,34 @@ const ExceptGhLoginPage = () => {
       return;
     }
 
-    // If already saved & locked in Draft state (awaiting Stage 2 OTP), re-send the SAME 6-digit OTP and open the verification window
+    // If already saved & locked in Draft state (awaiting Stage 2 OTP), send a new 6-digit OTP (5-min expiry) and open the verification window
     if (isRateTableLocked && currentDraftRecord?.otp_verification_status === 'Pending') {
-      const sameOtp = getOrCreateSameCompanyOtp(draftKey, matchedCompany, currentDraftRecord, currentSameOtpEntry);
       const nowStr = formatBritishDateTime(new Date());
+      const otpMeta = await dispatchOtpToRegisteredEmail(
+        matchedCompany.email,
+        matchedCompany.name,
+        activeTender.originalRefNo || activeTender.tenderFileNo,
+        'RATE_SUBMISSION_OTP'
+      );
       const updatedDraft = {
         ...currentDraftRecord,
-        otp_code: sameOtp,
-        otp_expires_at: Date.now() + 10 * 60 * 1000,
+        otp_hash: otpMeta?.otpHash || '',
+        otp_salt: otpMeta?.salt || '',
+        otp_expires_at: otpMeta?.expiresAt || Date.now() + EMAIL_OTP_EXPIRY_MS,
+        otp_used: false,
         otp_attempts: 0,
         locked_status: true,
         lockedStatus: true,
         saved_at: currentDraftRecord.saved_at || nowStr
       };
+      delete updatedDraft.otp_code;
       saveVendorDrafts({
         ...vendorDrafts,
         [draftKey]: updatedDraft
       });
-      dispatchOtpToRegisteredEmail(
-        matchedCompany.email,
-        matchedCompany.name,
-        activeTender.originalRefNo || activeTender.tenderFileNo,
-        sameOtp,
-        'RATE_SUBMISSION_OTP'
-      );
       setEnteredOtp('');
       setOtpError('');
-      setOtpSuccessMsg(`📧 6-Digit OTP sent to Registered Email ID: ${matchedCompany.email}`);
+      setOtpSuccessMsg(`📧 6-Digit OTP sent to Registered Email ID: ${matchedCompany.email} (Valid for 5 minutes)`);
       setOtpModalOpen(true);
       return;
     }
@@ -990,12 +1030,16 @@ const ExceptGhLoginPage = () => {
       return;
     }
 
-    // CRITICAL RULE (MUST): Reuse the EXACT SAME 6-digit OTP that was sent in Stage 1 Login (do NOT generate a new unique OTP!)
-    const sameOtpCode = getOrCreateSameCompanyOtp(draftKey, matchedCompany, currentDraftRecord, currentSameOtpEntry);
     const savedAtStr = formatBritishDateTime(new Date());
-    const expiresAtMs = Date.now() + 10 * 60 * 1000; // 10 minutes validity
+    const otpMeta = await dispatchOtpToRegisteredEmail(
+      matchedCompany.email,
+      matchedCompany.name,
+      activeTender.originalRefNo || activeTender.tenderFileNo,
+      'RATE_SUBMISSION_OTP'
+    );
+    const expiresAtMs = otpMeta?.expiresAt || Date.now() + EMAIL_OTP_EXPIRY_MS; // 5 minutes validity
 
-    // 1. Save Draft in Vendor Drafts store AND immediately lock Rate Table (locked_status: true)
+    // 1. Save Draft in Vendor Drafts store AND immediately lock Rate Table (locked_status: true) — store ONLY salted SHA-256 hash
     const draftPayload = {
       company_id: matchedCompany.id,
       company_name: matchedCompany.name,
@@ -1011,8 +1055,10 @@ const ExceptGhLoginPage = () => {
       rate_table_data: cleanRates,
       draftRates: cleanRates,
       saved_at: savedAtStr,
-      otp_code: sameOtpCode,
+      otp_hash: otpMeta?.otpHash || '',
+      otp_salt: otpMeta?.salt || '',
       otp_expires_at: expiresAtMs,
+      otp_used: false,
       otp_attempts: 0,
       max_attempts: 5,
       otp_verification_status: 'Pending',
@@ -1029,17 +1075,19 @@ const ExceptGhLoginPage = () => {
     };
     saveVendorDrafts(nextDrafts);
 
-    // Ensure sameOtpStore also retains this exact same OTP
+    const updatedSameEntry = {
+      ...(currentSameOtpEntry || {}),
+      otp_hash: otpMeta?.otpHash || '',
+      otp_salt: otpMeta?.salt || '',
+      rate_otp_sent_at: savedAtStr
+    };
+    delete updatedSameEntry.otp_code;
     saveSameOtpStore({
       ...sameOtpStore,
-      [draftKey]: {
-        ...(currentSameOtpEntry || {}),
-        otp_code: sameOtpCode,
-        rate_otp_sent_at: savedAtStr
-      }
+      [draftKey]: updatedSameEntry
     });
 
-    // 2. Update confidential vault without exposing rates in Comparative Statement
+    // 2. Update confidential vault without exposing rates or plaintext OTP
     try {
       const quarterKey = activeTender.quarterPeriod || 'Quarter 4';
       const vaultKey = `${activeTender.id}__${quarterKey}__${matchedCompany.id}`;
@@ -1050,7 +1098,7 @@ const ExceptGhLoginPage = () => {
           encodeURIComponent(
             JSON.stringify({
               rates: cleanRates,
-              otp: sameOtpCode,
+              otpHash: otpMeta?.otpHash || '',
               generatedAt: savedAtStr
             })
           )
@@ -1147,15 +1195,6 @@ const ExceptGhLoginPage = () => {
       channel.close();
     } catch {}
 
-    // Dispatch the SAME 6-digit OTP to the company's Registered Email ID
-    dispatchOtpToRegisteredEmail(
-      matchedCompany.email,
-      matchedCompany.name,
-      activeTender.originalRefNo || activeTender.tenderFileNo,
-      sameOtpCode,
-      'RATE_SUBMISSION_OTP'
-    );
-
     fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}/submit-quotation`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1181,43 +1220,44 @@ const ExceptGhLoginPage = () => {
     // Open Email OTP Verification Popup
     setEnteredOtp('');
     setOtpError('');
-    setOtpSuccessMsg(`📧 6-Digit OTP has been sent to Registered Email ID: ${matchedCompany.email}`);
+    setOtpSuccessMsg(`📧 6-Digit OTP has been sent to Registered Email ID: ${matchedCompany.email} (Valid for 5 minutes)`);
     setOtpModalOpen(true);
     setSaveMessage(
       `📝 Rate Table saved in Draft Status & Locked (SAVED – OTP VERIFICATION PENDING). Verify Email OTP to complete Rate Submission.`
     );
   };
 
-  // Stage 2: Resend OTP (Strictly resends the EXACT SAME 6-Digit OTP; does NOT generate a new unique OTP)
-  const handleResendOtp = () => {
+  // Stage 2: Resend OTP (Generates a new 6-Digit OTP on the server with 5-minute validity)
+  const handleResendOtp = async () => {
     if (!currentDraftRecord || !matchedCompany) return;
-    const sameOtp = getOrCreateSameCompanyOtp(draftKey, matchedCompany, currentDraftRecord, currentSameOtpEntry);
     const nowStr = formatBritishDateTime(new Date());
+    const otpMeta = await dispatchOtpToRegisteredEmail(
+      matchedCompany.email,
+      matchedCompany.name,
+      activeTender?.originalRefNo || activeTender?.tenderFileNo || 'E-Tender',
+      'RESEND_OTP'
+    );
     const nextRecord = {
       ...currentDraftRecord,
-      otp_code: sameOtp,
-      otp_expires_at: Date.now() + 10 * 60 * 1000,
+      otp_hash: otpMeta?.otpHash || '',
+      otp_salt: otpMeta?.salt || '',
+      otp_expires_at: otpMeta?.expiresAt || Date.now() + EMAIL_OTP_EXPIRY_MS,
+      otp_used: false,
       otp_attempts: 0,
       saved_at: nowStr
     };
+    delete nextRecord.otp_code;
     saveVendorDrafts({
       ...vendorDrafts,
       [draftKey]: nextRecord
     });
-    dispatchOtpToRegisteredEmail(
-      matchedCompany.email,
-      matchedCompany.name,
-      activeTender?.originalRefNo || activeTender?.tenderFileNo || 'E-Tender',
-      sameOtp,
-      'RESEND_OTP'
-    );
     setEnteredOtp('');
     setOtpError('');
-    setOtpSuccessMsg(`🔄 6-Digit OTP resent to Registered Email ID: ${matchedCompany.email}!`);
+    setOtpSuccessMsg(`🔄 6-Digit OTP resent to Registered Email ID: ${matchedCompany.email} (Valid for 5 minutes)!`);
   };
 
   // Stage 2: Verify OTP -> Confirm Rate Submission (Status: OTP VERIFIED – RATE SUBMITTED) & Disclose to Comparative Statement
-  const handleVerifyOtpSubmit = (e) => {
+  const handleVerifyOtpSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     setOtpError('');
     setOtpSuccessMsg('');
@@ -1233,8 +1273,13 @@ const ExceptGhLoginPage = () => {
     }
 
     const trimmedOtp = String(enteredOtp || '').trim();
-    if (!trimmedOtp) {
+    if (!trimmedOtp || trimmedOtp.length !== 6) {
       setOtpError('Please enter the 6-digit OTP sent to your registered Email ID.');
+      return;
+    }
+
+    if (currentDraftRecord.otp_used) {
+      setOtpError('⚠️ This 6-digit OTP has already been used once (One-Time Use only). Please click "Resend OTP".');
       return;
     }
 
@@ -1246,16 +1291,24 @@ const ExceptGhLoginPage = () => {
       return;
     }
 
-    // Check expiry time
-    if (currentDraftRecord.otp_expires_at && Date.now() > Number(currentDraftRecord.otp_expires_at)) {
-      setOtpError('OTP has expired! Quotation remains in DRAFT / OTP PENDING state. Please click "Resend OTP".');
+    // Check 5-minute expiry time
+    const expiresAt = Number(currentDraftRecord.otp_expires_at || 0);
+    if (!expiresAt || Date.now() > expiresAt) {
+      setOtpError('⏰ OTP has expired (5-minute validity limit)! Quotation remains in DRAFT / OTP PENDING state. Please click "Resend OTP".');
       return;
     }
 
-    const expectedSameOtp = getOrCreateSameCompanyOtp(draftKey, matchedCompany, currentDraftRecord, currentSameOtpEntry);
+    const storedHash = currentDraftRecord.otp_hash || '';
+    const storedSalt = currentDraftRecord.otp_salt || '';
+    const computedHash = await computeEmailOtpSha256Browser(
+      trimmedOtp,
+      storedSalt,
+      matchedCompany.email,
+      expiresAt
+    );
 
-    // Validate OTP match against the same 6-digit OTP
-    if (trimmedOtp !== String(expectedSameOtp)) {
+    // Validate OTP match against the salted SHA-256 hash
+    if (!storedHash || !computedHash || computedHash !== storedHash) {
       const nextAttempts = attemptsUsed + 1;
       saveVendorDrafts({
         ...vendorDrafts,
@@ -1270,13 +1323,14 @@ const ExceptGhLoginPage = () => {
       return;
     }
 
-    // OTP IS VALID! Complete Official Quotation Submission -> Status: OTP VERIFIED – RATE SUBMITTED
+    // OTP IS VALID! Mark single-use OTP as used, mark email as Verified, and complete Official Quotation Submission
     const verifiedAtStr = formatBritishDateTime(new Date());
     const verifiedRates = currentDraftRecord.rate_table_data || currentDraftRecord.draftRates || {};
+    markEtenderEmailVerified(matchedCompany.email, matchedCompany.id);
 
     const verifiedDraftRecord = {
       ...currentDraftRecord,
-      otp_code: expectedSameOtp,
+      otp_used: true,
       otp_verification_status: 'Verified',
       otp_verified_at: verifiedAtStr,
       submission_status: 'OTP VERIFIED – RATE SUBMITTED',
@@ -1284,6 +1338,7 @@ const ExceptGhLoginPage = () => {
       locked_status: true,
       lockedStatus: true
     };
+    delete verifiedDraftRecord.otp_code;
     saveVendorDrafts({
       ...vendorDrafts,
       [draftKey]: verifiedDraftRecord
@@ -1957,7 +2012,7 @@ const ExceptGhLoginPage = () => {
                   </div>
 
                   {/* Dispatched Login OTP Notice & Expiry Countdown (OTP sent strictly to Email only, never displayed on screen) */}
-                  {matchedCompany && currentSameOtpEntry?.otp_code && (
+                  {matchedCompany && (currentSameOtpEntry?.otp_hash || currentSameOtpEntry?.login_otp_sent_at) && (
                     <div
                       style={{
                         backgroundColor: '#eff6ff',
@@ -2729,7 +2784,7 @@ const ExceptGhLoginPage = () => {
               </div>
 
               {/* Registered Email OTP Dispatch Notification Box (OTP sent strictly to Email only, never displayed on screen) */}
-              {currentDraftRecord?.otp_code && (
+              {(currentDraftRecord?.otp_hash || currentDraftRecord?.saved_at) && (
                 <div
                   style={{
                     backgroundColor: '#eff6ff',

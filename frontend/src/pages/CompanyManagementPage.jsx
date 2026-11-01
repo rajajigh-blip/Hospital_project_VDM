@@ -21,7 +21,11 @@ import {
   addCompanyToReferenceNumber,
   removeCompanyFromReferenceNumber,
   saveAndLockCompaniesToReferenceNumber,
-  unlockCompaniesForReferenceNumber
+  unlockCompaniesForReferenceNumber,
+  sendEtenderEmailVerificationOtp,
+  verifyEtenderEmailOtp,
+  isEtenderEmailVerified,
+  getEtenderEmailOtpSession
 } from '../utils/companyMasterIntegration';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -60,6 +64,13 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
 
   // Edit / Register Form State
   const [isEditing, setIsEditing] = useState(false);
+  const [originalEditEmail, setOriginalEditEmail] = useState('');
+  const [emailOtpInput, setEmailOtpInput] = useState('');
+  const [emailOtpStatusMsg, setEmailOtpStatusMsg] = useState(null);
+  const [emailOtpSending, setEmailOtpSending] = useState(false);
+  const [emailOtpRemainingSec, setEmailOtpRemainingSec] = useState(0);
+  const [verifiedEmailTick, setVerifiedEmailTick] = useState(0);
+
   const [formData, setFormData] = useState({
     id: null,
     companyCode: '',
@@ -210,12 +221,18 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
 
   const handleOpenEdit = (company) => {
     const norm = normalizeCompanyRecord(company);
+    const emailNorm = (norm.emailId || '').trim().toLowerCase();
+    setOriginalEditEmail(emailNorm);
+    setEmailOtpInput('');
+    setEmailOtpStatusMsg(null);
+    const existingSession = getEtenderEmailOtpSession(emailNorm);
+    setEmailOtpRemainingSec(existingSession ? existingSession.remainingSeconds : 0);
     setFormData({
       id: norm.id,
       companyCode: norm.companyCode || formatCompanyCode(norm.id),
       name: norm.name || '',
       address: norm.address || '',
-      emailId: norm.emailId || '',
+      emailId: emailNorm,
       gstNumber: norm.gstNumber || '',
       phoneNumber: norm.phoneNumber || '',
       bankAccountNumber: norm.bankAccountNumber || '',
@@ -227,6 +244,10 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
   };
 
   const handleOpenNew = () => {
+    setOriginalEditEmail('');
+    setEmailOtpInput('');
+    setEmailOtpStatusMsg(null);
+    setEmailOtpRemainingSec(0);
     setFormData({
       id: null,
       companyCode: '',
@@ -241,6 +262,78 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
     });
     setIsEditing(false);
     setActiveTab('REGISTER_EDIT');
+  };
+
+  useEffect(() => {
+    if (emailOtpRemainingSec <= 0) return;
+    const timer = setInterval(() => {
+      setEmailOtpRemainingSec((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [emailOtpRemainingSec]);
+
+  const handleSendEmailOtp = async (isResend = false) => {
+    const email = (formData.emailId || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      setEmailOtpStatusMsg({
+        type: 'error',
+        text: '⚠️ Please enter a valid Email ID before sending 6-Digit OTP.'
+      });
+      return;
+    }
+    setEmailOtpSending(true);
+    setEmailOtpStatusMsg(null);
+    try {
+      const result = await sendEtenderEmailVerificationOtp({
+        email,
+        companyName: formData.name || 'Vendor Company',
+        companyCode: formData.companyCode || (formData.id ? formatCompanyCode(formData.id) : ''),
+        refNumber: selectedRefNo || 'Email Registration & Verification'
+      });
+      setEmailOtpInput('');
+      setEmailOtpRemainingSec(result.validitySeconds || 300);
+      setVerifiedEmailTick((t) => t + 1);
+      setEmailOtpStatusMsg({
+        type: 'info',
+        text: isResend
+          ? `🔄 New 6-Digit OTP sent to ${email} (Valid for 5 minutes). Please open your email inbox and enter the 6-digit OTP below.`
+          : `📧 6-Digit OTP sent to ${email} (Valid for 5 minutes). Please open your email inbox and enter the 6-digit OTP below.`
+      });
+    } catch (err) {
+      setEmailOtpStatusMsg({
+        type: 'error',
+        text: `❌ Failed to send OTP: ${err?.message || 'Unable to send OTP email'}`
+      });
+    } finally {
+      setEmailOtpSending(false);
+    }
+  };
+
+  const handleVerifyEmailOtp = async () => {
+    const email = (formData.emailId || '').trim().toLowerCase();
+    const result = await verifyEtenderEmailOtp(email, emailOtpInput);
+    if (!result.verified) {
+      setEmailOtpStatusMsg({
+        type: 'error',
+        text: `❌ ${result.error}`
+      });
+      setBanner({
+        type: 'error',
+        text: `❌ ${result.error} — Email ID change/registration is blocked until valid OTP is verified.`
+      });
+      return;
+    }
+    setEmailOtpRemainingSec(0);
+    setEmailOtpInput('');
+    setVerifiedEmailTick((t) => t + 1);
+    setEmailOtpStatusMsg({
+      type: 'success',
+      text: `✅ Email Verified (${email})! Email Sending is now Enabled for this Email ID.`
+    });
+    setBanner({
+      type: 'success',
+      text: `✅ Email ID "${email}" OTP Verified! You can now save the record and send E-Tender Emails.`
+    });
   };
 
   const handleAppendGmail = () => {
@@ -262,6 +355,17 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
     if (!formData.name || !formData.name.trim()) {
       setBanner({ type: 'error', text: 'Company Name is required.' });
       return;
+    }
+
+    const candidateEmail = (formData.emailId || '').trim().toLowerCase();
+    const emailChanged = candidateEmail !== (originalEditEmail || '').trim().toLowerCase();
+    if (candidateEmail && (emailChanged || !isEtenderEmailVerified(candidateEmail))) {
+      if (!isEtenderEmailVerified(candidateEmail)) {
+        const msg = `⚠️ Email OTP Verification Required: Please click "Send 6-Digit OTP", check the inbox for "${candidateEmail}", and click "Verify OTP" before saving. Email ID change/registration is not allowed without valid OTP verification.`;
+        setEmailOtpStatusMsg({ type: 'error', text: msg });
+        setBanner({ type: 'error', text: msg });
+        return;
+      }
     }
 
     setActionLoading(true);
@@ -1099,8 +1203,23 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                           <div style={{ fontWeight: '700', color: '#0f172a' }}>{c.name}</div>
                           <div style={{ fontSize: '0.78rem', color: '#64748b' }}>{c.address || '—'}</div>
                         </td>
-                        <td style={{ padding: '0.85rem 1rem', color: '#2563eb', fontWeight: '600' }}>
-                          {c.emailId || '—'}
+                        <td style={{ padding: '0.85rem 1rem', color: '#2563eb', fontWeight: '600' }} data-tick={verifiedEmailTick}>
+                          <div>{c.emailId || '—'}</div>
+                          {c.emailId ? (
+                            isEtenderEmailVerified(c.emailId) ? (
+                              <span style={{ display: 'inline-block', marginTop: '0.25rem', backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '0.12rem 0.45rem', borderRadius: '9999px', fontSize: '0.7rem', fontWeight: '800' }}>
+                                ✓ Email Verified (Email Sending Enabled)
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(c)}
+                                style={{ marginTop: '0.25rem', backgroundColor: '#fef3c7', color: '#b45309', border: '1px solid #fcd34d', padding: '0.15rem 0.5rem', borderRadius: '0.35rem', fontSize: '0.7rem', fontWeight: '800', cursor: 'pointer' }}
+                              >
+                                ⚠️ OTP Unverified — Click to Verify 6-Digit OTP
+                              </button>
+                            )
+                          ) : null}
                         </td>
                         <td style={{ padding: '0.85rem 1rem' }}>
                           <div style={{ fontWeight: '600', color: '#334155', fontSize: '0.83rem' }}>GST: {c.gstNumber || '—'}</div>
@@ -1208,26 +1327,112 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                   />
                 </div>
 
-                <div style={{ backgroundColor: '#eff6ff', padding: '1rem', borderRadius: '0.65rem', border: '1.5px solid #93c5fd' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem' }}>
+                <div style={{ backgroundColor: '#eff6ff', padding: '1rem', borderRadius: '0.65rem', border: '1.5px solid #93c5fd' }} data-tick={verifiedEmailTick}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', flexWrap: 'wrap', gap: '0.4rem' }}>
                     <label style={{ fontSize: '0.88rem', fontWeight: '800', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                      <Mail size={16} color="#dc2626" /> Gmail.ID / Company Email ID
+                      <Mail size={16} color="#dc2626" /> Dashboard – Email Registration & 6-Digit OTP Verification *
                     </label>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      {formData.emailId && isEtenderEmailVerified(formData.emailId) ? (
+                        <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '0.2rem 0.65rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '800' }}>
+                          ✓ Email Verified (Email Sending Enabled)
+                        </span>
+                      ) : formData.emailId ? (
+                        <span style={{ backgroundColor: '#fef3c7', color: '#b45309', border: '1px solid #fcd34d', padding: '0.2rem 0.65rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '800' }}>
+                          ⚠️ OTP Verification Required
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={handleAppendGmail}
+                        style={{ backgroundColor: '#2563eb', color: 'white', border: 'none', borderRadius: '0.35rem', padding: '0.22rem 0.65rem', fontSize: '0.76rem', fontWeight: '700', cursor: 'pointer' }}
+                      >
+                        + @gmail.com
+                      </button>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.65rem', flexWrap: 'wrap' }}>
+                    <input
+                      type="email"
+                      value={formData.emailId}
+                      onChange={(e) => {
+                        const nextEmail = e.target.value.trim().toLowerCase();
+                        setFormData({ ...formData, emailId: nextEmail });
+                        setEmailOtpStatusMsg(null);
+                        const sess = getEtenderEmailOtpSession(nextEmail);
+                        setEmailOtpRemainingSec(sess ? sess.remainingSeconds : 0);
+                      }}
+                      placeholder="e.g. vendorname@gmail.com"
+                      style={{ flex: '1 1 240px', padding: '0.75rem', borderRadius: '0.5rem', border: '1.5px solid #60a5fa', fontSize: '0.95rem', backgroundColor: 'white' }}
+                    />
                     <button
                       type="button"
-                      onClick={handleAppendGmail}
-                      style={{ backgroundColor: '#2563eb', color: 'white', border: 'none', borderRadius: '0.35rem', padding: '0.22rem 0.65rem', fontSize: '0.76rem', fontWeight: '700', cursor: 'pointer' }}
+                      disabled={emailOtpSending || !formData.emailId}
+                      onClick={() => handleSendEmailOtp(false)}
+                      style={{ backgroundColor: '#1d4ed8', color: 'white', border: 'none', borderRadius: '0.5rem', padding: '0.65rem 1rem', fontSize: '0.84rem', fontWeight: '800', cursor: emailOtpSending || !formData.emailId ? 'not-allowed' : 'pointer', opacity: emailOtpSending || !formData.emailId ? 0.65 : 1, whiteSpace: 'nowrap' }}
                     >
-                      + @gmail.com
+                      {emailOtpSending ? 'Sending OTP...' : '📧 Send 6-Digit OTP'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={emailOtpSending || !formData.emailId}
+                      onClick={() => handleSendEmailOtp(true)}
+                      style={{ backgroundColor: '#ffffff', color: '#1d4ed8', border: '1.5px solid #2563eb', borderRadius: '0.5rem', padding: '0.65rem 0.85rem', fontSize: '0.82rem', fontWeight: '800', cursor: emailOtpSending || !formData.emailId ? 'not-allowed' : 'pointer', opacity: emailOtpSending || !formData.emailId ? 0.65 : 1, whiteSpace: 'nowrap' }}
+                    >
+                      🔄 Resend OTP
                     </button>
                   </div>
-                  <input
-                    type="email"
-                    value={formData.emailId}
-                    onChange={(e) => setFormData({ ...formData, emailId: e.target.value.trim().toLowerCase() })}
-                    placeholder="e.g. vendorname@gmail.com"
-                    style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1.5px solid #60a5fa', fontSize: '0.95rem', backgroundColor: 'white', marginBottom: '0.75rem' }}
-                  />
+
+                  {/* Step 2 & 3: Enter 6-Digit OTP & Verify */}
+                  {formData.emailId && !isEtenderEmailVerified(formData.emailId) && (
+                    <div style={{ backgroundColor: '#ffffff', border: '1.5px dashed #3b82f6', borderRadius: '0.55rem', padding: '0.85rem', marginBottom: '0.75rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', flexWrap: 'wrap', gap: '0.4rem' }}>
+                        <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#1e3a8a' }}>
+                          🔐 Enter 6-Digit OTP (Sent only to {formData.emailId} — One-Time Use Only)
+                        </span>
+                        <span style={{ fontSize: '0.78rem', fontWeight: '800', color: emailOtpRemainingSec > 0 ? '#dc2626' : '#64748b' }}>
+                          {emailOtpRemainingSec > 0
+                            ? `⏱️ OTP Expires in ${String(Math.floor(emailOtpRemainingSec / 60)).padStart(2, '0')}:${String(emailOtpRemainingSec % 60).padStart(2, '0')} (5-Min Limit)`
+                            : '⏱️ Validity: 5 Minutes (Click Send 6-Digit OTP)'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={emailOtpInput}
+                          onChange={(e) => setEmailOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                          placeholder="Enter 6-Digit OTP from Email Inbox"
+                          style={{ flex: '1 1 200px', padding: '0.65rem 0.8rem', borderRadius: '0.45rem', border: '1.5px solid #93c5fd', fontSize: '0.95rem', fontWeight: '800', letterSpacing: '0.18em' }}
+                        />
+                        <button
+                          type="button"
+                          onClick={handleVerifyEmailOtp}
+                          disabled={String(emailOtpInput || '').length !== 6}
+                          style={{ backgroundColor: '#16a34a', color: 'white', border: 'none', borderRadius: '0.45rem', padding: '0.65rem 1.2rem', fontSize: '0.85rem', fontWeight: '800', cursor: String(emailOtpInput || '').length === 6 ? 'pointer' : 'not-allowed', opacity: String(emailOtpInput || '').length === 6 ? 1 : 0.6 }}
+                        >
+                          ✅ Verify OTP
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {emailOtpStatusMsg && (
+                    <div style={{
+                      marginBottom: '0.75rem',
+                      padding: '0.6rem 0.8rem',
+                      borderRadius: '0.45rem',
+                      fontSize: '0.82rem',
+                      fontWeight: '700',
+                      backgroundColor: emailOtpStatusMsg.type === 'success' ? '#dcfce7' : emailOtpStatusMsg.type === 'error' ? '#fee2e2' : '#dbeafe',
+                      color: emailOtpStatusMsg.type === 'success' ? '#166534' : emailOtpStatusMsg.type === 'error' ? '#991b1b' : '#1e40af',
+                      border: `1px solid ${emailOtpStatusMsg.type === 'success' ? '#86efac' : emailOtpStatusMsg.type === 'error' ? '#fca5a5' : '#93c5fd'}`
+                    }}>
+                      {emailOtpStatusMsg.text}
+                    </div>
+                  )}
+
                   <div>
                     <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '700', color: '#1e3a8a', marginBottom: '0.35rem' }}>
                       🔑 Login Password (for Except GHVDM Login Page)

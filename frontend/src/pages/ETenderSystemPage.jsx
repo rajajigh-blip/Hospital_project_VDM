@@ -61,7 +61,12 @@ import {
   addCompanyToReferenceNumber,
   removeCompanyFromReferenceNumber,
   saveAndLockCompaniesToReferenceNumber,
-  unlockCompaniesForReferenceNumber
+  unlockCompaniesForReferenceNumber,
+  saveLocalCompanyOverride,
+  isEtenderEmailVerified,
+  getEtenderEmailOtpSession,
+  sendEtenderEmailVerificationOtp,
+  verifyEtenderEmailOtp
 } from '../utils/companyMasterIntegration';
 
 // Government Hospital, Vridhachalam – Complete 23 Ward Name List (Existing Ward Code + Full Ward Name)
@@ -3327,6 +3332,23 @@ export default function ETenderSystemPage() {
   const taCompanyQuotePdfRef = useRef(null);
   const taComparativePdfRef = useRef(null);
 
+  // Dashboard – Email Registration & 6-Digit OTP Verification State (5-Min Expiry, Single-Use, Hashed)
+  const [taEmailRegCompanyId, setTaEmailRegCompanyId] = useState('');
+  const [taEmailRegInput, setTaEmailRegInput] = useState('');
+  const [taEmailRegOtpInput, setTaEmailRegOtpInput] = useState('');
+  const [taEmailRegOtpSending, setTaEmailRegOtpSending] = useState(false);
+  const [taEmailRegStatusMsg, setTaEmailRegStatusMsg] = useState(null);
+  const [taEmailRegRemainingSec, setTaEmailRegRemainingSec] = useState(0);
+  const [taVerifiedEmailTick, setTaVerifiedEmailTick] = useState(0);
+
+  useEffect(() => {
+    if (taEmailRegRemainingSec <= 0) return;
+    const timer = setInterval(() => {
+      setTaEmailRegRemainingSec((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [taEmailRegRemainingSec]);
+
   useEffect(() => {
     if (!activeTender) return;
     const openVal = toDashFormat(activeTender.tenderOpenDate || activeTender.tenderOpeningDate || '30-10-2026') || '30-10-2026';
@@ -5362,11 +5384,144 @@ export default function ETenderSystemPage() {
     );
   };
 
+  // Dashboard – Email Registration & 6-Digit OTP Verification Handlers (5-Min Expiry, Single-Use, Hashed)
+  const handleTaSelectCompanyForEmailOtp = (comp) => {
+    if (!comp) return;
+    const emailNorm = String(comp.email || comp.emailId || '').trim().toLowerCase();
+    setTaEmailRegCompanyId(String(comp.id));
+    setTaEmailRegInput(emailNorm);
+    setTaEmailRegOtpInput('');
+    setTaEmailRegStatusMsg(null);
+    const sess = getEtenderEmailOtpSession(emailNorm);
+    setTaEmailRegRemainingSec(sess ? sess.remainingSeconds : 0);
+  };
+
+  const handleTaSendEmailVerificationOtp = async (isResend = false) => {
+    const emailNorm = String(taEmailRegInput || '').trim().toLowerCase();
+    if (!emailNorm || !emailNorm.includes('@')) {
+      setTaEmailRegStatusMsg({
+        type: 'error',
+        text: '⚠️ Please enter a valid Email ID before clicking Send 6-Digit OTP.',
+      });
+      return;
+    }
+    const mappedComps = activeTender ? getMappedCompaniesForTender(activeTender) : companies;
+    const targetComp =
+      mappedComps.find((c) => String(c.id) === String(taEmailRegCompanyId)) ||
+      companies.find((c) => String(c.id) === String(taEmailRegCompanyId));
+    setTaEmailRegOtpSending(true);
+    setTaEmailRegStatusMsg(null);
+    try {
+      const result = await sendEtenderEmailVerificationOtp({
+        email: emailNorm,
+        companyName: targetComp?.name || 'E-Tender Vendor',
+        companyCode: targetComp?.companyCode || formatCompanyCode(targetComp?.id),
+        refNumber: activeTender ? getOfficialRefNo(activeTender) : 'Email Registration & Verification',
+      });
+      setTaEmailRegOtpInput('');
+      setTaEmailRegRemainingSec(result.validitySeconds || 300);
+      setTaVerifiedEmailTick((t) => t + 1);
+      setTaEmailRegStatusMsg({
+        type: 'info',
+        text: isResend
+          ? `🔄 New 6-Digit OTP sent to ${emailNorm} (Valid for 5 minutes). Please open the email inbox and enter the 6-digit OTP below.`
+          : `📧 6-Digit OTP sent to ${emailNorm} (Valid for 5 minutes). Please open the email inbox and enter the 6-digit OTP below.`,
+      });
+      showToast(`📧 6-Digit OTP sent to ${emailNorm} (Valid for 5 minutes).`);
+    } catch (err) {
+      setTaEmailRegStatusMsg({
+        type: 'error',
+        text: `❌ Failed to send 6-Digit OTP: ${err?.message || 'Unable to send OTP email'}`,
+      });
+    } finally {
+      setTaEmailRegOtpSending(false);
+    }
+  };
+
+  const handleTaVerifyEmailOtp = async () => {
+    const emailNorm = String(taEmailRegInput || '').trim().toLowerCase();
+    const result = await verifyEtenderEmailOtp(emailNorm, taEmailRegOtpInput);
+    if (!result.verified) {
+      setTaEmailRegStatusMsg({
+        type: 'error',
+        text: `❌ ${result.error} — Email ID change is NOT allowed when OTP is invalid or expired.`,
+      });
+      showToast(`❌ ${result.error}`);
+      return;
+    }
+
+    // OTP Verified -> update company email if a company is selected
+    if (taEmailRegCompanyId) {
+      const compIdStr = String(taEmailRegCompanyId);
+      setCompanies((prev) =>
+        prev.map((c) =>
+          String(c.id) === compIdStr ? { ...c, email: emailNorm, emailId: emailNorm } : c
+        )
+      );
+      setTenders((prev) =>
+        prev.map((t) => ({
+          ...t,
+          linkedCompanies: Array.isArray(t.linkedCompanies)
+            ? t.linkedCompanies.map((lc) =>
+                String(lc.id) === compIdStr ? { ...lc, email: emailNorm, emailId: emailNorm } : lc
+              )
+            : t.linkedCompanies,
+        }))
+      );
+      const existingComp = companies.find((c) => String(c.id) === compIdStr);
+      if (existingComp) {
+        saveLocalCompanyOverride({
+          ...existingComp,
+          id: existingComp.id,
+          email: emailNorm,
+          emailId: emailNorm,
+        });
+        fetch(`/api/companies/${encodeURIComponent(existingComp.id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...existingComp,
+            emailId: emailNorm,
+          }),
+        }).catch(() => {});
+      }
+    }
+
+    setTaEmailRegRemainingSec(0);
+    setTaEmailRegOtpInput('');
+    setTaVerifiedEmailTick((t) => t + 1);
+    setTaEmailRegStatusMsg({
+      type: 'success',
+      text: `✅ Email Verified (${emailNorm})! Email Sending is now Enabled for this Verified Email ID.`,
+    });
+    showToast(`✅ Email Verified (${emailNorm})! E-Tender Email Sending is now Enabled.`);
+  };
+
   // Section 3 & Step 1: Send Quotation Email to a SINGLE Company (NEVER auto-fills rates; includes Quotation Quarter & Quotation Period)
+  // Enforces: Verified Email ID-க்கு மட்டுமே E-Tender Emails அனுப்பப்பட வேண்டும்
   const handleSendSingleCompanyQuotationEmail = (comp) => {
     if (!activeTender || !comp) return;
     if (!isForwardedByChiefPharmacist(activeTender)) {
       alert('Cannot send quotation email: Requirement has not been forwarded by the Chief Pharmacist.');
+      return;
+    }
+    const recipientEmail = String(comp.email || comp.emailId || '').trim().toLowerCase();
+    if (!recipientEmail || !recipientEmail.includes('@')) {
+      handleTaSelectCompanyForEmailOtp(comp);
+      setTaQuotationEmailTab('EMAIL');
+      alert(`Cannot send E-Tender Email to "${comp.name}": Please register a valid Email ID and complete 6-Digit OTP Verification first.`);
+      return;
+    }
+    if (!isEtenderEmailVerified(recipientEmail)) {
+      handleTaSelectCompanyForEmailOtp(comp);
+      setTaQuotationEmailTab('EMAIL');
+      setTaEmailRegStatusMsg({
+        type: 'error',
+        text: `⚠️ E-Tender Emails can ONLY be sent to a Verified Email ID. Please click "Send 6-Digit OTP" for ${comp.name} (${recipientEmail}), enter the 6-digit OTP within 5 minutes, and click "Verify OTP" to Enable Email Sending.`,
+      });
+      alert(
+        `⚠️ Email Not Verified (${recipientEmail}):\n\nVerified Email ID-க்கு மட்டுமே E-Tender Emails அனுப்பப்பட வேண்டும்.\n\nPlease send the 6-Digit OTP to ${recipientEmail}, enter the OTP in the "Dashboard – Email Registration & OTP Verification" panel, and click "Verify OTP" to Enable Email Sending.`
+      );
       return;
     }
     const activeQuarter = activeTender.quarterPeriod;
@@ -5423,7 +5578,7 @@ export default function ETenderSystemPage() {
         quotationPeriodRange: qOpt.periodDisplay,
         companyId: comp.id,
         companyName: comp.name,
-        email: comp.email,
+        email: recipientEmail,
         selectedItemIds: selItems.map((it) => it.id),
         refNumber: refNo,
         subject: emailSubjectToUse,
@@ -5436,6 +5591,21 @@ export default function ETenderSystemPage() {
       })
     );
 
+    fetch('/api/send-etender-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        toEmail: recipientEmail,
+        companyName: comp.name,
+        subject: emailSubjectToUse,
+        content: emailContentToUse,
+        refNumber: refNo,
+        quarterLabel: qOpt.quarterLabel,
+        quotationPeriod: qOpt.periodDisplay,
+        emailVerified: true,
+      }),
+    }).catch(() => {});
+
     fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}/send-quotation-email`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -5447,7 +5617,7 @@ export default function ETenderSystemPage() {
         quotationPeriodTo: qOpt.periodTo,
         companyId: comp.id,
         companyName: comp.name,
-        registeredEmail: comp.email,
+        registeredEmail: recipientEmail,
         subject: emailSubjectToUse,
         content: emailContentToUse,
         sentByUser: loginEmail || 'Tender Assistant',
@@ -5459,9 +5629,9 @@ export default function ETenderSystemPage() {
         id: `e-q-${Date.now()}-${comp.id}`,
         sentAt: fullTimestamp,
         event: `QUOTATION_INVITATION (${qOpt.quarterLabel} | ${qOpt.periodDisplay})`,
-        to: `${comp.name} <${comp.email}>`,
+        to: `${comp.name} <${recipientEmail}>`,
         companyName: comp.name,
-        companyEmail: comp.email,
+        companyEmail: recipientEmail,
         quarterLabel: qOpt.quarterLabel,
         quotationPeriod: qOpt.periodDisplay,
         tenderNo: activeTender.tenderFileNo,
@@ -5475,7 +5645,7 @@ export default function ETenderSystemPage() {
     ]);
 
     showToast(
-      `✓ Quotation Email Sent to ${comp.name} (${comp.email}) — Quotation Quarter: ${qOpt.quarterLabel} | Quotation Period: ${qOpt.periodDisplay} (No auto-filled rates; awaiting company submission).`
+      `✓ Quotation Email Sent to Verified Email ${comp.name} (${recipientEmail}) — Quotation Quarter: ${qOpt.quarterLabel} | Quotation Period: ${qOpt.periodDisplay}.`
     );
   };
 
@@ -5882,7 +6052,24 @@ export default function ETenderSystemPage() {
       alert('Please select at least one company linked to this Reference Number with a valid email address.');
       return;
     }
-    eligibleCompanies.forEach((comp) => handleSendSingleCompanyQuotationEmail(comp));
+    const verifiedCompanies = eligibleCompanies.filter((c) => isEtenderEmailVerified(c.email));
+    const unverifiedCompanies = eligibleCompanies.filter((c) => !isEtenderEmailVerified(c.email));
+    if (verifiedCompanies.length === 0) {
+      if (unverifiedCompanies[0]) {
+        handleTaSelectCompanyForEmailOtp(unverifiedCompanies[0]);
+      }
+      setTaQuotationEmailTab('EMAIL');
+      alert(
+        `⚠️ Verified Email ID-க்கு மட்டுமே E-Tender Emails அனுப்பப்பட வேண்டும்.\n\nNone of the selected companies have a Verified Email ID yet. Please use "Send 6-Digit OTP" → "Enter OTP" → "Verify OTP" to verify their Email ID first.`
+      );
+      return;
+    }
+    verifiedCompanies.forEach((comp) => handleSendSingleCompanyQuotationEmail(comp));
+    if (unverifiedCompanies.length > 0) {
+      showToast(
+        `✓ Sent to ${verifiedCompanies.length} Verified Email ID(s). Skipped ${unverifiedCompanies.length} unverified email(s) (${unverifiedCompanies.map((u) => u.name).join(', ')}) — verify their 6-Digit OTP to enable sending.`
+      );
+    }
   };
 
   const handleConfirmAuthorisedResend = () => {
@@ -13668,6 +13855,238 @@ export default function ETenderSystemPage() {
                                  ══════════════════════════════════════════════════════════════════════════════ */}
                               {taQuotationEmailTab === 'EMAIL' && (
                                 <>
+                                  {/* ══════════════════════════════════════════════════════════════════════════════
+                                      DASHBOARD – EMAIL REGISTRATION & 6-DIGIT OTP VERIFICATION
+                                      Workflow: Dashboard – Email Registration -> Send 6-Digit OTP -> Enter OTP -> Verify OTP -> Email Verified -> Enable Email Sending
+                                     ══════════════════════════════════════════════════════════════════════════════ */}
+                                  <div
+                                    style={{
+                                      backgroundColor: '#eff6ff',
+                                      border: '1.5px solid #60a5fa',
+                                      borderRadius: '10px',
+                                      padding: '0.9rem 1.1rem',
+                                      marginBottom: '0.95rem',
+                                    }}
+                                    data-tick={taVerifiedEmailTick}
+                                  >
+                                    <div
+                                      style={{
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        flexWrap: 'wrap',
+                                        gap: '0.5rem',
+                                        marginBottom: '0.6rem',
+                                      }}
+                                    >
+                                      <div style={{ fontSize: '0.86rem', fontWeight: '900', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                        <KeyRound size={15} color="#dc2626" /> Dashboard – Email Registration &amp; 6-Digit OTP Verification (Mandatory Before Email Sending)
+                                      </div>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                        <span style={{ fontSize: '0.72rem', fontWeight: '800', backgroundColor: '#dbeafe', color: '#1e40af', padding: '3px 8px', borderRadius: '999px', border: '1px solid #93c5fd' }}>
+                                          1. Email Registration → 2. Send 6-Digit OTP → 3. Enter OTP → 4. Verify OTP → 5. Email Verified → 6. Enable Email Sending
+                                        </span>
+                                        {taEmailRegInput && isEtenderEmailVerified(taEmailRegInput) ? (
+                                          <span style={{ fontSize: '0.73rem', fontWeight: '900', backgroundColor: '#dcfce7', color: '#166534', padding: '3px 9px', borderRadius: '999px', border: '1px solid #86efac' }}>
+                                            ✓ Email Verified (Email Sending Enabled)
+                                          </span>
+                                        ) : taEmailRegInput ? (
+                                          <span style={{ fontSize: '0.73rem', fontWeight: '900', backgroundColor: '#fef3c7', color: '#92400e', padding: '3px 9px', borderRadius: '999px', border: '1px solid #fcd34d' }}>
+                                            ⚠️ OTP Verification Required
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                    </div>
+
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.65rem', alignItems: 'end' }}>
+                                      <div>
+                                        <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '800', color: '#1e293b', marginBottom: '4px' }}>
+                                          Select Company (Optional)
+                                        </label>
+                                        <select
+                                          value={taEmailRegCompanyId}
+                                          onChange={(e) => {
+                                            const cid = e.target.value;
+                                            setTaEmailRegCompanyId(cid);
+                                            const found = displayedModalCompanies.find((c) => String(c.id) === String(cid));
+                                            if (found) {
+                                              handleTaSelectCompanyForEmailOtp(found);
+                                            }
+                                          }}
+                                          style={{
+                                            width: '100%',
+                                            padding: '7px 10px',
+                                            borderRadius: '7px',
+                                            border: '1.5px solid #93c5fd',
+                                            fontSize: '0.8rem',
+                                            fontWeight: '700',
+                                            backgroundColor: '#ffffff',
+                                            color: '#0f172a',
+                                          }}
+                                        >
+                                          <option value="">-- Select Company or Enter New Email ID --</option>
+                                          {displayedModalCompanies.map((c) => (
+                                            <option key={c.id} value={c.id}>
+                                              {c.name} ({c.email || 'No Email'}) {isEtenderEmailVerified(c.email) ? '✓ Verified' : '⚠️ Unverified'}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+
+                                      <div>
+                                        <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '800', color: '#1e293b', marginBottom: '4px' }}>
+                                          1. Register / Update Email ID *
+                                        </label>
+                                        <input
+                                          type="email"
+                                          value={taEmailRegInput}
+                                          onChange={(e) => {
+                                            const val = e.target.value.trim().toLowerCase();
+                                            setTaEmailRegInput(val);
+                                            setTaEmailRegStatusMsg(null);
+                                            const sess = getEtenderEmailOtpSession(val);
+                                            setTaEmailRegRemainingSec(sess ? sess.remainingSeconds : 0);
+                                          }}
+                                          placeholder="Enter Company Email ID (e.g. vendor@gmail.com)"
+                                          style={{
+                                            width: '100%',
+                                            boxSizing: 'border-box',
+                                            padding: '7px 10px',
+                                            borderRadius: '7px',
+                                            border: '1.5px solid #60a5fa',
+                                            fontSize: '0.81rem',
+                                            fontWeight: '700',
+                                            backgroundColor: '#ffffff',
+                                            color: '#0f172a',
+                                          }}
+                                        />
+                                      </div>
+
+                                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                        <button
+                                          type="button"
+                                          disabled={taEmailRegOtpSending || !taEmailRegInput}
+                                          onClick={() => handleTaSendEmailVerificationOtp(false)}
+                                          style={{
+                                            padding: '7px 12px',
+                                            borderRadius: '7px',
+                                            border: 'none',
+                                            backgroundColor: taEmailRegOtpSending || !taEmailRegInput ? '#94a3b8' : '#1d4ed8',
+                                            color: '#ffffff',
+                                            fontWeight: '800',
+                                            fontSize: '0.78rem',
+                                            cursor: taEmailRegOtpSending || !taEmailRegInput ? 'not-allowed' : 'pointer',
+                                            whiteSpace: 'nowrap',
+                                          }}
+                                        >
+                                          {taEmailRegOtpSending ? 'Sending...' : '📧 Send 6-Digit OTP'}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={taEmailRegOtpSending || !taEmailRegInput}
+                                          onClick={() => handleTaSendEmailVerificationOtp(true)}
+                                          style={{
+                                            padding: '7px 11px',
+                                            borderRadius: '7px',
+                                            border: '1.5px solid #1d4ed8',
+                                            backgroundColor: '#ffffff',
+                                            color: '#1d4ed8',
+                                            fontWeight: '800',
+                                            fontSize: '0.77rem',
+                                            cursor: taEmailRegOtpSending || !taEmailRegInput ? 'not-allowed' : 'pointer',
+                                            whiteSpace: 'nowrap',
+                                          }}
+                                        >
+                                          🔄 Resend OTP
+                                        </button>
+                                      </div>
+
+                                      <div>
+                                        <label style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.73rem', fontWeight: '800', color: '#1e293b', marginBottom: '4px' }}>
+                                          <span>2. Enter 6-Digit OTP *</span>
+                                          <span style={{ color: taEmailRegRemainingSec > 0 ? '#dc2626' : '#64748b' }}>
+                                            {taEmailRegRemainingSec > 0
+                                              ? `⏱️ ${String(Math.floor(taEmailRegRemainingSec / 60)).padStart(2, '0')}:${String(taEmailRegRemainingSec % 60).padStart(2, '0')} (5-Min Expiry)`
+                                              : '⏱️ 5-Min Validity'}
+                                          </span>
+                                        </label>
+                                        <div style={{ display: 'flex', gap: '6px' }}>
+                                          <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            maxLength={6}
+                                            value={taEmailRegOtpInput}
+                                            onChange={(e) => setTaEmailRegOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                            placeholder="6-Digit OTP"
+                                            style={{
+                                              width: '100%',
+                                              boxSizing: 'border-box',
+                                              padding: '7px 10px',
+                                              borderRadius: '7px',
+                                              border: '1.5px solid #60a5fa',
+                                              fontSize: '0.84rem',
+                                              fontWeight: '900',
+                                              letterSpacing: '0.16em',
+                                              backgroundColor: '#ffffff',
+                                              color: '#0f172a',
+                                            }}
+                                          />
+                                          <button
+                                            type="button"
+                                            disabled={String(taEmailRegOtpInput || '').length !== 6}
+                                            onClick={handleTaVerifyEmailOtp}
+                                            style={{
+                                              padding: '7px 13px',
+                                              borderRadius: '7px',
+                                              border: 'none',
+                                              backgroundColor: String(taEmailRegOtpInput || '').length === 6 ? '#15803d' : '#94a3b8',
+                                              color: '#ffffff',
+                                              fontWeight: '900',
+                                              fontSize: '0.78rem',
+                                              cursor: String(taEmailRegOtpInput || '').length === 6 ? 'pointer' : 'not-allowed',
+                                              whiteSpace: 'nowrap',
+                                            }}
+                                          >
+                                            ✅ Verify OTP
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {taEmailRegStatusMsg && (
+                                      <div
+                                        style={{
+                                          marginTop: '0.6rem',
+                                          padding: '6px 10px',
+                                          borderRadius: '7px',
+                                          fontSize: '0.77rem',
+                                          fontWeight: '800',
+                                          backgroundColor:
+                                            taEmailRegStatusMsg.type === 'success'
+                                              ? '#dcfce7'
+                                              : taEmailRegStatusMsg.type === 'error'
+                                              ? '#fee2e2'
+                                              : '#dbeafe',
+                                          color:
+                                            taEmailRegStatusMsg.type === 'success'
+                                              ? '#166534'
+                                              : taEmailRegStatusMsg.type === 'error'
+                                              ? '#991b1b'
+                                              : '#1e40af',
+                                          border: `1px solid ${
+                                            taEmailRegStatusMsg.type === 'success'
+                                              ? '#86efac'
+                                              : taEmailRegStatusMsg.type === 'error'
+                                              ? '#fca5a5'
+                                              : '#93c5fd'
+                                          }`,
+                                        }}
+                                      >
+                                        {taEmailRegStatusMsg.text}
+                                      </div>
+                                    )}
+                                  </div>
+
                                   {/* Email Compose Panel: Subject, Content & Send Email Button */}
                                   <div
                                     style={{
@@ -13967,8 +14386,44 @@ export default function ETenderSystemPage() {
                                                     fontWeight: '700',
                                                     color: '#1d4ed8',
                                                   }}
+                                                  data-tick={taVerifiedEmailTick}
                                                 >
                                                   <div>{comp.email}</div>
+                                                  <div style={{ marginTop: '3px' }}>
+                                                    {isEtenderEmailVerified(comp.email) ? (
+                                                      <span
+                                                        style={{
+                                                          display: 'inline-block',
+                                                          backgroundColor: '#dcfce7',
+                                                          color: '#15803d',
+                                                          border: '1px solid #86efac',
+                                                          padding: '1px 7px',
+                                                          borderRadius: '999px',
+                                                          fontSize: '0.67rem',
+                                                          fontWeight: '800',
+                                                        }}
+                                                      >
+                                                        ✓ Email Verified (Email Sending Enabled)
+                                                      </span>
+                                                    ) : (
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => handleTaSelectCompanyForEmailOtp(comp)}
+                                                        style={{
+                                                          backgroundColor: '#fef3c7',
+                                                          color: '#b45309',
+                                                          border: '1px solid #fcd34d',
+                                                          padding: '2px 7px',
+                                                          borderRadius: '5px',
+                                                          fontSize: '0.67rem',
+                                                          fontWeight: '800',
+                                                          cursor: 'pointer',
+                                                        }}
+                                                      >
+                                                        🔑 Verify 6-Digit OTP to Enable Email
+                                                      </button>
+                                                    )}
+                                                  </div>
                                                   <div style={{ fontSize: '0.68rem', color: '#475569', marginTop: '2px' }}>
                                                     Delivery:{' '}
                                                     <strong
@@ -13982,30 +14437,45 @@ export default function ETenderSystemPage() {
                                                 </td>
 
                                                 {/* 5. Send -பட்டன் / "Sent" with date dd-mm-yyyy / Received Status */}
-                                                <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }}>
+                                                <td style={{ padding: '9px 10px', border: '1px solid #cbd5e1' }} data-tick={taVerifiedEmailTick}>
                                                   <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                                                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                                       <button
                                                         type="button"
-                                                        disabled={activeTender.isLocked}
+                                                        disabled={activeTender.isLocked || !isEtenderEmailVerified(comp.email)}
                                                         onClick={() => handleSendSingleCompanyQuotationEmail(comp)}
+                                                        title={
+                                                          isEtenderEmailVerified(comp.email)
+                                                            ? 'Send E-Tender Quotation Email to Verified Email ID'
+                                                            : 'Verify 6-Digit OTP for this Email ID first to Enable Email Sending'
+                                                        }
                                                         style={{
-                                                          backgroundColor:
-                                                            emailDispatchStatus === 'Sent' ? '#15803d' : '#1d4ed8',
+                                                          backgroundColor: !isEtenderEmailVerified(comp.email)
+                                                            ? '#94a3b8'
+                                                            : emailDispatchStatus === 'Sent'
+                                                            ? '#15803d'
+                                                            : '#1d4ed8',
                                                           color: '#ffffff',
                                                           border: 'none',
                                                           borderRadius: '6px',
                                                           padding: '5px 11px',
                                                           fontSize: '0.75rem',
                                                           fontWeight: '800',
-                                                          cursor: activeTender.isLocked ? 'not-allowed' : 'pointer',
+                                                          cursor:
+                                                            activeTender.isLocked || !isEtenderEmailVerified(comp.email)
+                                                              ? 'not-allowed'
+                                                              : 'pointer',
                                                           display: 'inline-flex',
                                                           alignItems: 'center',
                                                           gap: '4px',
                                                         }}
                                                       >
                                                         <Send size={12} />{' '}
-                                                        {emailDispatchStatus === 'Sent' ? 'Send Again' : 'Send Email'}
+                                                        {!isEtenderEmailVerified(comp.email)
+                                                          ? 'Verify OTP First'
+                                                          : emailDispatchStatus === 'Sent'
+                                                          ? 'Send Again'
+                                                          : 'Send Email'}
                                                       </button>
 
                                                       {emailDispatchStatus === 'Sent' ? (
