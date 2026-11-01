@@ -32,21 +32,24 @@ const CLEARED_REF_ID = '__CLEARED__';
 
 const DEFAULT_FALLBACK_REQUIREMENT = {
   id: 'DEFAULT_MANUAL_REF',
-  originalRefNo: 'R.No.003/Quotation/M1/2026',
-  tenderFileNo: 'R.No.003/Quotation/M1/2026',
-  wardName: 'Male Ward – 1 (M1)',
-  fullWardName: 'Male Ward – 1 (M1)',
-  category: 'Equipment & Hospital Supplies',
-  requirementDate: '01-11-2026',
-  items: [
-    { id: 'm-item-1', itemName: 'HP Printer', unit: 'Nos', requiredQty: 2, tnmscRate: 0, oldRate: 5500 },
-    { id: 'm-item-2', itemName: 'Canon Printer', unit: 'Nos', requiredQty: 2, tnmscRate: 0, oldRate: 6800 },
-    { id: 'm-item-3', itemName: 'AFO Sheet', unit: 'Box', requiredQty: 1, tnmscRate: 0, oldRate: 1450 },
-    { id: 'm-item-4', itemName: 'AF6 Sheet', unit: 'Box', requiredQty: 1, tnmscRate: 0, oldRate: 1950 },
-    { id: 'm-item-5', itemName: 'Syringe 5 ml', unit: 'Nos', requiredQty: 100, tnmscRate: 7.5, oldRate: 8.0 },
-    { id: 'm-item-6', itemName: 'Ores Powder', unit: 'Pkt', requiredQty: 50, tnmscRate: 18.0, oldRate: 20.0 },
-  ],
+  originalRefNo: '',
+  tenderFileNo: '',
+  wardName: '—',
+  fullWardName: '—',
+  category: 'MEDICINES',
+  requirementDate: '',
+  items: [],
 };
+
+// One-time cleanup of sample test data (HP Printer, Canon Printer, AFO Sheet, AF6 Sheet, Syringe 5 ml, Ores Powder)
+const SAMPLE_CLEANUP_FLAG_KEY = 'ghvdm_manual_sample_data_cleaned_2026_11_02_v1';
+try {
+  if (typeof window !== 'undefined' && localStorage.getItem(SAMPLE_CLEANUP_FLAG_KEY) !== 'DONE') {
+    localStorage.removeItem(MANUAL_TENDER_STORAGE_KEY);
+    localStorage.removeItem('ghvdm_approved_rate_master_v1');
+    localStorage.setItem(SAMPLE_CLEANUP_FLAG_KEY, 'DONE');
+  }
+} catch {}
 
 export const QUOTE_PERIOD_OPTIONS = [
   {
@@ -146,45 +149,39 @@ export default function ManualTenderDashboard({
     });
 
     Object.entries(manualTendersMap || {}).forEach(([refId, savedRec]) => {
-      if (!savedRec || typeof savedRec !== 'object') return;
+      if (!savedRec || typeof savedRec !== 'object' || refId === 'DEFAULT_MANUAL_REF') return;
       if (!map.has(refId)) {
         map.set(refId, {
           id: refId,
           referenceNo: savedRec.referenceNo || extractCleanRefNo(refId),
           wardName: savedRec.wardName || 'Male Ward – 1 (M1)',
-          category: savedRec.category || 'Equipment & Hospital Supplies',
-          items: Array.isArray(savedRec.items) && savedRec.items.length > 0 ? savedRec.items : DEFAULT_FALLBACK_REQUIREMENT.items,
+          category: savedRec.category || 'MEDICINES',
+          items: Array.isArray(savedRec.items) ? savedRec.items : [],
           isApproved: Boolean(savedRec.isFinalApproved),
         });
       }
     });
 
-    if (!map.has(DEFAULT_FALLBACK_REQUIREMENT.id)) {
-      map.set(DEFAULT_FALLBACK_REQUIREMENT.id, {
-        id: DEFAULT_FALLBACK_REQUIREMENT.id,
-        referenceNo: DEFAULT_FALLBACK_REQUIREMENT.originalRefNo,
-        wardName: DEFAULT_FALLBACK_REQUIREMENT.wardName,
-        category: DEFAULT_FALLBACK_REQUIREMENT.category,
-        items: DEFAULT_FALLBACK_REQUIREMENT.items,
-        isApproved: Boolean(manualTendersMap[DEFAULT_FALLBACK_REQUIREMENT.id]?.isFinalApproved),
-      });
-    }
-
     return Array.from(map.values());
   }, [eligibleRequirements, manualTendersMap]);
 
   const [selectedRefId, setSelectedRefId] = useState(() => {
-    return eligibleRequirements[0]?.id || DEFAULT_FALLBACK_REQUIREMENT.id;
+    return eligibleRequirements[0]?.id || CLEARED_REF_ID;
   });
 
-  // Ensure selectedRefId stays valid when eligibleRequirements changes (do not override CLEARED_REF_ID or valid saved keys)
+  // Ensure selectedRefId stays valid when eligibleRequirements changes
   useEffect(() => {
-    if (selectedRefId === CLEARED_REF_ID) return;
-    const isValid = allReferenceOptions.some((r) => r.id === selectedRefId);
-    if (!isValid && allReferenceOptions.length > 0) {
-      setSelectedRefId(allReferenceOptions[0].id);
+    if (selectedRefId === CLEARED_REF_ID) {
+      if (eligibleRequirements.length > 0 && Object.keys(manualTendersMap || {}).length === 0) {
+        setSelectedRefId(eligibleRequirements[0].id);
+      }
+      return;
     }
-  }, [allReferenceOptions, selectedRefId]);
+    const isValid = allReferenceOptions.some((r) => r.id === selectedRefId);
+    if (!isValid) {
+      setSelectedRefId(allReferenceOptions[0]?.id || CLEARED_REF_ID);
+    }
+  }, [allReferenceOptions, eligibleRequirements, manualTendersMap, selectedRefId]);
 
   const activeSourceTender = useMemo(() => {
     if (selectedRefId === CLEARED_REF_ID) {

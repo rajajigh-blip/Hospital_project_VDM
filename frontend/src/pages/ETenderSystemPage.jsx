@@ -328,7 +328,7 @@ const INITIAL_CONFIDENTIAL_VAULT = {};
 
 const INITIAL_TENDERS = [];
 
-const ETENDER_CLEAN_RESET_VERSION_KEY = 'ghvdm_etender_clean_reset_2026_11_01_v2';
+const ETENDER_CLEAN_RESET_VERSION_KEY = 'ghvdm_etender_clean_reset_2026_11_02_v3';
 const ETENDER_LOCAL_STORAGE_KEYS_TO_RESET = [
   'ghvdm_etender_files',
   'ghvdm_etender_companies',
@@ -344,6 +344,8 @@ const ETENDER_LOCAL_STORAGE_KEYS_TO_RESET = [
   'ghvdm_etender_quotation_serial_v1',
   'ghvdm_etender_global_serial_v1',
   'ghvdm_etender_indent_serial_v1',
+  'ghvdm_manual_tenders_v1',
+  'ghvdm_approved_rate_master_v1',
 ];
 
 const executeEtenderSelectiveReset = (force = false) => {
@@ -6804,42 +6806,6 @@ export default function ETenderSystemPage() {
               >
                 Tender Management System
               </div>
-              <button
-                type="button"
-                title="E-Tender Module-ல் உள்ள அனைத்து பழைய Trial Data-வையும் நீக்கி புதிய Testing (Empty – New Testing) தொடங்கவும் (மற்ற Hospital Modules 100% பாதுகாக்கப்படும்)"
-                onClick={() => {
-                  const ok = window.confirm(
-                    '⚠️ E-TENDER TRIAL DATA RESET CONFIRMATION\n\n' +
-                    'அனைத்து E-Tender Dashboard-களிலும் உள்ள பழைய Trial Data (Requirement Letters, Quotations, Comparative Statements, Supply Orders, Linked Companies) முழுமையாக நீக்கப்பட்டு "Empty – New Testing" நிலைக்கு மாற்றப்படும்.\n\n' +
-                    '✅ பாதுகாப்பு உறுதிமொழி:\n' +
-                    '• Company Master (122 Companies)\n' +
-                    '• Patient Admission / Discharge / Summary\n' +
-                    '• Hospital Accounts / Bill Register / Stores / Pharmacy\n' +
-                    'ஆகிய மற்ற எந்த பகுதியும் பாதிக்கப்படாது (100% Untouched).\n\n' +
-                    'Reset செய்ய தொடரலாமா?'
-                  );
-                  if (ok) {
-                    executeEtenderSelectiveReset(true);
-                    window.location.reload();
-                  }
-                }}
-                style={{
-                  backgroundColor: '#dc2626',
-                  color: '#ffffff',
-                  border: '2px solid #fecaca',
-                  padding: '0.32rem 0.9rem',
-                  borderRadius: '999px',
-                  fontWeight: '800',
-                  fontSize: '0.78rem',
-                  cursor: 'pointer',
-                  boxShadow: '0 2px 8px rgba(220,38,38,0.35)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.35rem',
-                }}
-              >
-                <Trash2 size={14} /> Reset E-Tender Trial Data
-              </button>
             </div>
           </div>
 
