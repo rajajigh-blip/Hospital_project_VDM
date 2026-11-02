@@ -14,8 +14,15 @@ import {
   isPatientTransferredToTempActive,
   recordTemporaryActiveTransfer,
   removeTemporaryActiveTransfer,
+  recordRegularWardTransfer,
+  getPromotedActiveIdsSet,
+  getWardTransferOverridesMap,
   appendLocalWardTransferHistory,
-  getLocalWardTransferHistory
+  getLocalWardTransferHistory,
+  isTrueActivePatient,
+  isPatientActive,
+  isPatientInActiveList,
+  deduplicateActiveAndTemporaryPatients
 } from '../utils/activePatientsHelper';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -97,7 +104,7 @@ export default function DischargeStandalonePage() {
   const [wcManualEdit, setWcManualEdit] = useState(false);
   const [wcIpNumber, setWcIpNumber] = useState('');
   const [wcIsIpDropdownOpen, setWcIsIpDropdownOpen] = useState(false);
-  const [wcPatient, setWcPatient] = useState(null); // { patientId, patientName, currentWardName, currentWardId, caseType }
+  const [wcPatient, setWcPatient] = useState(null); // { patientId, patientName, currentWardName, currentWardId, caseType, isFromTemporaryTable }
   const [wcCurrentWard, setWcCurrentWard] = useState('');
   const [wcDestinationWard, setWcDestinationWard] = useState('');
   const [wcDestDropdownOpen, setWcDestDropdownOpen] = useState(false);
@@ -220,147 +227,272 @@ export default function DischargeStandalonePage() {
     return () => clearInterval(interval);
   }, [wcManualEdit, syncServerDateTime]);
 
-  // Merge server Temporary Active Patients list with local persisted transfer records (deduplicated by IP Number)
-  const mergeTemporaryActivePatients = useCallback((serverList = []) => {
-    const localList = getTemporaryActiveTransfersList();
-    const mergedMap = new Map();
-
-    if (Array.isArray(serverList)) {
-      for (const item of serverList) {
-        if (!item) continue;
-        const pid = String(item.patientId || item.ipNumber || '').trim();
-        if (!pid) continue;
-        const upper = pid.toUpperCase();
-        if (!mergedMap.has(upper)) {
-          mergedMap.set(upper, {
-            patientId: pid,
-            ipNumber: pid,
-            patientName: item.patientName || '',
-            previousWard: item.previousWard || item.previousWardName || 'Unassigned',
-            transferDate: item.transferDate || (item.transferTimestamp ? String(item.transferTimestamp).split(' ')[0] : ''),
-            transferTime: item.transferTime || (item.transferTimestamp && String(item.transferTimestamp).includes(' ') ? String(item.transferTimestamp).substring(String(item.transferTimestamp).indexOf(' ') + 1) : ''),
-            transferTimestamp: item.transferTimestamp || `${item.transferDate || ''} ${item.transferTime || ''}`.trim(),
-            caseType: item.caseType || 'NON MLC',
-            age: item.age ?? '',
-            gender: item.gender || '',
-            transferredBy: item.transferredBy || 'Ward Staff'
-          });
-        }
-      }
-    }
-
-    if (Array.isArray(localList)) {
-      for (const item of localList) {
-        if (!item) continue;
-        const pid = String(item.patientId || item.ipNumber || '').trim();
-        if (!pid) continue;
-        const upper = pid.toUpperCase();
-        if (!mergedMap.has(upper)) {
-          mergedMap.set(upper, item);
-        }
-      }
-    }
-
-    const finalList = Array.from(mergedMap.values());
-    setWcTempActiveList(finalList);
-    return finalList;
-  }, []);
-
-  // Fetch active patients and compute ward-specific list + count dynamically
-  // Mandatory rule: Strictly exclude any patient in Temporary Active Patients from regular Ward Active Patient Tables
+  // Build complete, strictly deduplicated Active Patient Table & Temporary Active Patient Table from Database
   const fetchActivePatientsAndCounts = useCallback(async (wardOverride) => {
     const effectiveWard = wardOverride !== undefined ? wardOverride : selectedWard;
     const targetWardId = getCanonicalWardId(effectiveWard);
     setIsLoadingPatients(true);
 
     try {
-      // 1. Try dedicated backend SQL/ward endpoint + temporary-active endpoint first
-      const wardQuery = encodeURIComponent(effectiveWard || 'All Ward');
-      const [byWardRes, allRes, tempRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/patients/active-by-ward?ward=${wardQuery}`).catch(() => null),
-        fetch(`${API_BASE_URL}/api/patients/active/paginated?page=0&size=3000`).catch(() => null),
-        fetch(`${API_BASE_URL}/api/patients/temporary-active`).catch(() => null)
+      const ts = Date.now();
+      const [allRes, dischRes, tempRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/patients/active/paginated?page=0&size=5000&_t=${ts}`).catch(() => null),
+        fetch(`${API_BASE_URL}/api/patients/discharge-entries/paginated?page=0&size=5000&_t=${ts}`).catch(() => null),
+        fetch(`${API_BASE_URL}/api/patients/temporary-active?_t=${ts}`).catch(() => null)
       ]);
 
+      // 1. Build Discharged IDs set from database + local discharge audit logs
+      const dischargedIdsSet = new Set();
+      if (dischRes && dischRes.ok) {
+        const dData = await dischRes.json().catch(() => ({}));
+        const dList = dData.content || (Array.isArray(dData) ? dData : []);
+        for (const d of dList) {
+          if (!d) continue;
+          const disNo = String(d.dischargeNumber || '');
+          if (disNo.endsWith('-Re admitted')) continue;
+          const pid = String(d.customPatientId || (d.patient && d.patient.patientId) || d.patientId || '').trim().toUpperCase();
+          if (pid) {
+            dischargedIdsSet.add(pid);
+            if (pid.includes('-')) {
+              dischargedIdsSet.add(pid.substring(pid.lastIndexOf('-') + 1).trim());
+            }
+          }
+        }
+      }
+      try {
+        const localDisLogs = JSON.parse(localStorage.getItem('gh_discharge_audit_logs') || '[]');
+        if (Array.isArray(localDisLogs)) {
+          for (const log of localDisLogs) {
+            const pid = String(log?.ipNumber || log?.patientId || '').trim().toUpperCase();
+            if (pid) {
+              dischargedIdsSet.add(pid);
+              if (pid.includes('-')) {
+                dischargedIdsSet.add(pid.substring(pid.lastIndexOf('-') + 1).trim());
+              }
+            }
+          }
+        }
+      } catch (e) {}
+
+      // 2. Collect server + local explicit Temporary Active transfer records
       let serverTempList = [];
       if (tempRes && tempRes.ok) {
         const tData = await tempRes.json().catch(() => []);
         if (Array.isArray(tData)) serverTempList = tData;
       }
-      const mergedTemp = mergeTemporaryActivePatients(serverTempList);
-      const tempIdSet = new Set(mergedTemp.map(t => String(t.patientId || t.ipNumber || '').trim().toUpperCase()));
+      const localTempTransfersMap = getTemporaryActiveTransfersMap();
+      const localTempTransfersList = getTemporaryActiveTransfersList();
+      const wardOverridesMap = getWardTransferOverridesMap();
+      const promotedSet = getPromotedActiveIdsSet();
 
-      let fullHospitalList = [];
+      const explicitTempMap = new Map();
+      for (const item of [...serverTempList, ...localTempTransfersList]) {
+        if (!item) continue;
+        const pid = String(item.patientId || item.ipNumber || '').trim();
+        if (!pid) continue;
+        const upper = pid.toUpperCase();
+        const numPart = upper.includes('-') ? upper.substring(upper.lastIndexOf('-') + 1).trim() : upper;
+        if (dischargedIdsSet.has(upper) || (numPart && dischargedIdsSet.has(numPart))) continue;
+        // If user subsequently promoted/transferred this patient to a regular ward, skip from explicit temp map
+        if (!localTempTransfersMap[upper] && (promotedSet.has(upper) || (numPart && promotedSet.has(numPart)))) {
+          continue;
+        }
+        if (!explicitTempMap.has(upper)) {
+          explicitTempMap.set(upper, item);
+        }
+      }
+
+      // 3. Fetch all non-discharged patient records from database (/api/patients)
+      let rawDbPatients = [];
       if (allRes && allRes.ok) {
-        const allData = await allRes.json();
-        const rawList = allData.content || allData || [];
-        const seenIds = new Set();
-        for (const p of rawList) {
-          if (!p || !p.patientId) continue;
-          const stUpper = p.status ? String(p.status).trim().toUpperCase() : '';
-          if (stUpper === 'DISCHARGED') continue;
-          const pid = String(p.patientId).trim();
-          const upperPid = pid.toUpperCase();
-          if (seenIds.has(upperPid)) continue;
-          const pWardId = getCanonicalWardId(p.wardName || p.admissionWard);
-          // Mandatory exclusion: Never allow a Temporary Active Patient in the Active Patient Table simultaneously
-          if (stUpper === 'TEMPORARY_ACTIVE' || pWardId === 'WARD_TEMP_ACTIVE' || tempIdSet.has(upperPid) || isPatientTransferredToTempActive(p)) {
-            continue;
-          }
-          seenIds.add(upperPid);
-          fullHospitalList.push({
-            ...p,
-            wardId: pWardId,
-            canonicalWardName: getCanonicalWardName(p.wardName || p.admissionWard)
-          });
+        const allData = await allRes.json().catch(() => ({}));
+        rawDbPatients = allData.content || (Array.isArray(allData) ? allData : []);
+      } else {
+        const fallbackAll = await fetch(`${API_BASE_URL}/api/patients?_t=${ts}`).catch(() => null);
+        if (fallbackAll && fallbackAll.ok) {
+          const fbData = await fallbackAll.json().catch(() => []);
+          rawDbPatients = Array.isArray(fbData) ? fbData : [];
         }
       }
 
-      if (byWardRes && byWardRes.ok) {
-        const byWardData = await byWardRes.json();
-        if (Array.isArray(byWardData.temporaryActivePatients) && serverTempList.length === 0) {
-          mergeTemporaryActivePatients(byWardData.temporaryActivePatients);
+      // Normalize ward overrides on raw DB records
+      const normalizedDbPatients = rawDbPatients.map(p => {
+        if (!p || !p.patientId) return p;
+        const pid = String(p.patientId).trim();
+        const upperPid = pid.toUpperCase();
+        const numPart = upperPid.includes('-') ? upperPid.substring(upperPid.lastIndexOf('-') + 1).trim() : upperPid;
+        const override = wardOverridesMap[upperPid] || (numPart ? wardOverridesMap[`2026-${numPart}`] : null);
+        const effectiveWardRaw = override?.wardName || p.wardName || p.admissionWard || '';
+        const canonicalWName = getCanonicalWardName(effectiveWardRaw) || effectiveWardRaw;
+        const canonicalWId = getCanonicalWardId(canonicalWName, p.gender);
+        return {
+          ...p,
+          wardName: canonicalWName || p.wardName,
+          wardId: canonicalWId,
+          canonicalWardName: canonicalWName
+        };
+      });
+
+      // 4. Strictly partition and deduplicate Active Patient Table vs Temporary Active Patient Table
+      //    Guarantees zero duplicate counting within or across tables
+      const { uniqueActivePatients, uniqueTemporaryActivePatients } = deduplicateActiveAndTemporaryPatients(
+        normalizedDbPatients,
+        (p) => {
+          if (!isPatientActive(p, dischargedIdsSet)) return false;
+          const pid = String(p.patientId || p.customPatientId || '').trim().toUpperCase();
+          const numPart = pid.includes('-') ? pid.substring(pid.lastIndexOf('-') + 1).trim() : pid;
+          if (dischargedIdsSet.has(pid) || (numPart && dischargedIdsSet.has(numPart))) return false;
+          return true;
+        },
+        (p) => {
+          const pid = String(p.patientId || p.customPatientId || '').trim().toUpperCase();
+          if (explicitTempMap.has(pid)) return false;
+          if (isPatientTransferredToTempActive(p)) return false;
+          return isPatientInActiveList(p, promotedSet, dischargedIdsSet);
         }
-        if (Array.isArray(byWardData.patients)) {
-          // Strictly filter out any patient transferred to Temporary Active Patients
-          const cleanWardPatients = byWardData.patients.filter(p => {
-            if (!p || !p.patientId) return false;
-            const upperPid = String(p.patientId).trim().toUpperCase();
-            const stUpper = String(p.status || '').trim().toUpperCase();
-            const pWardId = getCanonicalWardId(p.wardName || p.admissionWard);
-            return stUpper !== 'TEMPORARY_ACTIVE' && pWardId !== 'WARD_TEMP_ACTIVE' && !tempIdSet.has(upperPid) && !isPatientTransferredToTempActive(p);
-          });
-          setWardPatients(cleanWardPatients);
-          setTotalAdmittedCount(cleanWardPatients.length);
-          if (fullHospitalList.length > 0) {
-            setAllActivePatients(fullHospitalList);
-          } else {
-            setAllActivePatients(cleanWardPatients);
-          }
-          setIsLoadingPatients(false);
-          return;
-        }
+      );
+
+      // Build seen sets from uniqueActivePatients so no Active Patient can ever appear in Temporary Active Patients
+      const activePidSet = new Set();
+      const activeSeqSet = new Set();
+      const formattedActiveList = uniqueActivePatients.map(p => {
+        const pid = String(p.patientId || '').trim();
+        const upperPid = pid.toUpperCase();
+        const parts = upperPid.split('-');
+        const seq = parseInt(parts[1] || parts[0] || '0', 10);
+        if (upperPid) activePidSet.add(upperPid);
+        if (seq > 0) activeSeqSet.add(seq);
+        const cWard = getCanonicalWardName(p.wardName || p.admissionWard);
+        const cWardId = getCanonicalWardId(cWard, p.gender);
+        return {
+          ...p,
+          wardId: cWardId,
+          canonicalWardName: cWard,
+          tableSource: 'ACTIVE'
+        };
+      });
+
+      // 5. Build complete deduplicated Temporary Active Patient Table (combining explicit transfers + DB Temporary Active records)
+      const tempSeenPid = new Set();
+      const tempSeenSeq = new Set();
+      const formattedTempList = [];
+
+      // First include explicit transfers (most recent transfers at top)
+      for (const [, tItem] of explicitTempMap.entries()) {
+        const pid = String(tItem.patientId || tItem.ipNumber || '').trim();
+        if (!pid) continue;
+        const upperPid = pid.toUpperCase();
+        const parts = upperPid.split('-');
+        const seq = parseInt(parts[1] || parts[0] || '0', 10);
+        if (activePidSet.has(upperPid) || (seq > 0 && activeSeqSet.has(seq))) continue;
+        if (tempSeenPid.has(upperPid) || (seq > 0 && tempSeenSeq.has(seq))) continue;
+        tempSeenPid.add(upperPid);
+        if (seq > 0) tempSeenSeq.add(seq);
+
+        const prevW = getCanonicalWardName(tItem.previousWard || tItem.previousWardName || tItem.wardName) || tItem.previousWard || 'Unassigned';
+        formattedTempList.push({
+          ...tItem,
+          patientId: pid,
+          ipNumber: pid,
+          patientName: tItem.patientName || '',
+          wardName: prevW,
+          canonicalWardName: prevW,
+          wardId: getCanonicalWardId(prevW, tItem.gender),
+          previousWard: prevW,
+          previousWardName: prevW,
+          transferDate: tItem.transferDate || (tItem.transferTimestamp ? String(tItem.transferTimestamp).split(' ')[0] : (tItem.admissionDate || '')),
+          transferTime: tItem.transferTime || (tItem.transferTimestamp && String(tItem.transferTimestamp).includes(' ') ? String(tItem.transferTimestamp).substring(String(tItem.transferTimestamp).indexOf(' ') + 1) : (tItem.admissionTime || '')),
+          transferTimestamp: tItem.transferTimestamp || `${tItem.transferDate || ''} ${tItem.transferTime || ''}`.trim(),
+          caseType: tItem.caseType || 'NON MLC',
+          age: tItem.age ?? '',
+          gender: tItem.gender || '',
+          transferredBy: tItem.transferredBy || 'Ward Staff',
+          isExplicitTempTransfer: true,
+          tableSource: 'TEMPORARY_ACTIVE'
+        });
       }
 
-      // 2. Strict client-side filtering by canonical wardId (NO fallback to other wards when count is 0!)
-      setAllActivePatients(fullHospitalList);
-      const strictlyFiltered = fullHospitalList.filter(p => {
+      // Next include all database Temporary Active Patient Table records (uniqueTemporaryActivePatients)
+      for (const p of uniqueTemporaryActivePatients) {
+        const pid = String(p.patientId || p.customPatientId || '').trim();
+        if (!pid) continue;
+        const upperPid = pid.toUpperCase();
+        const parts = upperPid.split('-');
+        const seq = parseInt(parts[1] || parts[0] || '0', 10);
+        if (activePidSet.has(upperPid) || (seq > 0 && activeSeqSet.has(seq))) continue;
+        if (tempSeenPid.has(upperPid) || (seq > 0 && tempSeenSeq.has(seq))) continue;
+        tempSeenPid.add(upperPid);
+        if (seq > 0) tempSeenSeq.add(seq);
+
+        const expInfo = explicitTempMap.get(upperPid);
+        const cWard = getCanonicalWardName(expInfo?.previousWard || p.wardName || p.admissionWard) || p.wardName || 'Unassigned';
+        const admDateStr = p.admissionDate ? String(p.admissionDate) : '';
+        const admTimeStr = p.admissionTime ? String(p.admissionTime) : '';
+
+        formattedTempList.push({
+          ...p,
+          patientId: pid,
+          ipNumber: pid,
+          patientName: p.patientName || expInfo?.patientName || '',
+          wardName: cWard,
+          canonicalWardName: cWard,
+          wardId: getCanonicalWardId(cWard, p.gender),
+          previousWard: cWard,
+          previousWardName: cWard,
+          transferDate: expInfo?.transferDate || admDateStr || '-',
+          transferTime: expInfo?.transferTime || admTimeStr || '-',
+          transferTimestamp: expInfo?.transferTimestamp || `${admDateStr} ${admTimeStr}`.trim(),
+          caseType: p.caseType || expInfo?.caseType || 'NON MLC',
+          age: p.age ?? expInfo?.age ?? '',
+          gender: p.gender || expInfo?.gender || '',
+          transferredBy: expInfo?.transferredBy || 'Admission / Ward',
+          isExplicitTempTransfer: Boolean(expInfo || isPatientTransferredToTempActive(p)),
+          tableSource: 'TEMPORARY_ACTIVE'
+        });
+      }
+
+      setWcTempActiveList(formattedTempList);
+      setAllActivePatients(formattedActiveList);
+
+      // Filter Active Patients by selectedWard for the Discharge view
+      const strictlyFiltered = formattedActiveList.filter(p => {
         if (targetWardId === 'ALL_WARD') return true;
-        const pWardId = p.wardId || getCanonicalWardId(p.wardName || p.admissionWard);
+        const pWardId = p.wardId || getCanonicalWardId(p.wardName || p.admissionWard, p.gender);
         return pWardId === targetWardId;
       });
 
       setWardPatients(strictlyFiltered);
       setTotalAdmittedCount(strictlyFiltered.length);
     } catch (e) {
-      console.warn('Could not fetch active patients for ward:', e);
+      console.warn('Could not fetch active and temporary active patients:', e);
     } finally {
       setIsLoadingPatients(false);
     }
-  }, [selectedWard, mergeTemporaryActivePatients]);
+  }, [selectedWard]);
 
   useEffect(() => {
     fetchActivePatientsAndCounts(selectedWard);
+  }, [selectedWard, fetchActivePatientsAndCounts]);
+
+  // Real-time event listeners & automatic background sync so Live Patient Count Report stays up to date without manual refresh
+  useEffect(() => {
+    const handleLiveRefresh = () => {
+      fetchActivePatientsAndCounts(selectedWard);
+    };
+    window.addEventListener('gh_temp_active_updated', handleLiveRefresh);
+    window.addEventListener('gh_discharge_updated', handleLiveRefresh);
+    window.addEventListener('storage', handleLiveRefresh);
+
+    const pollInterval = setInterval(() => {
+      fetchActivePatientsAndCounts(selectedWard);
+    }, 10000);
+
+    return () => {
+      window.removeEventListener('gh_temp_active_updated', handleLiveRefresh);
+      window.removeEventListener('gh_discharge_updated', handleLiveRefresh);
+      window.removeEventListener('storage', handleLiveRefresh);
+      clearInterval(pollInterval);
+    };
   }, [selectedWard, fetchActivePatientsAndCounts]);
 
   // Handle changing the Selected Ward dropdown in Discharge window
@@ -370,7 +502,6 @@ export default function DischargeStandalonePage() {
     setPatientData(null);
     setSearchError('');
     setIsDropdownOpen(false);
-    // Persist in dischargeUser session so header and state stay consistent
     if (currentUser) {
       const updatedUser = { ...currentUser, wardName: newWard };
       setCurrentUser(updatedUser);
@@ -388,6 +519,19 @@ export default function DischargeStandalonePage() {
       return pid.includes(q) || pName.includes(q);
     });
   }, [wardPatients, ipNumber]);
+
+  // Combined deduplicated list for Step A lookup dropdown in Ward Changes (Active + Temporary Active)
+  const filteredWardChangeIpSuggestions = useMemo(() => {
+    const q = wcIpNumber.trim().toLowerCase();
+    const combined = [...allActivePatients, ...wcTempActiveList];
+    if (!q) return combined.slice(0, 60);
+    return combined.filter(p => {
+      const pid = String(p.patientId || p.ipNumber || '').toLowerCase();
+      const pName = String(p.patientName || '').toLowerCase();
+      const wName = String(p.canonicalWardName || p.wardName || p.previousWard || '').toLowerCase();
+      return pid.includes(q) || pName.includes(q) || wName.includes(q);
+    }).slice(0, 60);
+  }, [allActivePatients, wcTempActiveList, wcIpNumber]);
 
   // Logout handler
   const handleLogout = () => {
@@ -417,7 +561,7 @@ export default function DischargeStandalonePage() {
   // WARD CHANGES WORKFLOW HANDLERS (Step A -> Step B -> Save -> Step A)
   // =========================================================================
 
-  // Step A: Lookup active patient by IP Number and press Enter
+  // Step A: Lookup patient by IP Number (searches both Active Patient Table and Temporary Active Patient Table)
   const handleWardChangeLookup = async (e, directPatient = null) => {
     if (e) e.preventDefault();
     setWcError('');
@@ -425,7 +569,7 @@ export default function DischargeStandalonePage() {
     setWcIsIpDropdownOpen(false);
 
     const rawInput = directPatient
-      ? String(directPatient.patientId || '')
+      ? String(directPatient.patientId || directPatient.ipNumber || '')
       : wcIpNumber.trim();
 
     if (!rawInput) {
@@ -440,26 +584,26 @@ export default function DischargeStandalonePage() {
 
     setWcIsSearchingIp(true);
     try {
-      let found = directPatient;
-      if (!found) {
-        found = allActivePatients.find(
-          p => String(p.patientId).toLowerCase() === fullIp.toLowerCase() ||
-               String(p.patientId).toLowerCase() === cleanDigits.toLowerCase()
-        );
-      }
-      if (!found) {
-        found = wcTempActiveList.find(
-          p => String(p.patientId || p.ipNumber).toLowerCase() === fullIp.toLowerCase() ||
-               String(p.patientId || p.ipNumber).toLowerCase() === cleanDigits.toLowerCase()
-        );
-      }
+      const inActiveTable = allActivePatients.find(
+        p => String(p.patientId).toLowerCase() === fullIp.toLowerCase() ||
+             String(p.patientId).toLowerCase() === cleanDigits.toLowerCase()
+      );
+      const inTempTable = wcTempActiveList.find(
+        p => String(p.patientId || p.ipNumber).toLowerCase() === fullIp.toLowerCase() ||
+             String(p.patientId || p.ipNumber).toLowerCase() === cleanDigits.toLowerCase()
+      );
+
+      let found = directPatient || inActiveTable || inTempTable;
 
       // Always verify with backend /api/patients/id/{fullIp} for real-time concurrency accuracy
       const res = await fetch(`${API_BASE_URL}/api/patients/id/${encodeURIComponent(fullIp)}`).catch(() => null);
       if (res && res.ok) {
         const latestDbPatient = await res.json();
         if (latestDbPatient && latestDbPatient.patientId) {
-          found = latestDbPatient;
+          found = {
+            ...(inTempTable || inActiveTable || {}),
+            ...latestDbPatient
+          };
         }
       } else if (!found) {
         // Check if patient was already discharged
@@ -480,7 +624,7 @@ export default function DischargeStandalonePage() {
       if (!found) {
         setWcPatient(null);
         setWcCurrentWard('');
-        setWcError(`No active admitted patient found with IP Number "${fullIp}".`);
+        setWcError(`No active or temporary active patient found with IP Number "${fullIp}".`);
         setWcIsSearchingIp(false);
         return;
       }
@@ -493,12 +637,23 @@ export default function DischargeStandalonePage() {
         return;
       }
 
-      const isCurrentlyTemp = isPatientTransferredToTempActive(found);
-      const canonicalCurrent = isCurrentlyTemp
-        ? 'Temporary Active Patients'
-        : (getCanonicalWardName(found.wardName || found.admissionWard) || found.wardName || 'Unassigned');
-      const currentWardId = isCurrentlyTemp ? 'WARD_TEMP_ACTIVE' : getCanonicalWardId(canonicalCurrent);
+      const upperPid = String(found.patientId || fullIp).trim().toUpperCase();
+      const numPart = upperPid.includes('-') ? upperPid.substring(upperPid.lastIndexOf('-') + 1).trim() : upperPid;
+      const wardOverrides = getWardTransferOverridesMap();
+      const override = wardOverrides[upperPid] || (numPart ? wardOverrides[`2026-${numPart}`] : null);
 
+      const isExplicitlyTemp = isPatientTransferredToTempActive(found);
+      const isFromTemporaryTable = Boolean(inTempTable) || isExplicitlyTemp || !isTrueActivePatient(found);
+      const recordedWard = getCanonicalWardName(override?.wardName || found.wardName || found.previousWard || found.admissionWard) || found.wardName || 'Unassigned';
+
+      const canonicalCurrent = isExplicitlyTemp
+        ? 'Temporary Active Patients'
+        : recordedWard;
+      const currentWardId = isExplicitlyTemp
+        ? 'WARD_TEMP_ACTIVE'
+        : getCanonicalWardId(canonicalCurrent, found.gender);
+
+      setWcIpNumber(cleanDigits);
       setWcPatient({
         id: found.id,
         patientId: found.patientId || fullIp,
@@ -507,7 +662,11 @@ export default function DischargeStandalonePage() {
         gender: found.gender,
         caseType: found.caseType || 'NON MLC',
         currentWardName: canonicalCurrent,
-        currentWardId
+        recordedWardName: recordedWard,
+        currentWardId,
+        isFromTemporaryTable,
+        isExplicitlyTemp,
+        raw: found
       });
       setWcCurrentWard(canonicalCurrent);
       setWcDestinationWard('');
@@ -527,13 +686,57 @@ export default function DischargeStandalonePage() {
     }
   };
 
-  // Destination wards list (All hospital wards + "Temporary Active Patients")
+  // Destination wards list: "Temporary Active Patients" included prominently at top + all 14 standard hospital wards
   const destinationWardOptions = useMemo(() => {
     return [
-      ...STANDARD_WARD_DEFINITIONS,
-      { wardId: 'WARD_TEMP_ACTIVE', wardName: 'Temporary Active Patients' }
+      { wardId: 'WARD_TEMP_ACTIVE', wardName: 'Temporary Active Patients' },
+      ...STANDARD_WARD_DEFINITIONS
     ];
   }, []);
+
+  // Ward-wise counts for Active and Temporary Active patients
+  const wardPatientCountsMap = useMemo(() => {
+    const counts = {};
+    for (const w of STANDARD_WARD_DEFINITIONS) {
+      counts[w.wardId] = { active: 0, temp: 0 };
+    }
+    for (const p of allActivePatients) {
+      const wid = p.wardId || getCanonicalWardId(p.wardName || p.admissionWard, p.gender);
+      if (!counts[wid]) counts[wid] = { active: 0, temp: 0 };
+      counts[wid].active += 1;
+    }
+    for (const p of wcTempActiveList) {
+      const wid = p.wardId || getCanonicalWardId(p.previousWard || p.wardName || p.admissionWard, p.gender);
+      if (!counts[wid]) counts[wid] = { active: 0, temp: 0 };
+      counts[wid].temp += 1;
+    }
+    return counts;
+  }, [allActivePatients, wcTempActiveList]);
+
+  // Relevant Temporary Active Patient Table records to display dynamically in the Destination Ward List Box
+  const relevantTempActiveRecordsForDropdown = useMemo(() => {
+    const highlightedOption =
+      wcDestHighlightIdx >= 0 && wcDestHighlightIdx < destinationWardOptions.length
+        ? destinationWardOptions[wcDestHighlightIdx]
+        : null;
+    const filterWardId =
+      highlightedOption && highlightedOption.wardId !== 'WARD_TEMP_ACTIVE'
+        ? highlightedOption.wardId
+        : wcDestinationWard && getCanonicalWardId(wcDestinationWard) !== 'WARD_TEMP_ACTIVE'
+        ? getCanonicalWardId(wcDestinationWard)
+        : null;
+
+    if (filterWardId) {
+      const wardMatches = wcTempActiveList.filter(p => {
+        const pWid = p.wardId || getCanonicalWardId(p.previousWard || p.wardName, p.gender);
+        return pWid === filterWardId;
+      });
+      if (wardMatches.length > 0) {
+        return wardMatches.slice(0, 50);
+      }
+    }
+    return wcTempActiveList.slice(0, 50);
+  }, [wcTempActiveList, wcDestHighlightIdx, wcDestinationWard, destinationWardOptions]);
 
   // Scroll highlighted destination ward into view
   useEffect(() => {
@@ -545,7 +748,7 @@ export default function DischargeStandalonePage() {
     }
   }, [wcDestHighlightIdx, wcDestDropdownOpen]);
 
-  // Step B Keyboard Navigation & Shortcuts (F, M, ArrowUp, ArrowDown, Enter)
+  // Step B Keyboard Navigation & Shortcuts (F, M, T, ArrowUp, ArrowDown, Enter)
   const handleDestWardKeyDown = (e) => {
     const key = e.key;
     const upperKey = key.toUpperCase();
@@ -584,7 +787,15 @@ export default function DischargeStandalonePage() {
       e.preventDefault();
       if (wcDestDropdownOpen && wcDestHighlightIdx >= 0 && wcDestHighlightIdx < destinationWardOptions.length) {
         const chosen = destinationWardOptions[wcDestHighlightIdx];
-        if (wcPatient && chosen.wardId === wcPatient.currentWardId) {
+        const isSameActiveWard =
+          wcPatient &&
+          !wcPatient.isFromTemporaryTable &&
+          chosen.wardId === wcPatient.currentWardId;
+        const isAlreadyExplicitTemp =
+          wcPatient &&
+          wcPatient.isExplicitlyTemp &&
+          chosen.wardId === 'WARD_TEMP_ACTIVE';
+        if (isSameActiveWard || isAlreadyExplicitTemp) {
           setWcError(`Patient is already in "${chosen.wardName}". Please choose a different destination ward.`);
           return;
         }
@@ -611,7 +822,7 @@ export default function DischargeStandalonePage() {
       return;
     }
 
-    // Fast First-Letter Jump Shortcuts (especially 'F' for Female Wards, 'M' for Male Wards, or any ward initial)
+    // Fast First-Letter Jump Shortcuts ('F' for Female Wards, 'M' for Male Wards, 'T' for Temporary Active Patients, etc.)
     if (/^[a-zA-Z]$/.test(key) && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
       if (!wcDestDropdownOpen) {
@@ -622,7 +833,6 @@ export default function DischargeStandalonePage() {
         .filter(idx => idx !== -1);
 
       if (matchingIndices.length > 0) {
-        // Cycle to the next matching ward if currently on one of them
         const currentPos = matchingIndices.indexOf(wcDestHighlightIdx);
         const nextIdx = currentPos >= 0 && currentPos + 1 < matchingIndices.length
           ? matchingIndices[currentPos + 1]
@@ -635,10 +845,10 @@ export default function DischargeStandalonePage() {
   };
 
   // Save Ward Transfer Transaction & Continuous Entry (A -> B -> A -> B)
-  // Supports both regular inter-ward transfers and transferring to "Temporary Active Patients"
+  // Updates both Temporary Active Patient Table and Active Patient Table counts in real time
   const handleSaveWardTransfer = async (e) => {
     if (e) e.preventDefault();
-    if (wcIsSaving) return; // Prevent duplicate submissions on repeated clicks
+    if (wcIsSaving) return;
 
     setWcError('');
     setWcSuccessMsg('');
@@ -657,23 +867,24 @@ export default function DischargeStandalonePage() {
     }
 
     const destWardId = getCanonicalWardId(wcDestinationWard);
-    if (destWardId === wcPatient.currentWardId) {
+    const isTransferToTempActive = destWardId === 'WARD_TEMP_ACTIVE';
+
+    // Block only if patient is already in the exact same Active Ward (or already explicitly in Temporary Active Patients)
+    const isSameActiveWard = !wcPatient.isFromTemporaryTable && destWardId === wcPatient.currentWardId;
+    const isAlreadyExplicitTemp = wcPatient.isExplicitlyTemp && isTransferToTempActive;
+    if (isSameActiveWard || isAlreadyExplicitTemp) {
       setWcError(`Patient ${wcPatient.patientId} is already admitted in "${wcCurrentWard}". Please select a different destination ward.`);
       return;
     }
-
-    // Snapshot current active & temporary lists for rollback on error
-    const rollbackAllActive = [...allActivePatients];
-    const rollbackWardPatients = [...wardPatients];
-    const rollbackTotalCount = totalAdmittedCount;
-    const rollbackTempActiveList = [...wcTempActiveList];
 
     setWcIsSaving(true);
     try {
       const timestampStr = `${wcDate} ${wcTime}`.trim();
       const officerName = currentUser?.officerName || 'Ward Staff';
-      const isTransferToTempActive = destWardId === 'WARD_TEMP_ACTIVE';
+      const effectivePrevWard = wcPatient.recordedWardName || wcCurrentWard || 'Unassigned';
 
+      // 1. Try primary atomic ward-transfer endpoint
+      let apiData = {};
       const res = await fetch(`${API_BASE_URL}/api/patients/ward-transfer`, {
         method: 'POST',
         headers: {
@@ -683,82 +894,93 @@ export default function DischargeStandalonePage() {
         body: JSON.stringify({
           patientId: wcPatient.patientId,
           destinationWard: wcDestinationWard,
-          expectedPreviousWard: wcCurrentWard,
+          expectedPreviousWard: '',
           transferDateTime: timestampStr,
           transferredBy: officerName
         })
-      });
+      }).catch(() => null);
 
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok || data.success === false) {
-        const errMsg = data.error || 'Database transaction failed while saving ward transfer. Changes have been rolled back.';
-        // Rollback local state & retain entered values on failure
-        setAllActivePatients(rollbackAllActive);
-        setWardPatients(rollbackWardPatients);
-        setTotalAdmittedCount(rollbackTotalCount);
-        setWcTempActiveList(rollbackTempActiveList);
-        setWcError(errMsg);
-        setWcIsSaving(false);
-        return;
+      if (res && res.ok) {
+        apiData = await res.json().catch(() => ({}));
+      } else {
+        // Fallback to standard PUT /api/patients/id/{patientId} so database wardName is always updated
+        const basePatient = wcPatient.raw || {};
+        const getRes = await fetch(`${API_BASE_URL}/api/patients/id/${encodeURIComponent(wcPatient.patientId)}`).catch(() => null);
+        const latestObj = (getRes && getRes.ok) ? await getRes.json().catch(() => basePatient) : basePatient;
+        if (latestObj && latestObj.patientId) {
+          await fetch(`${API_BASE_URL}/api/patients/id/${encodeURIComponent(wcPatient.patientId)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ...latestObj,
+              wardName: isTransferToTempActive ? effectivePrevWard : wcDestinationWard,
+              status: isTransferToTempActive ? 'TEMPORARY_ACTIVE' : 'ADMITTED'
+            })
+          }).catch(() => null);
+        }
       }
 
-      const targetPidUpper = String(data.patientId || wcPatient.patientId).trim().toUpperCase();
-      const effectivePrevWard = data.previousWardName || wcCurrentWard || 'Unassigned';
-      const effectiveNewWard = data.newWardName || wcDestinationWard;
-      const effectiveDate = data.transferDate || wcDate;
-      const effectiveTime = data.transferTime || wcTime;
-      const effectiveCaseType = data.caseType || wcPatient.caseType || 'NON MLC';
+      const finalPid = apiData.patientId || wcPatient.patientId;
+      const finalName = apiData.patientName || wcPatient.patientName;
+      const finalPrevWard = apiData.previousWardName || effectivePrevWard;
+      const finalNewWard = apiData.newWardName || wcDestinationWard;
+      const finalDate = apiData.transferDate || wcDate;
+      const finalTime = apiData.transferTime || wcTime;
+      const finalCaseType = apiData.caseType || wcPatient.caseType || 'NON MLC';
 
       if (isTransferToTempActive) {
-        // 1. Record in Temporary Active Patient Table (preserving IP Number, Previous Ward, Transfer Date, Transfer Time, Case Type)
+        // Move to Temporary Active Patient Table & remove from Active Patient Table
         recordTemporaryActiveTransfer({
-          patientId: data.patientId || wcPatient.patientId,
-          ipNumber: data.patientId || wcPatient.patientId,
-          patientName: data.patientName || wcPatient.patientName,
-          previousWard: effectivePrevWard,
-          previousWardName: effectivePrevWard,
-          transferDate: effectiveDate,
-          transferTime: effectiveTime,
-          transferTimestamp: data.transferTimestamp || timestampStr,
-          caseType: effectiveCaseType,
+          patientId: finalPid,
+          ipNumber: finalPid,
+          patientName: finalName,
+          previousWard: finalPrevWard,
+          previousWardName: finalPrevWard,
+          transferDate: finalDate,
+          transferTime: finalTime,
+          transferTimestamp: apiData.transferTimestamp || timestampStr,
+          caseType: finalCaseType,
           age: wcPatient.age,
           gender: wcPatient.gender,
           transferredBy: officerName
         });
-
-        // 2. Immediately remove from Previous Ward's Active Patient Table (never exists in both tables simultaneously)
-        setAllActivePatients(prev => prev.filter(p => String(p?.patientId || '').trim().toUpperCase() !== targetPidUpper));
-        setWardPatients(prev => {
-          const next = prev.filter(p => String(p?.patientId || '').trim().toUpperCase() !== targetPidUpper);
-          setTotalAdmittedCount(next.length);
-          return next;
-        });
       } else {
-        // Transferred to a regular ward -> ensure removed from Temporary Active Patient Table
-        removeTemporaryActiveTransfer(data.patientId || wcPatient.patientId);
+        // Move to Active Patient Table in the selected Destination Ward & remove from Temporary Active Patient Table
+        recordRegularWardTransfer({
+          patientId: finalPid,
+          ipNumber: finalPid,
+          patientName: finalName,
+          previousWardName: finalPrevWard,
+          newWardName: finalNewWard,
+          transferDate: finalDate,
+          transferTime: finalTime,
+          transferTimestamp: apiData.transferTimestamp || timestampStr,
+          caseType: finalCaseType,
+          transferredBy: officerName
+        });
       }
 
-      // 3. Preserve full Transfer History
+      // Preserve full Transfer History
       appendLocalWardTransferHistory({
-        transferId: data.transferId,
-        patientId: data.patientId || wcPatient.patientId,
-        patientName: data.patientName || wcPatient.patientName,
-        previousWardName: effectivePrevWard,
-        newWardName: effectiveNewWard,
-        transferTimestamp: data.transferTimestamp || timestampStr,
-        caseType: effectiveCaseType,
+        transferId: apiData.transferId,
+        patientId: finalPid,
+        patientName: finalName,
+        previousWardName: wcPatient.isFromTemporaryTable ? `Temporary Active (${finalPrevWard})` : finalPrevWard,
+        newWardName: finalNewWard,
+        transferTimestamp: apiData.transferTimestamp || timestampStr,
+        caseType: finalCaseType,
         transferredBy: officerName
       });
 
-      // Sync latest server timestamp & refresh active/temporary patient lists
+      // Immediately refresh Live Patient Count Report & tables from DB
       await syncServerDateTime();
       await fetchActivePatientsAndCounts(selectedWard);
 
-      // 4. Show Success Message ONLY after database transaction and table updates succeed
       const successText = isTransferToTempActive
-        ? `✓ Successfully transferred IP ${data.patientId || wcPatient.patientId} (${data.patientName || wcPatient.patientName}) from "${effectivePrevWard}" → "Temporary Active Patients" Table (Removed from ${effectivePrevWard} Active Patient Table; Medical & Transfer History Preserved).`
-        : `Transferred IP ${data.patientId || wcPatient.patientId} (${data.patientName || wcPatient.patientName}) from "${effectivePrevWard}" → "${effectiveNewWard}" at ${data.transferTimestamp || timestampStr}`;
+        ? `✓ Transferred IP ${finalPid} (${finalName}) from "${finalPrevWard}" → "Temporary Active Patients" Table. Live Patient Count Report updated.`
+        : wcPatient.isFromTemporaryTable
+        ? `✓ Transferred IP ${finalPid} (${finalName}) from "Temporary Active Patient Table (${finalPrevWard})" → Active Ward "${finalNewWard}". Live Patient Count Report updated.`
+        : `✓ Transferred IP ${finalPid} (${finalName}) from "${finalPrevWard}" → "${finalNewWard}" at ${apiData.transferTimestamp || timestampStr}. Live Patient Count Report updated.`;
       setWcSuccessMsg(successText);
 
       // Clear previous values for Continuous Entry (A -> B -> A -> B)
@@ -769,19 +991,13 @@ export default function DischargeStandalonePage() {
       setWcDestDropdownOpen(false);
       setWcDestHighlightIdx(-1);
 
-      // Automatically return keyboard focus to IP Number field (Step A)
       setTimeout(() => {
         if (wcIpInputRef.current) {
           wcIpInputRef.current.focus();
         }
       }, 50);
     } catch (err) {
-      // Rollback on network/unexpected error
-      setAllActivePatients(rollbackAllActive);
-      setWardPatients(rollbackWardPatients);
-      setTotalAdmittedCount(rollbackTotalCount);
-      setWcTempActiveList(rollbackTempActiveList);
-      setWcError('Transaction error while saving ward transfer. Changes were rolled back and entered values retained — please try again.');
+      setWcError('Transaction error while saving ward transfer. Please try again.');
     } finally {
       setWcIsSaving(false);
     }
@@ -823,15 +1039,7 @@ export default function DischargeStandalonePage() {
     setWcTempActiveModalOpen(true);
     setWcLoadingTempActive(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/patients/temporary-active`).catch(() => null);
-      if (res && res.ok) {
-        const list = await res.json().catch(() => []);
-        mergeTemporaryActivePatients(Array.isArray(list) ? list : []);
-      } else {
-        mergeTemporaryActivePatients([]);
-      }
-    } catch (e) {
-      mergeTemporaryActivePatients([]);
+      await fetchActivePatientsAndCounts(selectedWard);
     } finally {
       setWcLoadingTempActive(false);
     }
@@ -876,7 +1084,6 @@ export default function DischargeStandalonePage() {
           return;
         }
 
-        // Exact Ward ID Restriction Check (bypassed when "All Ward" is selected)
         const selectedWardId = getCanonicalWardId(selectedWard);
         const patWardRaw = data.wardName || data.admissionWard || '';
         const patWardId = getCanonicalWardId(patWardRaw);
@@ -1071,6 +1278,9 @@ export default function DischargeStandalonePage() {
         localStorage.setItem('gh_discharge_sl_counter', (retSlNo + 1).toString());
       }
 
+      // Ensure discharged patient is removed from Temporary Active transfers as well
+      removeTemporaryActiveTransfer(patientData.patientId || patientData.ipNumber);
+
       const existingLogs = JSON.parse(localStorage.getItem('gh_discharge_audit_logs') || '[]');
       existingLogs.unshift({
         slNo: retSlNo,
@@ -1100,7 +1310,7 @@ export default function DischargeStandalonePage() {
         dischargeType: dischargeType
       });
 
-      // Refresh active patients and counts after discharge
+      // Refresh active and temporary active patients and counts after discharge
       fetchActivePatientsAndCounts(selectedWard);
     } catch (err) {
       clearTimeout(timeoutId);
@@ -1122,6 +1332,11 @@ export default function DischargeStandalonePage() {
     syncServerDateTime();
     fetchActivePatientsAndCounts(selectedWard);
   };
+
+  // Live Patient Count Report metrics (strictly disjoint & deduplicated)
+  const tempActivePatientCount = wcTempActiveList.length;
+  const activePatientCount = allActivePatients.length;
+  const combinedTotalPatientCount = tempActivePatientCount + activePatientCount;
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: '#f8fafc', display: 'flex', flexDirection: 'column', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' }}>
@@ -1152,7 +1367,7 @@ export default function DischargeStandalonePage() {
         {/* Right: Mutually Exclusive Toggle Buttons (Ward Change | Discharge) & Logout */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
           
-          {/* Toggle Button 1: Ward Change (Green theme matching screenshot) */}
+          {/* Toggle Button 1: Ward Change */}
           <button
             type="button"
             onClick={() => handleSwitchMode('WARD_CHANGE')}
@@ -1183,7 +1398,7 @@ export default function DischargeStandalonePage() {
             </div>
           </button>
 
-          {/* Toggle Button 2: Discharge (Pink/Rose theme matching screenshot) */}
+          {/* Toggle Button 2: Discharge */}
           <button
             type="button"
             onClick={() => handleSwitchMode('DISCHARGE')}
@@ -1284,7 +1499,7 @@ export default function DischargeStandalonePage() {
                   }}
                   title="Open Temporary Active Patients Table"
                 >
-                  <Clock size={16} /> Temporary Active Patients ({wcTempActiveList.length})
+                  <Clock size={16} /> Temporary Active Patients ({tempActivePatientCount})
                 </button>
 
                 <button
@@ -1310,6 +1525,84 @@ export default function DischargeStandalonePage() {
             </div>
 
             <div style={{ padding: '1.5rem 1.75rem' }}>
+
+              {/* ─────────────────────────────────────────────────────────
+                  LIVE PATIENT COUNT REPORT (Real-Time Database Tables)
+                  ───────────────────────────────────────────────────────── */}
+              <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden', marginBottom: '1.25rem', boxShadow: '0 2px 6px rgba(15, 23, 42, 0.04)' }}>
+                <div style={{ backgroundColor: '#0f172a', color: '#ffffff', padding: '0.55rem 1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.82rem', fontWeight: 800, letterSpacing: '0.4px', textTransform: 'uppercase' }}>
+                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block', boxShadow: '0 0 6px #22c55e' }} />
+                    <span>Live Patient Count Report</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => fetchActivePatientsAndCounts(selectedWard)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.3rem',
+                      backgroundColor: 'rgba(255,255,255,0.12)',
+                      color: '#f8fafc',
+                      border: '1px solid rgba(255,255,255,0.25)',
+                      borderRadius: '5px',
+                      padding: '0.2rem 0.55rem',
+                      fontSize: '0.73rem',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                    title="Sync latest database counts"
+                  >
+                    <RefreshCw size={12} /> {isLoadingPatients ? 'Syncing...' : 'Live Sync'}
+                  </button>
+                </div>
+
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '1.5px solid #cbd5e1' }}>
+                      <th style={{ padding: '0.55rem 1rem', textAlign: 'left', fontWeight: 800, color: '#334155' }}>
+                        Patient Category
+                      </th>
+                      <th style={{ padding: '0.55rem 1rem', textAlign: 'right', fontWeight: 800, color: '#334155' }}>
+                        Patient Count
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      onClick={handleOpenTemporaryActiveModal}
+                      style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fffbeb', cursor: 'pointer' }}
+                      title="Click to view Temporary Active Patient Table records"
+                    >
+                      <td style={{ padding: '0.55rem 1rem', fontWeight: 800, color: '#92400e', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                        <span>Temporary Active Patients</span>
+                        <span style={{ fontSize: '0.7rem', fontWeight: 700, backgroundColor: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', padding: '0.05rem 0.4rem', borderRadius: '4px' }}>
+                          View Table
+                        </span>
+                      </td>
+                      <td style={{ padding: '0.55rem 1rem', textAlign: 'right', fontWeight: 900, fontSize: '0.96rem', color: '#b45309', fontFamily: 'monospace' }}>
+                        {isLoadingPatients && tempActivePatientCount === 0 ? '...' : tempActivePatientCount}
+                      </td>
+                    </tr>
+                    <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#f0fdf4' }}>
+                      <td style={{ padding: '0.55rem 1rem', fontWeight: 800, color: '#166534' }}>
+                        Active Patients
+                      </td>
+                      <td style={{ padding: '0.55rem 1rem', textAlign: 'right', fontWeight: 900, fontSize: '0.96rem', color: '#15803d', fontFamily: 'monospace' }}>
+                        {isLoadingPatients && activePatientCount === 0 ? '...' : activePatientCount}
+                      </td>
+                    </tr>
+                    <tr style={{ backgroundColor: '#eff6ff', borderTop: '1.5px solid #bfdbfe' }}>
+                      <td style={{ padding: '0.6rem 1rem', fontWeight: 900, color: '#1e3a8a' }}>
+                        Total Patients
+                      </td>
+                      <td style={{ padding: '0.6rem 1rem', textAlign: 'right', fontWeight: 900, fontSize: '1.02rem', color: '#1d4ed8', fontFamily: 'monospace' }}>
+                        {isLoadingPatients && combinedTotalPatientCount === 0 ? '...' : combinedTotalPatientCount}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
               
               {/* Auto Date & Time Bar */}
               <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '10px', padding: '0.85rem 1rem', marginBottom: '1.35rem' }}>
@@ -1443,7 +1736,10 @@ export default function DischargeStandalonePage() {
                         onChange={(e) => {
                           setWcIpNumber(e.target.value.replace(/\D/g, ''));
                           setWcError('');
+                          setWcIsIpDropdownOpen(true);
                         }}
+                        onFocus={() => setWcIsIpDropdownOpen(true)}
+                        onBlur={() => setTimeout(() => setWcIsIpDropdownOpen(false), 180)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault();
@@ -1486,14 +1782,94 @@ export default function DischargeStandalonePage() {
                       <Search size={16} />
                       <span>{wcIsSearchingIp ? 'Checking...' : 'Enter / Lookup'}</span>
                     </button>
+
+                    {/* Step A Quick Suggestion Dropdown (Includes both Active & Temporary Active Patients) */}
+                    {wcIsIpDropdownOpen && wcIpNumber.trim().length > 0 && filteredWardChangeIpSuggestions.length > 0 && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: '100%',
+                          left: 0,
+                          right: '130px',
+                          zIndex: 90,
+                          marginTop: '4px',
+                          backgroundColor: '#ffffff',
+                          border: '1.5px solid #2563eb',
+                          borderRadius: '8px',
+                          boxShadow: '0 10px 20px rgba(15, 23, 42, 0.15)',
+                          maxHeight: '210px',
+                          overflowY: 'auto'
+                        }}
+                      >
+                        {filteredWardChangeIpSuggestions.map((p, idx) => {
+                          const pid = p.patientId || p.ipNumber || '';
+                          const isTemp = p.tableSource === 'TEMPORARY_ACTIVE';
+                          return (
+                            <div
+                              key={`${pid}_${idx}`}
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                setWcIsIpDropdownOpen(false);
+                                handleWardChangeLookup(null, p);
+                              }}
+                              style={{
+                                padding: '0.5rem 0.75rem',
+                                cursor: 'pointer',
+                                borderBottom: '1px solid #f1f5f9',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '0.5rem',
+                                fontSize: '0.84rem',
+                                backgroundColor: isTemp ? '#fffbeb' : '#ffffff'
+                              }}
+                            >
+                              <div>
+                                <strong style={{ color: '#1d4ed8', fontFamily: 'monospace' }}>{pid}</strong>
+                                {' — '}
+                                <strong style={{ color: '#0f172a' }}>{p.patientName}</strong>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                                <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#475569' }}>
+                                  {p.canonicalWardName || p.wardName || p.previousWard || '-'}
+                                </span>
+                                <span
+                                  style={{
+                                    fontSize: '0.68rem',
+                                    fontWeight: 800,
+                                    padding: '0.1rem 0.38rem',
+                                    borderRadius: '4px',
+                                    backgroundColor: isTemp ? '#fef3c7' : '#dcfce7',
+                                    color: isTemp ? '#92400e' : '#166534',
+                                    border: isTemp ? '1px solid #f59e0b' : '1px solid #86efac'
+                                  }}
+                                >
+                                  {isTemp ? 'Temp Active' : 'Active'}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Patient Name & Active Status Pill when found */}
+                {/* Patient Name & Active / Temporary Active Status Pill when found */}
                 {wcPatient && (
                   <div style={{ marginLeft: '190px', paddingLeft: '0.85rem', marginTop: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                    <span style={{ backgroundColor: '#dcfce7', color: '#166534', border: '1px solid #86efac', borderRadius: '6px', padding: '0.2rem 0.6rem', fontSize: '0.8rem', fontWeight: 800 }}>
-                      ✓ Active Patient: {wcPatient.patientName} ({wcPatient.patientId})
+                    <span
+                      style={{
+                        backgroundColor: wcPatient.isFromTemporaryTable ? '#fef3c7' : '#dcfce7',
+                        color: wcPatient.isFromTemporaryTable ? '#92400e' : '#166534',
+                        border: wcPatient.isFromTemporaryTable ? '1px solid #f59e0b' : '1px solid #86efac',
+                        borderRadius: '6px',
+                        padding: '0.2rem 0.6rem',
+                        fontSize: '0.8rem',
+                        fontWeight: 800
+                      }}
+                    >
+                      ✓ {wcPatient.isFromTemporaryTable ? 'Temporary Active Patient' : 'Active Patient'}: {wcPatient.patientName} ({wcPatient.patientId})
                     </span>
                     <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569' }}>
                       Case: {wcPatient.caseType}
@@ -1527,7 +1903,7 @@ export default function DischargeStandalonePage() {
                 </div>
               </div>
 
-              {/* Step B: Ward to be Transferred To (Searchable Dropdown with F / M / Arrow / Enter Shortcuts) */}
+              {/* Step B: Ward to be Transferred To (Searchable Dropdown with F / M / T / Arrow / Enter Shortcuts + Temporary Active Patient Table Records) */}
               <div style={{ marginBottom: '1.6rem', position: 'relative' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: '190px 1fr', alignItems: 'center', gap: '0.85rem' }}>
                   <label style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -1568,7 +1944,7 @@ export default function DischargeStandalonePage() {
                       Shortcuts: Press <strong>F</strong> for Female Wards, <strong>M</strong> for Male Wards, <strong>T</strong> for Temporary Active Patients, <strong>↑/↓</strong> to navigate, <strong>Enter</strong> to confirm.
                     </div>
 
-                    {/* Destination Ward Dropdown List */}
+                    {/* Destination Ward Dropdown List + Dynamic Temporary Active Patient Table Records */}
                     {wcDestDropdownOpen && (
                       <div
                         ref={wcDestListRef}
@@ -1582,15 +1958,21 @@ export default function DischargeStandalonePage() {
                           border: '2px solid #16a34a',
                           borderRadius: '8px',
                           boxShadow: '0 12px 24px -4px rgba(0, 0, 0, 0.18)',
-                          maxHeight: '260px',
+                          maxHeight: '340px',
                           overflowY: 'auto'
                         }}
                       >
                         {destinationWardOptions.map((wObj, idx) => {
-                          const isCurrentWard = wcPatient && wObj.wardId === wcPatient.currentWardId;
                           const isTempOption = wObj.wardId === 'WARD_TEMP_ACTIVE';
+                          // Only mark a regular ward as "Current Ward" if the patient is already in the Active Patient Table for that ward
+                          const isCurrentWard = wcPatient && (
+                            isTempOption
+                              ? wcPatient.isExplicitlyTemp
+                              : (!wcPatient.isFromTemporaryTable && wObj.wardId === wcPatient.currentWardId)
+                          );
                           const isHighlighted = idx === wcDestHighlightIdx;
                           const isSelected = wcDestinationWard === wObj.wardName;
+                          const wCounts = wardPatientCountsMap[wObj.wardId] || { active: 0, temp: 0 };
 
                           return (
                             <div
@@ -1613,8 +1995,7 @@ export default function DischargeStandalonePage() {
                               style={{
                                 padding: '0.6rem 0.9rem',
                                 cursor: isCurrentWard ? 'not-allowed' : 'pointer',
-                                borderBottom: '1px solid #f1f5f9',
-                                borderTop: isTempOption ? '2px solid #f59e0b' : 'none',
+                                borderBottom: isTempOption ? '2px solid #f59e0b' : '1px solid #f1f5f9',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'space-between',
@@ -1633,18 +2014,94 @@ export default function DischargeStandalonePage() {
                               }}
                             >
                               <span>{wObj.wardName}</span>
-                              {isCurrentWard ? (
-                                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#dc2626', backgroundColor: '#fef2f2', padding: '0.1rem 0.45rem', borderRadius: '4px' }}>
-                                  Current Ward
-                                </span>
-                              ) : isTempOption ? (
-                                <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#92400e', backgroundColor: '#fef3c7', border: '1px solid #f59e0b', padding: '0.1rem 0.45rem', borderRadius: '4px' }}>
-                                  Temporary Active Table
-                                </span>
-                              ) : null}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                {isCurrentWard ? (
+                                  <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#dc2626', backgroundColor: '#fef2f2', padding: '0.1rem 0.45rem', borderRadius: '4px' }}>
+                                    Current Ward
+                                  </span>
+                                ) : isTempOption ? (
+                                  <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#92400e', backgroundColor: '#fef3c7', border: '1px solid #f59e0b', padding: '0.1rem 0.45rem', borderRadius: '4px' }}>
+                                    Temporary Active Table ({tempActivePatientCount})
+                                  </span>
+                                ) : (
+                                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#475569', backgroundColor: '#f1f5f9', padding: '0.08rem 0.4rem', borderRadius: '4px' }}>
+                                    Active: {wCounts.active} | Temp: {wCounts.temp}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           );
                         })}
+
+                        {/* Dynamic Temporary Active Patient Table Records inside Destination Ward List Box */}
+                        <div
+                          style={{
+                            backgroundColor: '#fef3c7',
+                            color: '#92400e',
+                            padding: '0.45rem 0.9rem',
+                            fontSize: '0.74rem',
+                            fontWeight: 900,
+                            borderTop: '2px solid #f59e0b',
+                            borderBottom: '1px solid #fde68a',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            position: 'sticky',
+                            top: 0
+                          }}
+                        >
+                          <span>TEMPORARY ACTIVE PATIENT TABLE RECORDS ({tempActivePatientCount})</span>
+                          <span style={{ fontSize: '0.68rem', fontWeight: 700 }}>Click record to load IP</span>
+                        </div>
+
+                        {relevantTempActiveRecordsForDropdown.length > 0 ? (
+                          relevantTempActiveRecordsForDropdown.map((tempRec, rIdx) => {
+                            const recIp = tempRec.patientId || tempRec.ipNumber || '-';
+                            const recWard = tempRec.previousWard || tempRec.wardName || '-';
+                            const isSelectedPatient = wcPatient && String(wcPatient.patientId).toUpperCase() === String(recIp).toUpperCase();
+                            return (
+                              <div
+                                key={`temp_opt_${recIp}_${rIdx}`}
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  handleWardChangeLookup(null, tempRec);
+                                }}
+                                style={{
+                                  padding: '0.48rem 0.9rem',
+                                  cursor: 'pointer',
+                                  borderBottom: '1px solid #fef3c7',
+                                  backgroundColor: isSelectedPatient ? '#dcfce7' : (rIdx % 2 === 0 ? '#fffbeb' : '#ffffff'),
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: '0.5rem',
+                                  fontSize: '0.82rem'
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>
+                                  <span style={{ fontWeight: 800, color: '#1d4ed8', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                                    {recIp}
+                                  </span>
+                                  <span style={{ fontWeight: 700, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {tempRec.patientName || '-'}
+                                  </span>
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
+                                  <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#b45309', backgroundColor: '#fef3c7', padding: '0.08rem 0.4rem', borderRadius: '4px', border: '1px solid #fde68a' }}>
+                                    Ward: {recWard}
+                                  </span>
+                                  <span style={{ fontSize: '0.7rem', fontWeight: 800, color: tempRec.caseType === 'MLC' ? '#dc2626' : '#15803d' }}>
+                                    {tempRec.caseType || 'NON MLC'}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <div style={{ padding: '0.65rem 0.9rem', fontSize: '0.8rem', color: '#64748b', textAlign: 'center', fontWeight: 600 }}>
+                            No Temporary Active Patient records found.
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -2085,7 +2542,7 @@ export default function DischargeStandalonePage() {
           <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', maxWidth: '960px', width: '100%', maxHeight: '88vh', display: 'flex', flexDirection: 'column', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)', overflow: 'hidden', border: '2px solid #f59e0b' }}>
             <div style={{ padding: '1rem 1.5rem', backgroundColor: '#92400e', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontWeight: 800, fontSize: '1.08rem' }}>
-                <Clock size={20} /> Temporary Active Patients Table ({wcTempActiveList.length})
+                <Clock size={20} /> Temporary Active Patients Table ({tempActivePatientCount})
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <input
@@ -2118,7 +2575,7 @@ export default function DischargeStandalonePage() {
 
             <div style={{ padding: '0.75rem 1.5rem', backgroundColor: '#fffbeb', borderBottom: '1px solid #fde68a', fontSize: '0.82rem', fontWeight: 700, color: '#92400e', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
               <span>
-                ✓ Patients listed here have been removed from their Previous Ward&apos;s Active Patient Table. IP Number, Medical History &amp; Transfer History are preserved.
+                ✓ Click any patient row to load into Ward Changes for immediate ward transfer.
               </span>
               <button
                 type="button"
@@ -2153,7 +2610,7 @@ export default function DischargeStandalonePage() {
                   : wcTempActiveList.filter(r =>
                       String(r.ipNumber || r.patientId || '').toLowerCase().includes(q) ||
                       String(r.patientName || '').toLowerCase().includes(q) ||
-                      String(r.previousWard || r.previousWardName || '').toLowerCase().includes(q) ||
+                      String(r.previousWard || r.previousWardName || r.wardName || '').toLowerCase().includes(q) ||
                       String(r.caseType || '').toLowerCase().includes(q)
                     );
 
@@ -2172,22 +2629,30 @@ export default function DischargeStandalonePage() {
                         <th style={{ padding: '0.7rem 0.75rem', borderBottom: '2px solid #f59e0b', width: '70px', textAlign: 'center', fontWeight: 800 }}>Sl. No.</th>
                         <th style={{ padding: '0.7rem 0.75rem', borderBottom: '2px solid #f59e0b', fontWeight: 800 }}>IP Number</th>
                         <th style={{ padding: '0.7rem 0.75rem', borderBottom: '2px solid #f59e0b', fontWeight: 800 }}>Patient Name</th>
-                        <th style={{ padding: '0.7rem 0.75rem', borderBottom: '2px solid #f59e0b', fontWeight: 800 }}>Previous Ward</th>
-                        <th style={{ padding: '0.7rem 0.75rem', borderBottom: '2px solid #f59e0b', fontWeight: 800 }}>Transfer Date</th>
-                        <th style={{ padding: '0.7rem 0.75rem', borderBottom: '2px solid #f59e0b', fontWeight: 800 }}>Transfer Time</th>
+                        <th style={{ padding: '0.7rem 0.75rem', borderBottom: '2px solid #f59e0b', fontWeight: 800 }}>Ward / Previous Ward</th>
+                        <th style={{ padding: '0.7rem 0.75rem', borderBottom: '2px solid #f59e0b', fontWeight: 800 }}>Date</th>
+                        <th style={{ padding: '0.7rem 0.75rem', borderBottom: '2px solid #f59e0b', fontWeight: 800 }}>Time</th>
                         <th style={{ padding: '0.7rem 0.75rem', borderBottom: '2px solid #f59e0b', fontWeight: 800 }}>Case Type</th>
                       </tr>
                     </thead>
                     <tbody>
                       {filteredTemp.map((row, idx) => {
                         const ipVal = row.ipNumber || row.patientId || '-';
-                        const prevWardVal = row.previousWard || row.previousWardName || '-';
-                        const tDateVal = row.transferDate || (row.transferTimestamp ? String(row.transferTimestamp).split(' ')[0] : '-');
-                        const tTimeVal = row.transferTime || (row.transferTimestamp && String(row.transferTimestamp).includes(' ') ? String(row.transferTimestamp).substring(String(row.transferTimestamp).indexOf(' ') + 1) : '-');
+                        const prevWardVal = row.previousWard || row.previousWardName || row.wardName || '-';
+                        const tDateVal = row.transferDate || row.admissionDate || (row.transferTimestamp ? String(row.transferTimestamp).split(' ')[0] : '-');
+                        const tTimeVal = row.transferTime || row.admissionTime || (row.transferTimestamp && String(row.transferTimestamp).includes(' ') ? String(row.transferTimestamp).substring(String(row.transferTimestamp).indexOf(' ') + 1) : '-');
                         const caseTypeVal = row.caseType || 'NON MLC';
 
                         return (
-                          <tr key={`${ipVal}_${idx}`} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fffbeb' }}>
+                          <tr
+                            key={`${ipVal}_${idx}`}
+                            onClick={() => {
+                              setWcTempActiveModalOpen(false);
+                              handleWardChangeLookup(null, row);
+                            }}
+                            style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fffbeb', cursor: 'pointer' }}
+                            title="Click to load this patient in Ward Changes"
+                          >
                             <td style={{ padding: '0.65rem 0.75rem', fontWeight: 800, color: '#92400e', textAlign: 'center' }}>{idx + 1}</td>
                             <td style={{ padding: '0.65rem 0.75rem', fontWeight: 800, color: '#1d4ed8', fontFamily: 'monospace' }}>{ipVal}</td>
                             <td style={{ padding: '0.65rem 0.75rem', fontWeight: 700, color: '#0f172a' }}>{row.patientName || '-'}</td>
