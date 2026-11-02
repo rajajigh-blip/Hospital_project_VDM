@@ -1,10 +1,25 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { ShieldPlus, Activity, Stethoscope, ChevronRight, ChevronDown } from 'lucide-react';
+import { ShieldPlus, Activity, Stethoscope, ChevronRight, ChevronDown, Lock, User, Eye, EyeOff, X, AlertCircle } from 'lucide-react';
 
 import './LandingPage.css';
 
+const PORTAL_UNLOCK_SESSION_KEY = 'ghvdm_home_portal_unlocked';
+
 const LandingPage = () => {
+  const [isPortalUnlocked, setIsPortalUnlocked] = useState(() => {
+    try {
+      return sessionStorage.getItem(PORTAL_UNLOCK_SESSION_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginError, setLoginError] = useState('');
+
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
 
@@ -21,6 +36,34 @@ const LandingPage = () => {
     };
   }, []);
 
+  const handleTopLoginButtonClick = () => {
+    if (!isPortalUnlocked) {
+      setLoginUsername('');
+      setLoginPassword('');
+      setLoginError('');
+      setShowPassword(false);
+      setIsLoginModalOpen(true);
+    } else {
+      setIsDropdownOpen((prev) => !prev);
+    }
+  };
+
+  const handlePortalLoginSubmit = (e) => {
+    e.preventDefault();
+    if (loginUsername.trim() === 'GHVDM2023' && loginPassword === 'ghvdm230325') {
+      try {
+        sessionStorage.setItem(PORTAL_UNLOCK_SESSION_KEY, 'true');
+      } catch {}
+      setIsPortalUnlocked(true);
+      setIsLoginModalOpen(false);
+      setLoginUsername('');
+      setLoginPassword('');
+      setLoginError('');
+    } else {
+      setLoginError('Invalid User Name or Password');
+    }
+  };
+
   return (
     <div className="landing-wrapper">
       {/* Navbar */}
@@ -34,13 +77,13 @@ const LandingPage = () => {
             <div className="dropdown-container" ref={dropdownRef}>
               <button 
                 className="btn btn-primary" 
-                onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+                onClick={handleTopLoginButtonClick}
                 style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}
               >
                 {'Login'} <ChevronDown size={18} />
               </button>
               
-              {isDropdownOpen && (
+              {isPortalUnlocked && isDropdownOpen && (
                 <div className="dropdown-menu">
                   <Link to="/departments" className="dropdown-item" style={{ fontWeight: 'bold', color: '#0284c7', backgroundColor: '#e0f2fe' }}>
                     🏛️ All Departments Portal
@@ -103,14 +146,16 @@ const LandingPage = () => {
             <p className="hero-subtitle">
               {'Streamlining patient admissions, optimizing hospital workflows, and delivering the best care possible with our state-of-the-art management system.'}
             </p>
-            <div className="hero-buttons">
-              <Link to="/departments" className="btn btn-primary btn-large">
-                {'Access Department Portal'} <ChevronRight size={20} />
-              </Link>
-              <Link to="/except-gh-login" className="btn btn-except-gh btn-large">
-                {'Except GH Login'} <ChevronRight size={20} />
-              </Link>
-            </div>
+            {isPortalUnlocked && (
+              <div className="hero-buttons">
+                <Link to="/departments" className="btn btn-primary btn-large">
+                  {'Access Department Portal'} <ChevronRight size={20} />
+                </Link>
+                <Link to="/except-gh-login" className="btn btn-except-gh btn-large">
+                  {'Except GH Login'} <ChevronRight size={20} />
+                </Link>
+              </div>
+            )}
           </div>
           <div className="hero-image-area">
             <div className="glass-card floating-card">
@@ -130,6 +175,234 @@ const LandingPage = () => {
           </div>
         </div>
       </header>
+
+      {/* Common Static Login Window Modal */}
+      {isLoginModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 2000,
+            padding: '1rem',
+          }}
+          onClick={() => setIsLoginModalOpen(false)}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              width: '100%',
+              maxWidth: '400px',
+              boxShadow: '0 20px 45px rgba(0, 0, 0, 0.25)',
+              border: '1px solid #e2e8f0',
+              overflow: 'hidden',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #0052cc 0%, #0747a6 100%)',
+                color: '#ffffff',
+                padding: '1.1rem 1.35rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <Lock size={20} />
+                <span style={{ fontWeight: '800', fontSize: '1.05rem', letterSpacing: '0.02em' }}>
+                  Portal Login
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsLoginModalOpen(false)}
+                style={{
+                  background: 'rgba(255, 255, 255, 0.18)',
+                  border: 'none',
+                  color: '#ffffff',
+                  width: '30px',
+                  height: '30px',
+                  borderRadius: '50%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handlePortalLoginSubmit} style={{ padding: '1.5rem 1.4rem' }}>
+              {loginError && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    backgroundColor: '#fee2e2',
+                    color: '#991b1b',
+                    border: '1px solid #fca5a5',
+                    borderRadius: '8px',
+                    padding: '0.65rem 0.85rem',
+                    fontSize: '0.85rem',
+                    fontWeight: '600',
+                    marginBottom: '1rem',
+                  }}
+                >
+                  <AlertCircle size={16} />
+                  <span>{loginError}</span>
+                </div>
+              )}
+
+              <div style={{ marginBottom: '1.1rem' }}>
+                <label
+                  htmlFor="ghvdm-portal-username"
+                  style={{
+                    display: 'block',
+                    fontSize: '0.85rem',
+                    fontWeight: '700',
+                    color: '#1e293b',
+                    marginBottom: '0.4rem',
+                  }}
+                >
+                  User Name
+                </label>
+                <div style={{ position: 'relative' }}>
+                  <User
+                    size={17}
+                    style={{
+                      position: 'absolute',
+                      left: '12px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: '#64748b',
+                    }}
+                  />
+                  <input
+                    id="ghvdm-portal-username"
+                    type="text"
+                    value={loginUsername}
+                    onChange={(e) => {
+                      setLoginUsername(e.target.value);
+                      if (loginError) setLoginError('');
+                    }}
+                    placeholder="Enter User Name"
+                    autoFocus
+                    required
+                    style={{
+                      width: '100%',
+                      padding: '0.68rem 0.85rem 0.68rem 2.35rem',
+                      border: '1.5px solid #cbd5e1',
+                      borderRadius: '8px',
+                      fontSize: '0.95rem',
+                      fontWeight: '600',
+                      color: '#0f172a',
+                      outline: 'none',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ marginBottom: '1.35rem' }}>
+                <label
+                  htmlFor="ghvdm-portal-password"
+                  style={{
+                    display: 'block',
+                    fontSize: '0.85rem',
+                    fontWeight: '700',
+                    color: '#1e293b',
+                    marginBottom: '0.4rem',
+                  }}
+                >
+                  Password
+                </label>
+                <div style={{ position: 'relative' }}>
+                  <Lock
+                    size={17}
+                    style={{
+                      position: 'absolute',
+                      left: '12px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: '#64748b',
+                    }}
+                  />
+                  <input
+                    id="ghvdm-portal-password"
+                    type={showPassword ? 'text' : 'password'}
+                    value={loginPassword}
+                    onChange={(e) => {
+                      setLoginPassword(e.target.value);
+                      if (loginError) setLoginError('');
+                    }}
+                    placeholder="Enter Password"
+                    required
+                    style={{
+                      width: '100%',
+                      padding: '0.68rem 2.5rem 0.68rem 2.35rem',
+                      border: '1.5px solid #cbd5e1',
+                      borderRadius: '8px',
+                      fontSize: '0.95rem',
+                      fontWeight: '600',
+                      color: '#0f172a',
+                      outline: 'none',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    style={{
+                      position: 'absolute',
+                      right: '10px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      color: '#64748b',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{
+                  width: '100%',
+                  padding: '0.75rem',
+                  fontSize: '0.98rem',
+                  fontWeight: '700',
+                  borderRadius: '8px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.4rem',
+                }}
+              >
+                Login <ChevronRight size={18} />
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Footer */}
       <footer className="footer">
