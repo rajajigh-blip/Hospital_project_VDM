@@ -74,9 +74,31 @@ export default function UnifiedLoginPage() {
       const data = await res.json();
       
       if (res.ok && data.success) {
+        // Preserve persistent E-Tender registrations, audit logs & workflow records across login
+        const preservedEntries = [];
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (
+              key &&
+              (key.startsWith('ghvdm_etender_') ||
+                key.startsWith('ghvdm_16col_') ||
+                key.startsWith('ghvdm_approved_rate_'))
+            ) {
+              preservedEntries.push([key, localStorage.getItem(key)]);
+            }
+          }
+        } catch {}
+
         // Clear old specific tokens, set new unified token
         localStorage.clear();
         sessionStorage.clear();
+
+        try {
+          for (const [key, val] of preservedEntries) {
+            if (val !== null) localStorage.setItem(key, val);
+          }
+        } catch {}
 
         localStorage.setItem('jwtToken', data.token);
         localStorage.setItem('token', data.token);

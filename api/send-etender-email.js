@@ -60,11 +60,13 @@ function sendGmailSmtpOverTls({ to, subject, textBody, htmlBody }) {
     const boundary = '----=_Part_GHVDM_ETENDER_' + Date.now();
     const cleanTo = String(to).trim();
     const encodedSubject = '=?UTF-8?B?' + Buffer.from(String(subject), 'utf8').toString('base64') + '?=';
+    const msgId = `<etender-${Date.now()}-${ crypto.randomBytes(6).toString('hex') }@ghvdm.org>`;
 
     const mimeMessage = [
       `From: "GH Virudhachalam E-Tender Cell" <${SMTP_USER}>`,
       `To: <${cleanTo}>`,
       `Subject: ${encodedSubject}`,
+      `Message-ID: ${msgId}`,
       `Date: ${new Date().toUTCString()}`,
       `MIME-Version: 1.0`,
       `Content-Type: multipart/alternative; boundary="${boundary}"`,
@@ -153,7 +155,7 @@ export default async function handler(req, res) {
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
     const registeredEmail = String(
-      body.companyEmail || body.toEmail || body.registeredEmail || body.email || ''
+      body.to || body.companyEmail || body.toEmail || body.registeredEmail || body.email || ''
     )
       .trim()
       .toLowerCase();
@@ -161,18 +163,56 @@ export default async function handler(req, res) {
     const normalizedCompanyId = normalizeCompanyIdKey(rawCompanyId);
     const companyName = String(body.companyName || 'Registered Vendor').trim();
     const subject = String(body.subject || '[GH Virudhachalam E-Tender] Quotation Call Invitation').trim();
-    const content = String(body.content || '').trim();
+    const content = String(body.content || body.text || '').trim();
+    const customHtml = String(body.html || '').trim();
     const refNo = String(body.refNumber || body.refNo || 'E-Tender').trim();
     const quarterLabel = String(body.quarterLabel || '').trim();
     const quotationPeriod = String(body.quotationPeriod || '').trim();
     const verifiedAt = String(body.verified_at || body.verifiedAt || '').trim();
     const verificationProof = String(body.verificationProof || '').trim();
 
-    if (!registeredEmail || !registeredEmail.includes('@') || !rawCompanyId) {
+    if (!registeredEmail || !registeredEmail.includes('@')) {
       return res.status(400).json({
         sent: false,
         blocked: true,
-        error: 'Both companyId and a valid companyEmail are required.',
+        error: 'A valid recipient email address is required.',
+      });
+    }
+
+    // Direct SMTP dispatch for Official Hospital / Admin OTP, User Registration, Approval & Manual Tender Letters
+    // when no vendor companyId is required (or when sending to official hospital emails rajaji.gh@gmail.com / viruthachalamgh@gmail.com)
+    if (
+      !rawCompanyId ||
+      registeredEmail === 'rajaji.gh@gmail.com' ||
+      registeredEmail === 'viruthachalamgh@gmail.com'
+    ) {
+      const directHtmlBody =
+        customHtml ||
+        `
+        <div style="font-family: 'Noto Sans Tamil', Arial, sans-serif; max-width: 680px; margin: 0 auto; border: 2px solid #0b3558; border-radius: 10px; overflow: hidden;">
+          <div style="background: #0b3558; color: #ffffff; padding: 16px 20px; text-align: center;">
+            <h2 style="margin: 0; font-size: 18px;">GOVERNMENT HOSPITAL, VIRUDHACHALAM</h2>
+            <p style="margin: 4px 0 0; font-size: 13px; color: #bae6fd; font-weight: bold;">E-TENDER OFFICIAL NOTIFICATION</p>
+          </div>
+          <div style="padding: 20px 24px; background: #ffffff; color: #0f172a; line-height: 1.65;">
+            <div style="white-space: pre-line; font-size: 14px; color: #1e293b;">${content || subject}</div>
+          </div>
+        </div>
+      `;
+
+      await sendGmailSmtpOverTls({
+        to: registeredEmail,
+        subject,
+        textBody: content || subject,
+        htmlBody: directHtmlBody,
+      });
+
+      return res.status(200).json({
+        success: true,
+        sent: true,
+        ok: true,
+        registeredEmail,
+        message: `Email sent successfully to ${registeredEmail}`,
       });
     }
 
@@ -259,7 +299,9 @@ export default async function handler(req, res) {
     });
 
     return res.status(200).json({
+      success: true,
       sent: true,
+      ok: true,
       company_id: normalizedCompanyId,
       company_email: registeredEmail,
       registeredEmail,

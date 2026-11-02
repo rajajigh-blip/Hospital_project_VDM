@@ -50,17 +50,6 @@ import {
 import CompanyManagementPage from './CompanyManagementPage';
 import ManualTenderDashboard from './ManualTenderDashboard';
 import {
-  EtenderPortalAuthView,
-  CcsmoUserApprovalModule,
-} from '../components/EtenderRegistrationApprovalPanel';
-import {
-  loadActiveAuthSession,
-  clearActiveAuthSession,
-  isSessionAuthorisedForView,
-  PROTECTED_DASHBOARD_VIEWS,
-  getRoleOptionByKeyOrLabel,
-} from '../utils/etenderAuthSecurityHelper';
-import {
   loadApprovedRateMasterList,
   upsertItemsToApprovedRateMaster,
 } from '../utils/approvedRateMasterHelper';
@@ -870,57 +859,8 @@ export default function ETenderSystemPage() {
     } catch (e) {}
   }, []);
 
-  // Portal Login / Staff Registration & Mandatory Role-Based Auth Session State
-  const [loginEmail, setLoginEmail] = useState('Admin');
-  const [loginPassword, setLoginPassword] = useState('123456');
-  const [regRole, setRegRole] = useState('Ward Medical Officer');
-  const [regStaffName, setRegStaffName] = useState('');
-  const [regMobile, setRegMobile] = useState('');
-  const [regPassword, setRegPassword] = useState('123456');
-  const [regConfirmPassword, setRegConfirmPassword] = useState('123456');
-  const [activeAuthSession, setActiveAuthSession] = useState(() => loadActiveAuthSession());
-  const [requestedTargetView, setRequestedTargetView] = useState(null);
-
-  // Enforce Mandatory Login & Role-Based Access Control on all protected Dashboards
-  const openProtectedDashboardView = (targetView) => {
-    const liveSession = loadActiveAuthSession();
-    setActiveAuthSession(liveSession);
-    if (!PROTECTED_DASHBOARD_VIEWS.includes(targetView)) {
-      setActiveView(targetView);
-      return;
-    }
-    if (isSessionAuthorisedForView(liveSession, targetView)) {
-      setRequestedTargetView(null);
-      setActiveView(targetView);
-      return;
-    }
-    setRequestedTargetView(targetView);
-    setActiveView('PORTAL_LOGIN');
-    const roleTitle =
-      targetView === 'HIGHER_OFFICIAL'
-        ? 'Higher Official (CCSMO) Dashboard'
-        : getRoleOptionByKeyOrLabel(targetView)?.dashboardTitle || 'Dashboard';
-    showToast(`🔒 Password Login Required: Please sign in with an approved "${roleTitle}" account.`);
-  };
-
-  const handleLogoutSession = () => {
-    clearActiveAuthSession();
-    setActiveAuthSession(null);
-    setRequestedTargetView(null);
-    setActiveView('HUB');
-    showToast('🔒 Logged out successfully. Session cleared.');
-  };
-
-  useEffect(() => {
-    if (PROTECTED_DASHBOARD_VIEWS.includes(activeView)) {
-      const liveSession = loadActiveAuthSession();
-      if (!isSessionAuthorisedForView(liveSession, activeView)) {
-        setActiveAuthSession(liveSession);
-        setRequestedTargetView(activeView);
-        setActiveView('PORTAL_LOGIN');
-      }
-    }
-  }, [activeView]);
+  // Default Official Actor Reference (Direct Dashboard Access - Login Removed)
+  const loginEmail = '';
 
   // WMO New Requirement Form State
   const [wmoTitle, setWmoTitle] = useState('');
@@ -7335,7 +7275,7 @@ export default function ETenderSystemPage() {
 
         {activeView === 'HUB' ? (
           <>
-            {/* ── ROW 1: 4 TOP PORTAL CARDS ── */}
+            {/* ── ROW 1: COMPANY MANAGEMENT CARD ── */}
             <div
               style={{
                 display: 'grid',
@@ -7344,128 +7284,7 @@ export default function ETenderSystemPage() {
                 marginBottom: '1rem',
               }}
             >
-              {/* Card 1: முதன்மை Portal (All Roles) */}
-              <div
-                style={{
-                  background: 'linear-gradient(135deg, #eef6ff 0%, #dbeafe 100%)',
-                  border: '1px solid #bfdbfe',
-                  borderRadius: '14px',
-                  padding: '1.1rem 1.35rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '1.1rem',
-                  boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-                }}
-              >
-                <div
-                  style={{
-                    width: '68px',
-                    height: '68px',
-                    borderRadius: '50%',
-                    backgroundColor: '#1d4ed8',
-                    color: '#ffffff',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    boxShadow: '0 4px 10px rgba(29,78,216,0.3)',
-                  }}
-                >
-                  <Home size={34} />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#0f172a' }}>
-                    முதன்மை Portal (All Roles)
-                  </h2>
-                  <p style={{ margin: '0.2rem 0 0.65rem', fontSize: '0.82rem', color: '#334155', lineHeight: 1.35 }}>
-                    Login for all users<br />Access your dashboard
-                  </p>
-                  <button
-                    onClick={() => {
-                      setRequestedTargetView(null);
-                      setActiveView('PORTAL_LOGIN');
-                    }}
-                    style={{
-                      backgroundColor: '#1d4ed8',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '8px',
-                      padding: '0.48rem 1.4rem',
-                      fontSize: '0.85rem',
-                      fontWeight: '700',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      width: '100%',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    Go to Portal <ArrowRight size={15} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Card 2: Higher Official (CCSMO) */}
-              <div
-                style={{
-                  background: 'linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%)',
-                  border: '1px solid #fecdd3',
-                  borderRadius: '14px',
-                  padding: '1.1rem 1.35rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '1.1rem',
-                  boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-                }}
-              >
-                <div
-                  style={{
-                    width: '68px',
-                    height: '68px',
-                    borderRadius: '50%',
-                    backgroundColor: '#dc2626',
-                    color: '#ffffff',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    boxShadow: '0 4px 10px rgba(220,38,38,0.3)',
-                  }}
-                >
-                  <ShieldCheck size={34} />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#0f172a' }}>
-                    Higher Official (CCSMO)
-                  </h2>
-                  <p style={{ margin: '0.2rem 0 0.65rem', fontSize: '0.82rem', color: '#334155', lineHeight: 1.35 }}>
-                    Overall monitoring, approvals<br />and reports (rajaji.gh@gmail.com)
-                  </p>
-                  <button
-                    onClick={() => openProtectedDashboardView('HIGHER_OFFICIAL')}
-                    style={{
-                      backgroundColor: '#b91c1c',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '8px',
-                      padding: '0.48rem 1.4rem',
-                      fontSize: '0.85rem',
-                      fontWeight: '700',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      width: '100%',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    Open Dashboard <ArrowRight size={15} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Card 3: Dedicated Company Management Card (Centralized Master & Selective E-Tender Onboarding) */}
+              {/* Dedicated Company Management Card (Centralized Master & Selective E-Tender Onboarding) */}
               <div
                 style={{
                   background: 'linear-gradient(135deg, #f0fdfa 0%, #ccfbf1 100%)',
@@ -7502,7 +7321,7 @@ export default function ETenderSystemPage() {
                     Search Billing Master (`COMP-XXXX`),<br />Selective E-Tender Onboarding & Edit
                   </p>
                   <button
-                    onClick={() => openProtectedDashboardView('COMPANY_MANAGEMENT')}
+                    onClick={() => setActiveView('COMPANY_MANAGEMENT')}
                     style={{
                       backgroundColor: '#0f766e',
                       color: '#ffffff',
@@ -7636,7 +7455,7 @@ export default function ETenderSystemPage() {
                       </p>
                     </div>
                     <button
-                      onClick={() => openProtectedDashboardView(roleCard.id)}
+                      onClick={() => setActiveView(roleCard.id)}
                       style={{
                         backgroundColor: roleCard.btnBg,
                         color: '#ffffff',
@@ -8644,7 +8463,6 @@ export default function ETenderSystemPage() {
                   <ArrowLeft size={15} /> Back to E-Tender Hub
                 </button>
                 <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '900', color: '#0f172a' }}>
-                  {activeView === 'PORTAL_LOGIN' && 'முதன்மை Portal (Login & Staff Registration)'}
                   {activeView === 'HIGHER_OFFICIAL' && 'Higher Official (CCSMO) Executive Dashboard – rajaji.gh@gmail.com'}
                   {activeView === 'WARD_MO' && '01. Ward Medical Officer Dashboard – Requirement Entry'}
                   {activeView === 'PHARMACIST' && '02. Chief Pharmacist Dashboard – Requirement Verification, Stock Check & Recommendation'}
@@ -8699,64 +8517,11 @@ export default function ETenderSystemPage() {
                     </select>
                   </div>
                 )}
-
-                {/* Active Authenticated User Badge & Mandatory Logout Button */}
-                {activeAuthSession && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.55rem',
-                      backgroundColor: '#f0fdf4',
-                      border: '1.5px solid #16a34a',
-                      borderRadius: '10px',
-                      padding: '0.35rem 0.75rem',
-                    }}
-                  >
-                    <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#14532d' }}>
-                      👤 {activeAuthSession.staffName} ({activeAuthSession.dashboardRoleLabel})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleLogoutSession}
-                      style={{
-                        backgroundColor: '#dc2626',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '6px',
-                        padding: '0.3rem 0.65rem',
-                        fontSize: '0.75rem',
-                        fontWeight: '900',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      🔒 Logout
-                    </button>
-                  </div>
-                )}
               </div>
             </div>
 
             {activeView === 'COMPANY_MANAGEMENT' && (
               <CompanyManagementPage embedded={true} onBack={() => setActiveView('HUB')} />
-            )}
-
-            {activeView === 'HIGHER_OFFICIAL' && (
-              <CcsmoUserApprovalModule showToast={showToast} />
-            )}
-
-            {/* 1. PORTAL LOGIN & TENDER REGISTRATION VIEW */}
-            {activeView === 'PORTAL_LOGIN' && (
-              <EtenderPortalAuthView
-                requestedTargetView={requestedTargetView}
-                showToast={showToast}
-                onLoginSuccess={(sessionObj, redirectView) => {
-                  setActiveAuthSession(sessionObj);
-                  setRequestedTargetView(null);
-                  setLoginEmail(sessionObj.emailAddress || sessionObj.staffName || 'Official');
-                  setActiveView(redirectView);
-                }}
-              />
             )}
 
             {/* 2. WARD MEDICAL OFFICER VIEW */}

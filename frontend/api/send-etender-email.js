@@ -208,6 +208,7 @@ export default async function handler(req, res) {
       });
 
       return res.status(200).json({
+        success: true,
         sent: true,
         ok: true,
         registeredEmail,
@@ -298,7 +299,9 @@ export default async function handler(req, res) {
     });
 
     return res.status(200).json({
+      success: true,
       sent: true,
+      ok: true,
       company_id: normalizedCompanyId,
       company_email: registeredEmail,
       registeredEmail,

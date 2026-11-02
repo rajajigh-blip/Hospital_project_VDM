@@ -961,14 +961,25 @@ const CashBookMasterFilter = ({ initialLedger = 'All' }) => {
           (tx.voucherNo && String(tx.voucherNo).toUpperCase().startsWith('CR-')) ||
           String(tx.details || tx.particulars || '').toUpperCase().includes('CR#')
         );
+        const txDet = String(tx.details || tx.particulars || '');
         const crMappedMatch = isCrBookEntry && (
           ledgerFilter.toUpperCase() === 'UDPR' ||
+          (targetId && tx.crLedgerCode && Number(tx.crLedgerCode) === Number(targetId)) ||
           (tx.crMappedLedger && tx.crMappedLedger.toLowerCase() === ledgerFilter.toLowerCase()) ||
-          (ledgerFilter === 'Blood Bank' && String(tx.details || '').includes('BB – Blood Bank')) ||
-          (ledgerFilter.includes('X-Ray') && String(tx.details || '').includes('XR – X-Ray')) ||
-          (ledgerFilter === 'Hospital Service' && String(tx.details || '').includes('HCS – Hospital Staffage')) ||
-          (ledgerFilter === 'Training Fee' && String(tx.details || '').includes('TR – Training')) ||
-          (ledgerFilter === 'Other Receipts' && String(tx.details || '').includes('OT – Others'))
+          (tx.crLedgerName && ledgerFilter.toLowerCase().includes(tx.crLedgerName.toLowerCase())) ||
+          (targetId && txDet.includes(`[Code: ${targetId}]`)) ||
+          (ledgerFilter === 'Blood Bank' && txDet.includes('BB – Blood Bank')) ||
+          (ledgerFilter === 'DNB' && txDet.includes('DN – DNB')) ||
+          (ledgerFilter === 'HMF Bank' && txDet.includes('HM – HMF Bank')) ||
+          (ledgerFilter === 'Hospital Service' && (txDet.includes('HO – Hospital Service') || txDet.includes('HCS – Hospital Staffage'))) ||
+          (ledgerFilter === 'Other Receipts' && (txDet.includes('OT – Other Receipts') || txDet.includes('OT – Others'))) ||
+          (ledgerFilter === 'PA GEN' && txDet.includes('PA – PA GEN')) ||
+          (ledgerFilter.includes('PCPNDT') && txDet.includes('PC – PCPNDT')) ||
+          (ledgerFilter === 'PWS' && txDet.includes('PW – PWS')) ||
+          (ledgerFilter.includes('Subsidiary') && txDet.includes('SU – Subsidiary')) ||
+          (ledgerFilter === 'Training Fee' && txDet.includes('TR – Training')) ||
+          (ledgerFilter === 'UDPR' && txDet.includes('UD – UDPR')) ||
+          (ledgerFilter.includes('X-Ray') && txDet.includes('XR – X-Ray'))
         );
 
         if (crMappedMatch) {

@@ -22,6 +22,7 @@ import {
   FileSpreadsheet,
   ArrowUp,
   ArrowDown,
+  ChevronDown,
   Calculator,
   Lock
 } from 'lucide-react';
@@ -49,32 +50,114 @@ const DEFAULT_ACCOUNT_HEADS = [
   { id: 14, ledgerName: 'Cash Deposit (To Bank)' }
 ];
 
-export const CR_BOOK_HEAD_OPTIONS = [
-  { code: 'BB', label: 'BB – Blood Bank', mappedLedger: 'Blood Bank' },
-  { code: 'XR', label: 'XR – X-Ray', mappedLedger: 'Sale of X-Ray Films + ECG' },
-  { code: 'HCS', label: 'HCS – Hospital Staffage', mappedLedger: 'Hospital Service' },
-  { code: 'TR', label: 'TR – Training', mappedLedger: 'Training Fee' },
-  { code: 'OT', label: 'OT – Others', mappedLedger: 'Other Receipts' }
-];
+export const CR_LEDGER_MASTER_META = {
+  1: { code: 'UD', ledger: 'UD', ledgerName: 'UDPR', ledgerCode: 1, oldName: '', mappedLedger: 'UDPR' },
+  2: { code: 'PA', ledger: 'PA', ledgerName: 'PA GEN', ledgerCode: 2, oldName: '', mappedLedger: 'PA GEN' },
+  3: { code: 'BB', ledger: 'BB', ledgerName: 'Blood Bank', ledgerCode: 3, oldName: '', mappedLedger: 'Blood Bank' },
+  4: { code: 'TR', ledger: 'TR', ledgerName: 'Training Fee', ledgerCode: 4, oldName: '', mappedLedger: 'Training Fee' },
+  5: { code: 'HO', ledger: 'HO', ledgerName: 'Hospital Service', ledgerCode: 5, oldName: '', mappedLedger: 'Hospital Service' },
+  6: { code: 'XR', ledger: 'XR', ledgerName: 'X-Ray Films', ledgerCode: 6, oldName: 'Sale of X-Ray Films', mappedLedger: 'Sale of X-Ray Films + ECG' },
+  7: { code: 'OT', ledger: 'OT', ledgerName: 'Other Receipts', ledgerCode: 7, oldName: '', mappedLedger: 'Other Receipts' },
+  8: { code: 'SU', ledger: 'SU', ledgerName: 'Subsidiary', ledgerCode: 8, oldName: 'Subsidiary Cash Book', mappedLedger: 'Subsidiary Cash Book' },
+  9: { code: 'HM', ledger: 'HM', ledgerName: 'HMF Bank', ledgerCode: 9, oldName: '', mappedLedger: 'HMF Bank' },
+  10: { code: 'PC', ledger: 'PC', ledgerName: 'PCPNDT', ledgerCode: 10, oldName: '', mappedLedger: 'PCPNDT Act Bank' },
+  11: { code: 'DN', ledger: 'DN', ledgerName: 'DNB', ledgerCode: 11, oldName: '', mappedLedger: 'DNB' },
+  12: { code: 'PW', ledger: 'PW', ledgerName: 'PWS', ledgerCode: 12, oldName: '', mappedLedger: 'PWS' }
+};
 
-export const resolveCrHeadOption = (rawVal) => {
-  const s = String(rawVal || '').trim().toUpperCase();
+export const buildCrLedgerMasterOptions = (masterList = DEFAULT_ACCOUNT_HEADS) => {
+  const source = Array.isArray(masterList) && masterList.length > 0 ? masterList : DEFAULT_ACCOUNT_HEADS;
+  const byCode = new Map();
+
+  source.forEach((item) => {
+    if (!item) return;
+    const rawNum = item.ledgerNumber
+      ? parseInt(String(item.ledgerNumber).replace(/[^0-9]/g, ''), 10)
+      : Number(item.id);
+    const nameLower = String(item.ledgerName || '').trim().toLowerCase();
+
+    let meta = (!isNaN(rawNum) && CR_LEDGER_MASTER_META[rawNum]) ? CR_LEDGER_MASTER_META[rawNum] : null;
+    if (!meta) {
+      meta = Object.values(CR_LEDGER_MASTER_META).find(m =>
+        m.mappedLedger.toLowerCase() === nameLower ||
+        m.ledgerName.toLowerCase() === nameLower ||
+        (m.oldName && m.oldName.toLowerCase() === nameLower)
+      ) || null;
+    }
+
+    if (meta && !byCode.has(meta.ledgerCode)) {
+      byCode.set(meta.ledgerCode, {
+        ...meta,
+        masterId: item.id || meta.ledgerCode,
+        label: `${meta.code} – ${meta.ledgerName}`
+      });
+    }
+  });
+
+  // Ensure all 12 Ledger Master records are present without duplicates
+  Object.values(CR_LEDGER_MASTER_META).forEach((meta) => {
+    if (!byCode.has(meta.ledgerCode)) {
+      byCode.set(meta.ledgerCode, {
+        ...meta,
+        masterId: meta.ledgerCode,
+        label: `${meta.code} – ${meta.ledgerName}`
+      });
+    }
+  });
+
+  return Array.from(byCode.values()).sort((a, b) => a.ledger.localeCompare(b.ledger));
+};
+
+export const CR_BOOK_HEAD_OPTIONS = buildCrLedgerMasterOptions(DEFAULT_ACCOUNT_HEADS);
+
+export const resolveCrHeadOption = (rawVal, optionsList = CR_BOOK_HEAD_OPTIONS) => {
+  const s = String(rawVal || '').trim();
   if (!s) return null;
-  if (s === 'BB' || s.startsWith('BB ') || s.startsWith('BB–') || s.startsWith('BB-') || s.includes('BLOOD')) {
-    return CR_BOOK_HEAD_OPTIONS[0];
+  const upper = s.toUpperCase();
+  const list = Array.isArray(optionsList) && optionsList.length > 0 ? optionsList : CR_BOOK_HEAD_OPTIONS;
+
+  // 1. Direct match by code, label, ledgerName, oldName, mappedLedger, or numeric code
+  const direct = list.find(opt =>
+    opt.code.toUpperCase() === upper ||
+    opt.label.toUpperCase() === upper ||
+    opt.ledgerName.toUpperCase() === upper ||
+    (opt.oldName && opt.oldName.toUpperCase() === upper) ||
+    opt.mappedLedger.toUpperCase() === upper ||
+    String(opt.ledgerCode) === upper ||
+    `L${String(opt.ledgerCode).padStart(3, '0')}` === upper ||
+    upper.startsWith(`${opt.code} –`) ||
+    upper.startsWith(`${opt.code} -`) ||
+    upper.startsWith(`${opt.code} `)
+  );
+  if (direct) return direct;
+
+  // 2. Legacy alias support (HCS -> HO Hospital Service)
+  if (upper === 'HCS' || upper.startsWith('HCS ') || upper.startsWith('HCS–') || upper.startsWith('HCS-') || upper.includes('STAFFAGE')) {
+    return list.find(opt => opt.code === 'HO') || null;
   }
-  if (s === 'XR' || s.startsWith('XR ') || s.startsWith('XR–') || s.startsWith('XR-') || s.includes('X-RAY') || s.includes('XRAY')) {
-    return CR_BOOK_HEAD_OPTIONS[1];
+
+  // 3. Match inside transaction details string
+  for (const opt of list) {
+    if (
+      upper.includes(`${opt.code} – ${opt.ledgerName.toUpperCase()}`) ||
+      upper.includes(`${opt.code} - ${opt.ledgerName.toUpperCase()}`) ||
+      (opt.oldName && upper.includes(opt.oldName.toUpperCase())) ||
+      upper.includes(opt.mappedLedger.toUpperCase()) ||
+      upper.includes(opt.ledgerName.toUpperCase())
+    ) {
+      return opt;
+    }
   }
-  if (s === 'HCS' || s.startsWith('HCS ') || s.startsWith('HCS–') || s.startsWith('HCS-') || s.includes('STAFFAGE') || s.includes('HOSPITAL SERVICE')) {
-    return CR_BOOK_HEAD_OPTIONS[2];
-  }
-  if (s === 'TR' || s.startsWith('TR ') || s.startsWith('TR–') || s.startsWith('TR-') || s.includes('TRAINING')) {
-    return CR_BOOK_HEAD_OPTIONS[3];
-  }
-  if (s === 'OT' || s.startsWith('OT ') || s.startsWith('OT–') || s.startsWith('OT-') || s.includes('OTHER')) {
-    return CR_BOOK_HEAD_OPTIONS[4];
-  }
+
+  if (upper.includes('BLOOD')) return list.find(opt => opt.code === 'BB') || null;
+  if (upper.includes('X-RAY') || upper.includes('XRAY')) return list.find(opt => opt.code === 'XR') || null;
+  if (upper.includes('HOSPITAL SERVICE')) return list.find(opt => opt.code === 'HO') || null;
+  if (upper.includes('TRAINING')) return list.find(opt => opt.code === 'TR') || null;
+  if (upper.includes('OTHER')) return list.find(opt => opt.code === 'OT') || null;
+  if (upper.includes('SUBSIDIARY')) return list.find(opt => opt.code === 'SU') || null;
+  if (upper.includes('PCPNDT')) return list.find(opt => opt.code === 'PC') || null;
+  if (upper.includes('HMF')) return list.find(opt => opt.code === 'HM') || null;
+
   return null;
 };
 
@@ -191,6 +274,11 @@ export default function CashBookEntryForm({
     return list;
   }, [ledgers]);
 
+  // Complete 12-item Ledger Master list for CR Book Head / Account Head 4-column table dropdown
+  const crBookLedgerOptions = useMemo(() => buildCrLedgerMasterOptions(accountHeads), [accountHeads]);
+  const [isCrHeadDropdownOpen, setIsCrHeadDropdownOpen] = useState(true);
+  const crDropdownTableRef = useRef(null);
+
   // Calculate Next Due Sheet Number from local storage / state
   const [existingDueSheets, setExistingDueSheets] = useState([]);
   useEffect(() => {
@@ -303,6 +391,11 @@ export default function CashBookEntryForm({
       crBookNo: initialCrNo,
       remitterName: '',
       crHead: 'HCS – Hospital Staffage',
+      crHeadCode: 'HO',
+      crLedgerCode: 5,
+      crLedgerName: 'Hospital Service',
+      crOldName: '',
+      crMappedLedger: 'Hospital Service',
       crSpecificType: '',
       crMode: 'CASH', // 'CASH' (default) or 'CHEQUE'
       crChequeNo: '',
@@ -373,6 +466,11 @@ export default function CashBookEntryForm({
       crBookNo: nextCrBookNoVal !== null ? String(nextCrBookNoVal) : (Number(prev.crBookNo) ? String(Number(prev.crBookNo) + 1) : ''),
       remitterName: '',
       crHead: 'HCS – Hospital Staffage',
+      crHeadCode: 'HO',
+      crLedgerCode: 5,
+      crLedgerName: 'Hospital Service',
+      crOldName: '',
+      crMappedLedger: 'Hospital Service',
       crSpecificType: '',
       crMode: 'CASH',
       crChequeNo: '',
@@ -865,8 +963,9 @@ export default function CashBookEntryForm({
         particularsVal.match(/Remitter:\s*([^|]+)$/i)?.[1]?.trim() ??
         '';
       const matchedCrHeadOpt =
-        resolveCrHeadOption(editTransaction.crHead || editTransaction.crHeadCode || particularsVal) ||
-        CR_BOOK_HEAD_OPTIONS[2];
+        resolveCrHeadOption(editTransaction.crHead || editTransaction.crHeadCode || editTransaction.crLedgerCode || particularsVal, crBookLedgerOptions) ||
+        crBookLedgerOptions.find(o => o.code === 'HO') ||
+        CR_BOOK_HEAD_OPTIONS[0];
 
       setFormData(prev => ({
         ...prev,
@@ -878,6 +977,11 @@ export default function CashBookEntryForm({
         crBookNo: extractedCrNo || prev.crBookNo,
         remitterName: extractedRemitter || '',
         crHead: matchedCrHeadOpt.label,
+        crHeadCode: matchedCrHeadOpt.code,
+        crLedgerCode: matchedCrHeadOpt.ledgerCode,
+        crLedgerName: matchedCrHeadOpt.ledgerName,
+        crOldName: matchedCrHeadOpt.oldName || '',
+        crMappedLedger: matchedCrHeadOpt.mappedLedger,
         crSpecificType: editTransaction.crSpecificType || '',
         crMode: (editTransaction.transactionMode === 'BANK' || (chequeNoVal && chequeNoVal !== '-')) ? 'CHEQUE' : 'CASH',
         crChequeNo: chequeNoVal && chequeNoVal !== '-' ? chequeNoVal : '',
@@ -1094,9 +1198,9 @@ export default function CashBookEntryForm({
   };
 
   const handleCrHeadKeyDown = (e) => {
+    const selectedOpt = resolveCrHeadOption(formData.crHead, crBookLedgerOptions);
     if (e.key === 'Enter') {
       e.preventDefault();
-      const selectedOpt = resolveCrHeadOption(formData.crHead);
       if (selectedOpt?.code === 'OT') {
         crSpecificTypeInputRef.current?.focus();
       } else {
@@ -1105,14 +1209,52 @@ export default function CashBookEntryForm({
       }
       return;
     }
-    if (e.key.length === 1 && /[a-zA-Z]/.test(e.key)) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setIsCrHeadDropdownOpen(true);
+      const currentIdx = crBookLedgerOptions.findIndex(opt => opt.code === selectedOpt?.code);
+      let nextIdx = 0;
+      if (e.key === 'ArrowDown') {
+        nextIdx = currentIdx < crBookLedgerOptions.length - 1 ? currentIdx + 1 : 0;
+      } else {
+        nextIdx = currentIdx > 0 ? currentIdx - 1 : crBookLedgerOptions.length - 1;
+      }
+      const nextOpt = crBookLedgerOptions[nextIdx];
+      if (nextOpt) {
+        setFormData(prev => ({
+          ...prev,
+          crHead: nextOpt.label,
+          crHeadCode: nextOpt.code,
+          crLedgerCode: nextOpt.ledgerCode,
+          crLedgerName: nextOpt.ledgerName,
+          crOldName: nextOpt.oldName || '',
+          crMappedLedger: nextOpt.mappedLedger,
+          crSpecificType: nextOpt.code === 'OT' ? prev.crSpecificType : ''
+        }));
+      }
+      return;
+    }
+    if (e.key.length === 1 && /[a-zA-Z0-9]/.test(e.key)) {
       const char = e.key.toUpperCase();
-      const match = CR_BOOK_HEAD_OPTIONS.find(opt => opt.code.startsWith(char) || opt.label.toUpperCase().startsWith(char));
-      if (match) {
+      const matches = crBookLedgerOptions.filter(opt =>
+        opt.code.toUpperCase().startsWith(char) ||
+        opt.ledgerName.toUpperCase().startsWith(char) ||
+        String(opt.ledgerCode) === char
+      );
+      if (matches.length > 0) {
         e.preventDefault();
+        const currMatchIdx = matches.findIndex(opt => opt.code === selectedOpt?.code);
+        const match = (currMatchIdx !== -1 && currMatchIdx + 1 < matches.length)
+          ? matches[currMatchIdx + 1]
+          : matches[0];
         setFormData(prev => ({
           ...prev,
           crHead: match.label,
+          crHeadCode: match.code,
+          crLedgerCode: match.ledgerCode,
+          crLedgerName: match.ledgerName,
+          crOldName: match.oldName || '',
+          crMappedLedger: match.mappedLedger,
           crSpecificType: match.code === 'OT' ? prev.crSpecificType : ''
         }));
       }
@@ -1157,6 +1299,11 @@ export default function CashBookEntryForm({
           crBookNo: lastSavedCrNo ? String(Number(lastSavedCrNo) + 1) : prev.crBookNo,
           remitterName: '',
           crHead: 'HCS – Hospital Staffage',
+          crHeadCode: 'HO',
+          crLedgerCode: 5,
+          crLedgerName: 'Hospital Service',
+          crOldName: '',
+          crMappedLedger: 'Hospital Service',
           crSpecificType: '',
           amount: '',
           crMode: 'CASH',
@@ -1286,9 +1433,9 @@ export default function CashBookEntryForm({
           errors.push('Invalid Date (Use DD/MM/YYYY)');
         }
 
-        const headOpt = resolveCrHeadOption(rawHead);
+        const headOpt = resolveCrHeadOption(rawHead, crBookLedgerOptions);
         if (!headOpt) {
-          errors.push('Invalid Head (Use BB, XR, HCS, TR, or OT)');
+          errors.push('Invalid Head (Use BB, DN, HM, HO, OT, PA, PC, PW, SU, TR, UD, or XR)');
         }
 
         const cleanSpec = String(rawSpec || '').trim();
@@ -1410,6 +1557,9 @@ export default function CashBookEntryForm({
         remitterName: row.remitterName || null,
         crHead: row.headOpt.label,
         crHeadCode: row.headOpt.code,
+        crLedgerCode: row.headOpt.ledgerCode,
+        crLedgerName: row.headOpt.ledgerName,
+        crOldName: row.headOpt.oldName || '',
         crMappedLedger: row.headOpt.mappedLedger,
         crSpecificType: row.specificType || '',
         crMode: row.mode,
@@ -1748,7 +1898,7 @@ export default function CashBookEntryForm({
     }
 
     // Validation for CRBOOK mode (1. CR Book Number, 2. Date, 3. Remitter Name [Optional], 4. Head, 5. Amount, 6. Mode)
-    const resolvedCrHeadOpt = resolveCrHeadOption(formData.crHead);
+    const resolvedCrHeadOpt = resolveCrHeadOption(formData.crHead, crBookLedgerOptions);
     if (entryType === 'CRBOOK') {
       const cleanCrNo = String(formData.crBookNo || '').trim();
       if (!cleanCrNo || isNaN(Number(cleanCrNo)) || Number(cleanCrNo) <= 0) {
@@ -1768,12 +1918,12 @@ export default function CashBookEntryForm({
         return;
       }
       if (!resolvedCrHeadOpt) {
-        setMsg({ type: 'error', text: '4. Head / Account Head is compulsory. Please select a valid Head (BB, XR, HCS, TR, or OT).' });
+        setMsg({ type: 'error', text: '4. Head / Account Head is compulsory. Please select a valid Ledger from the Head dropdown.' });
         crHeadSelectRef.current?.focus();
         return;
       }
       if (resolvedCrHeadOpt.code === 'OT' && !String(formData.crSpecificType || '').trim()) {
-        setMsg({ type: 'error', text: 'Specific Type is compulsory when Head is "OT – Others". Please enter Specific Type.' });
+        setMsg({ type: 'error', text: 'Specific Type is compulsory when Head is "OT – Other Receipts". Please enter Specific Type.' });
         crSpecificTypeInputRef.current?.focus();
         return;
       }
@@ -1917,7 +2067,8 @@ export default function CashBookEntryForm({
       if (entryType === 'CRBOOK') {
         const cleanCrNo = String(formData.crBookNo || '').trim();
         const cleanRemitter = String(formData.remitterName || '').trim();
-        const headText = resolvedCrHeadOpt ? resolvedCrHeadOpt.label : (formData.crHead || 'HCS – Hospital Staffage');
+        const headText = resolvedCrHeadOpt ? resolvedCrHeadOpt.label : (formData.crHead || 'HO – Hospital Service');
+        const codeTag = resolvedCrHeadOpt?.ledgerCode ? ` [Code: ${resolvedCrHeadOpt.ledgerCode}]` : '';
         const specPart = resolvedCrHeadOpt?.code === 'OT' && String(formData.crSpecificType || '').trim()
           ? ` (${String(formData.crSpecificType).trim()})`
           : '';
@@ -1925,7 +2076,7 @@ export default function CashBookEntryForm({
         const chqPart = formData.crMode === 'CHEQUE' && formData.crChequeNo
           ? ` [Chq: ${formData.crChequeNo}${formData.crBankName ? ', ' + formData.crBankName : ''}]`
           : '';
-        rawParticulars = `CR#${cleanCrNo}${remitterPart} | ${headText}${specPart}${chqPart}`;
+        rawParticulars = `CR#${cleanCrNo}${remitterPart} | ${headText}${codeTag}${specPart}${chqPart}`;
       } else if (entryType === 'CASH') {
         // Only use what the user explicitly typed in paidToReceivedFrom (e.g. RECEIVED - Balaji Hospital)
         // Background receipt book no or ledger head must NOT be injected into particulars
@@ -2135,7 +2286,10 @@ export default function CashBookEntryForm({
           crBookNo: String(formData.crBookNo || '').trim(),
           remitterName: String(formData.remitterName || '').trim() ? String(formData.remitterName).trim() : null,
           crHead: resolvedCrHeadOpt ? resolvedCrHeadOpt.label : formData.crHead,
-          crHeadCode: resolvedCrHeadOpt ? resolvedCrHeadOpt.code : 'HCS',
+          crHeadCode: resolvedCrHeadOpt ? resolvedCrHeadOpt.code : 'HO',
+          crLedgerCode: resolvedCrHeadOpt ? resolvedCrHeadOpt.ledgerCode : 5,
+          crLedgerName: resolvedCrHeadOpt ? resolvedCrHeadOpt.ledgerName : 'Hospital Service',
+          crOldName: resolvedCrHeadOpt ? (resolvedCrHeadOpt.oldName || '') : '',
           crMappedLedger: resolvedCrHeadOpt ? resolvedCrHeadOpt.mappedLedger : 'Hospital Service',
           crSpecificType: resolvedCrHeadOpt?.code === 'OT' ? String(formData.crSpecificType || '').trim() : '',
           crMode: formData.crMode || 'CASH',
@@ -3017,59 +3171,211 @@ export default function CashBookEntryForm({
               </div>
             </div>
 
-            {/* 4. Head / Account Head * + Specific Type (If Head = Others) */}
+            {/* 4. Head / Account Head * + 4-Column Ledger Master Table Dropdown + Specific Type (If Head = Others) */}
             <div className="cb-form-row" style={{ alignItems: 'flex-start' }}>
               <div className="cb-number-badge cb-num-cheque" style={{ marginTop: '6px' }}>4</div>
-              <div className="cb-label-wrap">
+              <div className="cb-label-wrap" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                 <div className="cb-field-label">Head / Account Head <span className="cb-req-star">*</span></div>
-                <div style={{ fontSize: '0.76rem', color: '#334155', marginTop: '22px', fontWeight: '600' }}>
+                <div style={{ fontSize: '0.76rem', color: '#334155', marginTop: isCrHeadDropdownOpen ? '195px' : '22px', fontWeight: '600' }}>
                   Specific Type<br />
                   <span style={{ fontSize: '0.72rem', color: '#64748b' }}>(If Head = Others)</span>
-                  {resolveCrHeadOption(formData.crHead)?.code === 'OT' && <span className="cb-req-star"> *</span>}
+                  {resolveCrHeadOption(formData.crHead, crBookLedgerOptions)?.code === 'OT' && <span className="cb-req-star"> *</span>}
                 </div>
               </div>
-              <div className="cb-control-wrap" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <select
-                  ref={crHeadSelectRef}
-                  name="crHead"
-                  value={formData.crHead || 'HCS – Hospital Staffage'}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    const opt = resolveCrHeadOption(val);
-                    setFormData(prev => ({
-                      ...prev,
-                      crHead: val,
-                      crSpecificType: opt?.code === 'OT' ? prev.crSpecificType : ''
-                    }));
-                  }}
-                  onKeyDown={handleCrHeadKeyDown}
-                  className="cb-select-input"
-                  style={{ fontWeight: '700' }}
-                  required
-                >
-                  {CR_BOOK_HEAD_OPTIONS.map(opt => (
-                    <option key={opt.code} value={opt.label}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+              <div className="cb-control-wrap" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                {(() => {
+                  const activeCrOpt = resolveCrHeadOption(formData.crHead, crBookLedgerOptions);
+                  const displayHeaderText = formData.crHead === 'HCS – Hospital Staffage'
+                    ? 'HCS – Hospital Staffage'
+                    : (activeCrOpt
+                        ? `${activeCrOpt.ledger} – ${activeCrOpt.ledgerName} (Code: ${activeCrOpt.ledgerCode}${activeCrOpt.oldName ? ` | ${activeCrOpt.oldName}` : ''})`
+                        : (formData.crHead || 'HCS – Hospital Staffage'));
 
-                <input
-                  type="text"
-                  ref={crSpecificTypeInputRef}
-                  name="crSpecificType"
-                  placeholder={resolveCrHeadOption(formData.crHead)?.code === 'OT' ? 'Enter Specific Type (Mandatory for Others) *' : ''}
-                  value={formData.crSpecificType || ''}
-                  onChange={handleChange}
-                  onKeyDown={handleCrSpecificTypeKeyDown}
-                  disabled={resolveCrHeadOption(formData.crHead)?.code !== 'OT'}
-                  required={resolveCrHeadOption(formData.crHead)?.code === 'OT'}
-                  className="cb-text-input"
-                  style={{
-                    backgroundColor: resolveCrHeadOption(formData.crHead)?.code === 'OT' ? '#ffffff' : '#f1f5f9',
-                    cursor: resolveCrHeadOption(formData.crHead)?.code === 'OT' ? 'text' : 'not-allowed'
-                  }}
-                />
+                  return (
+                    <>
+                      {/* Head / Account Head Selector Trigger Box */}
+                      <div
+                        ref={crHeadSelectRef}
+                        role="combobox"
+                        aria-expanded={isCrHeadDropdownOpen}
+                        tabIndex={0}
+                        onClick={() => setIsCrHeadDropdownOpen(prev => !prev)}
+                        onKeyDown={handleCrHeadKeyDown}
+                        className="cb-text-input"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          cursor: 'pointer',
+                          fontWeight: '800',
+                          fontSize: '0.95rem',
+                          color: '#0f172a',
+                          backgroundColor: '#ffffff',
+                          userSelect: 'none',
+                          padding: '8px 12px'
+                        }}
+                        title="Click to select Head / Account Head from Ledger Master"
+                      >
+                        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {displayHeaderText}
+                        </span>
+                        <ChevronDown
+                          size={18}
+                          color="#1e293b"
+                          style={{
+                            flexShrink: 0,
+                            marginLeft: '8px',
+                            transform: isCrHeadDropdownOpen ? 'rotate(0deg)' : 'rotate(-90deg)',
+                            transition: 'transform 0.15s ease'
+                          }}
+                        />
+                      </div>
+
+                      {/* 4-Column Ledger Master Table Dropdown Directly Below Head / Account Head Field */}
+                      {isCrHeadDropdownOpen && (
+                        <div
+                          style={{
+                            border: '1.5px solid #475569',
+                            borderRadius: '6px',
+                            backgroundColor: '#ffffff',
+                            boxShadow: '0 4px 12px rgba(15, 23, 42, 0.12)',
+                            overflow: 'hidden'
+                          }}
+                        >
+                          <div
+                            ref={crDropdownTableRef}
+                            style={{
+                              maxHeight: '254px',
+                              overflowY: 'scroll',
+                              overflowX: 'auto'
+                            }}
+                          >
+                            <table
+                              style={{
+                                width: '100%',
+                                borderCollapse: 'collapse',
+                                fontSize: '0.78rem',
+                                lineHeight: '1.25'
+                              }}
+                            >
+                              <thead
+                                style={{
+                                  position: 'sticky',
+                                  top: 0,
+                                  zIndex: 2,
+                                  background: 'linear-gradient(180deg, #17376e 0%, #0d2247 100%)',
+                                  color: '#ffffff'
+                                }}
+                              >
+                                <tr>
+                                  <th style={{ textAlign: 'left', padding: '5px 7px', fontWeight: '800', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.18)' }}>
+                                    Ledger
+                                  </th>
+                                  <th style={{ textAlign: 'left', padding: '5px 8px', fontWeight: '800', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.18)' }}>
+                                    Ledger Name
+                                  </th>
+                                  <th style={{ textAlign: 'center', padding: '5px 7px', fontWeight: '800', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.18)' }}>
+                                    Code
+                                  </th>
+                                  <th style={{ textAlign: 'left', padding: '5px 8px', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                                    Old Name
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {crBookLedgerOptions.map((opt, idx) => {
+                                  const isSelected = formData.crHead === 'HCS – Hospital Staffage'
+                                    ? opt.code === 'BB'
+                                    : activeCrOpt?.code === opt.code;
+                                  const isActiveHead = activeCrOpt?.code === opt.code;
+
+                                  return (
+                                    <tr
+                                      key={opt.code}
+                                      onClick={() => {
+                                        setFormData(prev => ({
+                                          ...prev,
+                                          crHead: opt.label,
+                                          crHeadCode: opt.code,
+                                          crLedgerCode: opt.ledgerCode,
+                                          crLedgerName: opt.ledgerName,
+                                          crOldName: opt.oldName || '',
+                                          crMappedLedger: opt.mappedLedger,
+                                          crSpecificType: opt.code === 'OT' ? prev.crSpecificType : ''
+                                        }));
+                                        if (msg.type === 'error') setMsg({ type: '', text: '' });
+                                        if (opt.code === 'OT') {
+                                          setTimeout(() => crSpecificTypeInputRef.current?.focus(), 30);
+                                        } else {
+                                          setTimeout(() => {
+                                            crAmountInputRef.current?.focus();
+                                            crAmountInputRef.current?.select?.();
+                                          }, 30);
+                                        }
+                                      }}
+                                      style={{
+                                        backgroundColor: isSelected
+                                          ? '#cfe2ff'
+                                          : (isActiveHead ? '#dbeafe' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc')),
+                                        cursor: 'pointer',
+                                        borderBottom: '1px solid #cbd5e1',
+                                        transition: 'background-color 0.1s ease'
+                                      }}
+                                      onMouseEnter={(e) => {
+                                        if (!isSelected && !isActiveHead) {
+                                          e.currentTarget.style.backgroundColor = '#e0f2fe';
+                                        }
+                                      }}
+                                      onMouseLeave={(e) => {
+                                        if (!isSelected && !isActiveHead) {
+                                          e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+                                        }
+                                      }}
+                                    >
+                                      <td style={{ padding: '3.5px 7px', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', borderRight: '1px solid #e2e8f0' }}>
+                                        {opt.ledger}
+                                      </td>
+                                      <td style={{ padding: '3.5px 8px', fontWeight: '700', color: '#0f172a', whiteSpace: 'nowrap', borderRight: '1px solid #e2e8f0' }}>
+                                        {opt.ledgerName}
+                                      </td>
+                                      <td style={{ padding: '3.5px 7px', fontWeight: '800', color: '#0f172a', textAlign: 'center', whiteSpace: 'nowrap', borderRight: '1px solid #e2e8f0' }}>
+                                        {opt.ledgerCode}
+                                      </td>
+                                      <td style={{ padding: '3.5px 8px', fontWeight: '600', color: '#1e293b', whiteSpace: 'nowrap' }}>
+                                        {opt.oldName || ''}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Specific Type input when Head = OT (Other Receipts) or when dropdown is collapsed */}
+                      {(activeCrOpt?.code === 'OT' || !isCrHeadDropdownOpen) && (
+                        <input
+                          type="text"
+                          ref={crSpecificTypeInputRef}
+                          name="crSpecificType"
+                          placeholder={activeCrOpt?.code === 'OT' ? 'Enter Specific Type (Mandatory for Other Receipts) *' : 'Specific Type (If Head = Others)'}
+                          value={formData.crSpecificType || ''}
+                          onChange={handleChange}
+                          onKeyDown={handleCrSpecificTypeKeyDown}
+                          disabled={activeCrOpt?.code !== 'OT'}
+                          required={activeCrOpt?.code === 'OT'}
+                          className="cb-text-input"
+                          style={{
+                            marginTop: '4px',
+                            backgroundColor: activeCrOpt?.code === 'OT' ? '#ffffff' : '#f1f5f9',
+                            cursor: activeCrOpt?.code === 'OT' ? 'text' : 'not-allowed'
+                          }}
+                        />
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </div>
 

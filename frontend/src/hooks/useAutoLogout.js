@@ -9,10 +9,32 @@ export const useAutoLogout = () => {
   const timerRef = useRef(null);
 
   const performLogout = useCallback(() => {
-    // Clear all storage to ensure complete logout across all dashboard types
+    // Preserve persistent E-Tender user registrations & master config across auto-logout
+    const preservedEntries = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (
+          k &&
+          (k.startsWith('ghvdm_etender_') ||
+            k.startsWith('ghvdm_16col_') ||
+            k.startsWith('ghvdm_approved_rate_'))
+        ) {
+          preservedEntries.push([k, localStorage.getItem(k)]);
+        }
+      }
+    } catch {}
+
+    // Clear all session/auth storage to ensure complete logout across all dashboard types
     sessionStorage.clear();
     localStorage.clear();
-    
+
+    try {
+      preservedEntries.forEach(([k, v]) => {
+        if (v !== null) localStorage.setItem(k, v);
+      });
+    } catch {}
+
     // Redirect to home/landing page
     navigate('/');
   }, [navigate]);
@@ -27,7 +49,7 @@ export const useAutoLogout = () => {
   useEffect(() => {
     // Events to track for user activity
     const events = ['mousemove', 'mousedown', 'keypress', 'scroll', 'touchstart', 'click'];
-    
+
     const handleActivity = () => {
       resetTimer();
     };
