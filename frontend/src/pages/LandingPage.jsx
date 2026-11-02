@@ -19,9 +19,11 @@ const LandingPage = () => {
   const [loginPassword, setLoginPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [inputsReady, setInputsReady] = useState(false);
 
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
+  const usernameInputRef = useRef(null);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -36,12 +38,33 @@ const LandingPage = () => {
     };
   }, []);
 
+  // Block browser password-manager autofill (e.g. rajaji.gh@gmail.com) when Login Window opens
+  useEffect(() => {
+    if (!isLoginModalOpen) {
+      setInputsReady(false);
+      return;
+    }
+    setLoginUsername('');
+    setLoginPassword('');
+    setLoginError('');
+    const timer = setTimeout(() => {
+      setInputsReady(true);
+      setLoginUsername('');
+      setLoginPassword('');
+      if (usernameInputRef.current) {
+        usernameInputRef.current.focus();
+      }
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [isLoginModalOpen]);
+
   const handleTopLoginButtonClick = () => {
     if (!isPortalUnlocked) {
       setLoginUsername('');
       setLoginPassword('');
       setLoginError('');
       setShowPassword(false);
+      setInputsReady(false);
       setIsLoginModalOpen(true);
     } else {
       setIsDropdownOpen((prev) => !prev);
@@ -50,7 +73,7 @@ const LandingPage = () => {
 
   const handlePortalLoginSubmit = (e) => {
     e.preventDefault();
-    if (loginUsername.trim() === 'GHVDM2023' && loginPassword === 'ghvdm230325') {
+    if (loginUsername === 'GHVDM2023' && loginPassword === 'ghvdm230325') {
       try {
         sessionStorage.setItem(PORTAL_UNLOCK_SESSION_KEY, 'true');
       } catch {}
@@ -60,7 +83,7 @@ const LandingPage = () => {
       setLoginPassword('');
       setLoginError('');
     } else {
-      setLoginError('Invalid User Name or Password');
+      setLoginError('Invalid User Name or Password! (Case-Sensitive)');
     }
   };
 
@@ -241,8 +264,28 @@ const LandingPage = () => {
               </button>
             </div>
 
-            {/* Modal Form */}
-            <form onSubmit={handlePortalLoginSubmit} style={{ padding: '1.5rem 1.4rem' }}>
+            {/* Modal Form (autoComplete disabled + dummy hidden fields so saved email/password is never autofilled) */}
+            <form
+              onSubmit={handlePortalLoginSubmit}
+              autoComplete="off"
+              style={{ padding: '1.5rem 1.4rem' }}
+            >
+              {/* Hidden trap inputs to absorb browser password manager autofill */}
+              <input
+                type="text"
+                name="fake_autofill_user"
+                autoComplete="username"
+                tabIndex={-1}
+                style={{ position: 'absolute', opacity: 0, height: 0, width: 0, pointerEvents: 'none' }}
+              />
+              <input
+                type="password"
+                name="fake_autofill_pass"
+                autoComplete="current-password"
+                tabIndex={-1}
+                style={{ position: 'absolute', opacity: 0, height: 0, width: 0, pointerEvents: 'none' }}
+              />
+
               {loginError && (
                 <div
                   style={{
@@ -266,7 +309,7 @@ const LandingPage = () => {
 
               <div style={{ marginBottom: '1.1rem' }}>
                 <label
-                  htmlFor="ghvdm-portal-username"
+                  htmlFor="ghvdm-static-portal-user"
                   style={{
                     display: 'block',
                     fontSize: '0.85rem',
@@ -289,15 +332,26 @@ const LandingPage = () => {
                     }}
                   />
                   <input
-                    id="ghvdm-portal-username"
+                    ref={usernameInputRef}
+                    id="ghvdm-static-portal-user"
+                    name="ghvdm_static_portal_user_code"
                     type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    readOnly={!inputsReady}
+                    onFocus={() => setInputsReady(true)}
                     value={loginUsername}
                     onChange={(e) => {
-                      setLoginUsername(e.target.value);
+                      const val = e.target.value;
+                      // Block browser autofill of saved email addresses such as rajaji.gh@gmail.com
+                      if (val.includes('@') || val.toLowerCase().includes('rajaji')) {
+                        setLoginUsername('');
+                        return;
+                      }
+                      setLoginUsername(val);
                       if (loginError) setLoginError('');
                     }}
                     placeholder="Enter User Name"
-                    autoFocus
                     required
                     style={{
                       width: '100%',
@@ -307,6 +361,7 @@ const LandingPage = () => {
                       fontSize: '0.95rem',
                       fontWeight: '600',
                       color: '#0f172a',
+                      backgroundColor: '#ffffff',
                       outline: 'none',
                       boxSizing: 'border-box',
                     }}
@@ -316,7 +371,7 @@ const LandingPage = () => {
 
               <div style={{ marginBottom: '1.35rem' }}>
                 <label
-                  htmlFor="ghvdm-portal-password"
+                  htmlFor="ghvdm-static-portal-pass"
                   style={{
                     display: 'block',
                     fontSize: '0.85rem',
@@ -339,8 +394,13 @@ const LandingPage = () => {
                     }}
                   />
                   <input
-                    id="ghvdm-portal-password"
-                    type={showPassword ? 'text' : 'password'}
+                    id="ghvdm-static-portal-pass"
+                    name="ghvdm_static_portal_pass_code"
+                    type="text"
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    readOnly={!inputsReady}
+                    onFocus={() => setInputsReady(true)}
                     value={loginPassword}
                     onChange={(e) => {
                       setLoginPassword(e.target.value);
@@ -356,6 +416,8 @@ const LandingPage = () => {
                       fontSize: '0.95rem',
                       fontWeight: '600',
                       color: '#0f172a',
+                      backgroundColor: '#ffffff',
+                      WebkitTextSecurity: showPassword ? 'none' : 'disc',
                       outline: 'none',
                       boxSizing: 'border-box',
                     }}
