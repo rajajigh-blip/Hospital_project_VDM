@@ -7275,7 +7275,7 @@ export default function ETenderSystemPage() {
 
         {activeView === 'HUB' ? (
           <>
-            {/* ── ROW 1: COMPANY MANAGEMENT CARD ── */}
+            {/* ── ROW 1: TOP PORTAL CARDS ── */}
             <div
               style={{
                 display: 'grid',
@@ -7284,7 +7284,125 @@ export default function ETenderSystemPage() {
                 marginBottom: '1rem',
               }}
             >
-              {/* Dedicated Company Management Card (Centralized Master & Selective E-Tender Onboarding) */}
+              {/* Card 1: முதன்மை Portal (All Roles) -> Opens Main Portal (/departments) */}
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, #eef6ff 0%, #dbeafe 100%)',
+                  border: '1px solid #bfdbfe',
+                  borderRadius: '14px',
+                  padding: '1.1rem 1.35rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '1.1rem',
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
+                }}
+              >
+                <div
+                  style={{
+                    width: '68px',
+                    height: '68px',
+                    borderRadius: '50%',
+                    backgroundColor: '#1d4ed8',
+                    color: '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    boxShadow: '0 4px 10px rgba(29,78,216,0.3)',
+                  }}
+                >
+                  <Home size={34} />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#0f172a' }}>
+                    முதன்மை Portal (All Roles)
+                  </h2>
+                  <p style={{ margin: '0.2rem 0 0.65rem', fontSize: '0.82rem', color: '#334155', lineHeight: 1.35 }}>
+                    Login for all users<br />Access your dashboard
+                  </p>
+                  <button
+                    onClick={() => navigate('/departments')}
+                    style={{
+                      backgroundColor: '#1d4ed8',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '0.48rem 1.4rem',
+                      fontSize: '0.85rem',
+                      fontWeight: '700',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      width: '100%',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    Go to Portal <ArrowRight size={15} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Card 2: Higher Official (CCSMO) */}
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%)',
+                  border: '1px solid #fecdd3',
+                  borderRadius: '14px',
+                  padding: '1.1rem 1.35rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '1.1rem',
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
+                }}
+              >
+                <div
+                  style={{
+                    width: '68px',
+                    height: '68px',
+                    borderRadius: '50%',
+                    backgroundColor: '#dc2626',
+                    color: '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    boxShadow: '0 4px 10px rgba(220,38,38,0.3)',
+                  }}
+                >
+                  <ShieldCheck size={34} />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#0f172a' }}>
+                    Higher Official (CCSMO)
+                  </h2>
+                  <p style={{ margin: '0.2rem 0 0.65rem', fontSize: '0.82rem', color: '#334155', lineHeight: 1.35 }}>
+                    Overall monitoring, approvals<br />and reports (rajaji.gh@gmail.com)
+                  </p>
+                  <button
+                    onClick={() => setActiveView('HIGHER_OFFICIAL')}
+                    style={{
+                      backgroundColor: '#b91c1c',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '0.48rem 1.4rem',
+                      fontSize: '0.85rem',
+                      fontWeight: '700',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      width: '100%',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    Open Dashboard <ArrowRight size={15} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Card 3: Dedicated Company Management Card (Centralized Master & Selective E-Tender Onboarding) */}
               <div
                 style={{
                   background: 'linear-gradient(135deg, #f0fdfa 0%, #ccfbf1 100%)',

@@ -20,7 +20,8 @@ import {
   Receipt,
   Bed,
   Activity,
-  UtensilsCrossed
+  UtensilsCrossed,
+  Home
 } from 'lucide-react';
 import './DepartmentsPage.css';
 
@@ -62,8 +63,30 @@ const DepartmentsPage = () => {
       <div className="dept-card">
         {/* Header */}
         <header className="dept-header">
-          <div className="dept-logo-left">
+          <div className="dept-logo-left" style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
             <img src="/new_logo.jpg" alt="Logo" className="dept-logo-img" />
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              style={{
+                backgroundColor: '#004e92',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '0.5rem 1.1rem',
+                fontSize: '0.88rem',
+                fontWeight: '700',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                boxShadow: '0 2px 6px rgba(0, 78, 146, 0.25)',
+              }}
+            >
+              <Home size={16} />
+              <span>Home</span>
+            </button>
+            <div style={{ width: '1px', height: '32px', backgroundColor: '#cbd5e1' }} />
           </div>
           <div className="dept-title-container">
             <h1 className="dept-main-title">GOVERNMENT HOSPITAL, VIRUDHACHALAM</h1>
