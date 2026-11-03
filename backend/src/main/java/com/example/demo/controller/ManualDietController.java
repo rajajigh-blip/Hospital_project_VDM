@@ -1,9 +1,11 @@
 package com.example.demo.controller;
 
+import com.example.demo.entity.DailyWardDietEntry;
 import com.example.demo.entity.DietConfigRecord;
 import com.example.demo.entity.DietItemAssignment;
 import com.example.demo.entity.DietReceivedRecord;
 import com.example.demo.entity.ManualDietRecord;
+import com.example.demo.repository.DailyWardDietEntryRepository;
 import com.example.demo.repository.DietConfigRecordRepository;
 import com.example.demo.repository.DietItemAssignmentRepository;
 import com.example.demo.repository.DietReceivedRecordRepository;
@@ -27,6 +29,9 @@ public class ManualDietController {
 
     @Autowired
     private ManualDietRecordRepository manualDietRepository;
+
+    @Autowired(required = false)
+    private DailyWardDietEntryRepository dailyWardDietEntryRepository;
 
     @Autowired
     private DietConfigRecordRepository dietConfigRepository;
@@ -74,6 +79,14 @@ public class ManualDietController {
         return ResponseEntity.ok(records);
     }
 
+    @GetMapping("/daily-entries")
+    public ResponseEntity<?> getDailyWardDietEntries(@RequestParam String date) {
+        if (dailyWardDietEntryRepository == null) {
+            return ResponseEntity.ok(Collections.emptyList());
+        }
+        return ResponseEntity.ok(dailyWardDietEntryRepository.findByDietDateOrderByIdAsc(date));
+    }
+
     @PostMapping("/manual")
     public ResponseEntity<?> saveManualDiet(@RequestBody Map<String, Object> payload) {
         String date = (String) payload.get("date");
@@ -86,12 +99,85 @@ public class ManualDietController {
         Number totalSelfFood = (Number) payload.get("totalSelfFood");
         Number totalEgg = (Number) payload.get("totalEgg");
 
+        int computedTotalDiet = totalDiet != null ? Math.max(0, totalDiet.intValue()) : 0;
+        int computedTotalSelfFood = totalSelfFood != null ? Math.max(0, totalSelfFood.intValue()) : 0;
+        int computedTotalEgg = totalEgg != null ? Math.max(0, totalEgg.intValue()) : 0;
+
+        if (dataJson != null && !dataJson.trim().isEmpty()) {
+            try {
+                if (objectMapper == null) objectMapper = new ObjectMapper();
+                Map<String, Object> parsedObj = objectMapper.readValue(dataJson, new TypeReference<Map<String, Object>>() {});
+                Object rowsObj = parsedObj != null ? parsedObj.get("rows") : null;
+                if (rowsObj instanceof List<?>) {
+                    @SuppressWarnings("unchecked")
+                    List<Map<String, Object>> rowsList = (List<Map<String, Object>>) rowsObj;
+                    int sumDiet = 0;
+                    int sumSelfFood = 0;
+                    int sumEgg = 0;
+                    String[] dateParts = date.trim().split("-");
+                    String displayDate = dateParts.length == 3
+                            ? (dateParts[2] + "-" + dateParts[1] + "-" + dateParts[0])
+                            : date;
+
+                    Set<String> seenWardIds = new HashSet<>();
+                    for (int idx = 0; idx < rowsList.size(); idx++) {
+                        Map<String, Object> rowMap = rowsList.get(idx);
+                        if (rowMap == null) continue;
+                        rowMap.put("isLocked", false);
+
+                        String wardName = rowMap.get("wardName") != null ? rowMap.get("wardName").toString().trim() : ("Ward-" + (idx + 1));
+                        String wardCode = rowMap.get("wardCode") != null ? rowMap.get("wardCode").toString().trim() : "";
+                        if (wardCode.isEmpty()) {
+                            wardCode = wardName.contains(" - ") ? wardName.split(" - ")[0].trim() : wardName;
+                        }
+                        String uniqueWardKey = seenWardIds.contains(wardCode) ? (wardCode + "#" + (idx + 1)) : wardCode;
+                        seenWardIds.add(uniqueWardKey);
+
+                        int dCount = 0;
+                        int sCount = 0;
+                        int eCount = 0;
+                        try { if (rowMap.get("dietCount") != null) dCount = Math.max(0, Integer.parseInt(rowMap.get("dietCount").toString())); } catch (Exception ignored) {}
+                        try { if (rowMap.get("selfFoodCount") != null) sCount = Math.max(0, Integer.parseInt(rowMap.get("selfFoodCount").toString())); } catch (Exception ignored) {}
+                        try { if (rowMap.get("eggCount") != null) eCount = Math.max(0, Integer.parseInt(rowMap.get("eggCount").toString())); } catch (Exception ignored) {}
+                        String remarks = rowMap.get("remarks") != null ? rowMap.get("remarks").toString() : "";
+
+                        sumDiet += dCount;
+                        sumSelfFood += sCount;
+                        sumEgg += eCount;
+
+                        if (dailyWardDietEntryRepository != null) {
+                            DailyWardDietEntry entry = dailyWardDietEntryRepository
+                                    .findByDietDateAndWardId(date, uniqueWardKey)
+                                    .orElse(new DailyWardDietEntry());
+                            entry.setDietDate(date);
+                            entry.setDisplayDate(displayDate);
+                            entry.setWardId(uniqueWardKey);
+                            entry.setWardName(wardName);
+                            entry.setDietCount(dCount);
+                            entry.setSelfFoodCount(sCount);
+                            entry.setEggCount(eCount);
+                            entry.setRemarks(remarks);
+                            entry.setUpdatedAt(LocalDateTime.now());
+                            dailyWardDietEntryRepository.save(entry);
+                        }
+                    }
+                    parsedObj.put("isLocked", false);
+                    dataJson = objectMapper.writeValueAsString(parsedObj);
+                    computedTotalDiet = sumDiet;
+                    computedTotalSelfFood = sumSelfFood;
+                    computedTotalEgg = sumEgg;
+                }
+            } catch (Exception e) {
+                System.err.println("Warning syncing daily_ward_diet_entries: " + e.getMessage());
+            }
+        }
+
         ManualDietRecord record = manualDietRepository.findById(date).orElse(new ManualDietRecord());
         record.setDietDate(date);
         record.setDataJson(dataJson);
-        record.setTotalDiet(totalDiet != null ? totalDiet.intValue() : 0);
-        record.setTotalSelfFood(totalSelfFood != null ? totalSelfFood.intValue() : 0);
-        record.setTotalEgg(totalEgg != null ? totalEgg.intValue() : 0);
+        record.setTotalDiet(computedTotalDiet);
+        record.setTotalSelfFood(computedTotalSelfFood);
+        record.setTotalEgg(computedTotalEgg);
         record.setUpdatedAt(LocalDateTime.now());
 
         ManualDietRecord saved = manualDietRepository.save(record);

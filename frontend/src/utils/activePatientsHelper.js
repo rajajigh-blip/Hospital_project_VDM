@@ -625,8 +625,8 @@ export const normalizeAdmissionDateIso = (dateVal) => {
 };
 
 // 4:00 PM (16:00 Hrs) Daily Cut-off Time Rule:
-// - Up to 03:59 PM (15:59) -> Eligible for Diet Count (next day's food supply / current 4:00 PM cut-off)
-// - At or after 04:00 PM (16:00 Hrs) -> Placed in Self Food Count for next day's food supply (and current day 4:00 PM cut-off), then moves to Diet Count on the day after.
+// - Up to 03:59 PM (15:59) -> Eligible for Diet Count (current 4:00 PM cut-off)
+// - At or after 04:00 PM (16:00 Hrs) on the selected date -> Placed in Self Food Count for that date's 4:00 PM cut-off, then moves to Diet Count on subsequent days.
 export const isAdmittedAfter4PMCutoff = (patient, selectedDateStr = '') => {
   if (!patient) return false;
   const admDateIso = normalizeAdmissionDateIso(patient.admissionDate);
@@ -639,44 +639,27 @@ export const isAdmittedAfter4PMCutoff = (patient, selectedDateStr = '') => {
   const todayIso = nowLocal.toISOString().split('T')[0];
   const targetIso = normalizeAdmissionDateIso(selectedDateStr) || todayIso;
 
-  // Compute previous day (D - 1) of targetIso
-  const targetDateObj = new Date(`${targetIso}T00:00:00`);
-  const prevDateObj = new Date(targetDateObj.getTime() - 86400000);
-  const prevIso = !isNaN(prevDateObj.getTime()) ? prevDateObj.toISOString().split('T')[0] : '';
-
-  // Case 1: Viewing today's live Diet Table (targetIso === todayIso)
-  // Patients admitted today at or after 04:00 PM (16:00 Hrs) go to Self Food Count;
-  // Patients admitted today up to 03:59 PM (<= 15:59) or on earlier days go to Diet Count.
-  if (targetIso === todayIso) {
-    if (admDateIso > todayIso) return true;
-    if (admDateIso === todayIso && isAfter4PM) return true;
-    return false;
-  }
-
-  // Case 2: Viewing food supply date D (e.g. tomorrow 25-10-2026 when admitted on 24-10-2026)
-  // - Admitted on D or after D -> not yet in D's 03:59 PM cut-off -> Self Food Count
-  // - Admitted on D - 1 (prevIso) at or after 04:00 PM (16:00 Hrs) -> Self Food Count for D (eligible for Diet Count on D + 1)
-  // - Admitted on D - 1 up to 03:59 PM (<= 15:59) or earlier -> Diet Count for D
-  if (admDateIso >= targetIso) return true;
-  if (prevIso && admDateIso === prevIso && isAfter4PM) return true;
+  // Only patients admitted on targetIso at or after 04:00 PM (16:00 Hrs) are placed in Self Food Count for targetIso.
+  // Patients admitted on targetIso up to 03:59 PM (<= 15:59) or on earlier days are eligible for Diet Count.
+  if (admDateIso === targetIso && isAfter4PM) return true;
   return false;
 };
 
-// Check if a patient is a Newborn Baby
+// Check if a patient is a Newborn Baby (strictly via isNewborn flag, B/O / Baby of name prefix, or motherIpNo — never false-positive on unrecorded adult age 0)
 export const isNewbornBabyPatient = (patient) => {
   if (!patient) return false;
   if (patient.isNewborn === true || patient.isNewborn === 'true') return true;
-  const n = String(patient.patientName || '').toLowerCase();
-  if (n.includes('b/o') || n.includes('baby of')) return true;
-  if (patient.age !== undefined && patient.age !== null && String(patient.age).trim() === '0') return true;
+  const n = String(patient.patientName || '').toLowerCase().trim();
+  if (n.startsWith('b/o') || n.includes(' b/o') || n.includes('b/o ') || n.includes('baby of')) return true;
+  if (patient.motherIpNo && String(patient.motherIpNo).trim() !== '' && String(patient.motherIpNo).trim() !== '—') return true;
   return false;
 };
 
 // Automatic Self Food Count classification (Single source of truth)
 // Categories automatically placed in Self Food Count (and NEVER in Diet Count):
-// 1. Newly admitted after 4:00 PM (16:00 Hrs) cut-off
+// 1. Newly admitted on the selected date at or after 4:00 PM (16:00 Hrs) cut-off
 // 2. Dialysis / HD Unit patients (HD-M, HD-F)
-// 3. Newborn Babies (B/O, Baby of, isNewborn, age 0)
+// 3. Newborn Babies (B/O, Baby of, isNewborn, motherIpNo)
 // 4. Children in SNCU Ward (SNCU - Special Newborn Care Unit)
 export const isSelfFoodPatientForDiet = (patient, canonicalWardCode = '', selectedDateStr = '') => {
   if (!patient) return false;
@@ -710,12 +693,32 @@ export const buildLiveDietRowsFromActivePatients = (patientsList = [], existingR
     ? uniqueActivePatients
     : patientsList.filter(p => isPatientActive(p));
 
+  const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+  const todayIso = nowLocal.toISOString().split('T')[0];
+  const targetIso = normalizeAdmissionDateIso(selectedDateStr) || todayIso;
+
   const countsMap = {};
   WARD_MASTER_14_DETAILS.forEach(w => {
     countsMap[w.code] = { dietCount: 0, selfFoodCount: 0, eggCount: 0 };
   });
 
+  const countedPatientKeys = new Set();
+
   for (const p of sourceList) {
+    if (!p) continue;
+    // Strictly avoid duplicate counting of the same patient record
+    const pKey = String(p.patientId || p.customPatientId || p.ipNumber || p.id || '').trim().toUpperCase();
+    if (pKey) {
+      if (countedPatientKeys.has(pKey)) continue;
+      countedPatientKeys.add(pKey);
+    }
+
+    // Exclude patients admitted after the selected date
+    const admDateIso = normalizeAdmissionDateIso(p.admissionDate);
+    if (admDateIso && targetIso && admDateIso > targetIso) {
+      continue;
+    }
+
     let code = mapToCanonicalWard(p.wardName || p.ward || p.admissionWard, p.gender || p.sex);
     // If a newborn baby was stored under PS2 from legacy SNCU migration, route to SNCU
     if (code === 'PS2' && isNewbornBabyPatient(p)) {
@@ -724,7 +727,7 @@ export const buildLiveDietRowsFromActivePatients = (patientsList = [], existingR
     if (!countsMap[code]) continue;
 
     // Single patient is NEVER counted in both Diet Count and Self Food Count
-    if (isSelfFoodPatientForDiet(p, code, selectedDateStr)) {
+    if (isSelfFoodPatientForDiet(p, code, targetIso)) {
       countsMap[code].selfFoodCount += 1;
     } else {
       countsMap[code].dietCount += 1;
@@ -744,16 +747,17 @@ export const buildLiveDietRowsFromActivePatients = (patientsList = [], existingR
     const existingRow = Array.isArray(existingRows)
       ? existingRows.find(r => mapToCanonicalWard(r.wardName) === w.code)
       : null;
-    const isRowLocked = existingRow ? !!existingRow.isLocked : false;
+    const preserveSavedRow = existingRow ? !!existingRow.userSaved : false;
     const isSelfOnlyWard = w.code === 'HD-M' || w.code === 'HD-F' || w.code === 'SNCU';
-    // If the ward has 0 active patients in the Active Patients table (e.g. EYE M, EYE F), Diet Count & Self Food Count MUST be 0!
-    const finalDietCount = (hasZeroActiveInWard || isSelfOnlyWard)
+    const finalDietCount = isSelfOnlyWard
       ? 0
-      : (isRowLocked && existingRow?.dietCount !== undefined ? (parseInt(existingRow.dietCount, 10) || 0) : c.dietCount);
-    const finalSelfFoodCount = hasZeroActiveInWard
-      ? 0
-      : (isRowLocked && existingRow?.selfFoodCount !== undefined ? (parseInt(existingRow.selfFoodCount, 10) || 0) : c.selfFoodCount);
-    // Enforce Egg rule even on locked/existing rows: only LWD, PS1, PS2 get eggCount = finalDietCount; all others get 0!
+      : (preserveSavedRow && existingRow?.dietCount !== undefined
+          ? Math.max(0, parseInt(existingRow.dietCount, 10) || 0)
+          : (hasZeroActiveInWard ? 0 : c.dietCount));
+    const finalSelfFoodCount = preserveSavedRow && existingRow?.selfFoodCount !== undefined
+      ? Math.max(0, parseInt(existingRow.selfFoodCount, 10) || 0)
+      : (hasZeroActiveInWard ? 0 : c.selfFoodCount);
+    // Enforce Egg rule: only LWD, PS1, PS2 get eggCount = finalDietCount; all others get 0!
     const finalEggCount = EGG_ELIGIBLE_WARD_CODES.has(w.code) ? finalDietCount : 0;
 
     let cleanRemarks = existingRow?.remarks || '';
@@ -774,7 +778,8 @@ export const buildLiveDietRowsFromActivePatients = (patientsList = [], existingR
       selfFoodCount: finalSelfFoodCount,
       eggCount: finalEggCount,
       remarks: cleanRemarks,
-      isLocked: isRowLocked
+      isLocked: false,
+      userSaved: preserveSavedRow
     };
   });
 };

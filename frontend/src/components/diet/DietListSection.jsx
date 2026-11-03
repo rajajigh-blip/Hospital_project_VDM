@@ -61,6 +61,7 @@ export const sanitizeAndNormalizeDietRows = (rows) => {
       rawW = 'PS2 - PS Ward-2';
     }
     const canonicalDisplay = getWardDisplayWithFull(rawW) || rawW;
+    const canonicalCode = mapToCanonicalWard(canonicalDisplay);
     const dCount = Math.max(0, parseInt(r?.dietCount, 10) || 0);
     const sCount = Math.max(0, parseInt(r?.selfFoodCount, 10) || 0);
     // Strict 3-Ward Egg Rule: ONLY LWD, PS1, PS2 get Egg Required Count = Diet Count; all others = 0
@@ -72,22 +73,29 @@ export const sanitizeAndNormalizeDietRows = (rows) => {
     return {
       ...r,
       id: String(idx + 1),
+      wardCode: canonicalCode,
       wardName: canonicalDisplay,
       dietCount: dCount,
       selfFoodCount: sCount,
       eggCount: eCount,
       remarks: rem,
-      isLocked: r?.isLocked !== undefined ? !!r.isLocked : false
+      isLocked: false,
+      userSaved: !!r?.userSaved
     };
   });
 };
 
 const isLegacyOrDummyDietRows = (rows) => {
-  if (!Array.isArray(rows) || rows.length !== WARD_MASTER_14_DETAILS.length) return true;
+  if (!Array.isArray(rows) || rows.length === 0) return true;
+  const hasUserSaved = rows.some(r => r && r.userSaved === true);
   const totalDiet = rows.reduce((s, r) => s + (parseInt(r.dietCount, 10) || 0), 0);
   const totalSelf = rows.reduce((s, r) => s + (parseInt(r.selfFoodCount, 10) || 0), 0);
   const totalEgg = rows.reduce((s, r) => s + (parseInt(r.eggCount, 10) || 0), 0);
   if (totalDiet === 800 && totalSelf === 102 && totalEgg === 195) return true;
+  // Detect old un-rectified auto-generated snapshot where adult age=0 caused Self Food = 178
+  if (!hasUserSaved && totalDiet === 401 && totalSelf === 178) return true;
+  if (hasUserSaved) return false;
+  if (rows.length !== WARD_MASTER_14_DETAILS.length) return true;
   if (totalDiet === 0 && totalSelf === 0 && totalEgg === 0) return true;
   for (let i = 0; i < WARD_MASTER_14_DETAILS.length; i++) {
     if (!rows[i] || rows[i].wardName !== WARD_MASTER_14_DETAILS[i].displayWithFull) {
@@ -106,7 +114,7 @@ const getStoredManualDiet = (dateStr) => {
     const raw = localStorage.getItem(`gh_manual_diet_${dateStr}`);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length === WARD_MASTER_14_DETAILS.length && !isLegacyOrDummyDietRows(parsed)) {
+      if (Array.isArray(parsed) && parsed.length > 0 && !isLegacyOrDummyDietRows(parsed)) {
         return sanitizeAndNormalizeDietRows(parsed);
       }
     }
@@ -176,26 +184,32 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     })();
   });
 
-  const [isDietLocked, setIsDietLocked] = useState(() => {
+  const [isDietLocked, setIsDietLocked] = useState(false);
+
+  const [manualRows, setManualRows] = useState(() => {
     const today = new Date();
     const yyyy = today.getFullYear();
     const mm = String(today.getMonth() + 1).padStart(2, '0');
     const dd = String(today.getDate()).padStart(2, '0');
-    return getStoredManualDietLock(`${yyyy}-${mm}-${dd}`);
+    const initDate = localStorage.getItem('gh_diet_selected_date') || `${yyyy}-${mm}-${dd}`;
+    const stored = getStoredManualDiet(initDate);
+    const rows = stored || buildLiveDietRowsFromActivePatients(activePatients, null, initDate);
+    return rows.map(r => ({ ...r, isLocked: false }));
   });
 
-    const [manualRows, setManualRows] = useState(() => {
-    const todayStr = new Date().toISOString().split('T')[0];
-    const stored = getStoredManualDiet(todayStr);
-    const locked = getStoredManualDietLock(todayStr);
-    const rows = stored || buildLiveDietRowsFromActivePatients(activePatients, null, todayStr);
-    return rows.map(r => ({ ...r, isLocked: r.isLocked !== undefined ? r.isLocked : locked }));
-  });
-
-  // Sync diet table rows from Active Patients table whenever activePatients loads
+  // Sync diet table rows from Active Patients table whenever activePatients loads,
+  // but NEVER overwrite a date's saved daily diet entry!
   useEffect(() => {
     if (!Array.isArray(activePatients) || activePatients.length === 0) return;
     setManualRows(prev => {
+      const storedForDate = getStoredManualDiet(selectedDate);
+      // If this date already has user-saved rows in storage or state, preserve them!
+      if (storedForDate && storedForDate.some(r => r && r.userSaved === true)) {
+        return storedForDate.map(r => ({ ...r, isLocked: false }));
+      }
+      if (Array.isArray(prev) && prev.some(r => r && r.userSaved === true)) {
+        return prev.map(r => ({ ...r, isLocked: false }));
+      }
       const liveRows = buildLiveDietRowsFromActivePatients(activePatients, prev, selectedDate);
       saveStoredManualDiet(selectedDate, liveRows);
       return liveRows;
@@ -351,19 +365,19 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       // 1. Instant check from localStorage
       const localData = getStoredManualDiet(selectedDate);
       const localExcluded = getStoredExcludedItems(selectedDate);
-      const localLock = getStoredManualDietLock(selectedDate);
       const localChilliSets = getStoredChilliGrindingSets(selectedDate);
       const localChilliLock = getStoredChilliGrindingLock(selectedDate);
       const localPoriyalSelection = getStoredPoriyalSelection(selectedDate);
       const localPoriyalLock = getStoredPoriyalLock(selectedDate);
       if (isMounted) {
         if (localData) {
-          setManualRows(localData.map(r => ({ ...r, isLocked: r.isLocked !== undefined ? !!r.isLocked : false })));
+          setManualRows(localData.map(r => ({ ...r, isLocked: false })));
         } else {
           setManualRows(buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate));
         }
         setExcludedItemIds(localExcluded);
-        setIsDietLocked(localLock);
+        setIsDietLocked(false);
+        saveStoredManualDietLock(selectedDate, false);
         setChilliSetCount(localChilliSets);
         setIsChilliLocked(localChilliLock);
         setPoriyalSelection(localPoriyalSelection);
@@ -381,17 +395,16 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               if (Array.isArray(parsedBackend) && parsedBackend.length > 0) {
                 const sanitized = isLegacyOrDummyDietRows(parsedBackend)
                   ? buildLiveDietRowsFromActivePatients(activePatients, sanitizeAndNormalizeDietRows(parsedBackend), selectedDate)
-                  : sanitizeAndNormalizeDietRows(parsedBackend);
+                  : sanitizeAndNormalizeDietRows(parsedBackend).map(r => ({ ...r, isLocked: false, userSaved: true }));
                 setManualRows(sanitized);
                 saveStoredManualDiet(selectedDate, sanitized);
               } else if (parsedBackend && typeof parsedBackend === 'object') {
-                const backendLock = parsedBackend.isLocked !== undefined ? !!parsedBackend.isLocked : localLock;
-                setIsDietLocked(backendLock);
-                saveStoredManualDietLock(selectedDate, backendLock);
+                setIsDietLocked(false);
+                saveStoredManualDietLock(selectedDate, false);
                 if (Array.isArray(parsedBackend.rows)) {
                   const sanitized = isLegacyOrDummyDietRows(parsedBackend.rows)
                     ? buildLiveDietRowsFromActivePatients(activePatients, sanitizeAndNormalizeDietRows(parsedBackend.rows), selectedDate)
-                    : sanitizeAndNormalizeDietRows(parsedBackend.rows);
+                    : sanitizeAndNormalizeDietRows(parsedBackend.rows).map(r => ({ ...r, isLocked: false, userSaved: true }));
                   setManualRows(sanitized);
                   saveStoredManualDiet(selectedDate, sanitized);
                 }
@@ -436,7 +449,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             setIsPoriyalLocked(localPoriyalLock);
           }
         } else if (!localData && isMounted) {
-          setManualRows(buildLiveDietRowsFromActivePatients(activePatients));
+          setManualRows(buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate));
           setIsDietLocked(false);
           saveStoredManualDietLock(selectedDate, false);
           setChilliSetCount(localChilliSets);
@@ -446,7 +459,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       } catch (e) {
         console.error('Error fetching manual diet from backend', e);
         if (!localData && isMounted) {
-          setManualRows(buildLiveDietRowsFromActivePatients(activePatients));
+          setManualRows(buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate));
           setIsDietLocked(false);
           saveStoredManualDietLock(selectedDate, false);
           setChilliSetCount(localChilliSets);
@@ -816,6 +829,34 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       sql += `INSERT INTO diet_item_supplier_assignments (item_id, item_name, item_name_en, approved_rate, contractor_id, contractor_name, per_person_qty, unit, wastage_rate, is_egg, is_custom, is_locked) VALUES (${it.itemId}, '${(it.itemName || '').replace(/'/g, "''")}', '${(it.itemNameEn || '').replace(/'/g, "''")}', ${rateVal}, ${it.contractorId || 1}, '${(cName || '').replace(/'/g, "''")}', '${it.perPersonQty || '0.050'}', '${it.unit || 'Kg'}', ${it.wastageRate || 0.0}, ${!!it.isEgg}, ${!!it.isCustom}, ${!!it.isLocked}) ON CONFLICT (item_id) DO UPDATE SET approved_rate = EXCLUDED.approved_rate, contractor_id = EXCLUDED.contractor_id, contractor_name = EXCLUDED.contractor_name, per_person_qty = EXCLUDED.per_person_qty, unit = EXCLUDED.unit, wastage_rate = EXCLUDED.wastage_rate, is_locked = EXCLUDED.is_locked, updated_at = CURRENT_TIMESTAMP;\n`;
     });
 
+    sql += `\n-- =================================================================\n`;
+    sql += `-- DAILY WARD WISE DIET DETAILS (MANUAL ENTRY) - ${selectedDate}\n`;
+    sql += `-- =================================================================\n`;
+    sql += `CREATE TABLE IF NOT EXISTS daily_ward_diet_entries (\n`;
+    sql += `    id SERIAL PRIMARY KEY,\n`;
+    sql += `    diet_date VARCHAR(20) NOT NULL,\n`;
+    sql += `    display_date VARCHAR(20),\n`;
+    sql += `    ward_id VARCHAR(50) NOT NULL,\n`;
+    sql += `    ward_name VARCHAR(150) NOT NULL,\n`;
+    sql += `    diet_count INT DEFAULT 0,\n`;
+    sql += `    self_food_count INT DEFAULT 0,\n`;
+    sql += `    egg_count INT DEFAULT 0,\n`;
+    sql += `    remarks VARCHAR(500),\n`;
+    sql += `    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,\n`;
+    sql += `    UNIQUE (diet_date, ward_id)\n`;
+    sql += `);\n\n`;
+
+    const displayDmy = (selectedDate || '').split('-').reverse().join('-');
+    manualRows.forEach((r, idx) => {
+      const wCode = (r.wardCode || mapToCanonicalWard(r.wardName) || `W${idx + 1}`).replace(/'/g, "''");
+      const wName = (r.wardName || '').replace(/'/g, "''");
+      const dCount = Math.max(0, parseInt(r.dietCount, 10) || 0);
+      const sCount = Math.max(0, parseInt(r.selfFoodCount, 10) || 0);
+      const eCount = Math.max(0, parseInt(r.eggCount, 10) || 0);
+      const rem = (r.remarks || '').replace(/'/g, "''");
+      sql += `INSERT INTO daily_ward_diet_entries (diet_date, display_date, ward_id, ward_name, diet_count, self_food_count, egg_count, remarks) VALUES ('${selectedDate}', '${displayDmy}', '${wCode}', '${wName}', ${dCount}, ${sCount}, ${eCount}, '${rem}') ON CONFLICT (diet_date, ward_id) DO UPDATE SET ward_name = EXCLUDED.ward_name, diet_count = EXCLUDED.diet_count, self_food_count = EXCLUDED.self_food_count, egg_count = EXCLUDED.egg_count, remarks = EXCLUDED.remarks, updated_at = CURRENT_TIMESTAMP;\n`;
+    });
+
     const blob = new Blob([sql], { type: 'text/sql;charset=utf-8' });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -955,7 +996,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const handleCellChange = (index, field, value) => {
     setManualRows(prev => {
       const updated = [...prev];
-      const currentRow = { ...updated[index] };
+      const currentRow = { ...updated[index], isLocked: false, userSaved: true };
       if (field === 'dietCount' || field === 'selfFoodCount' || field === 'eggCount') {
         const numVal = value === '' ? '' : Math.max(0, parseInt(value, 10) || 0);
         currentRow[field] = numVal;
@@ -967,6 +1008,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         }
       } else if (field === 'wardName') {
         currentRow.wardName = value;
+        currentRow.wardCode = mapToCanonicalWard(value);
         const dCount = parseInt(currentRow.dietCount, 10) || 0;
         currentRow.eggCount = isEggEligibleWard(value) ? dCount : 0;
       } else {
@@ -980,7 +1022,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
   const handleAddRow = () => {
     const newId = Date.now().toString();
-    const newRow = { id: newId, wardName: 'M1 - Male Ward-1', dietCount: 0, selfFoodCount: 0, eggCount: 0, remarks: '' };
+    const newRow = { id: newId, wardCode: 'M1', wardName: 'M1 - Male Ward-1', dietCount: 0, selfFoodCount: 0, eggCount: 0, remarks: '', isLocked: false, userSaved: true };
     setManualRows(prev => {
       const updated = [...prev, newRow];
       saveStoredManualDiet(selectedDate, updated);
@@ -1002,24 +1044,36 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
   const handleResetDefault = () => {
     if (window.confirm('Sync all wards and counts directly from the Active Patients table (As of 4:00 PM cut-off)?')) {
-      const liveRows = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate);
+      const liveRows = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate).map(r => ({ ...r, isLocked: false, userSaved: false }));
       setManualRows(liveRows);
       saveStoredManualDiet(selectedDate, liveRows);
     }
   };
 
-  // Row-level Save: "Save => Auto Lock" only for this specific row!
+  // Row-level Save: permanently save this ward row and the selected date's diet details to SQL database without locking
   const handleSaveWardRow = async (index) => {
-    const updated = [...manualRows];
-    // ONLY this row is locked!
-    updated[index] = { ...updated[index], isLocked: true };
+    const displayDateDmy = (selectedDate || '').split('-').reverse().join('-');
+    const updated = manualRows.map((r, idx) => ({
+      ...r,
+      wardCode: r.wardCode || mapToCanonicalWard(r.wardName),
+      dietCount: Math.max(0, parseInt(r.dietCount, 10) || 0),
+      selfFoodCount: Math.max(0, parseInt(r.selfFoodCount, 10) || 0),
+      eggCount: isEggEligibleWard(r.wardName) ? Math.max(0, parseInt(r.dietCount, 10) || 0) : 0,
+      isLocked: false,
+      userSaved: idx === index ? true : !!r.userSaved,
+      dietDate: selectedDate,
+      displayDate: displayDateDmy,
+      savedAt: idx === index ? new Date().toISOString() : r.savedAt
+    }));
     setManualRows(updated);
     saveStoredManualDiet(selectedDate, updated);
+    setIsDietLocked(false);
+    saveStoredManualDietLock(selectedDate, false);
 
-    // Date lock is true only if ALL rows are locked
-    const allLocked = updated.every(r => !!r.isLocked);
-    setIsDietLocked(allLocked);
-    saveStoredManualDietLock(selectedDate, allLocked);
+    const rowTotalDiet = updated.reduce((s, r) => s + (parseInt(r.dietCount, 10) || 0), 0);
+    const rowTotalSelfFood = updated.reduce((s, r) => s + (parseInt(r.selfFoodCount, 10) || 0), 0);
+    const rowTotalEgg = updated.reduce((s, r) => s + (parseInt(r.eggCount, 10) || 0), 0);
+    const savedRow = updated[index] || {};
 
     try {
       const payload = {
@@ -1027,12 +1081,15 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         dataJson: JSON.stringify({
           rows: updated,
           excludedItemIds: excludedItemIds,
-          isLocked: allLocked,
-          chilliSetCount: chilliSetCount
+          isLocked: false,
+          chilliSetCount: chilliSetCount,
+          isChilliLocked: isChilliLocked,
+          poriyalSelection: poriyalSelection,
+          isPoriyalLocked: isPoriyalLocked
         }),
-        totalDiet: manualTotalDiet,
-        totalSelfFood: manualTotalSelfFood,
-        totalEgg: manualTotalEgg
+        totalDiet: rowTotalDiet,
+        totalSelfFood: rowTotalSelfFood,
+        totalEgg: rowTotalEgg
       };
       await fetch(`${API_BASE_URL}/api/diet/manual`, {
         method: 'POST',
@@ -1043,37 +1100,36 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       console.warn('Backend sync warning on row save', e);
     }
 
-    setSaveSuccessMsg('சேமிக்கப்பட்டது ,saved');
+    setSaveSuccessMsg(`✅ சேமிக்கப்பட்டது (Saved for ${displayDateDmy}): ${savedRow.wardName || ''} — Diet: ${savedRow.dietCount ?? 0} | Self Food: ${savedRow.selfFoodCount ?? 0} | Egg: ${savedRow.eggCount ?? 0}`);
     setTimeout(() => setSaveSuccessMsg(''), 4000);
   };
 
-  // Row-level Lock / Unlock toggle
-  const handleRowLockToggle = (index) => {
-    const row = manualRows[index];
-    if (row.isLocked) {
-      // This row is locked -> open OTP modal to unlock this specific row!
-      setOtpUnlockTarget(index);
-      setOtpInput('');
-      setOtpError('');
-      setShowUnlockOtpModal(true);
-      if (!otpSent) {
-        handleRequestOtp();
-      }
-    } else {
-      // Row is unlocked -> save and lock ONLY this row
-      handleSaveWardRow(index);
-    }
-  };
-
-  // Save All Wards at once (matches user circled "Save All" button)
+  // Save All Wards at once for the selected date (permanently saves to SQL database without locking)
   const handleSaveAllWards = async () => {
     setIsSaving(true);
-    const updated = manualRows.map(r => ({ ...r, isLocked: true }));
+    const displayDateDmy = (selectedDate || '').split('-').reverse().join('-');
+    const nowIso = new Date().toISOString();
+    const updated = manualRows.map(r => ({
+      ...r,
+      wardCode: r.wardCode || mapToCanonicalWard(r.wardName),
+      dietCount: Math.max(0, parseInt(r.dietCount, 10) || 0),
+      selfFoodCount: Math.max(0, parseInt(r.selfFoodCount, 10) || 0),
+      eggCount: isEggEligibleWard(r.wardName) ? Math.max(0, parseInt(r.dietCount, 10) || 0) : 0,
+      isLocked: false,
+      userSaved: true,
+      dietDate: selectedDate,
+      displayDate: displayDateDmy,
+      savedAt: nowIso
+    }));
     setManualRows(updated);
-    setIsDietLocked(true);
+    setIsDietLocked(false);
     saveStoredManualDiet(selectedDate, updated);
-    saveStoredManualDietLock(selectedDate, true);
+    saveStoredManualDietLock(selectedDate, false);
     saveStoredChilliGrindingSets(selectedDate, chilliSetCount);
+
+    const allTotalDiet = updated.reduce((s, r) => s + (parseInt(r.dietCount, 10) || 0), 0);
+    const allTotalSelfFood = updated.reduce((s, r) => s + (parseInt(r.selfFoodCount, 10) || 0), 0);
+    const allTotalEgg = updated.reduce((s, r) => s + (parseInt(r.eggCount, 10) || 0), 0);
 
     try {
       const payload = {
@@ -1081,37 +1137,29 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         dataJson: JSON.stringify({
           rows: updated,
           excludedItemIds: excludedItemIds,
-          isLocked: true,
-          chilliSetCount: chilliSetCount
+          isLocked: false,
+          chilliSetCount: chilliSetCount,
+          isChilliLocked: isChilliLocked,
+          poriyalSelection: poriyalSelection,
+          isPoriyalLocked: isPoriyalLocked
         }),
-        totalDiet: manualTotalDiet,
-        totalSelfFood: manualTotalSelfFood,
-        totalEgg: manualTotalEgg
+        totalDiet: allTotalDiet,
+        totalSelfFood: allTotalSelfFood,
+        totalEgg: allTotalEgg
       };
       await fetch(`${API_BASE_URL}/api/diet/manual`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      setSaveSuccessMsg('சேமிக்கப்பட்டது ,saved');
-      setTimeout(() => setSaveSuccessMsg(''), 4000);
+      setSaveSuccessMsg(`✅ சேமிக்கப்பட்டது! All Ward Diet Details Saved for ${displayDateDmy} — Total Diet: ${allTotalDiet} | Total Self Food: ${allTotalSelfFood} | Total Eggs: ${allTotalEgg}`);
+      setTimeout(() => setSaveSuccessMsg(''), 4500);
     } catch (e) {
       console.warn('Backend sync warning on save all', e);
-      setSaveSuccessMsg(`Saved locally! (Backend sync error: ${e.message})`);
+      setSaveSuccessMsg(`✅ Saved locally for ${displayDateDmy}! Total Diet: ${allTotalDiet} | Total Self Food: ${allTotalSelfFood} | Total Eggs: ${allTotalEgg}`);
       setTimeout(() => setSaveSuccessMsg(''), 5000);
     } finally {
       setIsSaving(false);
-    }
-  };
-
-  // Unlock All Wards at once (matches user circled "Unlock all" button)
-  const handleUnlockAllWards = () => {
-    setOtpUnlockTarget('ALL');
-    setOtpInput('');
-    setOtpError('');
-    setShowUnlockOtpModal(true);
-    if (!otpSent) {
-      handleRequestOtp();
     }
   };
 
@@ -1290,14 +1338,27 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     setIsSaving(true);
     setSaveSuccessMsg('');
     try {
-      const lockedRows = manualRows.map(r => ({ ...r, isLocked: true }));
-      setManualRows(lockedRows);
-      setIsDietLocked(true);
+      const displayDateDmy = (selectedDate || '').split('-').reverse().join('-');
+      const nowIso = new Date().toISOString();
+      const savedRows = manualRows.map(r => ({
+        ...r,
+        wardCode: r.wardCode || mapToCanonicalWard(r.wardName),
+        dietCount: Math.max(0, parseInt(r.dietCount, 10) || 0),
+        selfFoodCount: Math.max(0, parseInt(r.selfFoodCount, 10) || 0),
+        eggCount: isEggEligibleWard(r.wardName) ? Math.max(0, parseInt(r.dietCount, 10) || 0) : 0,
+        isLocked: false,
+        userSaved: true,
+        dietDate: selectedDate,
+        displayDate: displayDateDmy,
+        savedAt: nowIso
+      }));
+      setManualRows(savedRows);
+      setIsDietLocked(false);
 
       // 1. Save to local storage
-      saveStoredManualDiet(selectedDate, lockedRows);
+      saveStoredManualDiet(selectedDate, savedRows);
       saveStoredExcludedItems(selectedDate, excludedItemIds);
-      saveStoredManualDietLock(selectedDate, true);
+      saveStoredManualDietLock(selectedDate, false);
       saveStoredChilliGrindingSets(selectedDate, chilliSetCount);
       saveStoredPoriyalSelection(selectedDate, poriyalSelection);
       saveStoredPoriyalLock(selectedDate, isPoriyalLocked);
@@ -1306,9 +1367,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       const payload = {
         date: selectedDate,
         dataJson: JSON.stringify({
-          rows: lockedRows,
+          rows: savedRows,
           excludedItemIds: excludedItemIds,
-          isLocked: true,
+          isLocked: false,
           chilliSetCount: chilliSetCount,
           isChilliLocked: isChilliLocked,
           poriyalSelection: poriyalSelection,
@@ -1352,7 +1413,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         console.warn('Backend save returned status:', res.status);
       }
 
-      setSaveSuccessMsg(`✅ Manual Diet saved and auto-locked for ${formattedSelectedDate}! Total Diet: ${manualTotalDiet} | Total Egg: ${manualTotalEgg}${excludedItemIds.length > 0 ? ` | Excluded Items: ${excludedItemIds.length}` : ''}`);
+      setSaveSuccessMsg(`✅ Manual Diet saved for ${formattedSelectedDate}! Total Diet: ${manualTotalDiet} | Total Self Food: ${manualTotalSelfFood} | Total Egg: ${manualTotalEgg}${excludedItemIds.length > 0 ? ` | Excluded Items: ${excludedItemIds.length}` : ''}`);
       setTimeout(() => setSaveSuccessMsg(''), 6000);
 
       // Automatically open the daily food item review & exclusion modal
@@ -2830,8 +2891,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #0f3b8c' }}>
                   <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem 0.5rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '50px' }}>Sl.No</th>
                   <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold', minWidth: '190px' }}>Ward Name</th>
-                  {/* Dedicated Save / Lock Column matching user Image 2 */}
-                  <th className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.75rem 0.4rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '165px' }}>Save / Lock</th>
+                  {/* Dedicated Save Column (Lock buttons removed as per instructions) */}
+                  <th className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.75rem 0.4rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '110px' }}>Save</th>
                   <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '120px' }}>Diet Count</th>
                   <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '120px' }}>Self Food Count</th>
                   <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '135px' }}>Egg Required Count</th>
@@ -2841,17 +2902,17 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               </thead>
               <tbody>
                 {manualRows.map((row, idx) => {
-                  const rowLocked = !!row.isLocked;
+                  const rowLocked = false;
                   return (
                     <tr
                       key={row.id || idx}
                       style={{
                         borderBottom: '1px solid #cbd5e1',
-                        backgroundColor: rowLocked ? '#f8fafc' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc'),
+                        backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
                         transition: 'background-color 0.15s ease'
                       }}
                     >
-                      <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.5rem', textAlign: 'center', fontWeight: 'bold', color: rowLocked ? '#64748b' : '#334155' }}>
+                      <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.5rem', textAlign: 'center', fontWeight: 'bold', color: '#334155' }}>
                         {idx + 1}
                       </td>
 
@@ -2868,9 +2929,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                             border: '1px solid #cbd5e1',
                             fontWeight: 600,
                             fontSize: '0.92rem',
-                            color: rowLocked ? '#64748b' : '#1e293b',
-                            backgroundColor: rowLocked ? '#f1f5f9' : '#ffffff',
-                            cursor: rowLocked ? 'not-allowed' : 'pointer'
+                            color: '#1e293b',
+                            backgroundColor: '#ffffff',
+                            cursor: 'pointer'
                           }}
                         >
                           {WARD_OPTIONS.map((w) => (
@@ -2882,54 +2943,30 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                         </select>
                       </td>
 
-                      {/* Dedicated Save / Lock Cell matching Image 2 */}
+                      {/* Dedicated Save Cell (Individual Row Lock removed) */}
                       <td className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.45rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
-                          {/* SAVE BUTTON (Red box matching Image 2) */}
+                          {/* SAVE BUTTON (Red box matching reference screen) */}
                           <button
                             type="button"
                             onClick={() => handleSaveWardRow(idx)}
-                            disabled={rowLocked}
                             style={{
-                              padding: '0.35rem 0.65rem',
+                              padding: '0.35rem 0.75rem',
                               borderRadius: '6px',
-                              border: rowLocked ? '1.5px solid #cbd5e1' : '1.5px solid #ef4444',
-                              backgroundColor: rowLocked ? '#f1f5f9' : '#ffffff',
-                              color: rowLocked ? '#94a3b8' : '#dc2626',
-                              fontWeight: 800,
-                              fontSize: '0.825rem',
-                              cursor: rowLocked ? 'not-allowed' : 'pointer',
-                              boxShadow: rowLocked ? 'none' : '0 1px 2px rgba(239,68,68,0.15)',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.25rem'
-                            }}
-                            title={rowLocked ? "Saved & Locked" : "Save this ward row (Save => Auto Lock)"}
-                          >
-                            💾 SAVE
-                          </button>
-
-                          {/* LOCK BUTTON (Green box matching Image 2) */}
-                          <button
-                            type="button"
-                            onClick={() => handleRowLockToggle(idx)}
-                            style={{
-                              padding: '0.35rem 0.65rem',
-                              borderRadius: '6px',
-                              border: rowLocked ? '1.5px solid #16a34a' : '1.5px solid #86efac',
-                              backgroundColor: rowLocked ? '#f0fdf4' : '#ffffff',
-                              color: rowLocked ? '#15803d' : '#16a34a',
+                              border: '1.5px solid #ef4444',
+                              backgroundColor: '#ffffff',
+                              color: '#dc2626',
                               fontWeight: 800,
                               fontSize: '0.825rem',
                               cursor: 'pointer',
-                              boxShadow: '0 1px 2px rgba(22,163,74,0.15)',
+                              boxShadow: '0 1px 2px rgba(239,68,68,0.15)',
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '0.25rem'
                             }}
-                            title={rowLocked ? "Locked! Click to Unlock with OTP" : "Click to Lock this ward row"}
+                            title="Save this ward row to the SQL database for the selected date"
                           >
-                            {rowLocked ? '🔒 UNLOCK' : '🔓 LOCK'}
+                            💾 SAVE
                           </button>
                         </div>
                       </td>
@@ -3095,7 +3132,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 ➕ Add Ward Row
               </button>
 
-              {/* Save All Button (Red bordered box matching user drawing) */}
+              {/* Save All Button (Red bordered box matching reference screen) */}
               <button
                 type="button"
                 onClick={handleSaveAllWards}
@@ -3115,33 +3152,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   boxShadow: '0 1px 3px rgba(239,68,68,0.2)',
                   transition: 'all 0.15s ease'
                 }}
-                title="Save and lock all ward rows at once"
+                title="Save all ward entries for the selected date to the SQL database"
               >
                 💾 Save All
-              </button>
-
-              {/* Unlock all Button (Red / Green bordered box matching user drawing) */}
-              <button
-                type="button"
-                onClick={handleUnlockAllWards}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.35rem',
-                  backgroundColor: '#ffffff',
-                  color: '#dc2626',
-                  border: '2px solid #ef4444',
-                  borderRadius: '8px',
-                  padding: '0.48rem 1.15rem',
-                  fontWeight: 800,
-                  fontSize: '0.92rem',
-                  cursor: 'pointer',
-                  boxShadow: '0 1px 3px rgba(239,68,68,0.2)',
-                  transition: 'all 0.15s ease'
-                }}
-                title="Unlock all ward rows with OTP verification"
-              >
-                🔓 Unlock all
               </button>
             </div>
             <div style={{ display: 'flex', gap: '0.5rem' }}>
