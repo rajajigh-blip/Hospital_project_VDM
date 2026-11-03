@@ -26,6 +26,7 @@ import {
 import {
   loadApprovedRateMasterList,
   upsertItemsToApprovedRateMaster,
+  removeApprovedRateItemsByReferenceNo,
 } from '../utils/approvedRateMasterHelper';
 import {
   FINANCIAL_YEAR_OPTIONS,
@@ -46,6 +47,8 @@ import {
   getSavedQuotationCompaniesForRef,
   fetchQuotationCompaniesFromSql,
   syncQuotationCompaniesToSql,
+  isReferenceRejectedOrDeleted,
+  rejectOrDeleteQuotationReferenceInSql,
 } from '../utils/tenderAuditAndDateService';
 import TenderAuditHistoryPanel from '../components/TenderAuditHistoryPanel';
 
@@ -76,10 +79,16 @@ try {
         const curRaw = localStorage.getItem(MANUAL_TENDER_STORAGE_KEY);
         const snapObj = JSON.parse(snapKeys[MANUAL_TENDER_STORAGE_KEY] || '{}');
         const curObj = curRaw ? JSON.parse(curRaw) : {};
-        const merged = { ...(snapObj && typeof snapObj === 'object' ? snapObj : {}), ...(curObj && typeof curObj === 'object' ? curObj : {}) };
-        if (Object.keys(merged).length > 0) {
-          localStorage.setItem(MANUAL_TENDER_STORAGE_KEY, JSON.stringify(merged));
-        }
+        const merged = {};
+        Object.entries({
+          ...(snapObj && typeof snapObj === 'object' ? snapObj : {}),
+          ...(curObj && typeof curObj === 'object' ? curObj : {}),
+        }).forEach(([k, val]) => {
+          if (val && typeof val === 'object' && !isReferenceRejectedOrDeleted(k, val.referenceNo)) {
+            merged[k] = val;
+          }
+        });
+        localStorage.setItem(MANUAL_TENDER_STORAGE_KEY, JSON.stringify(merged));
       }
       if (snapKeys['ghvdm_approved_rate_master_v1']) {
         const curMasterRaw = localStorage.getItem('ghvdm_approved_rate_master_v1');
@@ -88,10 +97,14 @@ try {
         if (Array.isArray(snapArr) && snapArr.length > 0) {
           const byId = new Map();
           snapArr.forEach((it, idx) => {
-            if (it) byId.set(String(it.id || it.drugCode || it.itemName || idx), it);
+            if (it && !isReferenceRejectedOrDeleted(it.referenceNo)) {
+              byId.set(String(it.id || it.drugCode || it.itemName || idx), it);
+            }
           });
           (Array.isArray(curArr) ? curArr : []).forEach((it, idx) => {
-            if (it) byId.set(String(it.id || it.drugCode || it.itemName || `cur-${idx}`), it);
+            if (it && !isReferenceRejectedOrDeleted(it.referenceNo)) {
+              byId.set(String(it.id || it.drugCode || it.itemName || `cur-${idx}`), it);
+            }
           });
           localStorage.setItem('ghvdm_approved_rate_master_v1', JSON.stringify(Array.from(byId.values())));
         }
@@ -137,10 +150,15 @@ export default function ManualTenderDashboard({
   onSyncApprovedMaster,
   showToast = (msg) => alert(msg),
 }) {
-  // Filter non-indent requirements forwarded by Chief Pharmacist
+  // Filter non-indent requirements forwarded by Chief Pharmacist (excluding rejected/deleted references)
   const eligibleRequirements = useMemo(() => {
     const list = (forwardedTendersList || []).filter(
-      (t) => t && !t.isDeleted && !t.isIndentRequisition && !String(t.originalRefNo || t.tenderFileNo || '').includes('/Indent/')
+      (t) =>
+        t &&
+        !t.isDeleted &&
+        !t.isIndentRequisition &&
+        !String(t.originalRefNo || t.tenderFileNo || '').includes('/Indent/') &&
+        !isReferenceRejectedOrDeleted(t.id, t.originalRefNo || t.tenderFileNo)
     );
     return list;
   }, [forwardedTendersList]);
@@ -151,7 +169,15 @@ export default function ManualTenderDashboard({
       const raw = localStorage.getItem(MANUAL_TENDER_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') return parsed;
+        if (parsed && typeof parsed === 'object') {
+          const filtered = {};
+          Object.entries(parsed).forEach(([k, v]) => {
+            if (v && typeof v === 'object' && !isReferenceRejectedOrDeleted(k, v.referenceNo)) {
+              filtered[k] = v;
+            }
+          });
+          return filtered;
+        }
       }
     } catch {}
     return {};
@@ -164,16 +190,42 @@ export default function ManualTenderDashboard({
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed === 'object') {
-            setManualTendersMap((prev) => ({ ...parsed, ...prev }));
+            setManualTendersMap((prev) => {
+              const merged = { ...parsed, ...prev };
+              const cleaned = {};
+              Object.entries(merged).forEach(([k, v]) => {
+                if (v && typeof v === 'object' && !isReferenceRejectedOrDeleted(k, v.referenceNo)) {
+                  cleaned[k] = v;
+                }
+              });
+              return cleaned;
+            });
           }
+        } else {
+          setManualTendersMap({});
         }
+      } catch {}
+    };
+    const handleRejectedDeletedEvent = () => {
+      try {
+        const raw = localStorage.getItem(MANUAL_TENDER_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        const cleaned = {};
+        Object.entries(parsed && typeof parsed === 'object' ? parsed : {}).forEach(([k, v]) => {
+          if (v && typeof v === 'object' && !isReferenceRejectedOrDeleted(k, v.referenceNo)) {
+            cleaned[k] = v;
+          }
+        });
+        setManualTendersMap(cleaned);
       } catch {}
     };
     window.addEventListener('storage', syncManualMapFromStorage);
     window.addEventListener('ghvdm-etender-storage-synced', syncManualMapFromStorage);
+    window.addEventListener('ghvdm-reference-rejected-deleted', handleRejectedDeletedEvent);
     return () => {
       window.removeEventListener('storage', syncManualMapFromStorage);
       window.removeEventListener('ghvdm-etender-storage-synced', syncManualMapFromStorage);
+      window.removeEventListener('ghvdm-reference-rejected-deleted', handleRejectedDeletedEvent);
     };
   }, []);
 
@@ -181,26 +233,38 @@ export default function ManualTenderDashboard({
   const allReferenceOptions = useMemo(() => {
     const map = new Map();
     eligibleRequirements.forEach((req) => {
+      const cleanRef = extractCleanRefNo(req.originalRefNo || req.tenderFileNo);
+      if (isReferenceRejectedOrDeleted(req.id, cleanRef)) return;
       map.set(req.id, {
         id: req.id,
-        referenceNo: extractCleanRefNo(req.originalRefNo || req.tenderFileNo),
+        referenceNo: cleanRef,
         wardName: req.fullWardName || req.wardName || 'Male Ward – 1 (M1)',
         category: req.category || 'MEDICINES',
         items: req.items || [],
         isApproved: Boolean(manualTendersMap[req.id]?.isFinalApproved),
+        isSaved:
+          manualTendersMap[req.id]?.dateSaveStatus === 'Saved' ||
+          Boolean(manualTendersMap[req.id]?.isLocked) ||
+          Boolean(manualTendersMap[req.id]?.isDateLocked),
       });
     });
 
     Object.entries(manualTendersMap || {}).forEach(([refId, savedRec]) => {
       if (!savedRec || typeof savedRec !== 'object' || refId === 'DEFAULT_MANUAL_REF') return;
+      const cleanRef = savedRec.referenceNo || extractCleanRefNo(refId);
+      if (isReferenceRejectedOrDeleted(refId, cleanRef)) return;
       if (!map.has(refId)) {
         map.set(refId, {
           id: refId,
-          referenceNo: savedRec.referenceNo || extractCleanRefNo(refId),
+          referenceNo: cleanRef,
           wardName: savedRec.wardName || 'Male Ward – 1 (M1)',
           category: savedRec.category || 'MEDICINES',
           items: Array.isArray(savedRec.items) ? savedRec.items : [],
           isApproved: Boolean(savedRec.isFinalApproved),
+          isSaved:
+            savedRec.dateSaveStatus === 'Saved' ||
+            Boolean(savedRec.isLocked) ||
+            Boolean(savedRec.isDateLocked),
         });
       }
     });
@@ -953,6 +1017,156 @@ export default function ManualTenderDashboard({
     );
   };
 
+  // 6. Reject / Delete Quotation Reference Modal & Handler (Works for Draft, Saved, Locked & Approved References)
+  const [rejectDeleteModalState, setRejectDeleteModalState] = useState({
+    isOpen: false,
+    refId: '',
+    referenceNo: '',
+    wardName: '',
+    financialYear: '2026-2027',
+    quotationPeriod: '',
+    isSavedRecord: false,
+    isLockedRecord: false,
+    isApprovedRecord: false,
+    userName: 'Tender Assistant',
+    userRole: 'Tender Assistant',
+    actionType: 'REJECTED_DELETED',
+    reason: '',
+    isSubmitting: false,
+  });
+
+  const handleOpenRejectDeleteModal = () => {
+    if (selectedRefId === CLEARED_REF_ID || currentManualRecord.isClearedState) {
+      showToast('⚠️ முதலில் நீக்க / நிராகரிக்க வேண்டிய Quotation Reference No.-ஐ தேர்வு செய்யவும்.');
+      return;
+    }
+    const isSavedRecord =
+      currentManualRecord.dateSaveStatus === 'Saved' ||
+      Boolean(currentManualRecord.isLocked) ||
+      Boolean(currentManualRecord.isDateLocked) ||
+      Boolean(currentManualRecord.isFinalApproved);
+    setRejectDeleteModalState({
+      isOpen: true,
+      refId: selectedRefId,
+      referenceNo: currentManualRecord.referenceNo,
+      wardName: currentManualRecord.wardName,
+      financialYear: currentManualRecord.financialYear || '2026-2027',
+      quotationPeriod: currentManualRecord.quotationPeriod || 'Q1 – April to June',
+      isSavedRecord,
+      isLockedRecord: Boolean(currentManualRecord.isLocked || currentManualRecord.isDateLocked),
+      isApprovedRecord: Boolean(currentManualRecord.isFinalApproved),
+      userName: 'Authorised Officer',
+      userRole: 'Tender Assistant',
+      actionType: 'REJECTED_DELETED',
+      reason: '',
+      isSubmitting: false,
+    });
+  };
+
+  const handleConfirmRejectDeleteReference = async () => {
+    const {
+      refId,
+      referenceNo,
+      wardName,
+      financialYear,
+      quotationPeriod,
+      isSavedRecord,
+      isLockedRecord,
+      isApprovedRecord,
+      userName,
+      userRole,
+      actionType,
+      reason,
+    } = rejectDeleteModalState;
+
+    if (!String(userName || '').trim()) {
+      showToast('⚠️ தயவுசெய்து User Name உள்ளிடவும்.');
+      return;
+    }
+    if (!String(reason || '').trim()) {
+      showToast('⚠️ தயவுசெய்து Reason for Rejection / Deletion உள்ளிடவும்.');
+      return;
+    }
+
+    setRejectDeleteModalState((prev) => ({ ...prev, isSubmitting: true }));
+
+    try {
+      const previousSnapshot = {
+        refId,
+        referenceNo,
+        wardName,
+        financialYear,
+        quotationPeriod,
+        wasSaved: isSavedRecord,
+        wasLocked: isLockedRecord,
+        wasApproved: isApprovedRecord,
+        itemsCount: Array.isArray(currentManualRecord.items) ? currentManualRecord.items.length : 0,
+        companiesCount: Array.isArray(currentManualRecord.companies) ? currentManualRecord.companies.length : 0,
+        recommendedCompany: currentManualRecord.recommendedCompany || '',
+        totalLowestAmount: currentManualRecord.totalLowestAmount || 0,
+      };
+
+      // 1. Remove associated items from Approved Rate Master List if this Reference was previously approved
+      const remainingMasterList = removeApprovedRateItemsByReferenceNo(referenceNo);
+      setMasterApprovedList(remainingMasterList);
+      if (typeof onSyncApprovedMaster === 'function') {
+        onSyncApprovedMaster(remainingMasterList);
+      }
+
+      // 2. Execute SQL Database & multi-dashboard workflow removal while preserving Audit History
+      const sqlResult = await rejectOrDeleteQuotationReferenceInSql({
+        refId,
+        referenceNo,
+        wardName,
+        financialYear,
+        actionType: actionType || 'REJECTED_DELETED',
+        userName: String(userName).trim(),
+        userRole: String(userRole || 'Tender Assistant').trim(),
+        reason: String(reason).trim(),
+        previousSnapshot,
+      });
+
+      // 3. Remove from in-memory manualTendersMap and localStorage immediately
+      setManualTendersMap((prev) => {
+        const next = { ...(prev || {}) };
+        delete next[refId];
+        Object.keys(next).forEach((k) => {
+          if (isReferenceRejectedOrDeleted(k, next[k]?.referenceNo)) {
+            delete next[k];
+          }
+        });
+        try {
+          localStorage.setItem(MANUAL_TENDER_STORAGE_KEY, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+
+      // 4. Refresh Quotation Date Settings & Backups lists
+      setQuotationDateSettingsList(loadLocalQuotationDateSettings());
+      setQuotationDateBackupsList(loadLocalQuotationDateBackups());
+
+      // 5. Switch Reference No. dropdown to next available active reference or CLEARED_REF_ID
+      const remainingRefs = allReferenceOptions.filter(
+        (opt) => opt.id !== refId && !isReferenceRejectedOrDeleted(opt.id, opt.referenceNo)
+      );
+      setSelectedRefId(remainingRefs[0]?.id || CLEARED_REF_ID);
+
+      setRejectDeleteModalState((prev) => ({
+        ...prev,
+        isOpen: false,
+        isSubmitting: false,
+        reason: '',
+      }));
+
+      showToast(
+        `✅ Quotation Reference "${referenceNo}" (${isApprovedRecord ? 'Approved' : isSavedRecord ? 'Saved' : 'Draft'}) has been Rejected / Deleted from active Comparative Statement & workflow dashboards! Historical Audit History is permanently preserved (${sqlResult?.persistedInSql ? 'SQL Synced' : 'Saved & Synced'}).`
+      );
+    } catch (err) {
+      setRejectDeleteModalState((prev) => ({ ...prev, isSubmitting: false }));
+      showToast(`❌ Error while rejecting/deleting Quotation Reference: ${err?.message || 'Unknown error'}`);
+    }
+  };
+
   const handleExportQuotationDateSettingsExcel = () => {
     const rows = quotationDateSettingsList.map((r, idx) => ({
       'Sl.No': idx + 1,
@@ -1640,27 +1854,31 @@ export default function ManualTenderDashboard({
                 {currentManualRecord.referenceNo}
               </span>
             ) : (
-              <select
-                value={selectedRefId}
-                onChange={(e) => setSelectedRefId(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '4px 8px',
-                  borderRadius: '5px',
-                  border: '1.5px solid #0284c7',
-                  fontWeight: '800',
-                  fontSize: '0.84rem',
-                  backgroundColor: '#ffffff',
-                  color: '#0f172a',
-                }}
-              >
-                <option value={CLEARED_REF_ID}>-- Select Reference No. (Table Cleared) --</option>
-                {allReferenceOptions.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.referenceNo} — {opt.wardName} {opt.isApproved ? ' (✓ Approved)' : ''}
-                  </option>
-                ))}
-              </select>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
+                <select
+                  value={selectedRefId}
+                  onChange={(e) => setSelectedRefId(e.target.value)}
+                  style={{
+                    flex: '1 1 auto',
+                    minWidth: 0,
+                    padding: '4px 8px',
+                    borderRadius: '5px',
+                    border: '1.5px solid #0284c7',
+                    fontWeight: '800',
+                    fontSize: '0.84rem',
+                    backgroundColor: '#ffffff',
+                    color: '#0f172a',
+                  }}
+                >
+                  <option value={CLEARED_REF_ID}>-- Select Reference No. (Table Cleared) --</option>
+                  {allReferenceOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.referenceNo} — {opt.wardName}{' '}
+                      {opt.isApproved ? ' (✓ Approved)' : opt.isSaved ? ' (✓ Saved)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
             )}
           </div>
 
@@ -1683,14 +1901,22 @@ export default function ManualTenderDashboard({
               </span>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', width: '100%' }}>
-                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    flexWrap: 'nowrap',
+                    width: '100%',
+                  }}
+                >
                   <select
                     value={currentManualRecord.quotationPeriod}
                     disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
                     onChange={(e) => handleQuotationPeriodSelectionChange(e.target.value)}
                     style={{
-                      flex: 1,
-                      minWidth: '185px',
+                      flex: '1 1 auto',
+                      minWidth: '140px',
                       padding: '4px 8px',
                       borderRadius: '5px',
                       border: '1.5px solid #0284c7',
@@ -1723,12 +1949,15 @@ export default function ManualTenderDashboard({
                     onChange={(e) => handleFinancialYearSelectionChange(e.target.value)}
                     title="Financial Year (April to March)"
                     style={{
-                      width: '115px',
-                      padding: '4px 6px',
+                      width: 'auto',
+                      minWidth: 'max-content',
+                      flexShrink: 0,
+                      padding: '4px 26px 4px 10px',
                       borderRadius: '5px',
                       border: '1.5px solid #0284c7',
                       fontWeight: '800',
-                      fontSize: '0.8rem',
+                      fontSize: '0.82rem',
+                      whiteSpace: 'nowrap',
                       backgroundColor:
                         currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
                       color: '#0f172a',
@@ -1812,13 +2041,13 @@ export default function ManualTenderDashboard({
             </span>
           </div>
 
-          {/* 3. Save Button & 4. Lock Button (Adjacent to Save, placed right below Ward as indicated in the Reference Image) */}
+          {/* 3. Save Button, 4. Lock Button & Reject / Delete Button (Placed below Ward near Reference No. section) */}
           {!refProp && (
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: '0.6rem',
+                gap: '0.55rem',
                 flexWrap: 'wrap',
                 marginTop: '2px',
               }}
@@ -1893,6 +2122,32 @@ export default function ManualTenderDashboard({
                   ✓ SQL Saved {currentManualRecord.isDateLocked ? '• 🔒 Locked' : ''}
                 </span>
               )}
+
+              {/* Reject / Delete Button – Enabled for Draft, Saved, Locked & Approved Quotation References */}
+              <button
+                type="button"
+                disabled={currentManualRecord.isClearedState}
+                onClick={handleOpenRejectDeleteModal}
+                title="Reject or Delete the selected Quotation Reference (Works for Draft, Saved, Locked & Approved records; preserves historical Audit History)"
+                style={{
+                  backgroundColor: currentManualRecord.isClearedState ? '#cbd5e1' : '#ffffff',
+                  color: currentManualRecord.isClearedState ? '#64748b' : '#dc2626',
+                  border: currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #dc2626',
+                  borderRadius: '6px',
+                  padding: '5px 14px',
+                  fontWeight: '900',
+                  fontSize: '0.84rem',
+                  cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  boxShadow: currentManualRecord.isClearedState
+                    ? 'none'
+                    : '0 2px 5px rgba(220, 38, 38, 0.18)',
+                }}
+              >
+                <Trash2 size={14} /> Reject / Delete
+              </button>
             </div>
           )}
         </div>
@@ -5914,6 +6169,313 @@ export default function ManualTenderDashboard({
                     ))}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reject / Delete Quotation Reference Confirmation Modal */}
+      {rejectDeleteModalState.isOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.72)',
+            zIndex: 10050,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              width: '100%',
+              maxWidth: '560px',
+              border: '3px solid #dc2626',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.45)',
+              overflow: 'hidden',
+            }}
+          >
+            {/* Header */}
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #991b1b 0%, #dc2626 100%)',
+                color: '#ffffff',
+                padding: '1rem 1.25rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.75rem',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <Trash2 size={20} />
+                <div>
+                  <div style={{ fontWeight: '900', fontSize: '1rem', letterSpacing: '0.02em' }}>
+                    Reject / Delete Quotation Reference
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: '#fecaca', fontWeight: '700' }}>
+                    Audit History Preserved • SQL Database & Multi-Dashboard Sync
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={rejectDeleteModalState.isSubmitting}
+                onClick={() => setRejectDeleteModalState((prev) => ({ ...prev, isOpen: false }))}
+                style={{
+                  backgroundColor: 'rgba(255,255,255,0.18)',
+                  color: '#ffffff',
+                  border: '1px solid rgba(255,255,255,0.35)',
+                  borderRadius: '6px',
+                  padding: '4px 10px',
+                  fontWeight: '900',
+                  cursor: 'pointer',
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Body */}
+            <div style={{ padding: '1.2rem 1.3rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div
+                style={{
+                  backgroundColor: '#fef2f2',
+                  border: '1.5px solid #fca5a5',
+                  borderRadius: '10px',
+                  padding: '0.85rem 1rem',
+                }}
+              >
+                <div style={{ fontWeight: '900', fontSize: '0.95rem', color: '#991b1b', marginBottom: '0.35rem' }}>
+                  Are you sure you want to Reject / Delete this Quotation Reference?
+                </div>
+                <div style={{ fontSize: '0.82rem', color: '#7f1d1d', fontWeight: '700', lineHeight: 1.45 }}>
+                  Reference No.: <strong style={{ color: '#0f172a' }}>{rejectDeleteModalState.referenceNo}</strong>
+                  <br />
+                  Ward: <strong style={{ color: '#0f172a' }}>{rejectDeleteModalState.wardName}</strong> • Period:{' '}
+                  <strong style={{ color: '#0f172a' }}>
+                    {rejectDeleteModalState.quotationPeriod} (FY {rejectDeleteModalState.financialYear})
+                  </strong>
+                </div>
+              </div>
+
+              {(rejectDeleteModalState.isSavedRecord ||
+                rejectDeleteModalState.isLockedRecord ||
+                rejectDeleteModalState.isApprovedRecord) && (
+                <div
+                  style={{
+                    backgroundColor: '#fffbeb',
+                    border: '1.5px solid #fcd34d',
+                    borderRadius: '8px',
+                    padding: '0.7rem 0.9rem',
+                    fontSize: '0.8rem',
+                    fontWeight: '800',
+                    color: '#92400e',
+                  }}
+                >
+                  ⚠️ Warning: This Quotation Reference has already been{' '}
+                  {[
+                    rejectDeleteModalState.isSavedRecord ? 'Saved' : null,
+                    rejectDeleteModalState.isLockedRecord ? 'Locked' : null,
+                    rejectDeleteModalState.isApprovedRecord ? 'Approved' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' / ')}
+                  . Proceeding will remove this Reference No., its company quoted rates, approval status, and forwarded
+                  workflow records across all dashboards while preserving its complete Audit History in SQL.
+                </div>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label
+                    style={{
+                      display: 'block',
+                      fontSize: '0.78rem',
+                      fontWeight: '900',
+                      color: '#1e293b',
+                      marginBottom: '4px',
+                    }}
+                  >
+                    User Name *
+                  </label>
+                  <input
+                    type="text"
+                    value={rejectDeleteModalState.userName}
+                    onChange={(e) =>
+                      setRejectDeleteModalState((prev) => ({ ...prev, userName: e.target.value }))
+                    }
+                    placeholder="Enter Authorised User Name"
+                    style={{
+                      width: '100%',
+                      padding: '7px 10px',
+                      borderRadius: '6px',
+                      border: '1.5px solid #cbd5e1',
+                      fontWeight: '800',
+                      fontSize: '0.84rem',
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    style={{
+                      display: 'block',
+                      fontSize: '0.78rem',
+                      fontWeight: '900',
+                      color: '#1e293b',
+                      marginBottom: '4px',
+                    }}
+                  >
+                    User Role / Designation *
+                  </label>
+                  <select
+                    value={rejectDeleteModalState.userRole}
+                    onChange={(e) =>
+                      setRejectDeleteModalState((prev) => ({ ...prev, userRole: e.target.value }))
+                    }
+                    style={{
+                      width: '100%',
+                      padding: '7px 10px',
+                      borderRadius: '6px',
+                      border: '1.5px solid #cbd5e1',
+                      fontWeight: '800',
+                      fontSize: '0.84rem',
+                      backgroundColor: '#ffffff',
+                    }}
+                  >
+                    <option value="Tender Assistant">Tender Assistant</option>
+                    <option value="Chief Pharmacist">Chief Pharmacist</option>
+                    <option value="Hospital Superintendent">Hospital Superintendent</option>
+                    <option value="JAO">JAO</option>
+                    <option value="Chief Civil Surgeon / Medical Officer">
+                      Chief Civil Surgeon / Medical Officer
+                    </option>
+                    <option value="Ward Medical Officer">Ward Medical Officer</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '0.78rem',
+                    fontWeight: '900',
+                    color: '#1e293b',
+                    marginBottom: '4px',
+                  }}
+                >
+                  Action Type *
+                </label>
+                <select
+                  value={rejectDeleteModalState.actionType}
+                  onChange={(e) =>
+                    setRejectDeleteModalState((prev) => ({ ...prev, actionType: e.target.value }))
+                  }
+                  style={{
+                    width: '100%',
+                    padding: '7px 10px',
+                    borderRadius: '6px',
+                    border: '1.5px solid #cbd5e1',
+                    fontWeight: '800',
+                    fontSize: '0.84rem',
+                    backgroundColor: '#ffffff',
+                  }}
+                >
+                  <option value="REJECTED_DELETED">Reject & Delete Incorrect / Duplicate Quotation Reference</option>
+                  <option value="REJECTED">Reject Quotation Reference & Cancel Workflow</option>
+                  <option value="DELETED">Delete Quotation Reference from Active List</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '0.78rem',
+                    fontWeight: '900',
+                    color: '#991b1b',
+                    marginBottom: '4px',
+                  }}
+                >
+                  Reason for Rejection / Deletion * (Recorded in Audit History)
+                </label>
+                <textarea
+                  rows={3}
+                  value={rejectDeleteModalState.reason}
+                  onChange={(e) =>
+                    setRejectDeleteModalState((prev) => ({ ...prev, reason: e.target.value }))
+                  }
+                  placeholder="Enter reason for rejecting / deleting this Quotation Reference (e.g., Duplicate Reference No., Wrong Ward / Item entry, Revised Quotation required)..."
+                  style={{
+                    width: '100%',
+                    padding: '8px 10px',
+                    borderRadius: '6px',
+                    border: '1.5px solid #fca5a5',
+                    fontWeight: '700',
+                    fontSize: '0.84rem',
+                    resize: 'vertical',
+                  }}
+                />
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  gap: '0.65rem',
+                  marginTop: '0.25rem',
+                  paddingTop: '0.65rem',
+                  borderTop: '1px solid #e2e8f0',
+                }}
+              >
+                <button
+                  type="button"
+                  disabled={rejectDeleteModalState.isSubmitting}
+                  onClick={() => setRejectDeleteModalState((prev) => ({ ...prev, isOpen: false }))}
+                  style={{
+                    backgroundColor: '#f1f5f9',
+                    color: '#334155',
+                    border: '1.5px solid #cbd5e1',
+                    borderRadius: '8px',
+                    padding: '8px 16px',
+                    fontWeight: '800',
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={rejectDeleteModalState.isSubmitting}
+                  onClick={handleConfirmRejectDeleteReference}
+                  style={{
+                    backgroundColor: '#dc2626',
+                    color: '#ffffff',
+                    border: '2px solid #991b1b',
+                    borderRadius: '8px',
+                    padding: '8px 18px',
+                    fontWeight: '900',
+                    fontSize: '0.85rem',
+                    cursor: rejectDeleteModalState.isSubmitting ? 'wait' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    boxShadow: '0 4px 10px rgba(220, 38, 38, 0.3)',
+                  }}
+                >
+                  <Trash2 size={15} />
+                  {rejectDeleteModalState.isSubmitting
+                    ? 'Removing from SQL & Workflow...'
+                    : 'Confirm Reject / Delete Reference'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

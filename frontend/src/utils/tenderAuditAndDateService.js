@@ -11,6 +11,7 @@ export const QUOTATION_DATE_SETTINGS_STORAGE_KEY = 'ghvdm_quotation_date_setting
 export const QUOTATION_DATE_BACKUP_STORAGE_KEY = 'ghvdm_quotation_date_settings_backup_sql_v1';
 export const TENDER_AUDIT_HISTORY_STORAGE_KEY = 'ghvdm_tender_audit_history_append_only_v1';
 export const QUOTATION_COMPANY_LIST_SQL_STORAGE_KEY = 'ghvdm_quotation_company_list_sql_v1';
+export const REJECTED_DELETED_REFERENCES_STORAGE_KEY = 'ghvdm_rejected_deleted_references_v1';
 
 export const FINANCIAL_YEAR_OPTIONS = [
   '2025-2026',
@@ -208,7 +209,9 @@ export function loadLocalQuotationDateSettings() {
     const raw = localStorage.getItem(QUOTATION_DATE_SETTINGS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) {
+        return parsed.filter((r) => r && !isReferenceRejectedOrDeleted(r.referenceNo));
+      }
     }
   } catch {}
   return [];
@@ -266,7 +269,7 @@ export async function fetchQuotationDateSettingsFromSql() {
           }
         });
         serverRows.forEach((r) => {
-          if (r && r.referenceNo) {
+          if (r && r.referenceNo && !isReferenceRejectedOrDeleted(r.referenceNo)) {
             byKey.set(`${r.referenceNo}__${r.financialYear || '2026-2027'}`, r);
           }
         });
@@ -853,5 +856,303 @@ export async function syncQuotationCompaniesToSql({
   } catch {}
 
   return normalizedList;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// REJECT / DELETE QUOTATION REFERENCE (Works for Draft, Saved, Locked & Approved Records; Preserves Audit History)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function normalizeRefKeyForRejection(raw) {
+  if (!raw) return '';
+  return String(raw).split(/\s+Dated:/i)[0].trim().toLowerCase();
+}
+
+export function loadRejectedDeletedReferences() {
+  try {
+    const raw = localStorage.getItem(REJECTED_DELETED_REFERENCES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {}
+  return {};
+}
+
+export function saveRejectedDeletedReferences(mapObj) {
+  try {
+    localStorage.setItem(REJECTED_DELETED_REFERENCES_STORAGE_KEY, JSON.stringify(mapObj));
+  } catch {}
+}
+
+export function isReferenceRejectedOrDeleted(refIdOrRefNo, secondCandidate = '') {
+  const map = loadRejectedDeletedReferences();
+  const k1 = normalizeRefKeyForRejection(refIdOrRefNo);
+  const k2 = normalizeRefKeyForRejection(secondCandidate);
+  if (k1 && map[k1]) return true;
+  if (k2 && map[k2]) return true;
+  return false;
+}
+
+export function clearReferenceRejectedStatus(refIdOrRefNo, secondCandidate = '') {
+  const map = loadRejectedDeletedReferences();
+  const k1 = normalizeRefKeyForRejection(refIdOrRefNo);
+  const k2 = normalizeRefKeyForRejection(secondCandidate);
+  let changed = false;
+  if (k1 && map[k1]) {
+    delete map[k1];
+    changed = true;
+  }
+  if (k2 && map[k2]) {
+    delete map[k2];
+    changed = true;
+  }
+  if (changed) saveRejectedDeletedReferences(map);
+}
+
+/**
+ * Rejects or deletes a Quotation Reference (including Saved, Locked, and Approved references):
+ * 1. Records the rejection/deletion in Audit History (User Name, Role, Reference No., Date & Time, Reason) — NEVER deletes historical audit data.
+ * 2. Removes the reference from active `quotation_date_settings`, `quotation_company_list`, `ghvdm_manual_tenders_v1`, `ghvdm_etender_files`, and pre-reset snapshots.
+ * 3. Calls the SQL backend `/api/tenders/reference/reject-delete` endpoint to remove/cancel active database records across dashboards.
+ */
+export async function rejectOrDeleteQuotationReferenceInSql({
+  refId = '',
+  referenceNo = '',
+  wardName = '',
+  financialYear = '2026-2027',
+  quotationPeriod = '',
+  actionType = 'Rejected / Deleted Quotation Reference',
+  userName = 'Tender Assistant',
+  userRole = 'Tender Assistant',
+  reason = '',
+  previousDataSummary = '',
+}) {
+  const cleanRef = String(referenceNo || refId || '').split(/\s+Dated:/i)[0].trim();
+  const cleanRefId = String(refId || cleanRef).trim();
+  const resolvedReason = String(reason || 'Incorrect / Duplicate Quotation Reference').trim();
+  const nowStr = formatNowDdMmYyyyTime();
+
+  // 1. Register in persistent rejected/deleted registry so snapshots/sync never resurrect it
+  const rejMap = loadRejectedDeletedReferences();
+  const metaRecord = {
+    refId: cleanRefId,
+    referenceNo: cleanRef,
+    wardName,
+    financialYear,
+    quotationPeriod,
+    actionType,
+    userName,
+    userRole,
+    reason: resolvedReason,
+    deletedAt: nowStr,
+  };
+  if (cleanRef) rejMap[normalizeRefKeyForRejection(cleanRef)] = metaRecord;
+  if (cleanRefId) rejMap[normalizeRefKeyForRejection(cleanRefId)] = metaRecord;
+  saveRejectedDeletedReferences(rejMap);
+
+  // 2. Snapshot & remove from local quotation_date_settings (retaining backup snapshot)
+  try {
+    const rawSettings = localStorage.getItem(QUOTATION_DATE_SETTINGS_STORAGE_KEY);
+    const settingsArr = rawSettings ? JSON.parse(rawSettings) : [];
+    if (Array.isArray(settingsArr)) {
+      const remaining = [];
+      settingsArr.forEach((row) => {
+        if (!row) return;
+        const rowRefKey = normalizeRefKeyForRejection(row.referenceNo);
+        if (rowRefKey === normalizeRefKeyForRejection(cleanRef) || rowRefKey === normalizeRefKeyForRejection(cleanRefId)) {
+          appendLocalQuotationDateBackup(row, userName, 'PRE_REJECT_DELETE_BACKUP');
+        } else {
+          remaining.push(row);
+        }
+      });
+      saveLocalQuotationDateSettings(remaining);
+    }
+  } catch {}
+
+  // 3. Remove from local quotation_company_list
+  try {
+    const compMap = loadLocalQuotationCompanySqlMap();
+    if (compMap[cleanRef]) {
+      delete compMap[cleanRef];
+      saveLocalQuotationCompanySqlMap(compMap);
+    }
+  } catch {}
+
+  // 4. Remove from local manual tenders storage (`ghvdm_manual_tenders_v1`)
+  try {
+    const manualRaw = localStorage.getItem('ghvdm_manual_tenders_v1');
+    if (manualRaw) {
+      const manualMap = JSON.parse(manualRaw);
+      if (manualMap && typeof manualMap === 'object') {
+        Object.keys(manualMap).forEach((k) => {
+          const rec = manualMap[k];
+          const recRef = normalizeRefKeyForRejection(rec?.referenceNo || k);
+          if (
+            k === cleanRefId ||
+            normalizeRefKeyForRejection(k) === normalizeRefKeyForRejection(cleanRef) ||
+            recRef === normalizeRefKeyForRejection(cleanRef)
+          ) {
+            delete manualMap[k];
+          }
+        });
+        localStorage.setItem('ghvdm_manual_tenders_v1', JSON.stringify(manualMap));
+      }
+    }
+  } catch {}
+
+  // 5. Mark as deleted / remove from `ghvdm_etender_files` across all dashboards (WMO, CP, TA, Sup, JAO)
+  try {
+    const filesRaw = localStorage.getItem('ghvdm_etender_files');
+    if (filesRaw) {
+      const filesArr = JSON.parse(filesRaw);
+      if (Array.isArray(filesArr)) {
+        const updatedFiles = filesArr.map((t) => {
+          if (!t) return t;
+          const tIdKey = normalizeRefKeyForRejection(t.id || t.requirementId);
+          const tRefKey = normalizeRefKeyForRejection(t.originalRefNo || t.tenderFileNo || t.quotationRefNo);
+          if (
+            tIdKey === normalizeRefKeyForRejection(cleanRefId) ||
+            tIdKey === normalizeRefKeyForRejection(cleanRef) ||
+            tRefKey === normalizeRefKeyForRejection(cleanRef)
+          ) {
+            return {
+              ...t,
+              isDeleted: true,
+              status: 'REJECTED_DELETED',
+              workflowStatus: 'REJECTED_DELETED',
+              comparativeStatementApproved: false,
+              jaoApproved: false,
+              supForwardedToJAO: false,
+              taForwardedToSuperintendent: false,
+              deletedAt: nowStr,
+              deletedBy: `${userName} (${userRole})`,
+              deletedReason: resolvedReason,
+            };
+          }
+          return t;
+        });
+        localStorage.setItem('ghvdm_etender_files', JSON.stringify(updatedFiles));
+      }
+    }
+  } catch {}
+
+  // 6. Also clean `ghvdm_etender_pre_reset_backup_snapshot_v1` so snapshot recovery never resurrects this deleted reference
+  try {
+    const snapRaw = localStorage.getItem('ghvdm_etender_pre_reset_backup_snapshot_v1');
+    if (snapRaw) {
+      const snap = JSON.parse(snapRaw);
+      if (snap && snap.keys && typeof snap.keys === 'object') {
+        if (snap.keys['ghvdm_manual_tenders_v1']) {
+          const mObj = JSON.parse(snap.keys['ghvdm_manual_tenders_v1'] || '{}');
+          Object.keys(mObj).forEach((k) => {
+            const recRef = normalizeRefKeyForRejection(mObj[k]?.referenceNo || k);
+            if (
+              k === cleanRefId ||
+              normalizeRefKeyForRejection(k) === normalizeRefKeyForRejection(cleanRef) ||
+              recRef === normalizeRefKeyForRejection(cleanRef)
+            ) {
+              delete mObj[k];
+            }
+          });
+          snap.keys['ghvdm_manual_tenders_v1'] = JSON.stringify(mObj);
+        }
+        if (snap.keys['ghvdm_etender_files']) {
+          const fArr = JSON.parse(snap.keys['ghvdm_etender_files'] || '[]');
+          if (Array.isArray(fArr)) {
+            const filteredF = fArr.filter((t) => {
+              if (!t) return false;
+              const tIdKey = normalizeRefKeyForRejection(t.id || t.requirementId);
+              const tRefKey = normalizeRefKeyForRejection(t.originalRefNo || t.tenderFileNo || t.quotationRefNo);
+              return (
+                tIdKey !== normalizeRefKeyForRejection(cleanRefId) &&
+                tIdKey !== normalizeRefKeyForRejection(cleanRef) &&
+                tRefKey !== normalizeRefKeyForRejection(cleanRef)
+              );
+            });
+            snap.keys['ghvdm_etender_files'] = JSON.stringify(filteredF);
+          }
+        }
+        if (snap.keys['ghvdm_approved_rate_master_v1']) {
+          const aArr = JSON.parse(snap.keys['ghvdm_approved_rate_master_v1'] || '[]');
+          if (Array.isArray(aArr)) {
+            const filteredA = aArr.filter(
+              (r) => normalizeRefKeyForRejection(r?.referenceNo) !== normalizeRefKeyForRejection(cleanRef)
+            );
+            snap.keys['ghvdm_approved_rate_master_v1'] = JSON.stringify(filteredA);
+          }
+        }
+        localStorage.setItem('ghvdm_etender_pre_reset_backup_snapshot_v1', JSON.stringify(snap));
+      }
+    }
+  } catch {}
+
+  // 7. Record append-only Audit History entry locally + sync to SQL (`tender_audit_history` is NEVER deleted)
+  const auditEntry = recordTenderAuditEvent({
+    referenceNo: cleanRef,
+    userName,
+    userRole,
+    action: actionType,
+    previousData:
+      previousDataSummary ||
+      `Reference No.: ${cleanRef}, Ward: ${wardName || '—'}, Period: ${quotationPeriod || '—'} (FY ${financialYear})`,
+    updatedData: 'Rejected / Deleted — Removed from Active Reference No. Dropdown, Comparative Statement & Workflow',
+    remarks: `Reason: ${resolvedReason} (By ${userName} - ${userRole} at ${nowStr})`,
+  });
+
+  // 8. Execute SQL backend database removal/cancellation
+  let sqlSynced = false;
+  let serverResponse = null;
+  try {
+    const resp = await fetch(`${API_BASE}/api/tenders/reference/reject-delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        refId: cleanRefId,
+        referenceNo: cleanRef,
+        wardName,
+        financialYear,
+        quotationPeriod,
+        actionType,
+        userName,
+        userRole,
+        reason: resolvedReason,
+        previousData: previousDataSummary,
+      }),
+    });
+    if (resp.ok) {
+      serverResponse = await resp.json();
+      sqlSynced = Boolean(serverResponse?.success);
+    }
+  } catch {}
+
+  // Notify all active components & dashboards immediately
+  try {
+    window.dispatchEvent(
+      new CustomEvent('ghvdm-reference-rejected-deleted', {
+        detail: {
+          refId: cleanRefId,
+          referenceNo: cleanRef,
+          actionType,
+          userName,
+          userRole,
+          reason: resolvedReason,
+          deletedAt: nowStr,
+          sqlSynced,
+        },
+      })
+    );
+  } catch {}
+
+  return {
+    success: true,
+    sqlSynced,
+    referenceNo: cleanRef,
+    refId: cleanRefId,
+    auditEntry,
+    serverResponse,
+    message: `✓ Reference "${cleanRef}" has been ${
+      actionType.toLowerCase().includes('reject') ? 'Rejected & Removed' : 'Deleted & Removed'
+    } from active workflow and SQL database. Historical Audit History preserved.`,
+  };
 }
 

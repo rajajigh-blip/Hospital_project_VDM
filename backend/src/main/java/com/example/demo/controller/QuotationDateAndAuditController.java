@@ -40,6 +40,7 @@ public class QuotationDateAndAuditController {
     private final ChiefPharmacistVerificationRepository cpRepo;
     private final TenderAssistantFileRepository taFileRepo;
     private final QuotationCompanyEntryRepository quotationCompanyRepo;
+    private final ETenderRequirementRepository etenderRequirementRepo;
     private final ObjectMapper objectMapper;
 
     @Value("${spring.datasource.url:}")
@@ -53,6 +54,7 @@ public class QuotationDateAndAuditController {
             ChiefPharmacistVerificationRepository cpRepo,
             TenderAssistantFileRepository taFileRepo,
             QuotationCompanyEntryRepository quotationCompanyRepo,
+            ETenderRequirementRepository etenderRequirementRepo,
             ObjectMapper objectMapper) {
         this.dateSettingsRepo = dateSettingsRepo;
         this.dateBackupRepo = dateBackupRepo;
@@ -61,6 +63,7 @@ public class QuotationDateAndAuditController {
         this.cpRepo = cpRepo;
         this.taFileRepo = taFileRepo;
         this.quotationCompanyRepo = quotationCompanyRepo;
+        this.etenderRequirementRepo = etenderRequirementRepo;
         this.objectMapper = objectMapper;
     }
 
@@ -1140,5 +1143,115 @@ public class QuotationDateAndAuditController {
                 resolveClientIp(request, null)
         );
         return ResponseEntity.ok(Map.of("deleted", true, "referenceNo", referenceNo, "companyId", companyId));
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // 6. REJECT / DELETE QUOTATION REFERENCE (Works for Draft, Saved, Locked & Approved Records; Preserves Audit History)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @PostMapping("/reference/reject-delete")
+    @Transactional
+    public ResponseEntity<?> rejectOrDeleteQuotationReference(
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        String referenceNo = String.valueOf(body.getOrDefault("referenceNo", "")).trim();
+        String refId = String.valueOf(body.getOrDefault("refId", "")).trim();
+        if (referenceNo.isEmpty() && refId.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Reference No. is required"));
+        }
+
+        String userName = String.valueOf(body.getOrDefault("userName", "Authorised Officer")).trim();
+        String userRole = String.valueOf(body.getOrDefault("userRole", "Tender Assistant")).trim();
+        String actionType = String.valueOf(body.getOrDefault("actionType", "Rejected / Deleted Quotation Reference")).trim();
+        String reason = String.valueOf(body.getOrDefault("reason", "Incorrect / Duplicate Quotation Reference")).trim();
+        String previousDataSummary = String.valueOf(body.getOrDefault("previousData", "")).trim();
+
+        int deletedDateSettingsCount = 0;
+        int deletedCompanyCount = 0;
+        int cancelledWorkflowCount = 0;
+
+        if (!referenceNo.isEmpty()) {
+            // 1. Snapshot and remove from quotation_date_settings (even if locked/saved)
+            List<QuotationDateSettings> dateRows = dateSettingsRepo.findByReferenceNoOrderBySavedDateTimeDesc(referenceNo);
+            for (QuotationDateSettings ds : dateRows) {
+                createBackupSnapshot(ds, userName, "PRE_REJECT_DELETE_BACKUP");
+            }
+            if (!dateRows.isEmpty()) {
+                deletedDateSettingsCount = dateRows.size();
+                dateSettingsRepo.deleteAll(dateRows);
+            }
+
+            // 2. Remove associated companies from quotation_company_list
+            List<QuotationCompanyEntry> compRows = quotationCompanyRepo.findByReferenceNoOrderByIdAsc(referenceNo);
+            if (!compRows.isEmpty()) {
+                deletedCompanyCount = compRows.size();
+                quotationCompanyRepo.deleteAll(compRows);
+            }
+
+            // 3. Cancel/remove active workflow records across TA, CP, WMO & E-Tender Requirement tables
+            Optional<TenderAssistantFile> taOpt = taFileRepo.findByReferenceNo(referenceNo);
+            if (taOpt.isPresent()) {
+                if (previousDataSummary.isEmpty()) {
+                    previousDataSummary = "Ward: " + taOpt.get().getWardName() + ", Period: " + taOpt.get().getQuotationPeriod()
+                            + ", Status: " + taOpt.get().getWorkflowStatus();
+                }
+                taFileRepo.delete(taOpt.get());
+                cancelledWorkflowCount++;
+            }
+
+            Optional<ChiefPharmacistVerification> cpOpt = cpRepo.findByReferenceNo(referenceNo);
+            if (cpOpt.isPresent()) {
+                cpRepo.delete(cpOpt.get());
+                cancelledWorkflowCount++;
+            }
+
+            Optional<WardMedicalOfficerRequisition> wmoOpt = wmoRepo.findByReferenceNo(referenceNo);
+            if (wmoOpt.isPresent()) {
+                wmoRepo.delete(wmoOpt.get());
+                cancelledWorkflowCount++;
+            }
+
+            Optional<ETenderRequirement> reqByRef = etenderRequirementRepo.findByOriginalRequirementRefNo(referenceNo);
+            if (reqByRef.isPresent()) {
+                etenderRequirementRepo.delete(reqByRef.get());
+                cancelledWorkflowCount++;
+            }
+        }
+
+        if (!refId.isEmpty()) {
+            Optional<ETenderRequirement> reqById = etenderRequirementRepo.findByRequirementId(refId);
+            if (reqById.isPresent()) {
+                etenderRequirementRepo.delete(reqById.get());
+                cancelledWorkflowCount++;
+            }
+        }
+
+        // 4. Strictly preserve and append to tender_audit_history (NEVER delete historical audit data)
+        TenderAuditHistory audit = appendAuditRecord(
+                !referenceNo.isEmpty() ? referenceNo : refId,
+                userName,
+                userRole,
+                actionType,
+                previousDataSummary.isEmpty() ? ("Active Reference: " + referenceNo) : previousDataSummary,
+                "Cancelled & Removed from Active Reference No. Dropdown, Comparative Statement & Workflow",
+                "Reason: " + reason,
+                resolveClientIp(request, body)
+        );
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("success", true);
+        response.put("referenceNo", referenceNo);
+        response.put("refId", refId);
+        response.put("actionType", actionType);
+        response.put("userName", userName);
+        response.put("userRole", userRole);
+        response.put("reason", reason);
+        response.put("deletedDateSettingsCount", deletedDateSettingsCount);
+        response.put("deletedCompanyCount", deletedCompanyCount);
+        response.put("cancelledWorkflowCount", cancelledWorkflowCount);
+        response.put("auditId", audit.getAuditId());
+        response.put("timestamp", formatTimestamp(audit.getDateTime()));
+        response.put("message", "Quotation Reference " + referenceNo + " successfully rejected/deleted from SQL database. Historical Audit History retained.");
+        return ResponseEntity.ok(response);
     }
 }

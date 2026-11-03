@@ -55,10 +55,13 @@ import {
   syncWmoRequisitionToSql,
   syncCpVerificationToSql,
   syncTaFileToSql,
+  isReferenceRejectedOrDeleted,
+  rejectOrDeleteQuotationReferenceInSql,
 } from '../utils/tenderAuditAndDateService';
 import {
   loadApprovedRateMasterList,
   upsertItemsToApprovedRateMaster,
+  removeApprovedRateItemsByReferenceNo,
 } from '../utils/approvedRateMasterHelper';
 import { WARD_MASTER_14_DETAILS } from '../utils/activePatientsHelper';
 import {
@@ -398,11 +401,21 @@ const mergeEtenderStorageKeyValues = (key, incomingRaw, existingRaw) => {
             item?.name ||
             `idx-${idx}`
         );
+      const isRejectedItem = (item) => {
+        if (!item || typeof item !== 'object') return false;
+        if (key === 'ghvdm_etender_files' || key === 'ghvdm_approved_rate_master_v1') {
+          return isReferenceRejectedOrDeleted(
+            item.id || item.requirementId,
+            item.referenceNo || item.originalRefNo || item.tenderFileNo || item.quotationRefNo
+          );
+        }
+        return false;
+      };
       incArr.forEach((it, idx) => {
-        if (it) map.set(makeItemKey(it, `inc-${idx}`), it);
+        if (it && !isRejectedItem(it)) map.set(makeItemKey(it, `inc-${idx}`), it);
       });
       extArr.forEach((it, idx) => {
-        if (!it) return;
+        if (!it || isRejectedItem(it)) return;
         const k = makeItemKey(it, `ext-${idx}`);
         const prev = map.get(k);
         if (!prev) {
@@ -421,7 +434,17 @@ const mergeEtenderStorageKeyValues = (key, incomingRaw, existingRaw) => {
       const extObj = JSON.parse(existingRaw);
       if (!incObj || typeof incObj !== 'object') return existingRaw;
       if (!extObj || typeof extObj !== 'object') return incomingRaw;
-      return JSON.stringify({ ...incObj, ...extObj });
+      const combined = { ...incObj, ...extObj };
+      if (key === 'ghvdm_manual_tenders_v1') {
+        const cleaned = {};
+        Object.entries(combined).forEach(([k, val]) => {
+          if (val && typeof val === 'object' && !isReferenceRejectedOrDeleted(k, val.referenceNo)) {
+            cleaned[k] = val;
+          }
+        });
+        return JSON.stringify(cleaned);
+      }
+      return JSON.stringify(combined);
     }
     if (serialKeys.has(key)) {
       const incNum = parseInt(incomingRaw, 10);
@@ -662,6 +685,9 @@ export default function ETenderSystemPage() {
               : t.tenderOpeningDate || '26/10/2026',
           letterTemplateType: t.letterTemplateType || 'MEDICINE',
           isLocked: Boolean(t.isLocked),
+          isDeleted:
+            Boolean(t.isDeleted) ||
+            isReferenceRejectedOrDeleted(t.id, t.originalRefNo || t.tenderFileNo || t.quotationRefNo),
           lockHistory: Array.isArray(t.lockHistory) ? t.lockHistory : [],
           taForwardedToSuperintendent: t.taForwardedToSuperintendent !== undefined ? Boolean(t.taForwardedToSuperintendent) : ['PENDING_SUPERINTENDENT', 'PENDING_JAO', 'PO_GENERATED', 'APPROVED', 'COMPLETED'].includes(migratedStatus),
           supForwardedToJAO: t.supForwardedToJAO !== undefined ? Boolean(t.supForwardedToJAO) : ['PENDING_JAO', 'PO_GENERATED', 'APPROVED', 'COMPLETED'].includes(migratedStatus),
@@ -952,7 +978,11 @@ export default function ETenderSystemPage() {
           const makeRefKey = (tObj) =>
             String(tObj?.id || tObj?.requirementId || tObj?.originalRefNo || tObj?.originalRequirementRefNo || tObj?.tenderFileNo || '').trim();
           prevTenders.forEach((t) => {
-            if (t) byKey.set(makeRefKey(t), t);
+            if (t && !isReferenceRejectedOrDeleted(t.id, t.originalRefNo || t.tenderFileNo || t.quotationRefNo)) {
+              byKey.set(makeRefKey(t), t);
+            } else if (t) {
+              byKey.set(makeRefKey(t), { ...t, isDeleted: true });
+            }
           });
           let changed = false;
           remoteList.forEach((r) => {
@@ -960,6 +990,7 @@ export default function ETenderSystemPage() {
             const reqId = r.requirementId || r.id;
             const refNo = r.originalRequirementRefNo || r.originalRefNo || reqId;
             if (!reqId && !refNo) return;
+            if (isReferenceRejectedOrDeleted(reqId, refNo)) return;
             let parsedDocSnapshot = null;
             try {
               if (r.attachedDocumentsJson) {
@@ -1031,7 +1062,14 @@ export default function ETenderSystemPage() {
           const mergedList = Array.from(byKey.values());
           // Push local non-placeholder records to backend so backend database stays in sync
           mergedList.forEach((t) => {
-            if (!t || t.isPlaceholderTender) return;
+            if (
+              !t ||
+              t.isPlaceholderTender ||
+              t.isDeleted ||
+              isReferenceRejectedOrDeleted(t.id, t.originalRefNo || t.tenderFileNo || t.quotationRefNo)
+            ) {
+              return;
+            }
             fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -1057,9 +1095,37 @@ export default function ETenderSystemPage() {
       })
       .catch(() => {});
 
+    const handleRejectedDeletedReference = (ev) => {
+      const detail = ev?.detail || {};
+      const targetRefId = detail.refId;
+      const targetRefNo = detail.referenceNo;
+      setTenders((prev) =>
+        prev.map((t) => {
+          if (!t) return t;
+          if (
+            (targetRefId && t.id === targetRefId) ||
+            isReferenceRejectedOrDeleted(t.id, t.originalRefNo || t.tenderFileNo || t.quotationRefNo) ||
+            (targetRefNo &&
+              String(t.originalRefNo || t.tenderFileNo || '').includes(String(targetRefNo).split(/\s+Dated:/i)[0].trim()))
+          ) {
+            return {
+              ...t,
+              isDeleted: true,
+              deletedAt: detail.timestamp || new Date().toLocaleString('en-IN'),
+              deletedReason: detail.reason || 'Rejected / Deleted by Authorised User',
+            };
+          }
+          return t;
+        })
+      );
+      setApprovedRateMasterList(loadApprovedRateMasterList());
+    };
+    window.addEventListener('ghvdm-reference-rejected-deleted', handleRejectedDeletedReference);
+
     return () => {
       window.removeEventListener('storage', handleStorageSync);
       window.removeEventListener('message', handleBridgeMessage);
+      window.removeEventListener('ghvdm-reference-rejected-deleted', handleRejectedDeletedReference);
       if (bridgeIframe && bridgeIframe.parentNode) {
         bridgeIframe.parentNode.removeChild(bridgeIframe);
       }
@@ -6160,20 +6226,20 @@ export default function ETenderSystemPage() {
     showToast(`Tender ${activeTender.tenderFileNo} unlocked with audit trail recorded!`);
   };
 
-  const handleConfirmDeleteAction = () => {
+  const handleConfirmDeleteAction = async () => {
     if (!activeTender) return;
-    if (activeTender.isLocked) {
-      alert('Cannot delete items or records while the tender is locked.');
-      setTaDeleteModalOpen(false);
-      return;
-    }
     if (!taDeleteReason.trim()) {
-      alert('Please enter a reason for deletion (recorded in audit history).');
+      alert('Please enter a reason for deletion / rejection (recorded in audit history).');
       return;
     }
     const nowStr = getBritishDateTimeNow();
 
     if (taDeleteMode === 'SELECTED_ITEMS') {
+      if (activeTender.isLocked) {
+        alert('Cannot delete individual items while the tender is locked. Use Reject / Delete Tender Record or unlock first.');
+        setTaDeleteModalOpen(false);
+        return;
+      }
       const selIds = activeTender.selectedItemIds || [];
       if (selIds.length === 0) {
         alert('No items are selected for deletion.');
@@ -6207,7 +6273,30 @@ export default function ETenderSystemPage() {
       ]);
       showToast(`Deleted selected item(s) from ${activeTender.tenderFileNo}. Audit history preserved.`);
     } else {
-      // Soft-delete tender record so historical email dispatch and audit logs remain intact
+      // Soft-delete / Reject tender record (even if saved, locked, or approved) while preserving historical email dispatch and SQL audit logs
+      const officialRef = getOfficialRefNo(activeTender);
+      const updatedMasterList = removeApprovedRateItemsByReferenceNo(officialRef);
+      setApprovedRateMasterList(updatedMasterList);
+
+      await rejectOrDeleteQuotationReferenceInSql({
+        refId: activeTender.id,
+        referenceNo: officialRef,
+        wardName: activeTender.wardName || '',
+        financialYear: '2026-2027',
+        actionType: 'REJECTED_DELETED',
+        userName: 'Authorised Officer',
+        userRole: 'Tender Assistant',
+        reason: taDeleteReason.trim(),
+        previousSnapshot: {
+          id: activeTender.id,
+          tenderFileNo: activeTender.tenderFileNo,
+          originalRefNo: activeTender.originalRefNo,
+          status: activeTender.status,
+          isLocked: Boolean(activeTender.isLocked),
+          jaoApproved: Boolean(activeTender.jaoApproved),
+        },
+      });
+
       const remainingTenders = tenders.filter((t) => t.id !== activeTender.id && !t.isDeleted);
       setTenders((prev) =>
         prev.map((t) =>
@@ -6226,13 +6315,15 @@ export default function ETenderSystemPage() {
           event: 'TENDER_SOFT_DELETED',
           to: 'viruthachalamgh@gmail.com',
           tenderNo: activeTender.tenderFileNo,
-          refNo: getOfficialRefNo(activeTender),
-          subject: `[Audit] Tender Soft-Deleted – Reason: ${taDeleteReason.trim()}`,
+          refNo: officialRef,
+          subject: `[Audit] Tender Rejected / Deleted – Reason: ${taDeleteReason.trim()}`,
           status: 'Archived',
         },
         ...prev,
       ]);
-      showToast(`Tender ${activeTender.tenderFileNo} archived (soft-deleted). Historical logs preserved.`);
+      showToast(
+        `Quotation Reference ${officialRef} rejected / deleted from active workflow & SQL Database! Historical Audit History preserved.`
+      );
     }
 
     setTaDeleteReason('');
@@ -12563,6 +12654,32 @@ export default function ETenderSystemPage() {
                           );
                         })}
                       </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTaDeleteMode('TENDER_RECORD');
+                          setTaDeleteReason('');
+                          setTaDeleteModalOpen(true);
+                        }}
+                        title="Reject or Delete this Quotation Reference (Works for Draft, Saved, Locked & Approved records; preserves historical Audit History)"
+                        style={{
+                          backgroundColor: '#ffffff',
+                          color: '#dc2626',
+                          border: '2px solid #dc2626',
+                          borderRadius: '8px',
+                          padding: '0.52rem 0.95rem',
+                          fontWeight: '900',
+                          fontSize: '0.84rem',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          whiteSpace: 'nowrap',
+                          boxShadow: '0 2px 5px rgba(220, 38, 38, 0.18)',
+                        }}
+                      >
+                        <Trash2 size={15} /> Reject / Delete
+                      </button>
                     </div>
                   </div>
 

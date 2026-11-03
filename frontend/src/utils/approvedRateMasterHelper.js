@@ -153,3 +153,59 @@ export function upsertItemsToApprovedRateMaster(itemsToSync = [], meta = {}) {
   }
   return normalizedList;
 }
+
+/**
+ * Removes or rolls back approved rate items associated with a rejected/deleted Quotation Reference No.
+ * Ensures cancelled/rejected quotation references no longer remain in the active Approved Rate List.
+ */
+export function removeApprovedRateItemsByReferenceNo(referenceNo) {
+  const cleanTarget = String(referenceNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase();
+  if (!cleanTarget) return loadApprovedRateMasterList();
+
+  const existing = loadApprovedRateMasterList();
+  let changed = false;
+  const nextList = [];
+
+  existing.forEach((rec) => {
+    if (!rec) return;
+    const recRef = String(rec.referenceNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase();
+    if (recRef === cleanTarget) {
+      changed = true;
+      // Check if there is an older valid rate in rateHistory from a different Reference No.
+      const validFallback = Array.isArray(rec.rateHistory)
+        ? rec.rateHistory.find(
+            (h) =>
+              h &&
+              String(h.referenceNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase() !== cleanTarget &&
+              Number(h.approvedRate) > 0
+          )
+        : null;
+      if (validFallback) {
+        nextList.push({
+          ...rec,
+          approvedRate: Number(validFallback.approvedRate),
+          companyName: validFallback.companyName || rec.companyName,
+          quotePeriod: validFallback.quotePeriod || rec.quotePeriod,
+          referenceNo: validFallback.referenceNo,
+          rateHistory: (rec.rateHistory || []).filter(
+            (h) => String(h?.referenceNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase() !== cleanTarget
+          ),
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      // Otherwise drop the cancelled reference's approved rate entry from active master list
+    } else {
+      nextList.push(rec);
+    }
+  });
+
+  const normalized = nextList.map((item, idx) => ({
+    ...item,
+    slNo: idx + 1,
+  }));
+
+  if (changed) {
+    saveApprovedRateMasterList(normalized);
+  }
+  return normalized;
+}
