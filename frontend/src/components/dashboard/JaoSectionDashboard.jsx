@@ -73,6 +73,7 @@ export default function JaoSectionDashboard({
 
   // Internal live state across hospital tables
   const [liveBills, setLiveBills] = useState([]);
+  const [liveMasterBills, setLiveMasterBills] = useState([]);
   const [isLoadingLive, setIsLoadingLive] = useState(false);
 
   // Pending Bills stage filter
@@ -117,125 +118,431 @@ export default function JaoSectionDashboard({
     return p === 'PAID' || s === 'PAID_CLOSED' || s === 'PAID' || s === 'APPROVED';
   };
 
+  // Legacy purged bill register numbers / invoices / batches (must never be counted as Pending)
+  const PURGED_LEGACY_REGS = useMemo(() => new Set([
+    '2001-1', '2080-1', '2001-2', '2026-1', '2025-1',
+    '2026-20018', '2025-20806', '2001|5',
+    'CMCHIS-25-10', '25/2026-CMCHIS', 'Batch No:25/2026-CMCHIS',
+    '2023-1', '2023-2', '2023-3', '2023-4', '2023-5', '2023-6',
+    '2023-411', '2023-409', '2023-416', '2023-417', '2023-410', '2023-404',
+    '2026-9999', 'TEST HOSPITAL SERVICES',
+    '2025-4036', '2025-5041', '2025-5040', '2025-5039', '2025-5038', '2025-5037', '2025-5036', '2025-5034', '2025-5033', '2025-5032', '2025-5031', '2025-5030', '2025-5029',
+    '4036', '5041', '5040', '5039', '5038', '5037', '5036', '5034', '5033', '5032', '5031', '5030', '5029',
+    '2026-287', '2026-286', '2790', '2789', 'SRA-25/10-379',
+    '2025-4035', '2025-5045', '2025-5044', '5045', '5044', '2025-5043', '2025-5042', '2025-5035', '2025-5028', '2025-5027', '2025-3027', '2026-291', '2026-292',
+    '2025-28', '2026-288', '2026-449', '2025-9',
+    '2025-4034', '2025-4033', '2025-39', '2025-40', '2025-13', '2025-14', '2025-23', '2025-25', '2025-32',
+    '2025-33', '2025-17', '2025-18', '2025-19', '2025-20', '2025-3038', '2025-4043',
+    '2025-4042', '2025-4031', '2025-3045', '2025-4041', '2025-4032', '2025-4030',
+    '2025-4029', '2025-4028', '2025-4027', '2025-11', '2025-12', '2025-24'
+  ]), []);
+
+  const isPurgedLegacyBill = useCallback((b) => {
+    if (!b) return true;
+    const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
+    const inv = b.invoiceNo ? String(b.invoiceNo).trim() : '';
+    const batch = b.batchNo ? String(b.batchNo).trim() : '';
+    return (reg && PURGED_LEGACY_REGS.has(reg)) ||
+           (inv && PURGED_LEGACY_REGS.has(inv)) ||
+           (batch && (PURGED_LEGACY_REGS.has(batch) || batch.includes('CMCHIS-25-10') || batch.includes('25/2026-CMCHIS')));
+  }, [PURGED_LEGACY_REGS]);
+
+  const hasValidAssistantBatchNo = useCallback((b, expectedSection = null) => {
+    if (!b || !b.batchNo) return false;
+    const raw = String(b.batchNo).trim();
+    if (!raw || raw === '-' || raw === '—' || raw.toLowerCase() === 'null') return false;
+    const clean = raw.replace(/^Batch\s*No:?\s*/i, '').trim().toUpperCase();
+    if (clean === '1/2026-A1' || clean === '1/2026-B1') return false;
+    if (!/\d+\/\d{4}-[A-Z0-9]+/i.test(clean)) return false;
+    if (!expectedSection) return true;
+    const sec = String(expectedSection).toUpperCase();
+    if (sec === 'A1' || sec === 'B1') return clean.endsWith('-A1') || clean.endsWith('-B1');
+    if (sec === 'A2' || sec === 'B2') return clean.endsWith('-A2') || clean.endsWith('-B2');
+    if (sec === 'A3' || sec === 'B3') return clean.endsWith('-A3') || clean.endsWith('-B3');
+    if (sec === 'A4' || sec === 'B4' || sec === 'CMCHIS') return clean.endsWith('-A4') || clean.endsWith('-B4') || clean.endsWith('-CMCHIS');
+    return true;
+  }, []);
+
   // Load all assistant tables concurrently to ensure 100% full hospital state
   const fetchAllHospitalTables = useCallback(async () => {
     setIsLoadingLive(true);
     try {
       const stageSources = [
-        { key: 'BILLING_ENTRY', url: `${API_BASE_URL}/api/bills/registering` },
+        { key: 'BILLING_ENTRY', url: `${API_BASE_URL}/api/bills/registering?size=10000` },
         { key: 'SO-1', url: `${API_BASE_URL}/api/stock-officer-bills/officer/SO-1` },
         { key: 'SO-2', url: `${API_BASE_URL}/api/stock-officer-bills/officer/SO-2` },
         { key: 'SO-3', url: `${API_BASE_URL}/api/stock-officer-bills/officer/SO-3` },
         { key: 'SO-4', url: `${API_BASE_URL}/api/stock-officer-bills/officer/SO-4` },
         { key: 'SO-5', url: `${API_BASE_URL}/api/stock-officer-bills/officer/SO-5` },
-        { key: 'RC', url: `${API_BASE_URL}/api/assistant-tables/RC` },
-        { key: 'A1', url: `${API_BASE_URL}/api/assistant-tables/A1` },
-        { key: 'A2', url: `${API_BASE_URL}/api/assistant-tables/A2` },
-        { key: 'A3', url: `${API_BASE_URL}/api/assistant-tables/A3` },
-        { key: 'A4', url: `${API_BASE_URL}/api/assistant-tables/A4` },
-        { key: 'OS', url: `${API_BASE_URL}/api/assistant-tables/OS` },
-        { key: 'JAO', url: `${API_BASE_URL}/api/assistant-tables/JAO` }
+        { key: 'RC', url: `${API_BASE_URL}/api/assistant-tables/RC?size=10000` },
+        { key: 'A1', url: `${API_BASE_URL}/api/assistant-tables/A1?size=10000` },
+        { key: 'A2', url: `${API_BASE_URL}/api/assistant-tables/A2?size=10000` },
+        { key: 'A3', url: `${API_BASE_URL}/api/assistant-tables/A3?size=10000` },
+        { key: 'A4', url: `${API_BASE_URL}/api/assistant-tables/A4?size=10000` },
+        { key: 'OS', url: `${API_BASE_URL}/api/assistant-tables/OS?size=10000` },
+        { key: 'JAO', url: `${API_BASE_URL}/api/assistant-tables/JAO?size=10000` }
       ];
 
       const responses = await Promise.allSettled([
         fetch(`${API_BASE_URL}/api/bills/master?size=10000`).then(r => r.json()),
+        fetch(`${API_BASE_URL}/api/paid-bills?size=10000`).then(r => r.json()),
+        fetch(`${API_BASE_URL}/api/deleted-bills?size=10000`).then(r => r.json()),
         ...stageSources.map(s => fetch(s.url).then(r => r.json()))
       ]);
 
-      const masterRes = responses[0];
-      const masterList = (masterRes.status === 'fulfilled' && masterRes.value)
-        ? (Array.isArray(masterRes.value) ? masterRes.value : (masterRes.value.content || []))
+      const extractList = (res) => (res && res.status === 'fulfilled' && res.value)
+        ? (Array.isArray(res.value) ? res.value : (res.value.content || []))
         : [];
 
-      const combined = [];
-      masterList.forEach(item => {
-        combined.push({
-          ...item,
-          currentStageTable: 'MASTER',
-          assistantTypeSource: item.assistantTypeSource || 'MASTER'
+      const masterList = extractList(responses[0]);
+      const paidApiList = extractList(responses[1]);
+      const deletedApiList = extractList(responses[2]);
+
+      const stageLists = {};
+      stageSources.forEach((source, idx) => {
+        stageLists[source.key] = extractList(responses[idx + 3]);
+      });
+
+      // Build set of Paid and Deleted billRegisterNos from SQL + props
+      const paidOrDeletedRegs = new Set();
+      [...paidApiList, ...(initialPaidBills || [])].forEach(b => {
+        if (b && b.billRegisterNo) paidOrDeletedRegs.add(String(b.billRegisterNo).trim().toUpperCase());
+      });
+      [...deletedApiList, ...(initialDeletedBills || [])].forEach(b => {
+        if (b && b.billRegisterNo) paidOrDeletedRegs.add(String(b.billRegisterNo).trim().toUpperCase());
+      });
+      masterList.forEach(b => {
+        if (!b || !b.billRegisterNo) return;
+        const regU = String(b.billRegisterNo).trim().toUpperCase();
+        const stU = String(b.billStatus || b.status || '').toUpperCase();
+        const stgU = String(b.currentStage || '').toUpperCase();
+        if (isBillPaid(b) || stU === 'PAID_CLOSED' || stgU === 'PAID_CLOSED' || stU.includes('REJECT') || stU.includes('DELETE') || stU.includes('CANCEL')) {
+          paidOrDeletedRegs.add(regU);
+        }
+      });
+
+      // Index masterList by billRegisterNo
+      const masterByReg = new Map();
+      masterList.forEach(m => {
+        if (m && m.billRegisterNo) {
+          masterByReg.set(String(m.billRegisterNo).trim().toUpperCase(), m);
+        }
+      });
+
+      // Check localStorage returned batches map
+      let returnedBatchesMap = {};
+      try {
+        returnedBatchesMap = JSON.parse(localStorage.getItem('hospital_returned_batches_map') || '{}') || {};
+      } catch (e) {
+        returnedBatchesMap = {};
+      }
+      const returnedBatchBillRegs = new Map(); // regUpper -> targetStage ('B1'|'B2'|'B3'|'CMCHIS')
+      Object.values(returnedBatchesMap).forEach(rb => {
+        if (!rb) return;
+        const secRaw = String(rb.targetAssistant || rb.sourceAssistant || rb.batchNo || 'B1').toUpperCase();
+        const mappedStage = (secRaw.includes('A4') || secRaw.includes('B4') || secRaw.includes('CMCHIS')) ? 'CMCHIS'
+          : (secRaw.includes('A3') || secRaw.includes('B3')) ? 'B3'
+          : (secRaw.includes('A2') || secRaw.includes('B2')) ? 'B2'
+          : 'B1';
+        (rb.bills || []).forEach(b => {
+          if (b && b.billRegisterNo) {
+            returnedBatchBillRegs.set(String(b.billRegisterNo).trim().toUpperCase(), {
+              stage: mappedStage,
+              bill: b,
+              batchInfo: rb
+            });
+          }
         });
       });
 
-      stageSources.forEach((source, idx) => {
-        const res = responses[idx + 1];
-        if (res && res.status === 'fulfilled' && res.value) {
-          const list = Array.isArray(res.value) ? res.value : (res.value.content || []);
-          list.forEach(item => {
-            combined.push({
-              ...item,
-              currentStageTable: source.key,
-              targetOfficer: item.targetOfficer || (source.key.startsWith('SO-') ? source.key : item.targetOfficer),
-              assistantTypeSource: item.assistantTypeSource || source.key,
-              sourceAssistant: item.sourceAssistant || source.key
-            });
-          });
+      // Auto-detect and recover any A2 (B2) / A1 (B1) / A3 (B3) / A4 (CMCHIS) bills in masterList
+      // whose status was corrupted to FORWARDED_TO_OS_VERIFIER WITHOUT a valid section batch number
+      const a1RegsInApi = new Set((stageLists.A1 || []).map(b => b?.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '').filter(Boolean));
+      const a2RegsInApi = new Set((stageLists.A2 || []).map(b => b?.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '').filter(Boolean));
+      const a3RegsInApi = new Set((stageLists.A3 || []).map(b => b?.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '').filter(Boolean));
+      const a4RegsInApi = new Set((stageLists.A4 || []).map(b => b?.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '').filter(Boolean));
+
+      const billsToHealInSql = [];
+      masterList.forEach(mb => {
+        if (!mb || isPurgedLegacyBill(mb) || isBillPaid(mb)) return;
+        const regU = mb.billRegisterNo ? String(mb.billRegisterNo).trim().toUpperCase() : '';
+        if (!regU || paidOrDeletedRegs.has(regU)) return;
+
+        const stU = String(mb.billStatus || mb.status || '').toUpperCase();
+        const stgU = String(mb.currentStage || '').toUpperCase();
+        if (stU.includes('JAO') || stgU.includes('JAO') || stU === 'PAID_CLOSED') return;
+
+        // If a bill has b2ReceivedAt (and no valid -A2/-B2 batchNo) yet was excluded from A2 because of corrupted OS status
+        if (mb.b2ReceivedAt && !mb.b1ReceivedAt && !mb.b3ReceivedAt && !mb.cmchisReceivedAt && !a2RegsInApi.has(regU) && !hasValidAssistantBatchNo(mb, 'A2')) {
+          stageLists.A2 = [...(stageLists.A2 || []), { ...mb, status: 'FORWARDED_TO_A2', assistantTypeSource: 'A2' }];
+          a2RegsInApi.add(regU);
+          if (mb.id != null && (stU.includes('OS') || stgU.includes('OS'))) {
+            billsToHealInSql.push({ id: mb.id, billRegisterNo: mb.billRegisterNo, targetStage: 'A2' });
+          }
+        } else if (mb.b3ReceivedAt && !mb.b1ReceivedAt && !mb.b2ReceivedAt && !mb.cmchisReceivedAt && !a3RegsInApi.has(regU) && !hasValidAssistantBatchNo(mb, 'A3')) {
+          stageLists.A3 = [...(stageLists.A3 || []), { ...mb, status: 'FORWARDED_TO_A3', assistantTypeSource: 'A3' }];
+          a3RegsInApi.add(regU);
+          if (mb.id != null && (stU.includes('OS') || stgU.includes('OS'))) {
+            billsToHealInSql.push({ id: mb.id, billRegisterNo: mb.billRegisterNo, targetStage: 'A3' });
+          }
+        } else if (mb.cmchisReceivedAt && !mb.b1ReceivedAt && !mb.b2ReceivedAt && !mb.b3ReceivedAt && !a4RegsInApi.has(regU) && !hasValidAssistantBatchNo(mb, 'A4')) {
+          stageLists.A4 = [...(stageLists.A4 || []), { ...mb, status: 'FORWARDED_TO_A4', assistantTypeSource: 'A4' }];
+          a4RegsInApi.add(regU);
+          if (mb.id != null && (stU.includes('OS') || stgU.includes('OS'))) {
+            billsToHealInSql.push({ id: mb.id, billRegisterNo: mb.billRegisterNo, targetStage: 'A4' });
+          }
         }
       });
 
-      // Deduplicate by billRegisterNo (section tables overwrite MASTER)
-      const dedupMap = new Map();
-      combined.forEach(b => {
-        if (!b) return;
-        const key = b.billRegisterNo && String(b.billRegisterNo).trim() !== ''
-          ? String(b.billRegisterNo).trim()
-          : (b.id != null ? `${b.currentStageTable || 'TBL'}_${b.id}` : `${b.currentStageTable || 'TBL'}_${Math.random()}`);
-        if (!key) return;
-
-        if (!dedupMap.has(key)) {
-          dedupMap.set(key, b);
-        } else {
-          const prev = dedupMap.get(key);
-          const isPaid = (b.pendingPaid === 'Paid' || b.status === 'PAID_CLOSED' || b.status === 'APPROVED') ||
-                         (prev.pendingPaid === 'Paid' || prev.status === 'PAID_CLOSED' || prev.status === 'APPROVED');
-          const isIncomingSection = b.currentStageTable && b.currentStageTable !== 'MASTER';
-          dedupMap.set(key, {
-            ...prev,
-            ...b,
-            pendingPaid: isPaid ? 'Paid' : (b.pendingPaid || prev.pendingPaid),
-            status: isPaid ? 'PAID_CLOSED' : (b.status || prev.status),
-            currentStageTable: isIncomingSection ? b.currentStageTable : prev.currentStageTable,
-            targetOfficer: b.targetOfficer || prev.targetOfficer,
-            assistantTypeSource: isIncomingSection ? b.assistantTypeSource : prev.assistantTypeSource,
-            sourceAssistant: isIncomingSection ? b.sourceAssistant : prev.sourceAssistant
-          });
-        }
-      });
-
-      const uniqueList = Array.from(dedupMap.values());
-      if (uniqueList.length > 0) {
-        setLiveBills(uniqueList);
+      // Heal corrupted A2/A3/A4 statuses in SQL in background so GET /api/assistant-tables/A2 returns all 19 directly
+      if (billsToHealInSql.length > 0) {
+        Promise.allSettled(
+          billsToHealInSql.map(item =>
+            fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                id: item.id,
+                billRegisterNo: item.billRegisterNo,
+                sourceStage: 'RC',
+                targetStage: item.targetStage
+              })
+            })
+          )
+        ).catch(() => {});
       }
+
+      // Build downstream reg sets so earlier stages (SO-1..5, RC) never double-count bills that already moved forward
+      const validJaoMap = new Map();
+      (stageLists.JAO || []).forEach(b => {
+        if (!b || isPurgedLegacyBill(b) || isBillPaid(b)) return;
+        const regU = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+        if (!regU || paidOrDeletedRegs.has(regU) || returnedBatchBillRegs.has(regU)) return;
+        const stU = String(b.status || '').toUpperCase();
+        if (stU.includes('RETURNED')) return;
+        if (!validJaoMap.has(regU)) {
+          validJaoMap.set(regU, { ...b, currentStageTable: 'JAO', authoritativeStage: 'JAO' });
+        }
+      });
+
+      const validOsMap = new Map();
+      (stageLists.OS || []).forEach(b => {
+        if (!b || isPurgedLegacyBill(b) || isBillPaid(b)) return;
+        const regU = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+        if (!regU || paidOrDeletedRegs.has(regU) || validJaoMap.has(regU) || returnedBatchBillRegs.has(regU)) return;
+        if (!hasValidAssistantBatchNo(b, null)) return;
+        const stU = String(b.status || '').toUpperCase();
+        if (stU.includes('RETURNED') || stU.includes('PUSHBACK') || stU.includes('JAO')) return;
+        if (!(stU.includes('DISTRIBUTE') || stU.includes('OS') || stU.includes('SUPERINTENDENT'))) return;
+        if (!validOsMap.has(regU)) {
+          validOsMap.set(regU, { ...b, currentStageTable: 'OS', authoritativeStage: 'OS' });
+        }
+      });
+
+      const validAsstMap = new Map(); // regU -> bill with authoritativeStage ('B1'|'B2'|'B3'|'CMCHIS')
+      // First insert any returned batch bills into their originating Assistant stage
+      returnedBatchBillRegs.forEach((info, regU) => {
+        if (paidOrDeletedRegs.has(regU) || validJaoMap.has(regU)) return;
+        const tblKey = info.stage === 'CMCHIS' ? 'A4' : info.stage === 'B3' ? 'A3' : info.stage === 'B2' ? 'A2' : 'A1';
+        validAsstMap.set(regU, {
+          ...info.bill,
+          status: 'RETURNED_TO_ASSISTANT',
+          returnReason: info.bill.returnReason || info.batchInfo?.returnReason || '',
+          currentStageTable: tblKey,
+          authoritativeStage: info.stage
+        });
+      });
+
+      const processAssistantStage = (list, tblKey, stageCode) => {
+        (list || []).forEach(b => {
+          if (!b || isPurgedLegacyBill(b) || isBillPaid(b)) return;
+          const hasContent = !!(b.companyNameAndAddress && String(b.companyNameAndAddress).trim()) ||
+                             !!(b.invoiceNo && String(b.invoiceNo).trim()) ||
+                             getAmt(b) > 0;
+          if (!hasContent) return;
+          const regU = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : (b.id != null ? `${tblKey}_${b.id}` : '');
+          if (!regU || paidOrDeletedRegs.has(regU) || validJaoMap.has(regU) || validOsMap.has(regU)) return;
+          const stU = String(b.status || '').toUpperCase();
+          if (stU.includes('JAO')) return;
+          if (!stU.includes('RETURNED') && (stU.includes('DISTRIBUTE') || stU.includes('OS') || stU.includes('SUPERINTENDENT')) && hasValidAssistantBatchNo(b, tblKey)) {
+            return;
+          }
+          if (!validAsstMap.has(regU)) {
+            validAsstMap.set(regU, {
+              ...b,
+              currentStageTable: tblKey,
+              assistantTypeSource: tblKey,
+              authoritativeStage: stageCode
+            });
+          }
+        });
+      };
+
+      processAssistantStage(stageLists.A4, 'A4', 'CMCHIS');
+      processAssistantStage(stageLists.A3, 'A3', 'B3');
+      processAssistantStage(stageLists.A2, 'A2', 'B2');
+      processAssistantStage(stageLists.A1, 'A1', 'B1');
+
+      // Record Clerk (RC): exclude bills already in JAO, OS, B1..CMCHIS, Paid, Deleted, or Purged Legacy
+      // Also check raw RC list for any billRegisterNo that has a FORWARDED_TO_A* row
+      const rcForwardedRegs = new Set();
+      (stageLists.RC || []).forEach(b => {
+        if (!b || !b.billRegisterNo) return;
+        const stU = String(b.status || '').toUpperCase();
+        if (stU.startsWith('FORWARDED_TO_A') || stU.startsWith('FORWARDED_TO_CMCHIS') || stU.includes('DISTRIBUTE') || stU.includes('OS') || stU.includes('SUPERINTENDENT') || stU.includes('JAO') || isBillPaid(b)) {
+          rcForwardedRegs.add(String(b.billRegisterNo).trim().toUpperCase());
+        }
+      });
+
+      const validRcMap = new Map();
+      (stageLists.RC || []).forEach(b => {
+        if (!b || isPurgedLegacyBill(b) || isBillPaid(b)) return;
+        const hasContent = !!(b.companyNameAndAddress && String(b.companyNameAndAddress).trim()) ||
+                           !!(b.invoiceNo && String(b.invoiceNo).trim()) ||
+                           getAmt(b) > 0;
+        if (!hasContent) return;
+        const regU = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : (b.id != null ? `RC_${b.id}` : '');
+        if (!regU || paidOrDeletedRegs.has(regU) || validJaoMap.has(regU) || validOsMap.has(regU) || validAsstMap.has(regU)) return;
+        const stU = String(b.status || '').toUpperCase();
+        if (stU.startsWith('FORWARDED_TO_A') || stU.startsWith('FORWARDED_TO_CMCHIS') || stU.includes('DISTRIBUTE') || stU.includes('OS') || stU.includes('SUPERINTENDENT') || stU.includes('JAO')) return;
+        const isReturnedToRc = stU.includes('RETURNED_FROM_ASSISTANT') || stU.includes('RETURNED_TO_RC') || stU.includes('RETURNED_TO_RECORD_CLERK');
+        if (rcForwardedRegs.has(regU) && !isReturnedToRc) return;
+        if (!validRcMap.has(regU)) {
+          validRcMap.set(regU, {
+            ...b,
+            currentStageTable: 'RC',
+            assistantTypeSource: 'RC',
+            authoritativeStage: 'RC'
+          });
+        }
+      });
+
+      // Stock Officers (SO-1..SO-5): exclude any bill already in RC, B1..CMCHIS, OS, JAO, Paid, Deleted, or whose master currentStage moved past STOCK_OFFICER
+      const validSoMap = new Map();
+      ['SO-1', 'SO-2', 'SO-3', 'SO-4', 'SO-5'].forEach(soKey => {
+        (stageLists[soKey] || []).forEach(b => {
+          if (!b || isPurgedLegacyBill(b) || isBillPaid(b)) return;
+          const regU = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+          if (regU && (paidOrDeletedRegs.has(regU) || validJaoMap.has(regU) || validOsMap.has(regU) || validAsstMap.has(regU) || validRcMap.has(regU))) {
+            return;
+          }
+          if (regU && masterByReg.has(regU)) {
+            const mb = masterByReg.get(regU);
+            const mbStage = String(mb.currentStage || '').toUpperCase();
+            const mbStatus = String(mb.billStatus || mb.status || '').toUpperCase();
+            if (mbStage === 'REGISTERING' || mbStage === 'BILLING_ENTRY' || mbStatus === 'REGISTERING') return;
+            if (mbStage && !mbStage.includes('STOCK') && !mbStage.startsWith('SO')) return;
+            if (mbStatus.includes('RECORD_CLERK') || mbStatus.includes('FORWARDED_TO_A') || mbStatus.includes('OS') || mbStatus.includes('JAO') || mbStatus === 'PAID_CLOSED') return;
+          }
+          const key = regU || `SO_${soKey}_${b.id}`;
+          if (!validSoMap.has(key)) {
+            validSoMap.set(key, {
+              ...b,
+              currentStageTable: soKey,
+              targetOfficer: soKey,
+              authoritativeStage: soKey
+            });
+          }
+        });
+      });
+
+      // Billing Entry (REGISTERING): exclude any bill already in SO, RC, B1..CMCHIS, OS, JAO, Paid, or Deleted
+      const validBillingEntryMap = new Map();
+      (stageLists.BILLING_ENTRY || []).forEach(b => {
+        if (!b || isPurgedLegacyBill(b) || isBillPaid(b)) return;
+        const regU = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : (b.id != null ? `BE_${b.id}` : '');
+        if (!regU || paidOrDeletedRegs.has(regU) || validJaoMap.has(regU) || validOsMap.has(regU) || validAsstMap.has(regU) || validRcMap.has(regU) || validSoMap.has(regU)) {
+          return;
+        }
+        if (!validBillingEntryMap.has(regU)) {
+          validBillingEntryMap.set(regU, {
+            ...b,
+            currentStageTable: 'BILLING_ENTRY',
+            authoritativeStage: 'BILLING_ENTRY'
+          });
+        }
+      });
+
+      // Combine strictly mutually-exclusive active workflow stages
+      const authoritativePendingList = [
+        ...validJaoMap.values(),
+        ...validOsMap.values(),
+        ...validAsstMap.values(),
+        ...validRcMap.values(),
+        ...validSoMap.values(),
+        ...validBillingEntryMap.values()
+      ];
+
+      setLiveBills(authoritativePendingList);
+
+      // Build full Master File list (Master + active stages + paid)
+      const fullMasterMap = new Map();
+      masterList.forEach(item => {
+        if (!item || isPurgedLegacyBill(item)) return;
+        const key = item.billRegisterNo && String(item.billRegisterNo).trim() !== ''
+          ? String(item.billRegisterNo).trim().toUpperCase()
+          : (item.id != null ? `MASTER_${item.id}` : '');
+        if (key && !fullMasterMap.has(key)) {
+          fullMasterMap.set(key, {
+            ...item,
+            currentStageTable: 'MASTER',
+            assistantTypeSource: item.assistantTypeSource || 'MASTER'
+          });
+        }
+      });
+      authoritativePendingList.forEach(item => {
+        const key = item.billRegisterNo && String(item.billRegisterNo).trim() !== ''
+          ? String(item.billRegisterNo).trim().toUpperCase()
+          : (item.id != null ? `${item.currentStageTable}_${item.id}` : '');
+        if (key) {
+          const prev = fullMasterMap.get(key) || {};
+          fullMasterMap.set(key, { ...prev, ...item });
+        }
+      });
+      setLiveMasterBills(Array.from(fullMasterMap.values()));
     } catch (e) {
       console.warn('Error fetching hospital tables in JAO dashboard:', e);
     } finally {
       setIsLoadingLive(false);
     }
-  }, [API_BASE_URL]);
+  }, [API_BASE_URL, hasValidAssistantBatchNo, initialDeletedBills, initialPaidBills, isPurgedLegacyBill]);
 
   useEffect(() => {
     fetchAllHospitalTables();
     const timer = setInterval(fetchAllHospitalTables, 15000);
-    return () => clearInterval(timer);
+    let bc;
+    try {
+      bc = new BroadcastChannel('hospital_sync_channel');
+      bc.onmessage = () => {
+        fetchAllHospitalTables();
+      };
+    } catch (e) {}
+    return () => {
+      clearInterval(timer);
+      if (bc) {
+        try { bc.close(); } catch (e) {}
+      }
+    };
   }, [fetchAllHospitalTables]);
 
   // Master Bills pool (Permanent All Records)
   const masterBillsPool = useMemo(() => {
-    const list = liveBills.length > 0 ? liveBills : ((initialAllBills && initialAllBills.length > 0) ? initialAllBills : initialBills);
+    const list = liveMasterBills.length > 0 ? liveMasterBills : ((initialAllBills && initialAllBills.length > 0) ? initialAllBills : initialBills);
     const dedup = new Map();
     list.forEach(b => {
-      if (!b) return;
+      if (!b || isPurgedLegacyBill(b)) return;
       const k = b.billRegisterNo && String(b.billRegisterNo).trim() !== ''
-        ? String(b.billRegisterNo).trim()
+        ? String(b.billRegisterNo).trim().toUpperCase()
         : (b.id != null ? `ID_${b.id}` : '');
       if (k && !dedup.has(k)) dedup.set(k, b);
     });
     return Array.from(dedup.values());
-  }, [liveBills, initialAllBills, initialBills]);
+  }, [liveMasterBills, initialAllBills, initialBills, isPurgedLegacyBill]);
 
-  // Pending Bills pool
+  // Pending Bills pool (Strictly from active mutually-exclusive SQL workflow queues)
   const pendingBillsPool = useMemo(() => {
-    return masterBillsPool.filter(b => !isBillPaid(b));
-  }, [masterBillsPool]);
+    return (liveBills || []).filter(b => b && !isBillPaid(b) && !isPurgedLegacyBill(b));
+  }, [liveBills, isPurgedLegacyBill]);
 
   // Paid Bills pool
   const paidBillsPool = useMemo(() => {
@@ -243,57 +550,36 @@ export default function JaoSectionDashboard({
     return masterBillsPool.filter(isBillPaid);
   }, [initialPaidBills, masterBillsPool]);
 
-  // Stage mapping helper for Pending Bills
+  // Stage mapping helper for Pending Bills — strictly uses authoritativeStage when present
   const getBillStage = (b) => {
     if (!b) return 'OTHER';
     if (isBillPaid(b)) return 'PAID';
+    if (b.authoritativeStage) return b.authoritativeStage;
 
     const s = String(b.status || '').toUpperCase();
     const asst = String(b.assistantTypeSource || b.sourceAssistant || b.targetAssistant || '').toUpperCase();
     const tbl = String(b.currentStageTable || '').toUpperCase();
-    const sub = String(b.subHead || '').toUpperCase();
     const target = String(b.targetOfficer || b.targetStockOfficer || b.sourceStockOfficer || '').toUpperCase();
     const stage = String(b.currentStage || '').toUpperCase();
 
-    // 1. JAO Approver
     if (tbl === 'JAO' || s.includes('JAO') || asst === 'JAO' || stage === 'JAO') return 'JAO';
+    if (!s.includes('RETURNED') && (tbl === 'OS' || s.includes('DISTRIBUTE') || s.includes('OS') || s.includes('SUPERINTENDENT')) && hasValidAssistantBatchNo(b, null)) return 'OS';
+    if (tbl === 'A4' || tbl === 'CMCHIS' || asst === 'A4' || asst === 'CMCHIS') return 'CMCHIS';
+    if (tbl === 'A3' || tbl === 'B3' || asst === 'A3' || asst === 'B3') return 'B3';
+    if (tbl === 'A2' || tbl === 'B2' || asst === 'A2' || asst === 'B2') return 'B2';
+    if (tbl === 'A1' || tbl === 'B1' || asst === 'A1' || asst === 'B1') return 'B1';
+    if (tbl === 'RC' || asst === 'RC') return 'RC';
+    if (tbl === 'SO-1' || target === 'SO-1') return 'SO-1';
+    if (tbl === 'SO-2' || target === 'SO-2') return 'SO-2';
+    if (tbl === 'SO-3' || target === 'SO-3') return 'SO-3';
+    if (tbl === 'SO-4' || target === 'SO-4') return 'SO-4';
+    if (tbl === 'SO-5' || target === 'SO-5') return 'SO-5';
+    if (tbl === 'BILLING_ENTRY' || stage === 'REGISTERING' || stage === 'BILLING_ENTRY' || s === 'REGISTERING') return 'BILLING_ENTRY';
 
-    // 2. OS / Superintendent
-    if (tbl === 'OS' || s.includes('OS') || s.includes('SUPERINTENDENT') || asst === 'OS' || stage === 'OS' || stage === 'SUPERINTENDENT') return 'OS';
-
-    // 3. Assistant sections (B1/A1, B2/A2, B3/A3, CMCHIS/A4)
-    if (tbl === 'A4' || tbl === 'CMCHIS' || asst === 'A4' || asst === 'CMCHIS' || s.includes('CMCHIS') || s.includes('A4') || sub.includes('CMCHIS') || stage === 'CMCHIS' || stage === 'A4') return 'CMCHIS';
-    if (tbl === 'A3' || tbl === 'B3' || asst === 'A3' || asst === 'B3' || s.includes('A3') || s.includes('B3') || stage === 'A3' || stage === 'B3') return 'B3';
-    if (tbl === 'A2' || tbl === 'B2' || asst === 'A2' || asst === 'B2' || s.includes('A2') || s.includes('B2') || stage === 'A2' || stage === 'B2') return 'B2';
-    if (tbl === 'A1' || tbl === 'B1' || asst === 'A1' || asst === 'B1' || s.includes('A1') || s.includes('B1') || stage === 'A1' || stage === 'B1') return 'B1';
-
-    // 4. Record Clerk
-    if (tbl === 'RC' || asst === 'RC' || s.includes('RECORD_CLERK') || s.includes('RC') || stage === 'RECORD_CLERK' || stage === 'RC') return 'RC';
-
-    // 5. Stock Officers (SO 1 to 5)
-    if (tbl === 'SO-1' || tbl === 'SO_1' || tbl === 'SO1' || target.includes('SO-1') || target.includes('SO_1') || target.includes('OFFICER-1') || target.includes('OFFICER 1') || s.includes('SO-1') || s.includes('SO_1') || stage.includes('SO-1') || stage.includes('SO_1')) return 'SO-1';
-    if (tbl === 'SO-2' || tbl === 'SO_2' || tbl === 'SO2' || target.includes('SO-2') || target.includes('SO_2') || target.includes('OFFICER-2') || target.includes('OFFICER 2') || s.includes('SO-2') || s.includes('SO_2') || stage.includes('SO-2') || stage.includes('SO_2')) return 'SO-2';
-    if (tbl === 'SO-3' || tbl === 'SO_3' || tbl === 'SO3' || target.includes('SO-3') || target.includes('SO_3') || target.includes('OFFICER-3') || target.includes('OFFICER 3') || s.includes('SO-3') || s.includes('SO_3') || stage.includes('SO-3') || stage.includes('SO_3')) return 'SO-3';
-    if (tbl === 'SO-4' || tbl === 'SO_4' || tbl === 'SO4' || target.includes('SO-4') || target.includes('SO_4') || target.includes('OFFICER-4') || target.includes('OFFICER 4') || s.includes('SO-4') || s.includes('SO_4') || stage.includes('SO-4') || stage.includes('SO_4')) return 'SO-4';
-    if (tbl === 'SO-5' || tbl === 'SO_5' || tbl === 'SO5' || target.includes('SO-5') || target.includes('SO_5') || target.includes('OFFICER-5') || target.includes('OFFICER 5') || s.includes('SO-5') || s.includes('SO_5') || stage.includes('SO-5') || stage.includes('SO_5')) return 'SO-5';
-
-    // 6. Billing Entry / Registering
-    if (tbl === 'BILLING_ENTRY' || stage === 'REGISTERING' || stage === 'BILLING_ENTRY' || s === 'REGISTERING' || s === 'BILLING_ENTRY') return 'BILLING_ENTRY';
-
-    // Fallbacks
-    if (target.includes('1')) return 'SO-1';
-    if (target.includes('2')) return 'SO-2';
-    if (target.includes('3')) return 'SO-3';
-    if (target.includes('4')) return 'SO-4';
-    if (target.includes('5')) return 'SO-5';
-
-    if (sub.includes('GAS') || sub.includes('OXYGEN')) return 'B2';
-    if (sub.includes('EQUIP') || sub.includes('LAB')) return 'B3';
-
-    return 'B1'; // Default
+    return 'OTHER';
   };
 
-  // Pending stage counts & amounts map
+  // Pending stage counts & amounts map (mutually exclusive & summed dynamically)
   const stageStatsMap = useMemo(() => {
     const map = {
       BILLING_ENTRY: { count: 0, amount: 0, label: 'Billing Entry' },
@@ -309,7 +595,7 @@ export default function JaoSectionDashboard({
       CMCHIS: { count: 0, amount: 0, label: 'CMCHIS (A4)' },
       OS: { count: 0, amount: 0, label: 'OS / Superintendent' },
       JAO: { count: 0, amount: 0, label: 'JAO' },
-      ALL: { count: pendingBillsPool.length, amount: pendingBillsPool.reduce((s, b) => s + getAmt(b), 0), label: 'All Pending Bills' }
+      ALL: { count: 0, amount: 0, label: 'All Pending Bills' }
     };
 
     pendingBillsPool.forEach(b => {
@@ -318,6 +604,8 @@ export default function JaoSectionDashboard({
       if (map[st]) {
         map[st].count += 1;
         map[st].amount += amt;
+        map.ALL.count += 1;
+        map.ALL.amount += amt;
       }
     });
 

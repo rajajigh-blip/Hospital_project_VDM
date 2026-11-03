@@ -193,35 +193,62 @@ public class BillWorkflowController {
     @PostMapping("/forward")
     public ResponseEntity<?> forwardBill(@RequestBody Map<String, Object> payload) {
         try {
-            Long billId = Long.valueOf(payload.get("id").toString());
+            Long billId = payload.get("id") != null ? Long.valueOf(payload.get("id").toString()) : null;
             String targetStage = (String) payload.get("targetStage");
             String stockBookName = (String) payload.get("stockBookName");
             String pageNo = (String) payload.get("stockBookPageNo");
+            String batchNoPayload = payload.get("batchNo") != null ? String.valueOf(payload.get("batchNo")).trim() : "";
+            String sourceStage = payload.get("sourceStage") != null ? String.valueOf(payload.get("sourceStage")).trim().toUpperCase() : "";
 
-            String billRegNo = null;
+            String billRegNo = payload.get("billRegisterNo") != null ? String.valueOf(payload.get("billRegisterNo")).trim() : null;
+            if (billRegNo != null && billRegNo.isEmpty()) billRegNo = null;
 
-            // 1. Try finding in approval_bills
-            Optional<ApprovalBill> appOpt = approvalBillRepository.findById(billId);
-            if (appOpt.isPresent()) {
-                ApprovalBill app = appOpt.get();
-                app.setStatus("FORWARDED_TO_" + targetStage);
-                approvalBillRepository.save(app);
-                billRegNo = app.getBillRegisterNo();
+            // If forwarding from an Assistant batch (or batchNo indicates section), resolve billRegNo from the matching Assistant repository first!
+            if (billRegNo == null && billId != null) {
+                String hint = (!sourceStage.isEmpty() ? sourceStage : batchNoPayload).toUpperCase();
+                if (hint.contains("A1") || hint.contains("B1")) {
+                    Optional<com.example.demo.entity.A1> aOpt = a1Repository.findById(billId);
+                    if (aOpt.isPresent()) billRegNo = aOpt.get().getBillRegisterNo();
+                } else if (hint.contains("A2") || hint.contains("B2")) {
+                    Optional<com.example.demo.entity.A2> aOpt = a2Repository.findById(billId);
+                    if (aOpt.isPresent()) billRegNo = aOpt.get().getBillRegisterNo();
+                } else if (hint.contains("A3") || hint.contains("B3")) {
+                    Optional<com.example.demo.entity.A3> aOpt = a3Repository.findById(billId);
+                    if (aOpt.isPresent()) billRegNo = aOpt.get().getBillRegisterNo();
+                } else if (hint.contains("A4") || hint.contains("B4") || hint.contains("CMCHIS")) {
+                    Optional<com.example.demo.entity.A4> aOpt = a4Repository.findById(billId);
+                    if (aOpt.isPresent()) billRegNo = aOpt.get().getBillRegisterNo();
+                }
             }
 
-            // 2. Try finding in assistant_bills
-            Optional<AssistantBill> rcOpt = assistantBillRepository.findById(billId);
-            if (rcOpt.isPresent()) {
-                AssistantBill rc = rcOpt.get();
-                rc.setStatus("FORWARDED_TO_" + targetStage);
-                assistantBillRepository.save(rc);
-                if (billRegNo == null) billRegNo = rc.getBillRegisterNo();
+            // Only fall back to findById in approval_bills / assistant_bills / new_bill_details if billRegNo is still unknown
+            if (billRegNo == null && billId != null) {
+                Optional<ApprovalBill> appOpt = approvalBillRepository.findById(billId);
+                if (appOpt.isPresent()) {
+                    ApprovalBill app = appOpt.get();
+                    app.setStatus("FORWARDED_TO_" + targetStage);
+                    approvalBillRepository.save(app);
+                    billRegNo = app.getBillRegisterNo();
+                }
+
+                if (billRegNo == null) {
+                    Optional<AssistantBill> rcOpt = assistantBillRepository.findById(billId);
+                    if (rcOpt.isPresent()) {
+                        AssistantBill rc = rcOpt.get();
+                        rc.setStatus("FORWARDED_TO_" + targetStage);
+                        assistantBillRepository.save(rc);
+                        billRegNo = rc.getBillRegisterNo();
+                    }
+                }
             }
 
-            // 3. Try finding in new_bill_details
-            Optional<NewBillDetail> opt = repository.findById(billId);
-            if (!opt.isPresent() && billRegNo != null) {
+            // 3. Try finding in new_bill_details by billRegisterNo first, then by billId
+            Optional<NewBillDetail> opt = Optional.empty();
+            if (billRegNo != null) {
                 opt = repository.findByBillRegisterNo(billRegNo);
+            }
+            if (!opt.isPresent() && billId != null && billRegNo == null) {
+                opt = repository.findById(billId);
             }
 
             if (opt.isPresent()) {
@@ -336,43 +363,63 @@ public class BillWorkflowController {
             String previousStage = (String) payload.getOrDefault("previousStage", "ASSISTANT");
             String returnReason = (String) payload.getOrDefault("returnReason", "Returned for verification / correction");
             String sourceAssistant = (String) payload.getOrDefault("sourceAssistant", "OS");
+            String returnedBy = payload.get("returnedBy") != null && !payload.get("returnedBy").toString().isBlank()
+                ? payload.get("returnedBy").toString().trim()
+                : "Office Superintendent";
+            String batchNo = payload.get("batchNo") != null ? payload.get("batchNo").toString().trim() : "";
+            LocalDateTime now = LocalDateTime.now();
 
-            // Lookup billRegisterNo across all tables if not provided
-            if (billRegNo == null && billId != null) {
-                Optional<ApprovalBill> appOpt = approvalBillRepository.findById(billId);
-                if (appOpt.isPresent()) billRegNo = appOpt.get().getBillRegisterNo();
-                
-                if (billRegNo == null) {
-                    Optional<AssistantBill> rcOpt = assistantBillRepository.findById(billId);
-                    if (rcOpt.isPresent()) billRegNo = rcOpt.get().getBillRegisterNo();
-                }
-                if (billRegNo == null) {
+            // Lookup billRegisterNo across all tables if not provided (check previousStage repository first to avoid ID collision!)
+            if ((billRegNo == null || billRegNo.isBlank()) && billId != null) {
+                if ("A1".equalsIgnoreCase(previousStage) || "B1".equalsIgnoreCase(previousStage)) {
                     Optional<A1> a1Opt = a1Repository.findById(billId);
                     if (a1Opt.isPresent()) billRegNo = a1Opt.get().getBillRegisterNo();
-                }
-                if (billRegNo == null) {
+                } else if ("A2".equalsIgnoreCase(previousStage) || "B2".equalsIgnoreCase(previousStage)) {
                     Optional<A2> a2Opt = a2Repository.findById(billId);
                     if (a2Opt.isPresent()) billRegNo = a2Opt.get().getBillRegisterNo();
-                }
-                if (billRegNo == null) {
+                } else if ("A3".equalsIgnoreCase(previousStage) || "B3".equalsIgnoreCase(previousStage)) {
                     Optional<A3> a3Opt = a3Repository.findById(billId);
                     if (a3Opt.isPresent()) billRegNo = a3Opt.get().getBillRegisterNo();
-                }
-                if (billRegNo == null) {
+                } else if ("A4".equalsIgnoreCase(previousStage) || "CMCHIS".equalsIgnoreCase(previousStage) || "B4".equalsIgnoreCase(previousStage)) {
                     Optional<A4> a4Opt = a4Repository.findById(billId);
                     if (a4Opt.isPresent()) billRegNo = a4Opt.get().getBillRegisterNo();
                 }
-                if (billRegNo == null) {
+
+                if (billRegNo == null || billRegNo.isBlank()) {
+                    Optional<ApprovalBill> appOpt = approvalBillRepository.findById(billId);
+                    if (appOpt.isPresent()) billRegNo = appOpt.get().getBillRegisterNo();
+                }
+                if (billRegNo == null || billRegNo.isBlank()) {
+                    Optional<AssistantBill> rcOpt = assistantBillRepository.findById(billId);
+                    if (rcOpt.isPresent()) billRegNo = rcOpt.get().getBillRegisterNo();
+                }
+                if (billRegNo == null || billRegNo.isBlank()) {
+                    Optional<A1> a1Opt = a1Repository.findById(billId);
+                    if (a1Opt.isPresent()) billRegNo = a1Opt.get().getBillRegisterNo();
+                }
+                if (billRegNo == null || billRegNo.isBlank()) {
+                    Optional<A2> a2Opt = a2Repository.findById(billId);
+                    if (a2Opt.isPresent()) billRegNo = a2Opt.get().getBillRegisterNo();
+                }
+                if (billRegNo == null || billRegNo.isBlank()) {
+                    Optional<A3> a3Opt = a3Repository.findById(billId);
+                    if (a3Opt.isPresent()) billRegNo = a3Opt.get().getBillRegisterNo();
+                }
+                if (billRegNo == null || billRegNo.isBlank()) {
+                    Optional<A4> a4Opt = a4Repository.findById(billId);
+                    if (a4Opt.isPresent()) billRegNo = a4Opt.get().getBillRegisterNo();
+                }
+                if (billRegNo == null || billRegNo.isBlank()) {
                     Optional<NewBillDetail> nbOpt = repository.findById(billId);
                     if (nbOpt.isPresent()) billRegNo = nbOpt.get().getBillRegisterNo();
                 }
             }
 
-            if (billRegNo == null) {
+            if (billRegNo == null || billRegNo.isBlank()) {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Bill register number or valid ID not found"));
             }
 
-            final String finalRegNo = billRegNo;
+            final String finalRegNo = billRegNo.trim();
 
             // Determine source dashboard name
             String sourceDashboardName = "Office Superintendent (Verifier)";
@@ -389,16 +436,19 @@ public class BillWorkflowController {
                 NewBillDetail master = masterOpt.get();
                 master.setCurrentStage(previousStage);
                 master.setReturnReason(returnReason);
-                master.setBillStatus("Returned from " + sourceDashboardName);
+                master.setBillStatus("RETURNED_TO_ASSISTANT");
                 master.setPendingPaid("Process");
-                master.setUpdatedAt(LocalDateTime.now());
+                master.setUpdatedAt(now);
                 repository.save(master);
             }
 
             // 2. Remove/mark from ApprovalBill so OS (Verifier) NO LONGER SEES IT
             approvalBillRepository.findByBillRegisterNo(finalRegNo).ifPresent(app -> {
-                app.setStatus("RETURNED_TO_" + previousStage);
-                app.setApprovalStatus("RETURNED");
+                app.setStatus("RETURNED_TO_ASSISTANT");
+                app.setApprovalStatus("RETURNED_TO_ASSISTANT");
+                app.setReturnReason(returnReason);
+                app.setReturnedBy(returnedBy);
+                app.setReturnedAt(now);
                 approvalBillRepository.save(app);
             });
 
@@ -406,7 +456,10 @@ public class BillWorkflowController {
             boolean assistantUpdated = false;
             for (A1 b : a1Repository.findAll()) {
                 if (finalRegNo.equals(b.getBillRegisterNo())) {
-                    b.setStatus("RETURNED");
+                    b.setStatus("RETURNED_TO_ASSISTANT");
+                    b.setReturnReason(returnReason);
+                    b.setReturnedBy(returnedBy);
+                    b.setReturnedAt(now);
                     b.setPendingPaid("Process");
                     a1Repository.save(b);
                     assistantUpdated = true;
@@ -414,7 +467,10 @@ public class BillWorkflowController {
             }
             for (A2 b : a2Repository.findAll()) {
                 if (finalRegNo.equals(b.getBillRegisterNo())) {
-                    b.setStatus("RETURNED");
+                    b.setStatus("RETURNED_TO_ASSISTANT");
+                    b.setReturnReason(returnReason);
+                    b.setReturnedBy(returnedBy);
+                    b.setReturnedAt(now);
                     b.setPendingPaid("Process");
                     a2Repository.save(b);
                     assistantUpdated = true;
@@ -422,7 +478,10 @@ public class BillWorkflowController {
             }
             for (A3 b : a3Repository.findAll()) {
                 if (finalRegNo.equals(b.getBillRegisterNo())) {
-                    b.setStatus("RETURNED");
+                    b.setStatus("RETURNED_TO_ASSISTANT");
+                    b.setReturnReason(returnReason);
+                    b.setReturnedBy(returnedBy);
+                    b.setReturnedAt(now);
                     b.setPendingPaid("Process");
                     a3Repository.save(b);
                     assistantUpdated = true;
@@ -430,12 +489,43 @@ public class BillWorkflowController {
             }
             for (A4 b : a4Repository.findAll()) {
                 if (finalRegNo.equals(b.getBillRegisterNo())) {
-                    b.setStatus("RETURNED");
+                    b.setStatus("RETURNED_TO_ASSISTANT");
+                    b.setReturnReason(returnReason);
+                    b.setReturnedBy(returnedBy);
+                    b.setReturnedAt(now);
                     b.setPendingPaid("Process");
                     a4Repository.save(b);
                     assistantUpdated = true;
                 }
             }
+
+            // Also update RC table if it was marked FORWARDED_TO_DISTRIBUTE so OS doesn't pick it up
+            assistantBillRepository.findByBillRegisterNo(finalRegNo).forEach(rc -> {
+                String st = rc.getStatus() != null ? rc.getStatus().toUpperCase() : "";
+                if (st.contains("DISTRIBUTE") || st.contains("OS") || st.contains("SUPERINTENDENT")) {
+                    rc.setStatus("FORWARDED_TO_" + ("CMCHIS".equalsIgnoreCase(previousStage) ? "CMCHIS" : previousStage));
+                    rc.setReturnReason(returnReason);
+                    rc.setReturnedBy(returnedBy);
+                    rc.setReturnedAt(now);
+                    assistantBillRepository.save(rc);
+                }
+            });
+
+            // Record in Audit History (BillCorrectionAuditTrail)
+            try {
+                if (auditTrailRepository != null) {
+                    com.example.demo.entity.BillCorrectionAuditTrail trail = new com.example.demo.entity.BillCorrectionAuditTrail();
+                    trail.setBillRegisterNo(finalRegNo);
+                    trail.setCreatedAt(now);
+                    trail.setFromRole("SUPERINTENDENT");
+                    trail.setFromUserName(returnedBy);
+                    trail.setToRole(previousStage);
+                    trail.setAction("RETURNED_TO_ASSISTANT");
+                    trail.setReasons(returnReason);
+                    trail.setRemarks("Batch " + batchNo + " / Bill " + finalRegNo + " returned to " + previousStage + " by " + returnedBy + ". Reason: " + returnReason);
+                    auditTrailRepository.save(trail);
+                }
+            } catch (Exception ignored) {}
 
             if (!assistantUpdated && "ASSISTANT".equalsIgnoreCase(previousStage) && masterOpt.isPresent()) {
                 NewBillDetail master = masterOpt.get();

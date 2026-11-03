@@ -101,6 +101,18 @@ public class AssistantBaseTable {
     @Column(name = "proceeding_file_name")
     private String proceedingFileName;
 
+    @Column(name = "forwarded_by")
+    private String forwardedBy;
+
+    @Column(name = "return_reason", length = 1000)
+    private String returnReason;
+
+    @Column(name = "returned_by")
+    private String returnedBy;
+
+    @Column(name = "returned_at")
+    private java.time.LocalDateTime returnedAt;
+
     @Column(name = "status")
     private String status = "PENDING";
 
@@ -300,6 +312,18 @@ public class AssistantBaseTable {
 
     public String getProceedingFileName() { return proceedingFileName; }
     public void setProceedingFileName(String proceedingFileName) { this.proceedingFileName = proceedingFileName; }
+
+    public String getForwardedBy() { return forwardedBy; }
+    public void setForwardedBy(String forwardedBy) { this.forwardedBy = forwardedBy; }
+
+    public String getReturnReason() { return returnReason; }
+    public void setReturnReason(String returnReason) { this.returnReason = returnReason; }
+
+    public String getReturnedBy() { return returnedBy; }
+    public void setReturnedBy(String returnedBy) { this.returnedBy = returnedBy; }
+
+    public java.time.LocalDateTime getReturnedAt() { return returnedAt; }
+    public void setReturnedAt(java.time.LocalDateTime returnedAt) { this.returnedAt = returnedAt; }
 
     public byte[] getAttachedSupplyOrderData() { return attachedSupplyOrderData; }
     public void setAttachedSupplyOrderData(byte[] attachedSupplyOrderData) { this.attachedSupplyOrderData = attachedSupplyOrderData; }

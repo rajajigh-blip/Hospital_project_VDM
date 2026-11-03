@@ -44,6 +44,27 @@ public class StockOfficerBillController {
     @Autowired
     private AssistantBillRepository assistantBillRepository;
 
+    @Autowired
+    private com.example.demo.repository.A1Repository a1Repository;
+
+    @Autowired
+    private com.example.demo.repository.A2Repository a2Repository;
+
+    @Autowired
+    private com.example.demo.repository.A3Repository a3Repository;
+
+    @Autowired
+    private com.example.demo.repository.A4Repository a4Repository;
+
+    @Autowired
+    private com.example.demo.repository.ApprovalBillRepository approvalBillRepository;
+
+    @Autowired
+    private com.example.demo.repository.PaidBillRepository paidBillRepository;
+
+    @Autowired
+    private com.example.demo.repository.DeletedBillRepository deletedBillRepository;
+
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
 
@@ -58,10 +79,34 @@ public class StockOfficerBillController {
             List<StockOfficerBill> allPending = repository.findByStatusOrderByCreatedAtDesc("PENDING");
             
             String officerNum = officerType != null ? officerType.replaceAll("\\D+", "") : "";
+
+            java.util.Set<String> movedPastSoRegs = new java.util.HashSet<>();
+            assistantBillRepository.findAll().forEach(b -> { if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) movedPastSoRegs.add(b.getBillRegisterNo().trim().toUpperCase()); });
+            a1Repository.findAll().forEach(b -> { if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) movedPastSoRegs.add(b.getBillRegisterNo().trim().toUpperCase()); });
+            a2Repository.findAll().forEach(b -> { if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) movedPastSoRegs.add(b.getBillRegisterNo().trim().toUpperCase()); });
+            a3Repository.findAll().forEach(b -> { if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) movedPastSoRegs.add(b.getBillRegisterNo().trim().toUpperCase()); });
+            a4Repository.findAll().forEach(b -> { if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) movedPastSoRegs.add(b.getBillRegisterNo().trim().toUpperCase()); });
+            approvalBillRepository.findAll().forEach(b -> { if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) movedPastSoRegs.add(b.getBillRegisterNo().trim().toUpperCase()); });
+            try {
+                paidBillRepository.findAll().forEach(b -> { if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) movedPastSoRegs.add(b.getBillRegisterNo().trim().toUpperCase()); });
+            } catch (Exception ignored) {}
+            try {
+                deletedBillRepository.findAll().forEach(b -> { if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) movedPastSoRegs.add(b.getBillRegisterNo().trim().toUpperCase()); });
+            } catch (Exception ignored) {}
+            try {
+                rejectedBillRepository.findAll().forEach(b -> { if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) movedPastSoRegs.add(b.getBillRegisterNo().trim().toUpperCase()); });
+            } catch (Exception ignored) {}
             
             List<StockOfficerBill> filtered = allPending.stream().filter(bill -> {
                 String target = bill.getTargetOfficer();
                 if (target == null) return false;
+
+                String regUpper = bill.getBillRegisterNo() != null ? bill.getBillRegisterNo().trim().toUpperCase() : "";
+                if (!regUpper.isEmpty() && movedPastSoRegs.contains(regUpper)) {
+                    bill.setStatus("FORWARDED_TO_RECORD_CLERK");
+                    repository.save(bill);
+                    return false;
+                }
                 
                 if (bill.getBillRegisterNo() != null) {
                     Optional<NewBillDetail> nbOpt = newBillDetailRepository.findByBillRegisterNo(bill.getBillRegisterNo());
@@ -69,6 +114,11 @@ public class StockOfficerBillController {
                         String st = nbOpt.get().getBillStatus();
                         String stage = nbOpt.get().getCurrentStage();
                         if ("REGISTERING".equalsIgnoreCase(st) || "REGISTERING".equalsIgnoreCase(stage) || "BILLING_ENTRY".equalsIgnoreCase(stage)) {
+                            return false;
+                        }
+                        if (stage != null && !stage.toUpperCase().contains("STOCK") && !stage.toUpperCase().startsWith("SO")) {
+                            bill.setStatus("FORWARDED_TO_RECORD_CLERK");
+                            repository.save(bill);
                             return false;
                         }
                     }
