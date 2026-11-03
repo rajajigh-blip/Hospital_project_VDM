@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Bed, Lock, Phone, ShieldCheck, LogIn, AlertCircle, ArrowLeft, CheckCircle2, RotateCw } from 'lucide-react';
+import { Bed, Lock, Phone, ShieldCheck, LogIn, AlertCircle, ArrowLeft, CheckCircle2, RotateCw, ChevronDown, ChevronUp } from 'lucide-react';
 import './LoginPage.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -77,6 +77,7 @@ export const STANDARD_WARD_DEFINITIONS = [
 
 export default function DischargeLoginPage() {
   const [wardName, setWardName] = useState('');
+  const [isWardListOpen, setIsWardListOpen] = useState(false);
   const [mobileNumber, setMobileNumber] = useState('');
   const [password, setPassword] = useState('');
   const [wardOptions, setWardOptions] = useState(STANDARD_WARD_LIST);
@@ -86,6 +87,41 @@ export default function DischargeLoginPage() {
   const [successMsg, setSuccessMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
+  const wardFieldRef = useRef(null);
+
+  // Close Ward Name List Box when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (wardFieldRef.current && !wardFieldRef.current.contains(e.target)) {
+        setIsWardListOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside, { passive: true });
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+    };
+  }, []);
+
+  // Smoothly scroll main screen to top and open Ward Name List Box so options are fully visible on mobile
+  const handleOpenWardListBox = () => {
+    if (isWardListOpen) {
+      setIsWardListOpen(false);
+      return;
+    }
+    const isMobileScreen = typeof window !== 'undefined' && window.innerWidth <= 768;
+    if (isMobileScreen && wardFieldRef.current) {
+      const rect = wardFieldRef.current.getBoundingClientRect();
+      const targetScrollY = Math.max(0, window.scrollY + rect.top - 16);
+      window.scrollTo({ top: targetScrollY, behavior: 'smooth' });
+      setTimeout(() => {
+        setIsWardListOpen(true);
+      }, 140);
+    } else {
+      setIsWardListOpen(true);
+    }
+  };
 
   useEffect(() => {
     // Immediately overwrite local storage with the exact 12 standard ward names
@@ -313,8 +349,27 @@ export default function DischargeLoginPage() {
   };
 
   return (
-    <div className="login-wrapper" style={{ backgroundColor: '#f1f5f9', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ padding: '1rem 2rem' }}>
+    <div className="login-wrapper discharge-login-responsive" style={{ backgroundColor: '#f1f5f9', minHeight: '100vh', display: 'flex', flexDirection: 'column', overflowX: 'hidden' }}>
+      <style>{`
+        @media (max-width: 768px) {
+          .discharge-login-responsive .login-top-bar {
+            padding: 0.75rem 1rem !important;
+          }
+          .discharge-login-responsive .login-container {
+            padding: 0.5rem 0.75rem !important;
+            align-items: flex-start !important;
+          }
+          .discharge-login-responsive .login-card {
+            padding: 1.25rem 1rem !important;
+            border-radius: 12px !important;
+            max-width: 100% !important;
+          }
+          .discharge-login-responsive .ward-custom-listbox {
+            max-height: min(62vh, 320px) !important;
+          }
+        }
+      `}</style>
+      <div className="login-top-bar" style={{ padding: '1rem 2rem' }}>
         <button 
           type="button" 
           onClick={() => navigate('/departments')} 
@@ -370,33 +425,102 @@ export default function DischargeLoginPage() {
 
           <form onSubmit={handleLogin} className="login-form">
             
-            <div className="form-group" style={{ marginBottom: '1.1rem' }}>
+            <div ref={wardFieldRef} className="form-group" style={{ marginBottom: '1.1rem', position: 'relative' }}>
               <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#334155', marginBottom: '0.35rem' }}>
                 Ward Name <span style={{ color: '#dc2626' }}>*</span>
               </label>
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                <Bed size={18} style={{ position: 'absolute', left: '12px', color: '#64748b', pointerEvents: 'none' }} />
-                <select
-                  value={wardName}
-                  onChange={(e) => setWardName(e.target.value)}
-                  required
+              <div style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  onClick={handleOpenWardListBox}
                   style={{
                     width: '100%',
-                    padding: '0.65rem 1rem 0.65rem 2.5rem',
+                    padding: '0.65rem 0.85rem 0.65rem 2.5rem',
                     borderRadius: '8px',
-                    border: '1px solid #cbd5e1',
+                    border: isWardListOpen ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
                     fontSize: '0.95rem',
+                    fontWeight: wardName ? 700 : 500,
                     backgroundColor: '#ffffff',
                     outline: 'none',
-                    color: wardName ? '#0f172a' : '#94a3b8'
+                    color: wardName ? '#0f172a' : '#94a3b8',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    textAlign: 'left',
+                    boxSizing: 'border-box'
                   }}
                 >
-                  <option value="">-- Select Ward --</option>
-                  <option value="All Ward" style={{ color: '#0f172a', fontWeight: 700 }}>All Ward</option>
-                  {STANDARD_WARD_LIST.map((w) => (
-                    <option key={w} value={w} style={{ color: '#0f172a' }}>{w}</option>
-                  ))}
-                </select>
+                  <Bed size={18} style={{ position: 'absolute', left: '12px', color: '#64748b', pointerEvents: 'none' }} />
+                  <span>{wardName || '-- Select Ward --'}</span>
+                  {isWardListOpen ? <ChevronUp size={18} color="#475569" /> : <ChevronDown size={18} color="#475569" />}
+                </button>
+
+                {isWardListOpen && (
+                  <div
+                    className="ward-custom-listbox"
+                    style={{
+                      position: 'absolute',
+                      top: 'calc(100% + 4px)',
+                      left: 0,
+                      right: 0,
+                      zIndex: 100,
+                      backgroundColor: '#ffffff',
+                      border: '1.5px solid #2563eb',
+                      borderRadius: '10px',
+                      boxShadow: '0 12px 24px -4px rgba(15, 23, 42, 0.22)',
+                      maxHeight: '280px',
+                      overflowY: 'auto',
+                      WebkitOverflowScrolling: 'touch'
+                    }}
+                  >
+                    <div
+                      style={{
+                        position: 'sticky',
+                        top: 0,
+                        backgroundColor: '#eff6ff',
+                        color: '#1e3a8a',
+                        padding: '0.45rem 0.85rem',
+                        fontSize: '0.76rem',
+                        fontWeight: 800,
+                        borderBottom: '1px solid #bfdbfe',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.4px'
+                      }}
+                    >
+                      Select Ward Name
+                    </div>
+                    {['All Ward', ...STANDARD_WARD_LIST].map((w) => {
+                      const isSelected = wardName === w;
+                      return (
+                        <div
+                          key={w}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setWardName(w);
+                            setError('');
+                            setIsWardListOpen(false);
+                          }}
+                          style={{
+                            padding: '0.6rem 0.9rem',
+                            cursor: 'pointer',
+                            borderBottom: '1px solid #f1f5f9',
+                            fontSize: '0.92rem',
+                            fontWeight: isSelected || w === 'All Ward' ? 800 : 600,
+                            backgroundColor: isSelected ? '#dbeafe' : '#ffffff',
+                            color: isSelected ? '#1d4ed8' : '#0f172a',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between'
+                          }}
+                        >
+                          <span>{w}</span>
+                          {isSelected && <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#1d4ed8' }}>✓</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 

@@ -115,8 +115,6 @@ const SmoothCountValue = React.memo(function SmoothCountValue({ value }) {
     <span
       style={{
         display: 'inline-block',
-        minWidth: '4ch',
-        textAlign: 'right',
         fontVariantNumeric: 'tabular-nums',
         fontFeatureSettings: '"tnum"'
       }}
@@ -338,7 +336,9 @@ export default function DischargeStandalonePage() {
   const [wardPatients, setWardPatients] = useState([]);
   const [totalAdmittedCount, setTotalAdmittedCount] = useState(0);
   const [isLoadingPatients, setIsLoadingPatients] = useState(false);
+  const [isSelectedWardListOpen, setIsSelectedWardListOpen] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [isDischargeTypeListOpen, setIsDischargeTypeListOpen] = useState(false);
 
   // Discharge Patient details state
   const [patientData, setPatientData] = useState(null);
@@ -386,9 +386,72 @@ export default function DischargeStandalonePage() {
   const wcDestTriggerRef = useRef(null);
   const wcDestListRef = useRef(null);
   const wcSaveBtnRef = useRef(null);
+  const wcCardTopRef = useRef(null);
+  const wcStepASectionRef = useRef(null);
+  const wcStepBSectionRef = useRef(null);
+  const disCardTopRef = useRef(null);
+  const disSelectedWardSectionRef = useRef(null);
+  const disIpSectionRef = useRef(null);
+  const disTypeSectionRef = useRef(null);
   const isFetchingPatientsRef = useRef(false);
   const lastDataSignatureRef = useRef('');
   const hasLoadedOnceRef = useRef(false);
+
+  // Close open list boxes when tapping/clicking outside their respective containers
+  useEffect(() => {
+    const handleOutsideInteraction = (e) => {
+      const target = e.target;
+      if (disSelectedWardSectionRef.current && !disSelectedWardSectionRef.current.contains(target)) {
+        setIsSelectedWardListOpen(false);
+      }
+      if (disIpSectionRef.current && !disIpSectionRef.current.contains(target)) {
+        setIsDropdownOpen(false);
+      }
+      if (disTypeSectionRef.current && !disTypeSectionRef.current.contains(target)) {
+        setIsDischargeTypeListOpen(false);
+      }
+      if (wcStepASectionRef.current && !wcStepASectionRef.current.contains(target)) {
+        setWcIsIpDropdownOpen(false);
+      }
+      if (wcStepBSectionRef.current && !wcStepBSectionRef.current.contains(target)) {
+        setWcDestDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideInteraction);
+    document.addEventListener('touchstart', handleOutsideInteraction, { passive: true });
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideInteraction);
+      document.removeEventListener('touchstart', handleOutsideInteraction);
+    };
+  }, []);
+
+  // Smoothly scroll Main Screen / Target Section to top position and then auto-open the List Box
+  const scrollToTopAndOpen = useCallback((sectionRef, openCallback) => {
+    if (typeof window === 'undefined') {
+      if (openCallback) openCallback();
+      return;
+    }
+    const isMobile = window.innerWidth <= 768;
+    if (sectionRef && sectionRef.current) {
+      const rect = sectionRef.current.getBoundingClientRect();
+      const targetScrollY = Math.max(0, window.scrollY + rect.top - 12);
+      const needsScroll = isMobile || rect.top < 0 || rect.top > 180;
+      if (needsScroll && Math.abs(window.scrollY - targetScrollY) > 8) {
+        window.scrollTo({ top: targetScrollY, behavior: 'smooth' });
+        setTimeout(() => {
+          if (openCallback) openCallback();
+        }, 150);
+        return;
+      }
+    } else if (isMobile && window.scrollY > 8) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      setTimeout(() => {
+        if (openCallback) openCallback();
+      }, 150);
+      return;
+    }
+    if (openCallback) openCallback();
+  }, []);
 
   // Format date (DD/MM/YYYY for Ward Changes, DD-MM-YYYY for Discharge)
   const formatDateSlash = (dateObj = new Date()) => {
@@ -789,7 +852,9 @@ export default function DischargeStandalonePage() {
     setIpNumber('');
     setPatientData(null);
     setSearchError('');
+    setIsSelectedWardListOpen(false);
     setIsDropdownOpen(false);
+    setIsDischargeTypeListOpen(false);
     if (currentUser) {
       const updatedUser = { ...currentUser, wardName: newWard };
       setCurrentUser(updatedUser);
@@ -828,20 +893,25 @@ export default function DischargeStandalonePage() {
     navigate('/discharge-login', { replace: true });
   };
 
-  // Switch between Ward Change and Discharge views (Mutually Exclusive)
+  // Switch between Ward Change and Discharge views (Mutually Exclusive) with smooth Top Auto Scroll
   const handleSwitchMode = (mode) => {
     setActiveMode(mode);
+    setIsSelectedWardListOpen(false);
     setIsDropdownOpen(false);
+    setIsDischargeTypeListOpen(false);
     setWcIsIpDropdownOpen(false);
     setWcDestDropdownOpen(false);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
     syncServerDateTime();
     fetchActivePatientsAndCounts(selectedWard, true);
     if (mode === 'WARD_CHANGE') {
       setTimeout(() => {
         if (wcIpInputRef.current) {
-          wcIpInputRef.current.focus();
+          wcIpInputRef.current.focus({ preventScroll: true });
         }
-      }, 60);
+      }, 120);
     }
   };
 
@@ -962,14 +1032,17 @@ export default function DischargeStandalonePage() {
       setWcCurrentWard(displayCurrentWard);
       setWcDestinationWard('');
       setWcDestHighlightIdx(0);
+      setWcIsIpDropdownOpen(false);
 
-      // Step B: Automatically open the "Ward to be Transferred To" dropdown & focus it
+      // Step B: Smoothly scroll Step B section to top on mobile & automatically open "Ward to be Transferred To" List Box
       setTimeout(() => {
-        setWcDestDropdownOpen(true);
-        if (wcDestTriggerRef.current) {
-          wcDestTriggerRef.current.focus();
-        }
-      }, 50);
+        scrollToTopAndOpen(wcStepBSectionRef, () => {
+          setWcDestDropdownOpen(true);
+          if (wcDestTriggerRef.current) {
+            wcDestTriggerRef.current.focus({ preventScroll: true });
+          }
+        });
+      }, 40);
     } catch (err) {
       setWcError('Error looking up IP Number from server. Please try again.');
     } finally {
@@ -1029,10 +1102,10 @@ export default function DischargeStandalonePage() {
     return wcTempActiveList.slice(0, 50);
   }, [wcTempActiveList, wcDestHighlightIdx, wcDestinationWard, destinationWardOptions]);
 
-  // Scroll highlighted destination ward into view
+  // Scroll highlighted destination ward into view inside the list box only (without scrolling the page)
   useEffect(() => {
     if (wcDestDropdownOpen && wcDestListRef.current && wcDestHighlightIdx >= 0) {
-      const itemEl = wcDestListRef.current.children[wcDestHighlightIdx];
+      const itemEl = wcDestListRef.current.querySelector(`[data-dest-ward-idx="${wcDestHighlightIdx}"]`);
       if (itemEl && itemEl.scrollIntoView) {
         itemEl.scrollIntoView({ block: 'nearest' });
       }
@@ -1094,12 +1167,12 @@ export default function DischargeStandalonePage() {
         setWcDestinationWard(chosen.wardName);
         setWcDestDropdownOpen(false);
         setTimeout(() => {
-          if (wcSaveBtnRef.current) wcSaveBtnRef.current.focus();
+          if (wcSaveBtnRef.current) wcSaveBtnRef.current.focus({ preventScroll: true });
         }, 40);
       } else if (wcDestinationWard) {
         setWcDestDropdownOpen(false);
         setTimeout(() => {
-          if (wcSaveBtnRef.current) wcSaveBtnRef.current.focus();
+          if (wcSaveBtnRef.current) wcSaveBtnRef.current.focus({ preventScroll: true });
         }, 40);
       } else {
         setWcDestDropdownOpen(true);
@@ -1146,14 +1219,18 @@ export default function DischargeStandalonePage() {
 
     if (!wcPatient || !wcPatient.patientId) {
       setWcError('Step A: Please enter a valid IP Number and press Enter to load the patient first.');
-      if (wcIpInputRef.current) wcIpInputRef.current.focus();
+      scrollToTopAndOpen(wcStepASectionRef, () => {
+        if (wcIpInputRef.current) wcIpInputRef.current.focus({ preventScroll: true });
+      });
       return;
     }
 
     if (!wcDestinationWard) {
       setWcError('Step B: Please select the destination ward ("Ward to be Transferred To").');
-      setWcDestDropdownOpen(true);
-      if (wcDestTriggerRef.current) wcDestTriggerRef.current.focus();
+      scrollToTopAndOpen(wcStepBSectionRef, () => {
+        setWcDestDropdownOpen(true);
+        if (wcDestTriggerRef.current) wcDestTriggerRef.current.focus({ preventScroll: true });
+      });
       return;
     }
 
@@ -1284,7 +1361,7 @@ export default function DischargeStandalonePage() {
 
       setTimeout(() => {
         if (wcIpInputRef.current) {
-          wcIpInputRef.current.focus();
+          wcIpInputRef.current.focus({ preventScroll: true });
         }
       }, 50);
     } catch (err) {
@@ -1441,10 +1518,11 @@ export default function DischargeStandalonePage() {
     setDischargeType(selectedType);
 
     if (shouldAdvance) {
+      setIsDischargeTypeListOpen(false);
       setTimeout(() => {
         const confirmBtn = document.getElementById('confirmDischargeButton');
         if (confirmBtn) {
-          confirmBtn.focus();
+          confirmBtn.focus({ preventScroll: true });
         }
       }, 50);
     }
@@ -1636,23 +1714,105 @@ export default function DischargeStandalonePage() {
   const combinedTotalPatientCount = tempActivePatientCount + activePatientCount;
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#f8fafc', display: 'flex', flexDirection: 'column', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' }}>
+    <div className="gh-discharge-standalone-root" style={{ minHeight: '100vh', width: '100%', maxWidth: '100vw', overflowX: 'hidden', backgroundColor: '#f8fafc', display: 'flex', flexDirection: 'column', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', boxSizing: 'border-box' }}>
+      <style>{`
+        @media (max-width: 768px) {
+          .gh-discharge-header {
+            padding: 0.7rem 0.85rem !important;
+            gap: 0.65rem !important;
+          }
+          .gh-discharge-header-title {
+            font-size: 0.96rem !important;
+          }
+          .gh-discharge-header-actions {
+            width: 100% !important;
+            justify-content: space-between !important;
+            gap: 0.45rem !important;
+          }
+          .gh-discharge-mode-btn {
+            flex: 1 1 auto !important;
+            padding: 0.4rem 0.6rem !important;
+          }
+          .gh-discharge-main {
+            padding: 0.75rem 0.55rem 2.5rem 0.55rem !important;
+          }
+          .gh-wc-card-header {
+            padding: 0.85rem 0.95rem !important;
+          }
+          .gh-wc-card-body {
+            padding: 0.95rem 0.85rem !important;
+          }
+          .gh-dis-card {
+            padding: 1rem 0.85rem !important;
+          }
+          .gh-dis-blue-banner {
+            padding: 0.75rem 0.85rem !important;
+            flex-wrap: wrap !important;
+          }
+          .gh-form-row-grid {
+            grid-template-columns: 1fr !important;
+            gap: 0.4rem !important;
+          }
+          .gh-date-time-grid {
+            grid-template-columns: 1fr 1fr !important;
+            gap: 0.6rem !important;
+          }
+          .gh-wc-patient-pill-row {
+            margin-left: 0 !important;
+            padding-left: 0 !important;
+          }
+          .gh-ip-action-row {
+            flex-wrap: wrap !important;
+          }
+          .gh-ip-lookup-btn {
+            padding: 0.6rem 0.8rem !important;
+            font-size: 0.84rem !important;
+          }
+          .gh-selected-ward-box {
+            width: 100% !important;
+            max-width: 100% !important;
+          }
+          .gh-listbox-dropdown {
+            left: 0 !important;
+            right: 0 !important;
+            max-height: min(52vh, 270px) !important;
+          }
+          .gh-wc-dest-dropdown {
+            left: 0 !important;
+            right: 0 !important;
+            max-height: min(56vh, 300px) !important;
+          }
+          .gh-action-btns-row {
+            gap: 0.75rem !important;
+          }
+          .gh-action-btns-row button {
+            flex: 1 !important;
+            min-width: 0 !important;
+            padding: 0.68rem 1rem !important;
+          }
+        }
+        @media (max-width: 420px) {
+          .gh-date-time-grid {
+            grid-template-columns: 1fr !important;
+          }
+        }
+      `}</style>
       
       {/* ─────────────────────────────────────────────────────────────
           1. TOP HEADER WITH MUTUALLY EXCLUSIVE "WARD CHANGE" & "DISCHARGE" BUTTONS
           ───────────────────────────────────────────────────────────── */}
-      <header style={{ backgroundColor: '#ffffff', borderBottom: '1px solid #e2e8f0', padding: '0.85rem 2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', flexWrap: 'wrap', gap: '1rem' }}>
+      <header className="gh-discharge-header" style={{ backgroundColor: '#ffffff', borderBottom: '1px solid #e2e8f0', padding: '0.85rem 2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', flexWrap: 'wrap', gap: '1rem' }}>
         
         {/* Left: TN Emblem & Hospital Title */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', minWidth: 0 }}>
           <img 
             src={tnLogo} 
             alt="TN Emblem" 
-            style={{ width: '48px', height: '48px', borderRadius: '50%', objectFit: 'contain' }}
+            style={{ width: '46px', height: '46px', borderRadius: '50%', objectFit: 'contain', flexShrink: 0 }}
             onError={(e) => { e.target.src = '/new_logo.jpg'; }}
           />
-          <div>
-            <h1 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', letterSpacing: '0.5px' }}>
+          <div style={{ minWidth: 0 }}>
+            <h1 className="gh-discharge-header-title" style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', letterSpacing: '0.5px' }}>
               GOVERNMENT HOSPITAL, VIRUDHACHALAM
             </h1>
             <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.8rem', fontWeight: 700, color: '#475569', letterSpacing: '0.5px' }}>
@@ -1662,11 +1822,12 @@ export default function DischargeStandalonePage() {
         </div>
 
         {/* Right: Mutually Exclusive Toggle Buttons (Ward Change | Discharge) & Logout */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+        <div className="gh-discharge-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
           
           {/* Toggle Button 1: Ward Change */}
           <button
             type="button"
+            className="gh-discharge-mode-btn"
             onClick={() => handleSwitchMode('WARD_CHANGE')}
             style={{
               display: 'flex',
@@ -1698,6 +1859,7 @@ export default function DischargeStandalonePage() {
           {/* Toggle Button 2: Discharge */}
           <button
             type="button"
+            className="gh-discharge-mode-btn"
             onClick={() => handleSwitchMode('DISCHARGE')}
             style={{
               display: 'flex',
@@ -1752,18 +1914,18 @@ export default function DischargeStandalonePage() {
       {/* ─────────────────────────────────────────────────────────────
           2. MUTUALLY EXCLUSIVE MAIN CONTENT BODY
           ───────────────────────────────────────────────────────────── */}
-      <main style={{ flex: 1, padding: '2rem 1.5rem', display: 'flex', justifyContent: 'center', alignItems: 'flex-start' }}>
+      <main className="gh-discharge-main" style={{ flex: 1, padding: '2rem 1.5rem', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', boxSizing: 'border-box', width: '100%' }}>
         
         {/* =============================================================
             VIEW A: WARD CHANGES WINDOW (Rendered ONLY when activeMode === 'WARD_CHANGE')
             ============================================================= */}
         {activeMode === 'WARD_CHANGE' && (
-          <div style={{ width: '100%', maxWidth: '680px', backgroundColor: '#ffffff', borderRadius: '14px', border: '2px solid #cbd5e1', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.08)', overflow: 'hidden' }}>
+          <div ref={wcCardTopRef} style={{ width: '100%', maxWidth: '680px', backgroundColor: '#ffffff', borderRadius: '14px', border: '2px solid #cbd5e1', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.08)', overflow: 'visible', boxSizing: 'border-box' }}>
             
             {/* Window Title Bar: Explicitly "WARD CHANGES" */}
-            <div style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0', padding: '1rem 1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div className="gh-wc-card-header" style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0', borderTopLeftRadius: '12px', borderTopRightRadius: '12px', padding: '1rem 1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                <div style={{ width: '38px', height: '38px', borderRadius: '10px', backgroundColor: '#dcfce7', color: '#15803d', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>
+                <div style={{ width: '38px', height: '38px', borderRadius: '10px', backgroundColor: '#dcfce7', color: '#15803d', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, flexShrink: 0 }}>
                   <ArrowRightLeft size={22} />
                 </div>
                 <div>
@@ -1821,7 +1983,7 @@ export default function DischargeStandalonePage() {
               </div>
             </div>
 
-            <div style={{ padding: '1.5rem 1.75rem' }}>
+            <div className="gh-wc-card-body" style={{ padding: '1.5rem 1.75rem' }}>
 
               {/* ─────────────────────────────────────────────────────────
                   LIVE PATIENT COUNT REPORT (Real-Time Database Tables)
@@ -1836,7 +1998,7 @@ export default function DischargeStandalonePage() {
               
               {/* Auto Date & Time Bar */}
               <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '10px', padding: '0.85rem 1rem', marginBottom: '1.35rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.65rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.65rem', flexWrap: 'wrap', gap: '0.4rem' }}>
                   <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#15803d', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
                     Auto Date & Time (Server Synced)
                   </span>
@@ -1851,7 +2013,7 @@ export default function DischargeStandalonePage() {
                   </label>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <div className="gh-date-time-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: '#334155', marginBottom: '0.3rem' }}>
                       WARD CHANGE DATE <span style={{ color: '#dc2626' }}>*</span>
@@ -1870,7 +2032,8 @@ export default function DischargeStandalonePage() {
                           fontSize: '0.92rem',
                           fontWeight: 700,
                           color: '#0f172a',
-                          backgroundColor: wcManualEdit ? '#ffffff' : '#f1f5f9'
+                          backgroundColor: wcManualEdit ? '#ffffff' : '#f1f5f9',
+                          boxSizing: 'border-box'
                         }}
                       />
                       <Calendar size={16} style={{ position: 'absolute', right: '10px', color: '#64748b', pointerEvents: 'none' }} />
@@ -1895,7 +2058,8 @@ export default function DischargeStandalonePage() {
                           fontSize: '0.92rem',
                           fontWeight: 700,
                           color: '#0f172a',
-                          backgroundColor: wcManualEdit ? '#ffffff' : '#f1f5f9'
+                          backgroundColor: wcManualEdit ? '#ffffff' : '#f1f5f9',
+                          boxSizing: 'border-box'
                         }}
                       />
                       <Clock size={16} style={{ position: 'absolute', right: '10px', color: '#64748b', pointerEvents: 'none' }} />
@@ -1906,7 +2070,7 @@ export default function DischargeStandalonePage() {
 
               {/* Error Banner */}
               {wcError && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', padding: '0.8rem 1rem', backgroundColor: '#fef2f2', border: '1.5px solid #fecaca', borderRadius: '8px', color: '#dc2626', fontSize: '0.88rem', fontWeight: 700, marginBottom: '1.25rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', padding: '0.8rem 1rem', backgroundColor: '#fef2f2', border: '1.5px solid #fecaca', borderRadius: '8px', color: '#dc2626', fontSize: '0.88rem', fontWeight: 700, marginBottom: '1.25rem', flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
                     <ShieldAlert size={18} style={{ flexShrink: 0 }} />
                     <span>{wcError}</span>
@@ -1945,15 +2109,15 @@ export default function DischargeStandalonePage() {
               )}
 
               {/* Step A: IP Number Entry */}
-              <div style={{ marginBottom: '1.15rem', position: 'relative' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '190px 1fr', alignItems: 'center', gap: '0.85rem' }}>
+              <div ref={wcStepASectionRef} style={{ marginBottom: '1.15rem', position: 'relative' }}>
+                <div className="gh-form-row-grid" style={{ display: 'grid', gridTemplateColumns: '190px 1fr', alignItems: 'center', gap: '0.85rem' }}>
                   <label htmlFor="wardChangeIpInput" style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                     <span style={{ backgroundColor: '#dbeafe', color: '#1d4ed8', fontWeight: 900, fontSize: '0.75rem', padding: '0.15rem 0.45rem', borderRadius: '4px', border: '1px solid #93c5fd' }}>A</span>
                     IP Number <span style={{ color: '#dc2626' }}>*</span>
                   </label>
 
-                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', position: 'relative' }}>
-                    <div style={{ display: 'flex', flex: 1, border: '1.5px solid #2563eb', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                  <div className="gh-ip-action-row" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', position: 'relative' }}>
+                    <div style={{ display: 'flex', flex: 1, minWidth: '180px', border: '1.5px solid #2563eb', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
                       <span style={{ padding: '0 0.75rem', backgroundColor: '#eff6ff', color: '#1e40af', fontWeight: 800, display: 'flex', alignItems: 'center', borderRight: '1px solid #bfdbfe', fontSize: '0.92rem' }}>
                         {ipPrefix}
                       </span>
@@ -1964,22 +2128,34 @@ export default function DischargeStandalonePage() {
                         placeholder="IP No... (Press Enter)"
                         value={wcIpNumber}
                         onChange={(e) => {
-                          setWcIpNumber(e.target.value.replace(/\D/g, ''));
+                          const nextVal = e.target.value.replace(/\D/g, '');
+                          setWcIpNumber(nextVal);
                           setWcError('');
+                          setWcDestDropdownOpen(false);
                           setWcIsIpDropdownOpen(true);
                         }}
-                        onFocus={() => setWcIsIpDropdownOpen(true)}
-                        onBlur={() => setTimeout(() => setWcIsIpDropdownOpen(false), 180)}
+                        onClick={() => {
+                          setWcDestDropdownOpen(false);
+                          scrollToTopAndOpen(wcStepASectionRef, () => {
+                            if (!wcPatient) setWcIsIpDropdownOpen(true);
+                          });
+                        }}
+                        onFocus={() => {
+                          setWcDestDropdownOpen(false);
+                          if (!wcPatient && wcIpNumber.trim().length > 0) {
+                            setWcIsIpDropdownOpen(true);
+                          }
+                        }}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault();
                             handleWardChangeLookup(e);
                           }
                         }}
-                        autoFocus
                         autoComplete="off"
                         style={{
                           flex: 1,
+                          minWidth: 0,
                           padding: '0.6rem 0.75rem',
                           border: 'none',
                           outline: 'none',
@@ -1992,6 +2168,7 @@ export default function DischargeStandalonePage() {
 
                     <button
                       type="button"
+                      className="gh-ip-lookup-btn"
                       onClick={(e) => handleWardChangeLookup(e)}
                       disabled={wcIsSearchingIp}
                       style={{
@@ -2016,21 +2193,36 @@ export default function DischargeStandalonePage() {
                     {/* Step A Quick Suggestion Dropdown (Includes both Active & Temporary Active Patients) */}
                     {wcIsIpDropdownOpen && wcIpNumber.trim().length > 0 && filteredWardChangeIpSuggestions.length > 0 && (
                       <div
+                        className="gh-listbox-dropdown"
                         style={{
                           position: 'absolute',
                           top: '100%',
                           left: 0,
-                          right: '130px',
-                          zIndex: 90,
+                          right: 0,
+                          zIndex: 95,
                           marginTop: '4px',
                           backgroundColor: '#ffffff',
-                          border: '1.5px solid #2563eb',
+                          border: '2px solid #2563eb',
                           borderRadius: '8px',
-                          boxShadow: '0 10px 20px rgba(15, 23, 42, 0.15)',
-                          maxHeight: '210px',
-                          overflowY: 'auto'
+                          boxShadow: '0 12px 24px rgba(15, 23, 42, 0.18)',
+                          maxHeight: '220px',
+                          overflowY: 'auto',
+                          WebkitOverflowScrolling: 'touch'
                         }}
                       >
+                        <div style={{ padding: '0.38rem 0.75rem', backgroundColor: '#eff6ff', borderBottom: '1px solid #bfdbfe', fontSize: '0.72rem', fontWeight: 800, color: '#1e40af', display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'sticky', top: 0, zIndex: 2 }}>
+                          <span>MATCHING PATIENTS ({filteredWardChangeIpSuggestions.length})</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setWcIsIpDropdownOpen(false);
+                            }}
+                            style={{ background: 'none', border: 'none', color: '#1e40af', fontWeight: 800, fontSize: '0.72rem', cursor: 'pointer', padding: 0 }}
+                          >
+                            Close ✕
+                          </button>
+                        </div>
                         {filteredWardChangeIpSuggestions.map((p, idx) => {
                           const pid = p.patientId || p.ipNumber || '';
                           const isTemp = p.tableSource === 'TEMPORARY_ACTIVE';
@@ -2038,37 +2230,39 @@ export default function DischargeStandalonePage() {
                           return (
                             <div
                               key={`${pid}_${idx}`}
-                              onMouseDown={(e) => {
-                                e.preventDefault();
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
                                 setWcIsIpDropdownOpen(false);
                                 handleWardChangeLookup(null, p);
                               }}
                               style={{
-                                padding: '0.5rem 0.75rem',
+                                padding: '0.58rem 0.8rem',
                                 cursor: 'pointer',
                                 borderBottom: '1px solid #f1f5f9',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'space-between',
                                 gap: '0.5rem',
-                                fontSize: '0.84rem',
+                                fontSize: '0.85rem',
                                 backgroundColor: isTemp ? '#fffbeb' : '#ffffff'
                               }}
                             >
-                              <div>
+                              <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 <strong style={{ color: '#1d4ed8', fontFamily: 'monospace' }}>{pid}</strong>
                                 {' — '}
                                 <strong style={{ color: '#0f172a' }}>{p.patientName}</strong>
                               </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                                <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#475569' }}>
-                                  {displayWard}
-                                </span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
+                                {!isTemp && (
+                                  <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#334155' }}>
+                                    {displayWard}
+                                  </span>
+                                )}
                                 <span
                                   style={{
-                                    fontSize: '0.68rem',
+                                    fontSize: '0.7rem',
                                     fontWeight: 800,
-                                    padding: '0.1rem 0.38rem',
+                                    padding: '0.12rem 0.42rem',
                                     borderRadius: '4px',
                                     backgroundColor: isTemp ? '#fef3c7' : '#dcfce7',
                                     color: isTemp ? '#92400e' : '#166534',
@@ -2088,7 +2282,7 @@ export default function DischargeStandalonePage() {
 
                 {/* Patient Name & Active / Temporary Active Status Pill when found */}
                 {wcPatient && (
-                  <div style={{ marginLeft: '190px', paddingLeft: '0.85rem', marginTop: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                  <div className="gh-wc-patient-pill-row" style={{ marginLeft: '190px', paddingLeft: '0.85rem', marginTop: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                     <span
                       style={{
                         backgroundColor: wcPatient.isFromTemporaryTable ? '#fef3c7' : '#dcfce7',
@@ -2111,7 +2305,7 @@ export default function DischargeStandalonePage() {
 
               {/* Current Ward Name (Auto-populated from DB upon Step A) */}
               <div style={{ marginBottom: '1.15rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '190px 1fr', alignItems: 'center', gap: '0.85rem' }}>
+                <div className="gh-form-row-grid" style={{ display: 'grid', gridTemplateColumns: '190px 1fr', alignItems: 'center', gap: '0.85rem' }}>
                   <label style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a' }}>
                     Current Ward Name
                   </label>
@@ -2128,15 +2322,16 @@ export default function DischargeStandalonePage() {
                       fontSize: '0.95rem',
                       fontWeight: 800,
                       backgroundColor: '#f1f5f9',
-                      color: wcCurrentWard ? '#0f172a' : '#94a3b8'
+                      color: wcCurrentWard ? '#0f172a' : '#94a3b8',
+                      boxSizing: 'border-box'
                     }}
                   />
                 </div>
               </div>
 
               {/* Step B: Ward to be Transferred To (Searchable Dropdown with F / M / T / Arrow / Enter Shortcuts + Temporary Active Patient Table Records) */}
-              <div style={{ marginBottom: '1.6rem', position: 'relative' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '190px 1fr', alignItems: 'center', gap: '0.85rem' }}>
+              <div ref={wcStepBSectionRef} style={{ marginBottom: '1.6rem', position: 'relative' }}>
+                <div className="gh-form-row-grid" style={{ display: 'grid', gridTemplateColumns: '190px 1fr', alignItems: 'center', gap: '0.85rem' }}>
                   <label style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                     <span style={{ backgroundColor: '#dcfce7', color: '#15803d', fontWeight: 900, fontSize: '0.75rem', padding: '0.15rem 0.45rem', borderRadius: '4px', border: '1px solid #86efac' }}>B</span>
                     <span>Ward to be Transferred To <span style={{ color: '#dc2626' }}>*</span></span>
@@ -2148,7 +2343,16 @@ export default function DischargeStandalonePage() {
                       tabIndex={0}
                       role="combobox"
                       aria-expanded={wcDestDropdownOpen}
-                      onClick={() => setWcDestDropdownOpen(prev => !prev)}
+                      onClick={() => {
+                        setWcIsIpDropdownOpen(false);
+                        if (wcDestDropdownOpen) {
+                          setWcDestDropdownOpen(false);
+                        } else {
+                          scrollToTopAndOpen(wcStepBSectionRef, () => {
+                            setWcDestDropdownOpen(true);
+                          });
+                        }
+                      }}
                       onKeyDown={handleDestWardKeyDown}
                       style={{
                         width: '100%',
@@ -2164,11 +2368,14 @@ export default function DischargeStandalonePage() {
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         outline: 'none',
-                        boxShadow: wcDestDropdownOpen ? '0 0 0 3px rgba(22, 163, 74, 0.15)' : 'none'
+                        boxShadow: wcDestDropdownOpen ? '0 0 0 3px rgba(22, 163, 74, 0.15)' : 'none',
+                        boxSizing: 'border-box'
                       }}
                     >
-                      <span>{wcDestinationWard || '-- Select Destination Ward (Press F, M, ↑/↓, Enter) --'}</span>
-                      {wcDestDropdownOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginRight: '0.4rem' }}>
+                        {wcDestinationWard || '-- Select Destination Ward (Press F, M, ↑/↓, Enter) --'}
+                      </span>
+                      {wcDestDropdownOpen ? <ChevronUp size={18} style={{ flexShrink: 0 }} /> : <ChevronDown size={18} style={{ flexShrink: 0 }} />}
                     </div>
 
                     <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '0.3rem', fontWeight: 600 }}>
@@ -2179,20 +2386,52 @@ export default function DischargeStandalonePage() {
                     {wcDestDropdownOpen && (
                       <div
                         ref={wcDestListRef}
+                        className="gh-wc-dest-dropdown"
                         style={{
                           position: 'absolute',
                           top: '44px',
                           left: 0,
                           right: 0,
-                          zIndex: 80,
+                          zIndex: 90,
                           backgroundColor: '#ffffff',
                           border: '2px solid #16a34a',
                           borderRadius: '8px',
-                          boxShadow: '0 12px 24px -4px rgba(0, 0, 0, 0.18)',
-                          maxHeight: '340px',
-                          overflowY: 'auto'
+                          boxShadow: '0 14px 28px -4px rgba(0, 0, 0, 0.22)',
+                          maxHeight: '330px',
+                          overflowY: 'auto',
+                          WebkitOverflowScrolling: 'touch'
                         }}
                       >
+                        {/* Sticky List Box Header so mobile users always see the List Box title and Close button */}
+                        <div
+                          style={{
+                            position: 'sticky',
+                            top: 0,
+                            zIndex: 3,
+                            backgroundColor: '#15803d',
+                            color: '#ffffff',
+                            padding: '0.45rem 0.9rem',
+                            fontSize: '0.76rem',
+                            fontWeight: 800,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            letterSpacing: '0.3px'
+                          }}
+                        >
+                          <span>SELECT DESTINATION WARD</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setWcDestDropdownOpen(false);
+                            }}
+                            style={{ background: 'none', border: 'none', color: '#ffffff', fontWeight: 800, fontSize: '0.75rem', cursor: 'pointer', padding: 0 }}
+                          >
+                            Close ✕
+                          </button>
+                        </div>
+
                         {destinationWardOptions.map((wObj, idx) => {
                           const isTempOption = wObj.wardId === 'WARD_TEMP_ACTIVE';
                           // Only mark a regular ward as "Current Ward" if the patient is already in the Active Patient Table for that ward
@@ -2208,8 +2447,9 @@ export default function DischargeStandalonePage() {
                           return (
                             <div
                               key={wObj.wardId}
-                              onMouseDown={(e) => {
-                                e.preventDefault();
+                              data-dest-ward-idx={idx}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
                                 if (isCurrentWard) {
                                   setWcError(`Patient is already admitted in "${wObj.wardName}". Please choose a different ward.`);
                                   return;
@@ -2219,17 +2459,18 @@ export default function DischargeStandalonePage() {
                                 setWcDestHighlightIdx(idx);
                                 setWcDestDropdownOpen(false);
                                 setTimeout(() => {
-                                  if (wcSaveBtnRef.current) wcSaveBtnRef.current.focus();
+                                  if (wcSaveBtnRef.current) wcSaveBtnRef.current.focus({ preventScroll: true });
                                 }, 40);
                               }}
                               onMouseEnter={() => setWcDestHighlightIdx(idx)}
                               style={{
-                                padding: '0.6rem 0.9rem',
+                                padding: '0.62rem 0.9rem',
                                 cursor: isCurrentWard ? 'not-allowed' : 'pointer',
                                 borderBottom: isTempOption ? '2px solid #f59e0b' : '1px solid #f1f5f9',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'space-between',
+                                gap: '0.4rem',
                                 fontSize: '0.92rem',
                                 fontWeight: isHighlighted || isSelected || isTempOption ? 800 : 600,
                                 backgroundColor: isHighlighted
@@ -2245,7 +2486,7 @@ export default function DischargeStandalonePage() {
                               }}
                             >
                               <span>{wObj.wardName}</span>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexShrink: 0 }}>
                                 {isCurrentWard ? (
                                   <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#dc2626', backgroundColor: '#fef2f2', padding: '0.1rem 0.45rem', borderRadius: '4px' }}>
                                     Current Ward
@@ -2276,13 +2517,11 @@ export default function DischargeStandalonePage() {
                             borderBottom: '1px solid #fde68a',
                             display: 'flex',
                             alignItems: 'center',
-                            justifyContent: 'space-between',
-                            position: 'sticky',
-                            top: 0
+                            justifyContent: 'space-between'
                           }}
                         >
                           <span>TEMPORARY ACTIVE PATIENT TABLE RECORDS ({tempActivePatientCount})</span>
-                          <span style={{ fontSize: '0.68rem', fontWeight: 700 }}>Click record to load IP</span>
+                          <span style={{ fontSize: '0.68rem', fontWeight: 700 }}>Tap record to load IP</span>
                         </div>
 
                         {relevantTempActiveRecordsForDropdown.length > 0 ? (
@@ -2293,12 +2532,13 @@ export default function DischargeStandalonePage() {
                             return (
                               <div
                                 key={`temp_opt_${recIp}_${rIdx}`}
-                                onMouseDown={(e) => {
-                                  e.preventDefault();
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  setWcDestDropdownOpen(false);
                                   handleWardChangeLookup(null, tempRec);
                                 }}
                                 style={{
-                                  padding: '0.48rem 0.9rem',
+                                  padding: '0.52rem 0.9rem',
                                   cursor: 'pointer',
                                   borderBottom: '1px solid #fef3c7',
                                   backgroundColor: isSelectedPatient ? '#dcfce7' : (rIdx % 2 === 0 ? '#fffbeb' : '#ffffff'),
@@ -2340,7 +2580,7 @@ export default function DischargeStandalonePage() {
               </div>
 
               {/* Save and Close Action Buttons */}
-              <div style={{ display: 'flex', justifyContent: 'center', gap: '1.25rem', paddingTop: '0.5rem', borderTop: '1px solid #e2e8f0' }}>
+              <div className="gh-action-btns-row" style={{ display: 'flex', justifyContent: 'center', gap: '1.25rem', paddingTop: '0.5rem', borderTop: '1px solid #e2e8f0' }}>
                 <button
                   ref={wcSaveBtnRef}
                   type="button"
@@ -2373,6 +2613,7 @@ export default function DischargeStandalonePage() {
                     setWcError('');
                     setWcSuccessMsg('');
                     setWcDestDropdownOpen(false);
+                    setWcIsIpDropdownOpen(false);
                     handleSwitchMode('DISCHARGE');
                   }}
                   style={{
@@ -2404,57 +2645,150 @@ export default function DischargeStandalonePage() {
             VIEW B: DISCHARGE PATIENT WINDOW (Rendered ONLY when activeMode === 'DISCHARGE')
             ============================================================= */}
         {activeMode === 'DISCHARGE' && (
-          <div style={{ width: '100%', maxWidth: '720px', backgroundColor: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', boxShadow: '0 4px 16px rgba(0,0,0,0.06)', padding: '2rem' }}>
+          <div ref={disCardTopRef} className="gh-dis-card" style={{ width: '100%', maxWidth: '720px', backgroundColor: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', boxShadow: '0 4px 16px rgba(0,0,0,0.06)', padding: '2rem', boxSizing: 'border-box' }}>
             
-            {/* Blue Card Header with Dynamic Admitted Patient Count on Top-Right */}
-            <div style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '0.9rem 1.25rem', borderRadius: '10px', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontWeight: 800, fontSize: '1.2rem' }}>
+            {/* Blue Card Header with Dynamic Admitted Patient Count on Top-Right (Compact single-line on desktop, no empty space gap) */}
+            <div className="gh-dis-blue-banner" style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '0.8rem 1.15rem', borderRadius: '10px', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'nowrap', gap: '0.6rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 800, fontSize: '1.15rem', whiteSpace: 'nowrap' }}>
                 <Bed size={22} /> Discharge Patient
               </div>
 
               {/* Bold Top-Right Dynamic Admitted Patient Count Badge */}
-              <div style={{ backgroundColor: '#ffffff', color: '#0f172a', padding: '0.4rem 0.85rem', borderRadius: '8px', border: '2px solid #dc2626', fontWeight: 900, fontSize: '0.85rem', letterSpacing: '0.3px', boxShadow: '0 2px 6px rgba(0,0,0,0.12)' }}>
-                WARD: <span style={{ color: '#1d4ed8' }}>{(selectedWard || 'All Ward').toUpperCase()}</span>
-                {' '}|{' '}
+              <div style={{ backgroundColor: '#ffffff', color: '#0f172a', padding: '0.38rem 0.75rem', borderRadius: '8px', border: '2px solid #dc2626', fontWeight: 900, fontSize: '0.84rem', letterSpacing: '0.2px', boxShadow: '0 2px 6px rgba(0,0,0,0.12)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                <span>WARD: <span style={{ color: '#1d4ed8' }}>{(selectedWard || 'All Ward').toUpperCase()}</span></span>
+                <span>|</span>
                 <strong style={{ color: '#dc2626', fontWeight: 900 }}>
                   TOTAL ADMITTED PATIENTS: <SmoothCountValue value={totalAdmittedCount} />
                 </strong>
               </div>
             </div>
 
-            {/* 1. Selected Ward / Ward Name Selector (Includes "All Ward" + 12 Standard Wards) */}
-            <div style={{ marginBottom: '1.25rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr', alignItems: 'center', gap: '1rem' }}>
+            {/* 1. Selected Ward / Ward Name Selector (Compact Custom List Box: "All Ward" + 14 Standard Wards, no excessive blank space on right) */}
+            <div ref={disSelectedWardSectionRef} style={{ marginBottom: '1.25rem', position: 'relative' }}>
+              <div className="gh-form-row-grid" style={{ display: 'grid', gridTemplateColumns: '130px 1fr', alignItems: 'center', gap: '1rem' }}>
                 <label style={{ fontSize: '0.92rem', fontWeight: 800, color: '#1e293b' }}>
                   Selected Ward
                 </label>
-                <select
-                  value={selectedWard}
-                  onChange={(e) => handleSelectWardChange(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '0.65rem 1rem',
-                    borderRadius: '8px',
-                    border: '1.5px solid #cbd5e1',
-                    fontSize: '0.95rem',
-                    fontWeight: 800,
-                    backgroundColor: '#ffffff',
-                    color: '#0f172a',
-                    cursor: 'pointer',
-                    outline: 'none'
-                  }}
-                >
-                  <option value="All Ward" style={{ fontWeight: 800 }}>All Ward</option>
-                  {STANDARD_WARD_LIST.map((w) => (
-                    <option key={w} value={w}>{w}</option>
-                  ))}
-                </select>
+
+                <div className="gh-selected-ward-box" style={{ position: 'relative', width: '220px', maxWidth: '100%' }}>
+                  <button
+                    type="button"
+                    role="combobox"
+                    aria-expanded={isSelectedWardListOpen}
+                    onClick={() => {
+                      setIsDropdownOpen(false);
+                      setIsDischargeTypeListOpen(false);
+                      if (isSelectedWardListOpen) {
+                        setIsSelectedWardListOpen(false);
+                      } else {
+                        scrollToTopAndOpen(disSelectedWardSectionRef, () => {
+                          setIsSelectedWardListOpen(true);
+                        });
+                      }
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '0.62rem 0.9rem',
+                      borderRadius: '8px',
+                      border: isSelectedWardListOpen ? '2px solid #2563eb' : '1.5px solid #cbd5e1',
+                      fontSize: '0.95rem',
+                      fontWeight: 800,
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
+                      cursor: 'pointer',
+                      outline: 'none',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      boxShadow: isSelectedWardListOpen ? '0 0 0 3px rgba(37, 99, 235, 0.15)' : 'none',
+                      boxSizing: 'border-box'
+                    }}
+                  >
+                    <span>{selectedWard || 'All Ward'}</span>
+                    {isSelectedWardListOpen ? <ChevronUp size={18} style={{ color: '#2563eb' }} /> : <ChevronDown size={18} style={{ color: '#64748b' }} />}
+                  </button>
+
+                  {isSelectedWardListOpen && (
+                    <div
+                      className="gh-listbox-dropdown"
+                      style={{
+                        position: 'absolute',
+                        top: 'calc(100% + 4px)',
+                        left: 0,
+                        width: '100%',
+                        minWidth: '220px',
+                        zIndex: 85,
+                        backgroundColor: '#ffffff',
+                        border: '2px solid #2563eb',
+                        borderRadius: '8px',
+                        boxShadow: '0 12px 24px rgba(15, 23, 42, 0.18)',
+                        maxHeight: '280px',
+                        overflowY: 'auto',
+                        WebkitOverflowScrolling: 'touch'
+                      }}
+                    >
+                      <div
+                        style={{
+                          position: 'sticky',
+                          top: 0,
+                          zIndex: 2,
+                          backgroundColor: '#1d4ed8',
+                          color: '#ffffff',
+                          padding: '0.42rem 0.85rem',
+                          fontSize: '0.75rem',
+                          fontWeight: 800,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between'
+                        }}
+                      >
+                        <span>SELECT WARD</span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setIsSelectedWardListOpen(false);
+                          }}
+                          style={{ background: 'none', border: 'none', color: '#ffffff', fontWeight: 800, fontSize: '0.74rem', cursor: 'pointer', padding: 0 }}
+                        >
+                          ✕
+                        </button>
+                      </div>
+
+                      {['All Ward', ...STANDARD_WARD_LIST].map((w) => {
+                        const isCurrentSelected = (selectedWard || 'All Ward') === w;
+                        return (
+                          <div
+                            key={w}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => handleSelectWardChange(w)}
+                            style={{
+                              padding: '0.58rem 0.9rem',
+                              cursor: 'pointer',
+                              borderBottom: '1px solid #f1f5f9',
+                              fontSize: '0.92rem',
+                              fontWeight: isCurrentSelected ? 800 : 600,
+                              backgroundColor: isCurrentSelected ? '#eff6ff' : '#ffffff',
+                              color: isCurrentSelected ? '#1d4ed8' : '#0f172a',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between'
+                            }}
+                          >
+                            <span>{w}</span>
+                            {isCurrentSelected && <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#2563eb' }}>✓</span>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
             {/* 2 & 3. IP Number Dropdown + Typing Search (Strictly restricted to Selected Ward's active patients) */}
-            <div style={{ marginBottom: '1.5rem', position: 'relative' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+            <div ref={disIpSectionRef} style={{ marginBottom: '1.5rem', position: 'relative' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem', flexWrap: 'wrap', gap: '0.35rem' }}>
                 <label style={{ fontSize: '0.92rem', fontWeight: 800, color: '#1e293b' }}>
                   IP Number <span style={{ color: '#dc2626' }}>*</span>
                 </label>
@@ -2463,8 +2797,8 @@ export default function DischargeStandalonePage() {
                 </span>
               </div>
 
-              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                <div style={{ display: 'flex', flex: 1, border: '1.5px solid #cbd5e1', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#ffffff', position: 'relative' }}>
+              <div className="gh-ip-action-row" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <div style={{ display: 'flex', flex: 1, minWidth: '185px', border: isDropdownOpen ? '2px solid #0284c7' : '1.5px solid #cbd5e1', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#ffffff', position: 'relative' }}>
                   <span style={{ padding: '0 0.85rem', backgroundColor: '#f1f5f9', color: '#475569', fontWeight: 700, display: 'flex', alignItems: 'center', borderRight: '1px solid #cbd5e1', fontSize: '0.95rem' }}>
                     {ipPrefix}
                   </span>
@@ -2474,19 +2808,27 @@ export default function DischargeStandalonePage() {
                     value={ipNumber}
                     onChange={(e) => {
                       setIpNumber(e.target.value.replace(/\D/g, ''));
+                      setIsSelectedWardListOpen(false);
+                      setIsDischargeTypeListOpen(false);
                       setIsDropdownOpen(true);
                     }}
-                    onFocus={() => setIsDropdownOpen(true)}
+                    onClick={() => {
+                      setIsSelectedWardListOpen(false);
+                      setIsDischargeTypeListOpen(false);
+                      scrollToTopAndOpen(disIpSectionRef, () => {
+                        setIsDropdownOpen(true);
+                      });
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
                         handleFindPatient(e);
                       }
                     }}
-                    autoFocus
                     required
                     style={{
                       flex: 1,
+                      minWidth: 0,
                       padding: '0.65rem 0.85rem',
                       border: 'none',
                       outline: 'none',
@@ -2497,7 +2839,17 @@ export default function DischargeStandalonePage() {
                   />
                   <button
                     type="button"
-                    onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+                    onClick={() => {
+                      setIsSelectedWardListOpen(false);
+                      setIsDischargeTypeListOpen(false);
+                      if (isDropdownOpen) {
+                        setIsDropdownOpen(false);
+                      } else {
+                        scrollToTopAndOpen(disIpSectionRef, () => {
+                          setIsDropdownOpen(true);
+                        });
+                      }
+                    }}
                     style={{
                       background: 'none',
                       border: 'none',
@@ -2514,6 +2866,7 @@ export default function DischargeStandalonePage() {
 
                 <button
                   type="button"
+                  className="gh-ip-lookup-btn"
                   onClick={() => handleFindPatient()}
                   disabled={isSearching}
                   style={{
@@ -2540,28 +2893,58 @@ export default function DischargeStandalonePage() {
               {/* Dropdown list strictly showing active in-patients in the selected ward */}
               {isDropdownOpen && (
                 <div 
+                  className="gh-listbox-dropdown"
                   style={{ 
                     position: 'absolute', 
                     top: '100%', 
                     left: 0, 
                     right: '135px', 
-                    zIndex: 50, 
+                    zIndex: 75, 
                     marginTop: '4px', 
                     backgroundColor: '#ffffff', 
-                    border: '1.5px solid #0284c7', 
+                    border: '2px solid #0284c7', 
                     borderRadius: '8px', 
-                    boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)', 
-                    maxHeight: '220px', 
-                    overflowY: 'auto' 
+                    boxShadow: '0 12px 24px -3px rgba(0, 0, 0, 0.18)', 
+                    maxHeight: '240px', 
+                    overflowY: 'auto',
+                    WebkitOverflowScrolling: 'touch'
                   }}
                 >
+                  <div
+                    style={{
+                      position: 'sticky',
+                      top: 0,
+                      zIndex: 2,
+                      backgroundColor: '#0284c7',
+                      color: '#ffffff',
+                      padding: '0.42rem 0.9rem',
+                      fontSize: '0.75rem',
+                      fontWeight: 800,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between'
+                    }}
+                  >
+                    <span>ACTIVE PATIENTS IN {(selectedWard || 'All Ward').toUpperCase()} ({filteredDischargeIpPatients.length})</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsDropdownOpen(false);
+                      }}
+                      style={{ background: 'none', border: 'none', color: '#ffffff', fontWeight: 800, fontSize: '0.75rem', cursor: 'pointer', padding: 0 }}
+                    >
+                      Close ✕
+                    </button>
+                  </div>
                   {filteredDischargeIpPatients.length > 0 ? (
                     filteredDischargeIpPatients.map((p) => {
                       const cleanId = (p.patientId || p.ipNumber || '').replace(`${ipPrefix}`, '').replace(/\D/g, '');
                       return (
                         <div
                           key={p.patientId || cleanId}
-                          onMouseDown={() => {
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
                             setIpNumber(cleanId);
                             setIsDropdownOpen(false);
                             handleFindPatient(null, p);
@@ -2573,18 +2956,19 @@ export default function DischargeStandalonePage() {
                             display: 'flex',
                             justifyContent: 'space-between',
                             alignItems: 'center',
+                            gap: '0.5rem',
                             fontSize: '0.9rem'
                           }}
                           onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#eff6ff'; }}
                           onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#ffffff'; }}
                         >
-                          <span style={{ fontWeight: 800, color: '#0284c7' }}>
+                          <span style={{ fontWeight: 800, color: '#0284c7', whiteSpace: 'nowrap' }}>
                             {p.patientId || `${ipPrefix}${cleanId}`}
                           </span>
-                          <span style={{ fontWeight: 700, color: '#334155' }}>
+                          <span style={{ fontWeight: 700, color: '#334155', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {p.patientName}
                           </span>
-                          <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>
+                          <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 700, flexShrink: 0 }}>
                             ({p.canonicalWardName || p.wardName || selectedWard})
                           </span>
                         </div>
@@ -2619,7 +3003,7 @@ export default function DischargeStandalonePage() {
                 </div>
 
                 <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #86efac', borderRadius: '10px', padding: '1.1rem 1.35rem' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '150px 20px 1fr', rowGap: '0.65rem', alignItems: 'center', fontSize: '0.95rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px 16px 1fr', rowGap: '0.65rem', alignItems: 'center', fontSize: '0.95rem' }}>
                     <span style={{ color: '#065f46', fontWeight: 700 }}>Patient Name</span>
                     <span style={{ color: '#065f46', fontWeight: 700 }}>:</span>
                     <span style={{ color: '#065f46', fontWeight: 800, textTransform: 'uppercase' }}>{patientData.patientName}</span>
@@ -2638,7 +3022,7 @@ export default function DischargeStandalonePage() {
 
             {/* Discharge Form Fields */}
             <form onSubmit={handleOpenConfirmModal}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
+              <div className="gh-date-time-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 700, color: '#334155', marginBottom: '0.4rem' }}>
                     Discharge Date <span style={{ color: '#dc2626' }}>*</span>
@@ -2657,7 +3041,8 @@ export default function DischargeStandalonePage() {
                         fontSize: '0.95rem',
                         fontWeight: 600,
                         color: '#0f172a',
-                        backgroundColor: '#ffffff'
+                        backgroundColor: '#ffffff',
+                        boxSizing: 'border-box'
                       }}
                     />
                     <Calendar size={18} style={{ position: 'absolute', right: '10px', color: '#64748b', pointerEvents: 'none' }} />
@@ -2682,7 +3067,8 @@ export default function DischargeStandalonePage() {
                         fontSize: '0.95rem',
                         fontWeight: 600,
                         color: '#0f172a',
-                        backgroundColor: '#ffffff'
+                        backgroundColor: '#ffffff',
+                        boxSizing: 'border-box'
                       }}
                     />
                     <Clock size={18} style={{ position: 'absolute', right: '10px', color: '#64748b', pointerEvents: 'none' }} />
@@ -2690,46 +3076,157 @@ export default function DischargeStandalonePage() {
                 </div>
               </div>
 
-              <div style={{ marginBottom: '1.75rem' }}>
+              <div ref={disTypeSectionRef} style={{ marginBottom: '1.75rem', position: 'relative' }}>
                 <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 700, color: '#334155', marginBottom: '0.4rem' }}>
                   Discharge Type <span style={{ color: '#dc2626' }}>*</span>
                 </label>
                 <div style={{ position: 'relative' }}>
-                  <input
-                    id="dischargeTypeInput"
-                    list="dischargeTypes"
-                    value={dischargeType}
-                    onChange={(e) => handleDischargeTypeChange(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        const confirmBtn = document.getElementById('confirmDischargeButton');
-                        if (confirmBtn) {
-                          confirmBtn.focus();
+                  <div style={{ display: 'flex', alignItems: 'center', position: 'relative' }}>
+                    <input
+                      id="dischargeTypeInput"
+                      value={dischargeType}
+                      onChange={(e) => handleDischargeTypeChange(e.target.value)}
+                      onClick={() => {
+                        setIsSelectedWardListOpen(false);
+                        setIsDropdownOpen(false);
+                        scrollToTopAndOpen(disTypeSectionRef, () => {
+                          setIsDischargeTypeListOpen(true);
+                        });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          setIsDischargeTypeListOpen(false);
+                          const confirmBtn = document.getElementById('confirmDischargeButton');
+                          if (confirmBtn) {
+                            confirmBtn.focus({ preventScroll: true });
+                          }
+                        } else if (e.key === 'Escape') {
+                          setIsDischargeTypeListOpen(false);
                         }
-                      }
-                    }}
-                    placeholder="Type or select (e.g. N for Normal)"
-                    required
-                    autoComplete="off"
-                    style={{
-                      width: '100%',
-                      padding: '0.7rem 1rem',
-                      borderRadius: '8px',
-                      border: '1.5px solid #cbd5e1',
-                      fontSize: '0.95rem',
-                      fontWeight: 600,
-                      backgroundColor: '#ffffff',
-                      color: '#0f172a',
-                      outline: 'none'
-                    }}
-                  />
-                  <datalist id="dischargeTypes">
-                    <option value="Normal Discharge" />
-                    <option value="Abscond" />
-                    <option value="Death" />
-                    <option value="Refer Higher Institution" />
-                  </datalist>
+                      }}
+                      placeholder="Type or select (e.g. N for Normal)"
+                      required
+                      autoComplete="off"
+                      style={{
+                        width: '100%',
+                        padding: '0.7rem 2.5rem 0.7rem 1rem',
+                        borderRadius: '8px',
+                        border: isDischargeTypeListOpen ? '2px solid #2563eb' : '1.5px solid #cbd5e1',
+                        fontSize: '0.95rem',
+                        fontWeight: 700,
+                        backgroundColor: '#ffffff',
+                        color: '#0f172a',
+                        outline: 'none',
+                        boxSizing: 'border-box'
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsSelectedWardListOpen(false);
+                        setIsDropdownOpen(false);
+                        if (isDischargeTypeListOpen) {
+                          setIsDischargeTypeListOpen(false);
+                        } else {
+                          scrollToTopAndOpen(disTypeSectionRef, () => {
+                            setIsDischargeTypeListOpen(true);
+                          });
+                        }
+                      }}
+                      style={{
+                        position: 'absolute',
+                        right: '8px',
+                        background: 'none',
+                        border: 'none',
+                        cursor: 'pointer',
+                        color: '#64748b',
+                        display: 'flex',
+                        alignItems: 'center',
+                        padding: '0.25rem'
+                      }}
+                    >
+                      {isDischargeTypeListOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                    </button>
+                  </div>
+
+                  {isDischargeTypeListOpen && (
+                    <div
+                      className="gh-listbox-dropdown"
+                      style={{
+                        position: 'absolute',
+                        top: 'calc(100% + 4px)',
+                        left: 0,
+                        right: 0,
+                        zIndex: 85,
+                        backgroundColor: '#ffffff',
+                        border: '2px solid #2563eb',
+                        borderRadius: '8px',
+                        boxShadow: '0 12px 24px rgba(15, 23, 42, 0.18)',
+                        overflowY: 'auto'
+                      }}
+                    >
+                      <div
+                        style={{
+                          backgroundColor: '#1d4ed8',
+                          color: '#ffffff',
+                          padding: '0.42rem 0.9rem',
+                          fontSize: '0.75rem',
+                          fontWeight: 800,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between'
+                        }}
+                      >
+                        <span>SELECT DISCHARGE TYPE</span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setIsDischargeTypeListOpen(false);
+                          }}
+                          style={{ background: 'none', border: 'none', color: '#ffffff', fontWeight: 800, fontSize: '0.74rem', cursor: 'pointer', padding: 0 }}
+                        >
+                          Close ✕
+                        </button>
+                      </div>
+                      {DISCHARGE_TYPES.map((dType) => {
+                        const isSelectedType = dischargeType === dType;
+                        const shortcutKey = dType.charAt(0).toUpperCase();
+                        return (
+                          <div
+                            key={dType}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setDischargeType(dType);
+                              setIsDischargeTypeListOpen(false);
+                              setTimeout(() => {
+                                const confirmBtn = document.getElementById('confirmDischargeButton');
+                                if (confirmBtn) confirmBtn.focus({ preventScroll: true });
+                              }, 40);
+                            }}
+                            style={{
+                              padding: '0.62rem 1rem',
+                              cursor: 'pointer',
+                              borderBottom: '1px solid #f1f5f9',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              fontSize: '0.92rem',
+                              fontWeight: isSelectedType ? 800 : 600,
+                              backgroundColor: isSelectedType ? '#eff6ff' : '#ffffff',
+                              color: isSelectedType ? '#1d4ed8' : '#0f172a'
+                            }}
+                          >
+                            <span>{dType}</span>
+                            <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#475569', backgroundColor: '#f1f5f9', padding: '0.1rem 0.45rem', borderRadius: '4px' }}>
+                              Press {shortcutKey}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
 
