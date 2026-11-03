@@ -43,6 +43,9 @@ import {
   downloadPostgreSqlPgDumpBackup,
   recordTenderAuditEvent,
   syncTaFileToSql,
+  getSavedQuotationCompaniesForRef,
+  fetchQuotationCompaniesFromSql,
+  syncQuotationCompaniesToSql,
 } from '../utils/tenderAuditAndDateService';
 import TenderAuditHistoryPanel from '../components/TenderAuditHistoryPanel';
 
@@ -325,6 +328,34 @@ export default function ManualTenderDashboard({
     const autoRange = computeFinancialYearPeriodDates(resolvedFy, resolvedPeriod);
     const resolvedCompDate = saved?.comparativeDate || '11-11-2026';
 
+    const rawSavedCompanies =
+      Array.isArray(saved?.companies) && saved.companies.length > 0
+        ? saved.companies
+        : getSavedQuotationCompaniesForRef(cleanRef);
+
+    const normalizedCompanies = rawSavedCompanies.map((c, idx) => {
+      const compId = c.companyId || c.id || `COMP-${String(idx + 1).padStart(3, '0')}`;
+      const compName = String(c.name || c.companyName || '').trim();
+      return {
+        ...c,
+        id: compId,
+        companyId: compId,
+        referenceNo: cleanRef,
+        label: c.label || `Company ${idx + 1}`,
+        name: compName,
+        shortHeaderName: compName.slice(0, 10),
+        address:
+          String(c.address || c.companyAddress || '').trim() ||
+          'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.',
+        email: String(c.email || c.companyEmail || '').trim(),
+      };
+    });
+
+    const isSectionHidden =
+      saved?.isComparativeHidden !== undefined
+        ? Boolean(saved.isComparativeHidden)
+        : Boolean(saved?.isDateHidden);
+
     return {
       refId: key,
       referenceNo: saved?.referenceNo || cleanRef,
@@ -340,12 +371,13 @@ export default function ManualTenderDashboard({
       supplyOrderNo: saved?.supplyOrderNo || deriveSupplyOrderRefNo(cleanRef),
       supplyOrderDate: saved?.supplyOrderDate || '12-11-2026',
       signatoryDesignation: saved?.signatoryDesignation || 'CCSMO', // 'CCSMO' | 'WMO'
-      companies: Array.isArray(saved?.companies) ? saved.companies : [],
+      companies: normalizedCompanies,
       // ratesMap: { [companyId]: { [itemId]: numberOrString } }
       ratesMap: saved?.ratesMap && typeof saved.ratesMap === 'object' ? saved.ratesMap : {},
       isLocked: Boolean(saved?.isLocked),
       isDateLocked: Boolean(saved?.isDateLocked || saved?.isLocked),
-      isDateHidden: Boolean(saved?.isDateHidden),
+      isDateHidden: isSectionHidden,
+      isComparativeHidden: isSectionHidden,
       dateSaveStatus: saved?.dateSaveStatus || 'Saved',
       dateSavedBy: saved?.dateSavedBy || 'Tender Assistant',
       dateSavedAt: saved?.dateSavedAt || '',
@@ -391,11 +423,44 @@ export default function ManualTenderDashboard({
     });
   }, []);
 
-  // Add Company inputs (strict 10-character limit on Company Name as specified)
+  // Automatically load SQL-saved Quotation Company List (Company ID, Name, Full Address, Email ID) linked to the selected Reference No.
+  useEffect(() => {
+    if (selectedRefId === CLEARED_REF_ID || !currentManualRecord.referenceNo) return;
+    fetchQuotationCompaniesFromSql(currentManualRecord.referenceNo).then((sqlCompanies) => {
+      if (Array.isArray(sqlCompanies) && sqlCompanies.length > 0) {
+        updateCurrentManualRecord((rec) => {
+          const existingList = Array.isArray(rec.companies) ? rec.companies : [];
+          if (existingList.length === 0) {
+            return { companies: sqlCompanies };
+          }
+          // Merge SQL address & email into existing companies by ID or Name without losing rates
+          const merged = existingList.map((c, idx) => {
+            const match = sqlCompanies.find(
+              (sc) =>
+                sc.companyId === c.companyId ||
+                sc.id === c.id ||
+                String(sc.name || '').trim().toLowerCase() === String(c.name || '').trim().toLowerCase()
+            );
+            return {
+              ...c,
+              id: c.id || match?.companyId || `COMP-${String(idx + 1).padStart(3, '0')}`,
+              companyId: c.companyId || c.id || match?.companyId || `COMP-${String(idx + 1).padStart(3, '0')}`,
+              referenceNo: currentManualRecord.referenceNo,
+              label: c.label || `Company ${idx + 1}`,
+              address: c.address || match?.address || '',
+              email: c.email || match?.email || '',
+            };
+          });
+          return { companies: merged };
+        });
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentManualRecord.referenceNo, selectedRefId]);
+
+  // Add Company inputs (Company Name, Company Address, Company Email ID)
   const [newCompanyName, setNewCompanyName] = useState('');
-  const [newCompanyAddress, setNewCompanyAddress] = useState(
-    'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.'
-  );
+  const [newCompanyAddress, setNewCompanyAddress] = useState('');
   const [newCompanyEmail, setNewCompanyEmail] = useState('');
 
   // Document Preview / PDF / Mail state
@@ -540,32 +605,109 @@ export default function ManualTenderDashboard({
       return;
     }
     const nextIdx = (currentManualRecord.companies || []).length + 1;
+    const generatedCompId = `COMP-${String(nextIdx).padStart(3, '0')}`;
+    const resolvedAddress =
+      newCompanyAddress.trim() ||
+      'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.';
+    const resolvedEmail = newCompanyEmail.trim();
+
     const newComp = {
-      id: `mcomp-${Date.now()}-${nextIdx}`,
+      id: generatedCompId,
+      companyId: generatedCompId,
+      referenceNo: currentManualRecord.referenceNo,
       label: `Company ${nextIdx}`,
       name: trimmed,
       shortHeaderName: trimmed.slice(0, 10),
-      address:
-        newCompanyAddress.trim() ||
-        'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.',
-      email: newCompanyEmail.trim(),
+      address: resolvedAddress,
+      email: resolvedEmail,
     };
 
-    updateCurrentManualRecord((rec) => ({
-      companies: [...(rec.companies || []), newComp],
-    }));
+    const nextCompaniesList = [...(currentManualRecord.companies || []), newComp];
+    updateCurrentManualRecord({
+      companies: nextCompaniesList,
+    });
+
+    // Store Company Name, Full Address, Email ID, and Company ID in the SQL database linked with Quotation Reference No.
+    syncQuotationCompaniesToSql({
+      referenceNo: currentManualRecord.referenceNo,
+      companies: nextCompaniesList,
+      wardName: currentManualRecord.wardName,
+      financialYear: currentManualRecord.financialYear,
+      quotationPeriod: currentManualRecord.quotationPeriod,
+      savedBy: 'Tender Assistant',
+      action: 'Saved (Company Added with Full Address & Email)',
+      remarks: `Added ${newComp.companyId} (${newComp.label}): ${trimmed} | Address: ${resolvedAddress} | Email: ${resolvedEmail || 'N/A'}`,
+    });
+
     recordTenderAuditEvent({
       referenceNo: currentManualRecord.referenceNo,
       userName: 'Tender Assistant',
       userRole: 'Tender Assistant',
       action: 'Saved (Company Added)',
       previousData: `Companies Count: ${(currentManualRecord.companies || []).length}`,
-      updatedData: `Added ${newComp.label}: ${trimmed} (${newComp.email || 'No Email'})`,
-      remarks: `Company added to Comparative Statement (${currentManualRecord.referenceNo})`,
+      updatedData: `Added ${newComp.companyId} (${newComp.label}): ${trimmed} | Address: ${resolvedAddress} | Email: ${resolvedEmail || 'No Email'}`,
+      remarks: `Company & Address added to Company List and linked with ${currentManualRecord.referenceNo}`,
     });
     setNewCompanyName('');
+    setNewCompanyAddress('');
     setNewCompanyEmail('');
-    showToast(`✓ "${trimmed}" (${newComp.label}) Table-ல் சேர்க்கப்பட்டது!`);
+    showToast(`✓ "${trimmed}" (${newComp.companyId}) முழு முகவரியுடன் Company List மற்றும் SQL Database-ல் சேர்க்கப்பட்டது!`);
+  };
+
+  // Update an added company's Name, Full Address, or Email ID directly inside the Company List Box
+  const handleUpdateAddedCompanyField = (companyId, field, value) => {
+    if (currentManualRecord.isLocked) return;
+    let nextCompaniesSnapshot = [];
+    updateCurrentManualRecord((rec) => {
+      const updated = (rec.companies || []).map((c, idx) => {
+        if (c.id !== companyId && c.companyId !== companyId) return c;
+        const nextVal = value;
+        const nextName = field === 'name' ? nextVal : c.name;
+        return {
+          ...c,
+          id: c.id || `COMP-${String(idx + 1).padStart(3, '0')}`,
+          companyId: c.companyId || c.id || `COMP-${String(idx + 1).padStart(3, '0')}`,
+          referenceNo: rec.referenceNo || currentManualRecord.referenceNo,
+          [field]: nextVal,
+          shortHeaderName: String(nextName || '').slice(0, 10),
+        };
+      });
+      nextCompaniesSnapshot = updated;
+      return { companies: updated };
+    });
+
+    if (nextCompaniesSnapshot.length > 0) {
+      syncQuotationCompaniesToSql({
+        referenceNo: currentManualRecord.referenceNo,
+        companies: nextCompaniesSnapshot,
+        wardName: currentManualRecord.wardName,
+        financialYear: currentManualRecord.financialYear,
+        quotationPeriod: currentManualRecord.quotationPeriod,
+        savedBy: 'Tender Assistant',
+        action: 'Updated Company Details in Company List',
+        remarks: `Updated ${field} for company ${companyId} (${currentManualRecord.referenceNo})`,
+      });
+    }
+  };
+
+  const handleSaveCompanyListToSql = async () => {
+    if ((currentManualRecord.companies || []).length === 0) {
+      showToast('⚠️ முதலில் குறைந்தது ஒரு நிறுவனத்தையாவது சேர்க்கவும்.');
+      return;
+    }
+    await syncQuotationCompaniesToSql({
+      referenceNo: currentManualRecord.referenceNo,
+      companies: currentManualRecord.companies,
+      wardName: currentManualRecord.wardName,
+      financialYear: currentManualRecord.financialYear,
+      quotationPeriod: currentManualRecord.quotationPeriod,
+      savedBy: 'Tender Assistant',
+      action: 'Saved Company List (ID, Name, Full Address, Email) to SQL',
+      remarks: `Saved ${(currentManualRecord.companies || []).length} companies linked with ${currentManualRecord.referenceNo}`,
+    });
+    showToast(
+      `✓ Company List (${(currentManualRecord.companies || []).length} Companies – ID, Name, Full Address & Email ID) SQL Database-ல் (${currentManualRecord.referenceNo}) சேமிக்கப்பட்டது!`
+    );
   };
 
   const handleRemoveCompany = (companyId, companyName) => {
@@ -573,16 +715,31 @@ export default function ManualTenderDashboard({
       showToast('🔒 Table Lock செய்யப்பட்டுள்ளது. மாற்றம் செய்ய Authorised Unlock பயன்படுத்தவும்.');
       return;
     }
+    let nextCompsSnapshot = [];
     updateCurrentManualRecord((rec) => {
       const nextComps = (rec.companies || [])
-        .filter((c) => c.id !== companyId)
-        .map((c, idx) => ({ ...c, label: `Company ${idx + 1}` }));
+        .filter((c) => c.id !== companyId && c.companyId !== companyId)
+        .map((c, idx) => ({
+          ...c,
+          label: `Company ${idx + 1}`,
+        }));
+      nextCompsSnapshot = nextComps;
       const nextRates = { ...(rec.ratesMap || {}) };
       delete nextRates[companyId];
       return {
         companies: nextComps,
         ratesMap: nextRates,
       };
+    });
+    syncQuotationCompaniesToSql({
+      referenceNo: currentManualRecord.referenceNo,
+      companies: nextCompsSnapshot,
+      wardName: currentManualRecord.wardName,
+      financialYear: currentManualRecord.financialYear,
+      quotationPeriod: currentManualRecord.quotationPeriod,
+      savedBy: 'Tender Assistant',
+      action: 'Removed Company from Company List',
+      remarks: `Removed ${companyName} (${companyId}) from ${currentManualRecord.referenceNo}`,
     });
     showToast(`✓ "${companyName}" நீக்கப்பட்டது.`);
   };
@@ -737,16 +894,21 @@ export default function ManualTenderDashboard({
     );
   };
 
-  // 5. Hidden Button (At top-right of date section)
+  // 5. Show / Hide Comparative Statement Button (Hides/Shows the entire red-marked Comparative Statement section without deleting any data)
   const handleToggleHideQuotationDates = async () => {
     if (selectedRefId === CLEARED_REF_ID) {
       showToast('⚠️ முதலில் Reference No. தேர்வு செய்யவும்.');
       return;
     }
-    const nextHidden = !currentManualRecord.isDateHidden;
+    const nextHidden = !currentManualRecord.isComparativeHidden;
     const fy = currentManualRecord.financialYear || '2026-2027';
     const period = currentManualRecord.quotationPeriod || 'Q1 – April to June';
     const range = computeFinancialYearPeriodDates(fy, period);
+
+    updateCurrentManualRecord({
+      isDateHidden: nextHidden,
+      isComparativeHidden: nextHidden,
+    });
 
     await saveQuotationDateSettingToSql({
       referenceNo: currentManualRecord.referenceNo,
@@ -766,8 +928,8 @@ export default function ManualTenderDashboard({
       savedBy: 'Authorised Officer',
       userRole: 'Tender Assistant',
       remarks: nextHidden
-        ? 'Quotation Date fields hidden from UI (Saved data preserved in SQL)'
-        : 'Hidden Quotation Date fields restored by Authorised User',
+        ? 'Comparative Statement section hidden from UI (All data preserved in SQL)'
+        : 'Comparative Statement section shown in UI',
       authorisedOverride: true,
     });
 
@@ -778,19 +940,16 @@ export default function ManualTenderDashboard({
       savedBy: 'Authorised Officer',
       userRole: 'Tender Assistant',
       remarks: nextHidden
-        ? 'Quotation Date fields hidden from UI (Saved data preserved in SQL)'
-        : 'Hidden Quotation Date fields restored by Authorised User',
+        ? 'Comparative Statement section hidden from UI (All data preserved in SQL)'
+        : 'Comparative Statement section shown in UI',
     });
 
-    updateCurrentManualRecord({
-      isDateHidden: nextHidden,
-    });
     setQuotationDateSettingsList(loadLocalQuotationDateSettings());
     setQuotationDateBackupsList(loadLocalQuotationDateBackups());
     showToast(
       nextHidden
-        ? `🙈 Quotation Call Date, Last Date for Receipt, Comparative Statement Date & Tender Open Date hidden from UI. Saved data is preserved in SQL database.`
-        : `👁️ Quotation Date Section restored by Authorised User!`
+        ? `🙈 Comparative Statement section hidden! All items, quoted rates, lowest rate, remarks & approval data are safely preserved.`
+        : `👁️ Comparative Statement section displayed!`
     );
   };
 
@@ -1166,13 +1325,22 @@ export default function ManualTenderDashboard({
       : 'முதன்மை குடிமை மருத்துவ அலுவலர்,';
 
   const companiesForQuotationLetter = useMemo(() => {
-    const all = currentManualRecord.companies || [];
+    const all = (currentManualRecord.companies || []).map((c, idx) => ({
+      ...c,
+      companyId: c.companyId || `COMP-${String(idx + 1).padStart(3, '0')}`,
+      name: c.name || `Company ${idx + 1}`,
+      address:
+        c.address ||
+        'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.',
+      email: c.email || '',
+    }));
     if (all.length === 0) {
       return [
         {
           id: 'sample-comp',
+          companyId: 'COMP-001',
           name: 'Medi Search',
-          address: 'No. 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.',
+          address: 'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.',
           email: '',
         },
       ];
@@ -1206,21 +1374,102 @@ export default function ManualTenderDashboard({
     );
   }, [winningCompanyGroups, selectedSupplyOrderCompany, currentManualRecord.companies, computedRows]);
 
-  // Open preview modal AND automatically dispatch email copy to viruthachalamgh@gmail.com immediately on click
+  // Build individual HTML Quotation Call Letter for a single company with its own Company Name & Full Company Address
+  const buildSingleCompanyQuotationLetterHtml = (comp) => {
+    const companyName = comp?.name || 'Medi Search';
+    const companyAddress =
+      comp?.address || 'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.';
+    const itemsRowsHtml = (currentManualRecord.items || [])
+      .map(
+        (it, idx) => `
+          <tr style="background-color:${idx % 2 === 0 ? '#e0f2fe' : '#ffffff'};">
+            <td style="padding:7px 8px;border:1px solid #64748b;text-align:center;font-weight:900;">${idx + 1}</td>
+            <td style="padding:7px 12px;border:1px solid #64748b;font-weight:900;">${it.itemName}</td>
+            <td style="padding:7px 8px;border:1px solid #64748b;text-align:center;font-weight:800;">${it.unit}</td>
+            <td style="padding:7px 8px;border:1px solid #64748b;text-align:center;font-weight:900;">${it.requiredQty}</td>
+          </tr>`
+      )
+      .join('');
+
+    return `
+      <div style="max-width:794px;margin:0 auto;background:#ffffff;border:2.5px solid #052e5c;border-radius:14px;overflow:hidden;font-family:'Noto Sans Tamil','Latha','Segoe UI',sans-serif;color:#0f172a;">
+        <div style="background:#052e5c;color:#ffffff;padding:16px 20px;text-align:center;">
+          <div style="font-size:22px;font-weight:900;color:#ffffff;">அரசு மருத்துவமனை, விருத்தாசலம்</div>
+          <div style="font-size:15px;font-weight:800;color:#e2e8f0;margin-top:2px;">கடலூர் மாவட்டம்</div>
+          <div style="margin-top:8px;">
+            <span style="display:inline-block;background:#831843;color:#ffffff;padding:6px 28px;border-radius:18px;border:2px solid #f9a8d4;font-weight:900;">
+              விலைப்புள்ளி கோரும் கடிதம் (Quotation Request Letter)
+            </span>
+          </div>
+        </div>
+        <div style="padding:18px 24px;">
+          <div style="display:flex;justify-content:space-between;border-bottom:2px solid #1e3a8a;padding-bottom:8px;margin-bottom:14px;font-weight:900;color:#0b3558;">
+            <span>ந.க.எண் : ${currentManualRecord.referenceNo.replace(/^R\.No[:.]?/i, '')}</span>
+            <span>நாள் : ${formatDotDate(currentManualRecord.quotationDate)}</span>
+          </div>
+          <div style="margin-bottom:14px;">
+            <span style="display:inline-block;background:#e0f2fe;color:#0b3558;padding:3px 14px;border-radius:12px;font-weight:900;font-size:14px;margin-bottom:6px;">பெறுநர் :</span>
+            <div style="padding-left:20px;line-height:1.6;font-size:14.5px;font-weight:700;">
+              <div style="font-weight:900;color:#0b3558;font-size:16px;">${companyName},</div>
+              <div>நிறுவனத்தின் உரிமையாளர் / மேலாளர் அவர்கள்,</div>
+              <div style="white-space:pre-line;">${companyAddress}</div>
+            </div>
+          </div>
+          <div style="background:#dbeafe;border:1px solid #93c5fd;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px;font-weight:800;">
+            <strong style="color:#0b3558;">பொருள் : </strong>
+            அரசு மருத்துவமனை, விருத்தாசலம் – மருத்துவமனைத் தேவைக்கான பொருட்கள் கொள்முதல் செய்வது – விலைப்புள்ளி கோருதல் – தொடர்பாக. (${activeQuoteOption.quarterBadge})
+          </div>
+          <p style="text-indent:28px;font-size:14.5px;line-height:1.75;font-weight:700;text-align:justify;margin:0 0 14px 0;">
+            அரசு மருத்துவமனை, விருத்தாசலத்தில் கீழ்க்கண்ட பொருட்கள் கொள்முதல் செய்யப்பட உள்ளதால், தாங்கள் வழங்கக்கூடிய குறைந்தபட்ச விலைப்புள்ளியினை
+            <span style="background:#facc15;color:#991b1b;padding:2px 10px;border-radius:6px;font-weight:900;">${formatDotDate(currentManualRecord.lastDateForReceipt)}</span>
+            தேதிக்குள் இம்மருத்துவமனைக்கு அனுப்பி வைக்குமாறு கேட்டுக் கொள்ளப்படுகிறது.
+          </p>
+          <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:14px;border:1.5px solid #052e5c;">
+            <thead>
+              <tr style="background:#052e5c;color:#ffffff;">
+                <th style="padding:8px;border:1px solid #475569;width:70px;text-align:center;">வ.எண்.</th>
+                <th style="padding:8px 12px;border:1px solid #475569;text-align:center;">பொருளின் பெயர்</th>
+                <th style="padding:8px;border:1px solid #475569;width:110px;text-align:center;">அலகு</th>
+                <th style="padding:8px;border:1px solid #475569;width:150px;text-align:center;">தேவையான அளவு</th>
+              </tr>
+            </thead>
+            <tbody>${itemsRowsHtml}</tbody>
+          </table>
+          <p style="font-size:14px;font-weight:800;line-height:1.6;margin:0 0 18px 0;">
+            மேற்கண்ட பொருட்களுக்கான விலைப்புள்ளியில் பொருளின் விலை, வரிகள் மற்றும் இதர கட்டண விவரங்களைத் தெளிவாகக் குறிப்பிடுமாறு கேட்டுக் கொள்ளப்படுகிறது.
+          </p>
+          <div style="text-align:right;margin-top:16px;">
+            <div style="display:inline-block;text-align:center;min-width:260px;">
+              <div style="font-weight:900;font-size:14px;margin-bottom:6px;">இப்படிக்கு,</div>
+              <div style="background:#dbeafe;color:#0b3558;padding:5px 16px;border-radius:14px;font-weight:900;font-size:14px;display:inline-block;margin-bottom:4px;">${quotationSignatoryTamil}</div>
+              <div style="font-weight:800;font-size:13.5px;">அரசு மருத்துவமனை, விருத்தாசலம்.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  };
+
+  // Send each company its own individual Quotation Call Letter with its respective Company Name, Full Address & Email ID
+  const dispatchIndividualQuotationLettersByEmail = async (targetCompanies) => {
+    const list = Array.isArray(targetCompanies) && targetCompanies.length > 0 ? targetCompanies : companiesForQuotationLetter;
+    for (const comp of list) {
+      const htmlBody = buildSingleCompanyQuotationLetterHtml(comp);
+      await handleSendDocumentEmail({
+        docType: `Quotation Request Letter (${comp.name})`,
+        subject: `[GH Virudhachalam] விலைப்புள்ளி கோரும் கடிதம் – ${comp.name} (${currentManualRecord.referenceNo})`,
+        htmlBody,
+        defaultToEmail: (comp.email || '').trim(),
+      });
+    }
+  };
+
+  // Open preview modal AND automatically dispatch email copy to each company's registered Email ID + viruthachalamgh@gmail.com
   const handleOpenDocumentAndAutoEmail = (modalType) => {
     setActivePreviewModal(modalType);
     setTimeout(() => {
       if (modalType === 'QUOTATION_LETTER') {
-        const companyEmails = companiesForQuotationLetter
-          .map((c) => (c.email || '').trim())
-          .filter(Boolean)
-          .join(', ');
-        handleSendDocumentEmail({
-          docType: 'Quotation Request Letter (விலைப்புள்ளி கோரும் கடிதம்)',
-          subject: `[GH Virudhachalam] விலைப்புள்ளி கோரும் கடிதம் – ${currentManualRecord.referenceNo}`,
-          htmlBody: quotationLetterPrintRef.current?.innerHTML || '<p>Quotation Request Letter</p>',
-          defaultToEmail: companyEmails,
-        });
+        dispatchIndividualQuotationLettersByEmail(companiesForQuotationLetter);
       } else if (modalType === 'COMPARATIVE_STATEMENT') {
         handleSendDocumentEmail({
           docType: 'Comparative Statement',
@@ -1493,56 +1742,54 @@ export default function ManualTenderDashboard({
                   </select>
                 </div>
 
-                {!currentManualRecord.isDateHidden && (
-                  <div
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    flexWrap: 'wrap',
+                    fontSize: '0.75rem',
+                    fontWeight: '800',
+                    color: '#0b3558',
+                  }}
+                >
+                  <span>From:</span>
+                  <input
+                    type="text"
+                    placeholder="DD-MM-YYYY"
+                    disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
+                    value={currentManualRecord.periodFromDate}
+                    onChange={(e) => updateCurrentManualRecord({ periodFromDate: e.target.value })}
                     style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      flexWrap: 'wrap',
-                      fontSize: '0.75rem',
+                      width: '96px',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      border: '1px solid #0284c7',
                       fontWeight: '800',
-                      color: '#0b3558',
+                      fontSize: '0.75rem',
+                      backgroundColor:
+                        currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
                     }}
-                  >
-                    <span>From:</span>
-                    <input
-                      type="text"
-                      placeholder="DD-MM-YYYY"
-                      disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
-                      value={currentManualRecord.periodFromDate}
-                      onChange={(e) => updateCurrentManualRecord({ periodFromDate: e.target.value })}
-                      style={{
-                        width: '96px',
-                        padding: '2px 6px',
-                        borderRadius: '4px',
-                        border: '1px solid #0284c7',
-                        fontWeight: '800',
-                        fontSize: '0.75rem',
-                        backgroundColor:
-                          currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
-                      }}
-                    />
-                    <span>To:</span>
-                    <input
-                      type="text"
-                      placeholder="DD-MM-YYYY"
-                      disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
-                      value={currentManualRecord.periodToDate}
-                      onChange={(e) => updateCurrentManualRecord({ periodToDate: e.target.value })}
-                      style={{
-                        width: '96px',
-                        padding: '2px 6px',
-                        borderRadius: '4px',
-                        border: '1px solid #0284c7',
-                        fontWeight: '800',
-                        fontSize: '0.75rem',
-                        backgroundColor:
-                          currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
-                      }}
-                    />
-                  </div>
-                )}
+                  />
+                  <span>To:</span>
+                  <input
+                    type="text"
+                    placeholder="DD-MM-YYYY"
+                    disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
+                    value={currentManualRecord.periodToDate}
+                    onChange={(e) => updateCurrentManualRecord({ periodToDate: e.target.value })}
+                    style={{
+                      width: '96px',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      border: '1px solid #0284c7',
+                      fontWeight: '800',
+                      fontSize: '0.75rem',
+                      backgroundColor:
+                        currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                    }}
+                  />
+                </div>
               </div>
             )}
           </div>
@@ -1650,199 +1897,173 @@ export default function ManualTenderDashboard({
           )}
         </div>
 
-        {/* Right Column: Quotation Call Date, Last Date for Receipt of Quotation, Comparative Statement Date, Tender Open Date & Hidden Button */}
+        {/* Right Column: Quotation Call Date, Last Date for Receipt of Quotation, Comparative Statement Date, Tender Open Date & Show / Hide Comparative Statement Button */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-          {!currentManualRecord.isDateHidden ? (
-            <>
-              <div
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '235px 14px 1fr',
+              alignItems: 'center',
+              backgroundColor: '#e0f2fe',
+              padding: '5px 10px',
+              borderRadius: '6px',
+              border: '1px solid #bae6fd',
+            }}
+          >
+            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
+              Quotation Call Date
+            </span>
+            <span style={{ fontWeight: '900' }}>:</span>
+            {refProp ? (
+              <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
+                {currentManualRecord.quotationDate}
+              </span>
+            ) : (
+              <input
+                type="text"
+                placeholder="DD-MM-YYYY"
+                disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
+                value={currentManualRecord.quotationDate}
+                onChange={(e) => updateCurrentManualRecord({ quotationDate: e.target.value })}
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: '235px 14px 1fr',
-                  alignItems: 'center',
-                  backgroundColor: '#e0f2fe',
-                  padding: '5px 10px',
-                  borderRadius: '6px',
-                  border: '1px solid #bae6fd',
-                }}
-              >
-                <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
-                  Quotation Call Date
-                </span>
-                <span style={{ fontWeight: '900' }}>:</span>
-                {refProp ? (
-                  <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
-                    {currentManualRecord.quotationDate}
-                  </span>
-                ) : (
-                  <input
-                    type="text"
-                    placeholder="DD-MM-YYYY"
-                    disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
-                    value={currentManualRecord.quotationDate}
-                    onChange={(e) => updateCurrentManualRecord({ quotationDate: e.target.value })}
-                    style={{
-                      width: '100%',
-                      padding: '4px 8px',
-                      borderRadius: '5px',
-                      border: '1.5px solid #0284c7',
-                      fontWeight: '800',
-                      fontSize: '0.84rem',
-                      boxSizing: 'border-box',
-                      backgroundColor:
-                        currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
-                    }}
-                  />
-                )}
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '235px 14px 1fr',
-                  alignItems: 'center',
-                  backgroundColor: '#e0f2fe',
-                  padding: '5px 10px',
-                  borderRadius: '6px',
-                  border: '1px solid #bae6fd',
-                }}
-              >
-                <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
-                  Last Date for Receipt of Quotation
-                </span>
-                <span style={{ fontWeight: '900' }}>:</span>
-                {refProp ? (
-                  <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
-                    {currentManualRecord.lastDateForReceipt}
-                  </span>
-                ) : (
-                  <input
-                    type="text"
-                    placeholder="DD-MM-YYYY"
-                    disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
-                    value={currentManualRecord.lastDateForReceipt}
-                    onChange={(e) => updateCurrentManualRecord({ lastDateForReceipt: e.target.value })}
-                    style={{
-                      width: '100%',
-                      padding: '4px 8px',
-                      borderRadius: '5px',
-                      border: '1.5px solid #0284c7',
-                      fontWeight: '800',
-                      fontSize: '0.84rem',
-                      boxSizing: 'border-box',
-                      backgroundColor:
-                        currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
-                    }}
-                  />
-                )}
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '235px 14px 1fr',
-                  alignItems: 'center',
-                  backgroundColor: '#e0f2fe',
-                  padding: '5px 10px',
-                  borderRadius: '6px',
-                  border: '1px solid #bae6fd',
-                }}
-              >
-                <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
-                  Comparative Statement Date
-                </span>
-                <span style={{ fontWeight: '900' }}>:</span>
-                {refProp ? (
-                  <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
-                    {currentManualRecord.comparativeDate}
-                  </span>
-                ) : (
-                  <input
-                    type="text"
-                    placeholder="DD-MM-YYYY"
-                    disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
-                    value={currentManualRecord.comparativeDate}
-                    onChange={(e) => updateCurrentManualRecord({ comparativeDate: e.target.value })}
-                    style={{
-                      width: '100%',
-                      padding: '4px 8px',
-                      borderRadius: '5px',
-                      border: '1.5px solid #0284c7',
-                      fontWeight: '800',
-                      fontSize: '0.84rem',
-                      boxSizing: 'border-box',
-                      backgroundColor:
-                        currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
-                    }}
-                  />
-                )}
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '235px 14px 1fr',
-                  alignItems: 'center',
-                  backgroundColor: '#e0f2fe',
-                  padding: '5px 10px',
-                  borderRadius: '6px',
-                  border: '1px solid #bae6fd',
-                }}
-              >
-                <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
-                  Tender Open Date
-                </span>
-                <span style={{ fontWeight: '900' }}>:</span>
-                {refProp ? (
-                  <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
-                    {currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate}
-                  </span>
-                ) : (
-                  <input
-                    type="text"
-                    placeholder="DD-MM-YYYY"
-                    disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
-                    value={currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate}
-                    onChange={(e) => updateCurrentManualRecord({ tenderOpenDate: e.target.value })}
-                    style={{
-                      width: '100%',
-                      padding: '4px 8px',
-                      borderRadius: '5px',
-                      border: '1.5px solid #0284c7',
-                      fontWeight: '800',
-                      fontSize: '0.84rem',
-                      boxSizing: 'border-box',
-                      backgroundColor:
-                        currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
-                    }}
-                  />
-                )}
-              </div>
-            </>
-          ) : (
-            !refProp && (
-              <div
-                style={{
-                  backgroundColor: '#fef2f2',
-                  border: '1.5px dashed #ef4444',
-                  borderRadius: '8px',
-                  padding: '0.65rem 1rem',
-                  color: '#991b1b',
-                  fontSize: '0.8rem',
+                  width: '100%',
+                  padding: '4px 8px',
+                  borderRadius: '5px',
+                  border: '1.5px solid #0284c7',
                   fontWeight: '800',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '0.75rem',
+                  fontSize: '0.84rem',
+                  boxSizing: 'border-box',
+                  backgroundColor:
+                    currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
                 }}
-              >
-                <span>
-                  🙈 Quotation Call Date, Last Date for Receipt, Comparative Statement Date &amp; Tender Open Date are Hidden from UI (Saved in SQL Database).
-                </span>
-              </div>
-            )
-          )}
+              />
+            )}
+          </div>
 
-          {/* 5. Hidden Button positioned at the right of the date section (above Selected Company column as marked in red) */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '235px 14px 1fr',
+              alignItems: 'center',
+              backgroundColor: '#e0f2fe',
+              padding: '5px 10px',
+              borderRadius: '6px',
+              border: '1px solid #bae6fd',
+            }}
+          >
+            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
+              Last Date for Receipt of Quotation
+            </span>
+            <span style={{ fontWeight: '900' }}>:</span>
+            {refProp ? (
+              <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
+                {currentManualRecord.lastDateForReceipt}
+              </span>
+            ) : (
+              <input
+                type="text"
+                placeholder="DD-MM-YYYY"
+                disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
+                value={currentManualRecord.lastDateForReceipt}
+                onChange={(e) => updateCurrentManualRecord({ lastDateForReceipt: e.target.value })}
+                style={{
+                  width: '100%',
+                  padding: '4px 8px',
+                  borderRadius: '5px',
+                  border: '1.5px solid #0284c7',
+                  fontWeight: '800',
+                  fontSize: '0.84rem',
+                  boxSizing: 'border-box',
+                  backgroundColor:
+                    currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                }}
+              />
+            )}
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '235px 14px 1fr',
+              alignItems: 'center',
+              backgroundColor: '#e0f2fe',
+              padding: '5px 10px',
+              borderRadius: '6px',
+              border: '1px solid #bae6fd',
+            }}
+          >
+            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
+              Comparative Statement Date
+            </span>
+            <span style={{ fontWeight: '900' }}>:</span>
+            {refProp ? (
+              <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
+                {currentManualRecord.comparativeDate}
+              </span>
+            ) : (
+              <input
+                type="text"
+                placeholder="DD-MM-YYYY"
+                disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
+                value={currentManualRecord.comparativeDate}
+                onChange={(e) => updateCurrentManualRecord({ comparativeDate: e.target.value })}
+                style={{
+                  width: '100%',
+                  padding: '4px 8px',
+                  borderRadius: '5px',
+                  border: '1.5px solid #0284c7',
+                  fontWeight: '800',
+                  fontSize: '0.84rem',
+                  boxSizing: 'border-box',
+                  backgroundColor:
+                    currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                }}
+              />
+            )}
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '235px 14px 1fr',
+              alignItems: 'center',
+              backgroundColor: '#e0f2fe',
+              padding: '5px 10px',
+              borderRadius: '6px',
+              border: '1px solid #bae6fd',
+            }}
+          >
+            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
+              Tender Open Date
+            </span>
+            <span style={{ fontWeight: '900' }}>:</span>
+            {refProp ? (
+              <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
+                {currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate}
+              </span>
+            ) : (
+              <input
+                type="text"
+                placeholder="DD-MM-YYYY"
+                disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
+                value={currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate}
+                onChange={(e) => updateCurrentManualRecord({ tenderOpenDate: e.target.value })}
+                style={{
+                  width: '100%',
+                  padding: '4px 8px',
+                  borderRadius: '5px',
+                  border: '1.5px solid #0284c7',
+                  fontWeight: '800',
+                  fontSize: '0.84rem',
+                  boxSizing: 'border-box',
+                  backgroundColor:
+                    currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                }}
+              />
+            )}
+          </div>
+
+          {/* 1. Show / Hide Comparative Statement Button positioned at the right of the date section */}
           {!refProp && (
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '2px' }}>
               <button
@@ -1850,42 +2071,36 @@ export default function ManualTenderDashboard({
                 disabled={currentManualRecord.isClearedState}
                 onClick={handleToggleHideQuotationDates}
                 title={
-                  currentManualRecord.isDateHidden
-                    ? 'Authorised Restore of Hidden Quotation Date Section'
-                    : 'Hide Quotation Call Date, Comparative Statement Date, Tender Open Date & related date fields from UI (Data remains saved in SQL)'
+                  currentManualRecord.isComparativeHidden
+                    ? 'Show Comparative Statement section (All saved data is preserved)'
+                    : 'Hide the Comparative Statement section (item table, quoted rates, lowest rate, selected company, remarks, approval buttons, and Save and Proceed button) without deleting any data'
                 }
                 style={{
-                  backgroundColor: currentManualRecord.isDateHidden ? '#0284c7' : '#dc2626',
+                  backgroundColor: currentManualRecord.isComparativeHidden ? '#0284c7' : '#dc2626',
                   color: '#ffffff',
-                  border: currentManualRecord.isDateHidden ? '2px solid #0369a1' : '2px solid #991b1b',
+                  border: currentManualRecord.isComparativeHidden ? '2px solid #0369a1' : '2px solid #991b1b',
                   borderRadius: '6px',
-                  padding: '4px 14px',
+                  padding: '5px 14px',
                   fontWeight: '900',
                   fontSize: '0.8rem',
                   cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '5px',
+                  gap: '6px',
                   boxShadow: '0 2px 5px rgba(220, 38, 38, 0.25)',
                 }}
               >
-                {currentManualRecord.isDateHidden ? (
-                  <>
-                    <Eye size={14} /> Restore Hidden Dates
-                  </>
-                ) : (
-                  <>
-                    <EyeOff size={14} /> Hidden
-                  </>
-                )}
+                {currentManualRecord.isComparativeHidden ? <Eye size={14} /> : <EyeOff size={14} />}
+                <span>Show / Hide Comparative Statement</span>
               </button>
             </div>
           )}
         </div>
       </div>
 
-      {/* Main Comparative Statement Table */}
-      <div style={{ padding: '0.9rem 1.1rem', overflowX: 'auto' }}>
+      {/* Main Comparative Statement Section (Hidden when Show / Hide Comparative Statement is toggled, without deleting any data) */}
+      {!currentManualRecord.isComparativeHidden || Boolean(refProp) ? (
+        <div style={{ padding: '0.9rem 1.1rem', overflowX: 'auto' }}>
         <table
           style={{
             width: '100%',
@@ -2487,7 +2702,47 @@ export default function ManualTenderDashboard({
             ))}
           </div>
         </div>
-      </div>
+        </div>
+      ) : (
+        <div
+          style={{
+            padding: '1.1rem 1.25rem',
+            backgroundColor: '#fef2f2',
+            borderTop: '1.5px dashed #ef4444',
+            color: '#991b1b',
+            fontWeight: '800',
+            fontSize: '0.84rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.75rem',
+          }}
+        >
+          <span>
+            🙈 Comparative Statement Section is Hidden (Item Table, Quoted Rates, Lowest Rate, Selected Company, Remarks, Approval &amp; Save and Proceed buttons are hidden without deleting any data).
+          </span>
+          <button
+            type="button"
+            onClick={handleToggleHideQuotationDates}
+            style={{
+              backgroundColor: '#0284c7',
+              color: '#ffffff',
+              border: '1.5px solid #0369a1',
+              borderRadius: '6px',
+              padding: '4px 12px',
+              fontWeight: '900',
+              fontSize: '0.78rem',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+            }}
+          >
+            <Eye size={13} /> Show / Hide Comparative Statement
+          </button>
+        </div>
+      )}
     </div>
   );
 
@@ -2575,7 +2830,7 @@ export default function ManualTenderDashboard({
               <span>நாள் : {formatDotDate(currentManualRecord.quotationDate)}</span>
             </div>
 
-            {/* Recipient (பெறுநர்) */}
+            {/* Recipient (பெறுநர்) – Auto-retrieved Company Name & Full Company Address from Company List */}
             <div style={{ marginBottom: '0.9rem' }}>
               <span
                 style={{
@@ -2591,12 +2846,12 @@ export default function ManualTenderDashboard({
               >
                 பெறுநர் :
               </span>
-              <div style={{ paddingLeft: '1.5rem', lineHeight: 1.55, fontSize: '0.92rem', fontWeight: '700' }}>
-                <div style={{ fontWeight: '900', color: '#0b3558', fontSize: '1rem' }}>{comp.name},</div>
+              <div style={{ paddingLeft: '1.5rem', lineHeight: 1.6, fontSize: '0.92rem', fontWeight: '700' }}>
+                <div style={{ fontWeight: '900', color: '#0b3558', fontSize: '1.02rem' }}>{comp.name},</div>
                 <div>நிறுவனத்தின் உரிமையாளர் / மேலாளர் அவர்கள்,</div>
-                <div>
+                <div style={{ whiteSpace: 'pre-line', color: '#0f172a', fontWeight: '800' }}>
                   {comp.address ||
-                    'No. 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.'}
+                    'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.'}
                 </div>
               </div>
             </div>
@@ -3297,19 +3552,25 @@ export default function ManualTenderDashboard({
                 marginBottom: '4px',
               }}
             >
-              Company Address (கடித முகவரி)
+              Company Address (கடித முகவரி) *
             </label>
             <input
               type="text"
               disabled={currentManualRecord.isLocked}
-              placeholder="Enter company address for letters..."
+              placeholder="எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002."
               value={newCompanyAddress}
               onChange={(e) => setNewCompanyAddress(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddCompany();
+                }
+              }}
               style={{
                 width: '100%',
                 padding: '0.52rem 0.7rem',
                 borderRadius: '8px',
-                border: '1.5px solid #93c5fd',
+                border: '1.5px solid #2563eb',
                 fontWeight: '700',
                 fontSize: '0.82rem',
                 boxSizing: 'border-box',
@@ -3336,6 +3597,12 @@ export default function ManualTenderDashboard({
               placeholder="company@gmail.com"
               value={newCompanyEmail}
               onChange={(e) => setNewCompanyEmail(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddCompany();
+                }
+              }}
               style={{
                 width: '100%',
                 padding: '0.52rem 0.7rem',
@@ -3374,6 +3641,254 @@ export default function ManualTenderDashboard({
               <Plus size={16} /> Add Company (Company {(currentManualRecord.companies || []).length + 1})
             </button>
           </div>
+        </div>
+
+        {/* ── COMPANY LIST & RETAINED COMPANY ADDRESS BOX (Positioned in Add Company Section for Quotation Call Letter & SQL Storage) ── */}
+        <div
+          style={{
+            marginTop: '0.35rem',
+            backgroundColor: '#ffffff',
+            border: '2px solid #1d4ed8',
+            borderRadius: '10px',
+            padding: '0.65rem 0.9rem',
+            boxShadow: '0 2px 8px rgba(29, 78, 216, 0.08)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '0.5rem',
+              marginBottom: '0.5rem',
+              borderBottom: '1.5px solid #dbeafe',
+              paddingBottom: '0.4rem',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <span
+                style={{
+                  backgroundColor: '#1e3a8a',
+                  color: '#ffffff',
+                  padding: '2px 10px',
+                  borderRadius: '6px',
+                  fontSize: '0.75rem',
+                  fontWeight: '900',
+                }}
+              >
+                📋 Company List &amp; Address Box (Quotation Call Letter Address)
+              </span>
+              <span style={{ fontSize: '0.75rem', fontWeight: '800', color: '#0b3558' }}>
+                Linked Reference No.: <strong>{currentManualRecord.referenceNo}</strong>
+              </span>
+              <span
+                style={{
+                  backgroundColor: '#dcfce7',
+                  color: '#166534',
+                  border: '1px solid #86efac',
+                  padding: '1px 8px',
+                  borderRadius: '999px',
+                  fontSize: '0.7rem',
+                  fontWeight: '900',
+                }}
+              >
+                ✓ Auto-Synced to SQL (quotation_company_list) &amp; Quotation Call Letter
+              </span>
+            </div>
+
+            {(currentManualRecord.companies || []).length > 0 && (
+              <button
+                type="button"
+                disabled={currentManualRecord.isLocked}
+                onClick={handleSaveCompanyListToSql}
+                style={{
+                  backgroundColor: '#16a34a',
+                  color: '#ffffff',
+                  border: '1.5px solid #15803d',
+                  borderRadius: '6px',
+                  padding: '3px 12px',
+                  fontWeight: '900',
+                  fontSize: '0.74rem',
+                  cursor: currentManualRecord.isLocked ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                }}
+              >
+                <Save size={13} /> Save Company List &amp; Address to SQL
+              </button>
+            )}
+          </div>
+
+          {(currentManualRecord.companies || []).length === 0 ? (
+            <div
+              style={{
+                padding: '0.55rem 0.75rem',
+                backgroundColor: '#f8fafc',
+                border: '1px dashed #93c5fd',
+                borderRadius: '8px',
+                color: '#475569',
+                fontSize: '0.78rem',
+                fontWeight: '700',
+              }}
+            >
+              நிறுவனத்தின் பெயர் (Company Name), முழு முகவரி (Company Address) மற்றும் Email ID உள்ளிட்டு{' '}
+              <strong>+ Add Company</strong> பட்டனை அழுத்தவும். சேர்க்கப்படும் ஒவ்வொரு நிறுவனத்தின் முழு முகவரியும் இங்கே
+              சேமிக்கப்பட்டு, <strong>விலைப்புள்ளி கோரும் கடிதம் (Quotation Call Letter)</strong>-ல் தானாகவே (Auto-Retrieve)
+              இடம்பெறும்.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+              {(currentManualRecord.companies || []).map((comp, idx) => (
+                <div
+                  key={comp.id || idx}
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '115px minmax(160px, 1fr) minmax(260px, 1.8fr) minmax(175px, 1fr) auto',
+                    gap: '0.5rem',
+                    alignItems: 'center',
+                    backgroundColor: idx % 2 === 0 ? '#f0f9ff' : '#ffffff',
+                    border: '1px solid #bae6fd',
+                    borderRadius: '8px',
+                    padding: '0.42rem 0.6rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1px' }}>
+                    <span
+                      style={{
+                        fontSize: '0.72rem',
+                        fontWeight: '900',
+                        color: '#1e3a8a',
+                        backgroundColor: '#dbeafe',
+                        padding: '1px 7px',
+                        borderRadius: '4px',
+                        display: 'inline-block',
+                        width: 'fit-content',
+                      }}
+                    >
+                      Company {idx + 1}
+                    </span>
+                    <span style={{ fontSize: '0.68rem', fontWeight: '800', color: '#475569' }}>
+                      ID: {comp.companyId || `COMP-${String(idx + 1).padStart(3, '0')}`}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: '800', color: '#0b3558' }}>
+                      Company Name
+                    </label>
+                    <input
+                      type="text"
+                      disabled={currentManualRecord.isLocked}
+                      value={comp.name || ''}
+                      onChange={(e) => handleUpdateAddedCompanyField(comp.id, 'name', e.target.value)}
+                      placeholder="Company Name"
+                      style={{
+                        width: '100%',
+                        padding: '4px 7px',
+                        borderRadius: '5px',
+                        border: '1px solid #60a5fa',
+                        fontWeight: '800',
+                        fontSize: '0.78rem',
+                        boxSizing: 'border-box',
+                        backgroundColor: currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: '800', color: '#0b3558' }}>
+                      Company Address (கடித முகவரி – Auto-used in Quotation Call Letter)
+                    </label>
+                    <input
+                      type="text"
+                      disabled={currentManualRecord.isLocked}
+                      value={comp.address || ''}
+                      onChange={(e) => handleUpdateAddedCompanyField(comp.id, 'address', e.target.value)}
+                      placeholder="Full Company Address for Quotation Letter"
+                      style={{
+                        width: '100%',
+                        padding: '4px 7px',
+                        borderRadius: '5px',
+                        border: '1.5px solid #2563eb',
+                        fontWeight: '700',
+                        fontSize: '0.78rem',
+                        boxSizing: 'border-box',
+                        backgroundColor: currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: '800', color: '#0b3558' }}>
+                      Company Email ID
+                    </label>
+                    <input
+                      type="email"
+                      disabled={currentManualRecord.isLocked}
+                      value={comp.email || ''}
+                      onChange={(e) => handleUpdateAddedCompanyField(comp.id, 'email', e.target.value)}
+                      placeholder="company@gmail.com"
+                      style={{
+                        width: '100%',
+                        padding: '4px 7px',
+                        borderRadius: '5px',
+                        border: '1px solid #60a5fa',
+                        fontWeight: '700',
+                        fontSize: '0.78rem',
+                        boxSizing: 'border-box',
+                        backgroundColor: currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                      }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px', paddingTop: '12px' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedQuotationCompanyId(comp.id);
+                        setActivePreviewModal('QUOTATION_LETTER');
+                      }}
+                      title={`View Quotation Call Letter for ${comp.name}`}
+                      style={{
+                        backgroundColor: '#9d174d',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '5px',
+                        padding: '4px 8px',
+                        fontSize: '0.72rem',
+                        fontWeight: '800',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      📄 Letter
+                    </button>
+                    {!currentManualRecord.isLocked && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCompany(comp.id, comp.name)}
+                        title={`Remove ${comp.name}`}
+                        style={{
+                          backgroundColor: '#ef4444',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '5px',
+                          padding: '4px 8px',
+                          fontSize: '0.72rem',
+                          fontWeight: '900',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -3490,110 +4005,112 @@ export default function ManualTenderDashboard({
       {/* ── STEP 2 & 5: MANUAL TENDER COMPARATIVE STATEMENT TABLE (EXACT SCREENSHOT 1 DESIGN) ── */}
       {renderComparativeStatementTemplate(null)}
 
-      {/* ── ACTION BAR: SAVE AND PROCEED (AUTO L1 + LOCK) | AUTHORISED UNLOCK | FINAL APPROVAL TO MASTER ── */}
-      <div
-        style={{
-          backgroundColor: '#f8fafc',
-          border: '2px solid #cbd5e1',
-          borderRadius: '12px',
-          padding: '0.9rem 1.25rem',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '0.85rem',
-        }}
-      >
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
-          <button
-            type="button"
-            disabled={currentManualRecord.isLocked || currentManualRecord.isClearedState}
-            onClick={handleSaveAndProceed}
-            style={{
-              backgroundColor: currentManualRecord.isLocked ? '#94a3b8' : '#16a34a',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '8px',
-              padding: '0.65rem 1.35rem',
-              fontWeight: '900',
-              fontSize: '0.88rem',
-              cursor: currentManualRecord.isLocked || currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '7px',
-              boxShadow: '0 3px 8px rgba(22, 163, 74, 0.28)',
-            }}
-          >
-            <Save size={16} />
-            {currentManualRecord.isLocked ? '🔒 Saved & Locked' : 'Save and Proceed (Calculate L1 & Lock)'}
-          </button>
-
-          {currentManualRecord.isLocked && (
+      {/* ── ACTION BAR: SAVE AND PROCEED (AUTO L1 + LOCK) | AUTHORISED UNLOCK | FINAL APPROVAL TO MASTER (Hidden when Comparative Statement is hidden) ── */}
+      {!currentManualRecord.isComparativeHidden && (
+        <div
+          style={{
+            backgroundColor: '#f8fafc',
+            border: '2px solid #cbd5e1',
+            borderRadius: '12px',
+            padding: '0.9rem 1.25rem',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.85rem',
+          }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
             <button
               type="button"
-              onClick={handleAuthorisedUnlock}
+              disabled={currentManualRecord.isLocked || currentManualRecord.isClearedState}
+              onClick={handleSaveAndProceed}
               style={{
-                backgroundColor: '#4f46e5',
+                backgroundColor: currentManualRecord.isLocked ? '#94a3b8' : '#16a34a',
                 color: '#ffffff',
                 border: 'none',
                 borderRadius: '8px',
-                padding: '0.65rem 1.2rem',
+                padding: '0.65rem 1.35rem',
                 fontWeight: '900',
-                fontSize: '0.84rem',
+                fontSize: '0.88rem',
+                cursor: currentManualRecord.isLocked || currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                boxShadow: '0 3px 8px rgba(22, 163, 74, 0.28)',
+              }}
+            >
+              <Save size={16} />
+              {currentManualRecord.isLocked ? '🔒 Saved & Locked' : 'Save and Proceed (Calculate L1 & Lock)'}
+            </button>
+
+            {currentManualRecord.isLocked && (
+              <button
+                type="button"
+                onClick={handleAuthorisedUnlock}
+                style={{
+                  backgroundColor: '#4f46e5',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.65rem 1.2rem',
+                  fontWeight: '900',
+                  fontSize: '0.84rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <Unlock size={15} /> Authorised Unlock (Gmail OTP)
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
+            <button
+              type="button"
+              onClick={handleFinalApproveAndSyncMaster}
+              style={{
+                backgroundColor: currentManualRecord.isFinalApproved ? '#15803d' : '#7c3aed',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '0.65rem 1.35rem',
+                fontWeight: '900',
+                fontSize: '0.86rem',
                 cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px',
+                gap: '7px',
+                boxShadow: '0 3px 8px rgba(124, 58, 237, 0.28)',
               }}
             >
-              <Unlock size={15} /> Authorised Unlock (Gmail OTP)
+              <Award size={16} />
+              {currentManualRecord.isFinalApproved
+                ? '✓ Approved & Added to Approved Rate List (Master)'
+                : '✓ Approve & Add to Approved Rate List (0001, 0002...)'}
             </button>
-          )}
-        </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
-          <button
-            type="button"
-            onClick={handleFinalApproveAndSyncMaster}
-            style={{
-              backgroundColor: currentManualRecord.isFinalApproved ? '#15803d' : '#7c3aed',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '8px',
-              padding: '0.65rem 1.35rem',
-              fontWeight: '900',
-              fontSize: '0.86rem',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '7px',
-              boxShadow: '0 3px 8px rgba(124, 58, 237, 0.28)',
-            }}
-          >
-            <Award size={16} />
-            {currentManualRecord.isFinalApproved
-              ? '✓ Approved & Added to Approved Rate List (Master)'
-              : '✓ Approve & Add to Approved Rate List (0001, 0002...)'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setApprovedRateListModalOpen(true)}
-            style={{
-              backgroundColor: '#0b3558',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '8px',
-              padding: '0.65rem 1.15rem',
-              fontWeight: '800',
-              fontSize: '0.82rem',
-              cursor: 'pointer',
-            }}
-          >
-            📋 View Approved Rate List ({masterApprovedList.length})
-          </button>
+            <button
+              type="button"
+              onClick={() => setApprovedRateListModalOpen(true)}
+              style={{
+                backgroundColor: '#0b3558',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '0.65rem 1.15rem',
+                fontWeight: '800',
+                fontSize: '0.82rem',
+                cursor: 'pointer',
+              }}
+            >
+              📋 View Approved Rate List ({masterApprovedList.length})
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* ── STEP 4, 6 & 7: THREE OFFICIAL LETTERS & STATEMENTS (QUOTATION REQUEST, COMPARATIVE STATEMENT, SUPPLY ORDER) ── */}
       <div
@@ -3718,7 +4235,7 @@ export default function ManualTenderDashboard({
 
           <div>
             <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: '800', marginBottom: '3px' }}>
-              Select Company for Letter:
+              Select Company for Letter (Auto-Retrieves Full Address &amp; Email from Company List):
             </label>
             <select
               value={selectedQuotationCompanyId}
@@ -3733,14 +4250,51 @@ export default function ManualTenderDashboard({
               }}
             >
               <option value="ALL">
-                All Added Companies ({(currentManualRecord.companies || []).length || 1})
+                All Added Companies – Individual Letter per Company ({(currentManualRecord.companies || []).length || 1})
               </option>
               {(currentManualRecord.companies || []).map((c, i) => (
                 <option key={c.id} value={c.id}>
-                  Company {i + 1}: {c.name}
+                  Company {i + 1} ({c.companyId || `COMP-${String(i + 1).padStart(3, '0')}`}): {c.name}
                 </option>
               ))}
             </select>
+          </div>
+
+          {/* Auto-Retrieved Recipient Address & Email Preview from Company List */}
+          <div
+            style={{
+              backgroundColor: '#fdf2f8',
+              border: '1px solid #f9a8d4',
+              borderRadius: '8px',
+              padding: '0.5rem 0.7rem',
+              fontSize: '0.75rem',
+              lineHeight: 1.45,
+              maxHeight: '115px',
+              overflowY: 'auto',
+            }}
+          >
+            <div style={{ fontWeight: '900', color: '#831843', marginBottom: '3px' }}>
+              📍 Auto-Retrieved Recipient Address &amp; Email (From Company List):
+            </div>
+            {companiesForQuotationLetter.map((comp, idx) => (
+              <div
+                key={comp.id || idx}
+                style={{
+                  padding: '3px 0',
+                  borderBottom: idx < companiesForQuotationLetter.length - 1 ? '1px dashed #fbcfe8' : 'none',
+                }}
+              >
+                <div style={{ fontWeight: '900', color: '#0b3558' }}>
+                  {comp.companyId || `COMP-${String(idx + 1).padStart(3, '0')}`} — {comp.name}
+                </div>
+                <div style={{ fontWeight: '700', color: '#334155' }}>
+                  🏠 {comp.address || 'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.'}
+                </div>
+                {comp.email && (
+                  <div style={{ fontWeight: '800', color: '#15803d' }}>✉️ {comp.email}</div>
+                )}
+              </div>
+            ))}
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginTop: 'auto' }}>
@@ -3764,22 +4318,14 @@ export default function ManualTenderDashboard({
             <button
               type="button"
               disabled={downloadingPdf}
-              onClick={() =>
+              onClick={() => {
                 handleDownloadElementAsPdf(
                   quotationLetterPrintRef,
                   `Quotation_Request_Letter_${currentManualRecord.referenceNo.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`,
-                  'portrait',
-                  {
-                    docType: 'Quotation Request Letter',
-                    subject: `[GH Virudhachalam] விலைப்புள்ளி கோரும் கடிதம் – ${currentManualRecord.referenceNo}`,
-                    htmlBody: quotationLetterPrintRef.current?.innerHTML || '<p>Quotation Request Letter attached.</p>',
-                    defaultToEmail: companiesForQuotationLetter
-                      .map((c) => (c.email || '').trim())
-                      .filter(Boolean)
-                      .join(', '),
-                  }
-                )
-              }
+                  'portrait'
+                );
+                dispatchIndividualQuotationLettersByEmail(companiesForQuotationLetter);
+              }}
               style={{
                 backgroundColor: '#1e3a8a',
                 color: '#ffffff',
@@ -3800,17 +4346,7 @@ export default function ManualTenderDashboard({
             <button
               type="button"
               disabled={sendingEmail}
-              onClick={() =>
-                handleSendDocumentEmail({
-                  docType: 'Quotation Request Letter',
-                  subject: `[GH Virudhachalam] விலைப்புள்ளி கோரும் கடிதம் – ${currentManualRecord.referenceNo}`,
-                  htmlBody: quotationLetterPrintRef.current?.innerHTML || '<p>Quotation Request Letter attached.</p>',
-                  defaultToEmail: companiesForQuotationLetter
-                    .map((c) => (c.email || '').trim())
-                    .filter(Boolean)
-                    .join(', '),
-                })
-              }
+              onClick={() => dispatchIndividualQuotationLettersByEmail(companiesForQuotationLetter)}
               style={{
                 backgroundColor: '#15803d',
                 color: '#ffffff',
@@ -4381,7 +4917,7 @@ export default function ManualTenderDashboard({
             <button
               type="button"
               onClick={() => {
-                downloadPostgreSqlDumpFile();
+                downloadPostgreSqlPgDumpBackup();
                 showToast('✓ PostgreSQL .sql Backup File downloaded (quotation_date_settings + tender_audit_history)!');
               }}
               style={{
@@ -4651,7 +5187,7 @@ export default function ManualTenderDashboard({
                 <button
                   type="button"
                   onClick={() => {
-                    downloadPostgreSqlDumpFile();
+                    downloadPostgreSqlPgDumpBackup();
                     showToast('✓ PostgreSQL .sql Backup File downloaded!');
                   }}
                   style={{
@@ -4739,7 +5275,7 @@ export default function ManualTenderDashboard({
                           <button
                             type="button"
                             onClick={async () => {
-                              const restored = await restoreQuotationDateFromBackupInSql(b.backupId, 'Authorised Admin');
+                              const restored = await restoreQuotationDateSettingFromBackupId(b.backupId, 'Authorised Admin');
                               if (restored) {
                                 setQuotationDateSettingsList(loadLocalQuotationDateSettings());
                                 setQuotationDateBackupsList(loadLocalQuotationDateBackups());
@@ -4754,6 +5290,7 @@ export default function ManualTenderDashboard({
                                     comparativeDate: restored.comparativeStatementDate,
                                     tenderOpenDate: restored.tenderOpenDate,
                                     isDateLocked: Boolean(restored.lockStatus),
+                                    isComparativeHidden: Boolean(restored.hiddenStatus),
                                     isDateHidden: Boolean(restored.hiddenStatus),
                                   });
                                 }
@@ -4898,12 +5435,7 @@ export default function ManualTenderDashboard({
                   disabled={sendingEmail}
                   onClick={() => {
                     if (activePreviewModal === 'QUOTATION_LETTER') {
-                      handleSendDocumentEmail({
-                        docType: 'Quotation Request Letter',
-                        subject: `[GH Virudhachalam] விலைப்புள்ளி கோரும் கடிதம் – ${currentManualRecord.referenceNo}`,
-                        htmlBody: quotationLetterPrintRef.current?.innerHTML || '',
-                        defaultToEmail: companiesForQuotationLetter[0]?.email || '',
-                      });
+                      dispatchIndividualQuotationLettersByEmail(companiesForQuotationLetter);
                     } else if (activePreviewModal === 'COMPARATIVE_STATEMENT') {
                       handleSendDocumentEmail({
                         docType: 'Comparative Statement',

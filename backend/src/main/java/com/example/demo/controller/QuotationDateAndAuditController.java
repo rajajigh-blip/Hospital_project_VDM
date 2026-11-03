@@ -39,6 +39,7 @@ public class QuotationDateAndAuditController {
     private final WardMedicalOfficerRequisitionRepository wmoRepo;
     private final ChiefPharmacistVerificationRepository cpRepo;
     private final TenderAssistantFileRepository taFileRepo;
+    private final QuotationCompanyEntryRepository quotationCompanyRepo;
     private final ObjectMapper objectMapper;
 
     @Value("${spring.datasource.url:}")
@@ -51,6 +52,7 @@ public class QuotationDateAndAuditController {
             WardMedicalOfficerRequisitionRepository wmoRepo,
             ChiefPharmacistVerificationRepository cpRepo,
             TenderAssistantFileRepository taFileRepo,
+            QuotationCompanyEntryRepository quotationCompanyRepo,
             ObjectMapper objectMapper) {
         this.dateSettingsRepo = dateSettingsRepo;
         this.dateBackupRepo = dateBackupRepo;
@@ -58,6 +60,7 @@ public class QuotationDateAndAuditController {
         this.wmoRepo = wmoRepo;
         this.cpRepo = cpRepo;
         this.taFileRepo = taFileRepo;
+        this.quotationCompanyRepo = quotationCompanyRepo;
         this.objectMapper = objectMapper;
     }
 
@@ -947,6 +950,20 @@ public class QuotationDateAndAuditController {
         } catch (Exception ignored) {}
 
         TenderAssistantFile saved = taFileRepo.save(tf);
+
+        // Also sync Company ID, Company Name, Full Address, and Email ID into quotation_company_list linked with Reference No.
+        Object rawComps = body.get("companies");
+        if (rawComps instanceof List<?> compList && !refNo.isEmpty()) {
+            upsertQuotationCompaniesForRef(
+                    refNo,
+                    compList,
+                    saved.getWardName(),
+                    saved.getFinancialYear(),
+                    saved.getQuotationPeriod(),
+                    saved.getSavedBy()
+            );
+        }
+
         appendAuditRecord(
                 refNo,
                 saved.getSavedBy(),
@@ -958,5 +975,170 @@ public class QuotationDateAndAuditController {
                 resolveClientIp(request, body)
         );
         return ResponseEntity.ok(saved);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // 5. QUOTATION COMPANY LIST SQL STORAGE (Company ID, Name, Full Address, Email ID linked with Reference No.)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private List<Map<String, Object>> upsertQuotationCompaniesForRef(
+            String referenceNo,
+            List<?> rawCompanies,
+            String wardName,
+            String financialYear,
+            String quotationPeriod,
+            String savedBy) {
+        List<Map<String, Object>> savedDtos = new ArrayList<>();
+        if (referenceNo == null || referenceNo.isBlank() || rawCompanies == null) {
+            return savedDtos;
+        }
+        Set<String> activeCompanyIds = new LinkedHashSet<>();
+        int index = 1;
+        for (Object item : rawCompanies) {
+            if (!(item instanceof Map<?, ?> map)) continue;
+            String compName = String.valueOf(map.get("name") != null ? map.get("name") : (map.get("companyName") != null ? map.get("companyName") : "")).trim();
+            if (compName.isEmpty()) continue;
+            String compId = String.valueOf(map.get("companyId") != null ? map.get("companyId") : (map.get("id") != null ? map.get("id") : ("COMP-" + String.format("%03d", index)))).trim();
+            String slotLabel = String.valueOf(map.get("label") != null ? map.get("label") : (map.get("companySlotLabel") != null ? map.get("companySlotLabel") : ("Company " + index))).trim();
+            String compAddress = String.valueOf(map.get("address") != null ? map.get("address") : (map.get("companyAddress") != null ? map.get("companyAddress") : "")).trim();
+            String compEmail = String.valueOf(map.get("email") != null ? map.get("email") : (map.get("companyEmail") != null ? map.get("companyEmail") : "")).trim();
+
+            QuotationCompanyEntry entry = quotationCompanyRepo
+                    .findFirstByReferenceNoAndCompanyId(referenceNo, compId)
+                    .orElseGet(QuotationCompanyEntry::new);
+            entry.setCompanyId(compId);
+            entry.setReferenceNo(referenceNo);
+            entry.setCompanySlotLabel(slotLabel);
+            entry.setCompanyName(compName);
+            entry.setCompanyAddress(compAddress);
+            entry.setCompanyEmail(compEmail);
+            entry.setWardName(wardName != null ? wardName : "");
+            entry.setFinancialYear(financialYear != null ? financialYear : "2026-2027");
+            entry.setQuotationPeriod(quotationPeriod != null ? quotationPeriod : "");
+            entry.setSavedBy(savedBy != null && !savedBy.isBlank() ? savedBy : "Tender Assistant");
+
+            QuotationCompanyEntry persisted = quotationCompanyRepo.save(entry);
+            activeCompanyIds.add(compId);
+            savedDtos.add(toQuotationCompanyDto(persisted));
+            index++;
+        }
+
+        // Remove any company records for this Reference No. that were deleted by the user
+        List<QuotationCompanyEntry> existingAll = quotationCompanyRepo.findByReferenceNoOrderByIdAsc(referenceNo);
+        for (QuotationCompanyEntry old : existingAll) {
+            if (!activeCompanyIds.contains(old.getCompanyId())) {
+                quotationCompanyRepo.delete(old);
+            }
+        }
+        return savedDtos;
+    }
+
+    private Map<String, Object> toQuotationCompanyDto(QuotationCompanyEntry e) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("dbId", e.getId());
+        m.put("id", e.getCompanyId());
+        m.put("companyId", e.getCompanyId());
+        m.put("referenceNo", e.getReferenceNo());
+        m.put("label", e.getCompanySlotLabel());
+        m.put("companySlotLabel", e.getCompanySlotLabel());
+        m.put("name", e.getCompanyName());
+        m.put("companyName", e.getCompanyName());
+        m.put("address", e.getCompanyAddress());
+        m.put("companyAddress", e.getCompanyAddress());
+        m.put("email", e.getCompanyEmail());
+        m.put("companyEmail", e.getCompanyEmail());
+        m.put("wardName", e.getWardName());
+        m.put("financialYear", e.getFinancialYear());
+        m.put("quotationPeriod", e.getQuotationPeriod());
+        m.put("savedBy", e.getSavedBy());
+        m.put("savedAt", formatTimestamp(e.getSavedAt()));
+        return m;
+    }
+
+    @GetMapping("/quotation-companies")
+    public ResponseEntity<List<Map<String, Object>>> listQuotationCompanies(
+            @RequestParam(required = false) String referenceNo) {
+        List<QuotationCompanyEntry> entries = (referenceNo != null && !referenceNo.isBlank())
+                ? quotationCompanyRepo.findByReferenceNoOrderByIdAsc(referenceNo.trim())
+                : quotationCompanyRepo.findAllByOrderByIdAsc();
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (QuotationCompanyEntry e : entries) {
+            result.add(toQuotationCompanyDto(e));
+        }
+        return ResponseEntity.ok(result);
+    }
+
+    @PostMapping("/quotation-companies/save")
+    @Transactional
+    public ResponseEntity<?> saveQuotationCompanies(
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        String referenceNo = String.valueOf(body.getOrDefault("referenceNo", "")).trim();
+        if (referenceNo.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Reference No. is required"));
+        }
+        String wardName = String.valueOf(body.getOrDefault("wardName", "")).trim();
+        String financialYear = String.valueOf(body.getOrDefault("financialYear", "2026-2027")).trim();
+        String quotationPeriod = String.valueOf(body.getOrDefault("quotationPeriod", "Q1 – April to June")).trim();
+        String savedBy = String.valueOf(body.getOrDefault("savedBy", "Tender Assistant")).trim();
+
+        List<?> companiesList = Collections.emptyList();
+        if (body.get("companies") instanceof List<?> list) {
+            companiesList = list;
+        } else if (body.get("companyName") != null || body.get("name") != null) {
+            companiesList = List.of(body);
+        }
+
+        List<Map<String, Object>> savedDtos = upsertQuotationCompaniesForRef(
+                referenceNo, companiesList, wardName, financialYear, quotationPeriod, savedBy);
+
+        // Also update tender_assistant_files eligibleCompaniesJson
+        TenderAssistantFile tf = taFileRepo.findByReferenceNo(referenceNo).orElseGet(TenderAssistantFile::new);
+        tf.setReferenceNo(referenceNo);
+        if (!wardName.isEmpty()) tf.setWardName(wardName);
+        if (!financialYear.isEmpty()) tf.setFinancialYear(financialYear);
+        if (!quotationPeriod.isEmpty()) tf.setQuotationPeriod(quotationPeriod);
+        tf.setSavedBy(savedBy);
+        try {
+            tf.setEligibleCompaniesJson(objectMapper.writeValueAsString(savedDtos));
+        } catch (Exception ignored) {}
+        taFileRepo.save(tf);
+
+        appendAuditRecord(
+                referenceNo,
+                savedBy,
+                "Tender Assistant",
+                String.valueOf(body.getOrDefault("action", "Saved Quotation Company List & Addresses")),
+                "",
+                "Saved " + savedDtos.size() + " companies for " + referenceNo,
+                String.valueOf(body.getOrDefault("remarks", "Linked Company ID, Name, Full Address & Email ID to " + referenceNo)),
+                resolveClientIp(request, body)
+        );
+
+        return ResponseEntity.ok(Map.of(
+                "referenceNo", referenceNo,
+                "count", savedDtos.size(),
+                "companies", savedDtos
+        ));
+    }
+
+    @DeleteMapping("/quotation-companies")
+    @Transactional
+    public ResponseEntity<?> deleteQuotationCompany(
+            @RequestParam String referenceNo,
+            @RequestParam String companyId,
+            HttpServletRequest request) {
+        quotationCompanyRepo.deleteByReferenceNoAndCompanyId(referenceNo.trim(), companyId.trim());
+        appendAuditRecord(
+                referenceNo.trim(),
+                "Tender Assistant",
+                "Tender Assistant",
+                "Removed Company from Quotation",
+                companyId.trim(),
+                "Deleted",
+                "Removed company " + companyId + " from " + referenceNo,
+                resolveClientIp(request, null)
+        );
+        return ResponseEntity.ok(Map.of("deleted", true, "referenceNo", referenceNo, "companyId", companyId));
     }
 }

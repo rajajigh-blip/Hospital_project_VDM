@@ -10,6 +10,7 @@ const API_BASE =
 export const QUOTATION_DATE_SETTINGS_STORAGE_KEY = 'ghvdm_quotation_date_settings_sql_v1';
 export const QUOTATION_DATE_BACKUP_STORAGE_KEY = 'ghvdm_quotation_date_settings_backup_sql_v1';
 export const TENDER_AUDIT_HISTORY_STORAGE_KEY = 'ghvdm_tender_audit_history_append_only_v1';
+export const QUOTATION_COMPANY_LIST_SQL_STORAGE_KEY = 'ghvdm_quotation_company_list_sql_v1';
 
 export const FINANCIAL_YEAR_OPTIONS = [
   '2025-2026',
@@ -723,3 +724,134 @@ export function syncTaFileToSql(payload) {
     }).catch(() => {});
   } catch {}
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// QUOTATION COMPANY LIST SQL STORAGE (Company ID, Name, Full Address, Email ID linked with Reference No.)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function loadLocalQuotationCompanySqlMap() {
+  try {
+    const raw = localStorage.getItem(QUOTATION_COMPANY_LIST_SQL_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {}
+  return {};
+}
+
+export function saveLocalQuotationCompanySqlMap(mapObj) {
+  try {
+    localStorage.setItem(QUOTATION_COMPANY_LIST_SQL_STORAGE_KEY, JSON.stringify(mapObj));
+  } catch {}
+}
+
+export function getSavedQuotationCompaniesForRef(referenceNo) {
+  const cleanRef = String(referenceNo || '').split(/\s+Dated:/i)[0].trim();
+  if (!cleanRef) return [];
+  const map = loadLocalQuotationCompanySqlMap();
+  return Array.isArray(map[cleanRef]) ? map[cleanRef] : [];
+}
+
+export async function fetchQuotationCompaniesFromSql(referenceNo = '') {
+  const cleanRef = String(referenceNo || '').split(/\s+Dated:/i)[0].trim();
+  try {
+    const qs = cleanRef ? `?referenceNo=${encodeURIComponent(cleanRef)}` : '';
+    const resp = await fetch(`${API_BASE}/api/tenders/quotation-companies${qs}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (resp.ok) {
+      const rows = await resp.json();
+      if (Array.isArray(rows) && rows.length > 0) {
+        const localMap = loadLocalQuotationCompanySqlMap();
+        if (cleanRef) {
+          localMap[cleanRef] = rows.map((r, idx) => ({
+            id: r.companyId || r.id || `COMP-${String(idx + 1).padStart(3, '0')}`,
+            companyId: r.companyId || r.id || `COMP-${String(idx + 1).padStart(3, '0')}`,
+            referenceNo: r.referenceNo || cleanRef,
+            label: r.companySlotLabel || r.label || `Company ${idx + 1}`,
+            name: r.companyName || r.name || '',
+            shortHeaderName: String(r.companyName || r.name || '').slice(0, 10),
+            address: r.companyAddress || r.address || '',
+            email: r.companyEmail || r.email || '',
+          }));
+          saveLocalQuotationCompanySqlMap(localMap);
+          return localMap[cleanRef];
+        }
+      }
+    }
+  } catch {}
+  return cleanRef ? getSavedQuotationCompaniesForRef(cleanRef) : [];
+}
+
+export async function syncQuotationCompaniesToSql({
+  referenceNo,
+  companies = [],
+  wardName = '',
+  financialYear = '2026-2027',
+  quotationPeriod = 'Q1 – April to June',
+  savedBy = 'Tender Assistant',
+  action = 'Saved Quotation Company List & Addresses',
+  remarks = '',
+}) {
+  const cleanRef = String(referenceNo || '').split(/\s+Dated:/i)[0].trim();
+  if (!cleanRef || cleanRef.startsWith('--')) return [];
+
+  const normalizedList = (Array.isArray(companies) ? companies : []).map((c, idx) => {
+    const compId = c.companyId || c.id || `COMP-${String(idx + 1).padStart(3, '0')}`;
+    const compName = String(c.name || c.companyName || '').trim();
+    const compAddress = String(c.address || c.companyAddress || '').trim();
+    const compEmail = String(c.email || c.companyEmail || '').trim();
+    return {
+      id: compId,
+      companyId: compId,
+      referenceNo: cleanRef,
+      label: c.label || `Company ${idx + 1}`,
+      companySlotLabel: c.label || `Company ${idx + 1}`,
+      name: compName,
+      companyName: compName,
+      shortHeaderName: compName.slice(0, 10),
+      address: compAddress,
+      companyAddress: compAddress,
+      email: compEmail,
+      companyEmail: compEmail,
+      wardName,
+      financialYear,
+      quotationPeriod,
+      savedBy,
+      savedAt: formatNowDdMmYyyyTime(),
+    };
+  });
+
+  const localMap = loadLocalQuotationCompanySqlMap();
+  localMap[cleanRef] = normalizedList;
+  saveLocalQuotationCompanySqlMap(localMap);
+
+  try {
+    const resp = await fetch(`${API_BASE}/api/tenders/quotation-companies/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        referenceNo: cleanRef,
+        wardName,
+        financialYear,
+        quotationPeriod,
+        savedBy,
+        action,
+        remarks:
+          remarks ||
+          `Linked ${normalizedList.length} companies (Company ID, Name, Full Address, Email ID) with ${cleanRef}`,
+        companies: normalizedList,
+      }),
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && Array.isArray(data.companies)) {
+        return data.companies;
+      }
+    }
+  } catch {}
+
+  return normalizedList;
+}
+
