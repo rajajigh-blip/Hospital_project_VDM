@@ -1034,14 +1034,12 @@ export default function DischargeStandalonePage() {
       setWcDestHighlightIdx(0);
       setWcIsIpDropdownOpen(false);
 
-      // Step B: Smoothly scroll Step B section to top on mobile & automatically open "Ward to be Transferred To" List Box
+      // Step B: Automatically open "Ward to be Transferred To" List Box (opens at Top Position on mobile)
       setTimeout(() => {
-        scrollToTopAndOpen(wcStepBSectionRef, () => {
-          setWcDestDropdownOpen(true);
-          if (wcDestTriggerRef.current) {
-            wcDestTriggerRef.current.focus({ preventScroll: true });
-          }
-        });
+        setWcDestDropdownOpen(true);
+        if (wcDestTriggerRef.current) {
+          wcDestTriggerRef.current.focus({ preventScroll: true });
+        }
       }, 40);
     } catch (err) {
       setWcError('Error looking up IP Number from server. Please try again.');
@@ -1050,11 +1048,11 @@ export default function DischargeStandalonePage() {
     }
   };
 
-  // Destination wards list: "Temporary Active Patients" included prominently at top + all 14 standard hospital wards
+  // Destination wards list: All standard hospital wards (M1, M2, F1, F2, ...) + Temporary Active Patients
   const destinationWardOptions = useMemo(() => {
     return [
-      { wardId: 'WARD_TEMP_ACTIVE', wardName: 'Temporary Active Patients' },
-      ...STANDARD_WARD_DEFINITIONS
+      ...STANDARD_WARD_DEFINITIONS,
+      { wardId: 'WARD_TEMP_ACTIVE', wardName: 'Temporary Active Patients' }
     ];
   }, []);
 
@@ -1716,6 +1714,15 @@ export default function DischargeStandalonePage() {
   return (
     <div className="gh-discharge-standalone-root" style={{ minHeight: '100vh', width: '100%', maxWidth: '100vw', overflowX: 'hidden', backgroundColor: '#f8fafc', display: 'flex', flexDirection: 'column', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', boxSizing: 'border-box' }}>
       <style>{`
+        .gh-wc-dest-mobile-backdrop {
+          display: none;
+        }
+        .gh-wc-dest-mobile-subtitle {
+          display: none;
+        }
+        .gh-form-row-grid > * {
+          min-width: 0;
+        }
         @media (max-width: 768px) {
           .gh-discharge-header {
             padding: 0.7rem 0.85rem !important;
@@ -1753,6 +1760,10 @@ export default function DischargeStandalonePage() {
             grid-template-columns: 1fr !important;
             gap: 0.4rem !important;
           }
+          .gh-form-row-grid > * {
+            min-width: 0 !important;
+            max-width: 100% !important;
+          }
           .gh-date-time-grid {
             grid-template-columns: 1fr 1fr !important;
             gap: 0.6rem !important;
@@ -1777,10 +1788,37 @@ export default function DischargeStandalonePage() {
             right: 0 !important;
             max-height: min(52vh, 270px) !important;
           }
+          /* Floating Top-Position Modal / Overlay for Destination Ward List Box on Mobile */
+          .gh-wc-dest-mobile-backdrop {
+            display: block !important;
+            position: fixed !important;
+            inset: 0 !important;
+            background-color: rgba(15, 23, 42, 0.42) !important;
+            z-index: 9990 !important;
+          }
+          .gh-wc-dest-mobile-subtitle {
+            display: flex !important;
+            align-items: center !important;
+            justify-content: space-between !important;
+            padding: 0.55rem 0.9rem !important;
+            background-color: #f0fdf4 !important;
+            border-bottom: 1.5px solid #bbf7d0 !important;
+            font-size: 0.86rem !important;
+            font-weight: 800 !important;
+            color: #14532d !important;
+          }
           .gh-wc-dest-dropdown {
-            left: 0 !important;
-            right: 0 !important;
-            max-height: min(56vh, 300px) !important;
+            position: fixed !important;
+            top: 12px !important;
+            left: 10px !important;
+            right: 10px !important;
+            width: auto !important;
+            max-height: calc(100vh - 28px) !important;
+            max-height: calc(100dvh - 28px) !important;
+            z-index: 9995 !important;
+            border-radius: 12px !important;
+            border: 2.5px solid #16a34a !important;
+            box-shadow: 0 20px 38px rgba(15, 23, 42, 0.35) !important;
           }
           .gh-action-btns-row {
             gap: 0.75rem !important;
@@ -2329,7 +2367,7 @@ export default function DischargeStandalonePage() {
                 </div>
               </div>
 
-              {/* Step B: Ward to be Transferred To (Searchable Dropdown with F / M / T / Arrow / Enter Shortcuts + Temporary Active Patient Table Records) */}
+              {/* Step B: Ward to be Transferred To (Searchable Dropdown with F / M / T / Arrow / Enter Shortcuts) */}
               <div ref={wcStepBSectionRef} style={{ marginBottom: '1.6rem', position: 'relative' }}>
                 <div className="gh-form-row-grid" style={{ display: 'grid', gridTemplateColumns: '190px 1fr', alignItems: 'center', gap: '0.85rem' }}>
                   <label style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -2337,7 +2375,7 @@ export default function DischargeStandalonePage() {
                     <span>Ward to be Transferred To <span style={{ color: '#dc2626' }}>*</span></span>
                   </label>
 
-                  <div style={{ position: 'relative' }}>
+                  <div style={{ position: 'relative', minWidth: 0 }}>
                     <div
                       ref={wcDestTriggerRef}
                       tabIndex={0}
@@ -2345,13 +2383,7 @@ export default function DischargeStandalonePage() {
                       aria-expanded={wcDestDropdownOpen}
                       onClick={() => {
                         setWcIsIpDropdownOpen(false);
-                        if (wcDestDropdownOpen) {
-                          setWcDestDropdownOpen(false);
-                        } else {
-                          scrollToTopAndOpen(wcStepBSectionRef, () => {
-                            setWcDestDropdownOpen(true);
-                          });
-                        }
+                        setWcDestDropdownOpen(prev => !prev);
                       }}
                       onKeyDown={handleDestWardKeyDown}
                       style={{
@@ -2369,10 +2401,11 @@ export default function DischargeStandalonePage() {
                         justifyContent: 'space-between',
                         outline: 'none',
                         boxShadow: wcDestDropdownOpen ? '0 0 0 3px rgba(22, 163, 74, 0.15)' : 'none',
-                        boxSizing: 'border-box'
+                        boxSizing: 'border-box',
+                        minWidth: 0
                       }}
                     >
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginRight: '0.4rem' }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginRight: '0.4rem', flex: 1, minWidth: 0 }}>
                         {wcDestinationWard || '-- Select Destination Ward (Press F, M, ↑/↓, Enter) --'}
                       </span>
                       {wcDestDropdownOpen ? <ChevronUp size={18} style={{ flexShrink: 0 }} /> : <ChevronDown size={18} style={{ flexShrink: 0 }} />}
@@ -2382,198 +2415,139 @@ export default function DischargeStandalonePage() {
                       Shortcuts: Press <strong>F</strong> for Female Wards, <strong>M</strong> for Male Wards, <strong>T</strong> for Temporary Active Patients, <strong>↑/↓</strong> to navigate, <strong>Enter</strong> to confirm.
                     </div>
 
-                    {/* Destination Ward Dropdown List + Dynamic Temporary Active Patient Table Records */}
+                    {/* Destination Ward List Box (Opens at Top Position on Mobile, Standard Dropdown on Desktop; Ward Names Only - No Patient Name / ID) */}
                     {wcDestDropdownOpen && (
-                      <div
-                        ref={wcDestListRef}
-                        className="gh-wc-dest-dropdown"
-                        style={{
-                          position: 'absolute',
-                          top: '44px',
-                          left: 0,
-                          right: 0,
-                          zIndex: 90,
-                          backgroundColor: '#ffffff',
-                          border: '2px solid #16a34a',
-                          borderRadius: '8px',
-                          boxShadow: '0 14px 28px -4px rgba(0, 0, 0, 0.22)',
-                          maxHeight: '330px',
-                          overflowY: 'auto',
-                          WebkitOverflowScrolling: 'touch'
-                        }}
-                      >
-                        {/* Sticky List Box Header so mobile users always see the List Box title and Close button */}
+                      <>
                         <div
+                          className="gh-wc-dest-mobile-backdrop"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setWcDestDropdownOpen(false);
+                          }}
+                        />
+                        <div
+                          ref={wcDestListRef}
+                          className="gh-wc-dest-dropdown"
                           style={{
-                            position: 'sticky',
-                            top: 0,
-                            zIndex: 3,
-                            backgroundColor: '#15803d',
-                            color: '#ffffff',
-                            padding: '0.45rem 0.9rem',
-                            fontSize: '0.76rem',
-                            fontWeight: 800,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            letterSpacing: '0.3px'
+                            position: 'absolute',
+                            top: '44px',
+                            left: 0,
+                            right: 0,
+                            zIndex: 90,
+                            backgroundColor: '#ffffff',
+                            border: '2px solid #16a34a',
+                            borderRadius: '8px',
+                            boxShadow: '0 14px 28px -4px rgba(0, 0, 0, 0.22)',
+                            maxHeight: '330px',
+                            overflowY: 'auto',
+                            WebkitOverflowScrolling: 'touch'
                           }}
                         >
-                          <span>SELECT DESTINATION WARD</span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setWcDestDropdownOpen(false);
+                          {/* Sticky List Box Header at Top Position */}
+                          <div
+                            style={{
+                              position: 'sticky',
+                              top: 0,
+                              zIndex: 4,
+                              backgroundColor: '#ffffff'
                             }}
-                            style={{ background: 'none', border: 'none', color: '#ffffff', fontWeight: 800, fontSize: '0.75rem', cursor: 'pointer', padding: 0 }}
                           >
-                            Close ✕
-                          </button>
-                        </div>
-
-                        {destinationWardOptions.map((wObj, idx) => {
-                          const isTempOption = wObj.wardId === 'WARD_TEMP_ACTIVE';
-                          // Only mark a regular ward as "Current Ward" if the patient is already in the Active Patient Table for that ward
-                          const isCurrentWard = wcPatient && (
-                            isTempOption
-                              ? wcPatient.isExplicitlyTemp
-                              : (!wcPatient.isFromTemporaryTable && wObj.wardId === wcPatient.currentWardId)
-                          );
-                          const isHighlighted = idx === wcDestHighlightIdx;
-                          const isSelected = wcDestinationWard === wObj.wardName;
-                          const wCounts = wardPatientCountsMap[wObj.wardId] || { active: 0, temp: 0 };
-
-                          return (
+                            <div className="gh-wc-dest-mobile-subtitle">
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginRight: '0.4rem' }}>
+                                {wcDestinationWard || '-- Select Destination Ward (Press F, M, ↑/↓, Enter) --'}
+                              </span>
+                              <ChevronUp size={18} style={{ flexShrink: 0, color: '#15803d' }} />
+                            </div>
                             <div
-                              key={wObj.wardId}
-                              data-dest-ward-idx={idx}
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => {
-                                if (isCurrentWard) {
-                                  setWcError(`Patient is already admitted in "${wObj.wardName}". Please choose a different ward.`);
-                                  return;
-                                }
-                                setWcError('');
-                                setWcDestinationWard(wObj.wardName);
-                                setWcDestHighlightIdx(idx);
-                                setWcDestDropdownOpen(false);
-                                setTimeout(() => {
-                                  if (wcSaveBtnRef.current) wcSaveBtnRef.current.focus({ preventScroll: true });
-                                }, 40);
-                              }}
-                              onMouseEnter={() => setWcDestHighlightIdx(idx)}
                               style={{
-                                padding: '0.62rem 0.9rem',
-                                cursor: isCurrentWard ? 'not-allowed' : 'pointer',
-                                borderBottom: isTempOption ? '2px solid #f59e0b' : '1px solid #f1f5f9',
+                                backgroundColor: '#15803d',
+                                color: '#ffffff',
+                                padding: '0.5rem 0.9rem',
+                                fontSize: '0.78rem',
+                                fontWeight: 800,
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'space-between',
-                                gap: '0.4rem',
-                                fontSize: '0.92rem',
-                                fontWeight: isHighlighted || isSelected || isTempOption ? 800 : 600,
-                                backgroundColor: isHighlighted
-                                  ? '#dcfce7'
-                                  : isSelected
-                                  ? '#f0fdf4'
-                                  : isCurrentWard
-                                  ? '#f8fafc'
-                                  : isTempOption
-                                  ? '#fffbeb'
-                                  : '#ffffff',
-                                color: isCurrentWard ? '#94a3b8' : isTempOption ? '#92400e' : '#0f172a'
+                                letterSpacing: '0.3px'
                               }}
                             >
-                              <span>{wObj.wardName}</span>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexShrink: 0 }}>
-                                {isCurrentWard ? (
-                                  <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#dc2626', backgroundColor: '#fef2f2', padding: '0.1rem 0.45rem', borderRadius: '4px' }}>
-                                    Current Ward
-                                  </span>
-                                ) : isTempOption ? (
-                                  <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#92400e', backgroundColor: '#fef3c7', border: '1px solid #f59e0b', padding: '0.1rem 0.45rem', borderRadius: '4px' }}>
-                                    Temporary Active Table ({tempActivePatientCount})
-                                  </span>
-                                ) : (
-                                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#475569', backgroundColor: '#f1f5f9', padding: '0.08rem 0.4rem', borderRadius: '4px' }}>
-                                    Active: {wCounts.active} | Temp: {wCounts.temp}
-                                  </span>
-                                )}
-                              </div>
+                              <span>SELECT DESTINATION WARD</span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setWcDestDropdownOpen(false);
+                                }}
+                                style={{ background: 'none', border: 'none', color: '#ffffff', fontWeight: 800, fontSize: '0.78rem', cursor: 'pointer', padding: 0 }}
+                              >
+                                Close ✕
+                              </button>
                             </div>
-                          );
-                        })}
+                          </div>
 
-                        {/* Dynamic Temporary Active Patient Table Records inside Destination Ward List Box */}
-                        <div
-                          style={{
-                            backgroundColor: '#fef3c7',
-                            color: '#92400e',
-                            padding: '0.45rem 0.9rem',
-                            fontSize: '0.74rem',
-                            fontWeight: 900,
-                            borderTop: '2px solid #f59e0b',
-                            borderBottom: '1px solid #fde68a',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between'
-                          }}
-                        >
-                          <span>TEMPORARY ACTIVE PATIENT TABLE RECORDS ({tempActivePatientCount})</span>
-                          <span style={{ fontSize: '0.68rem', fontWeight: 700 }}>Tap record to load IP</span>
-                        </div>
+                          {destinationWardOptions.map((wObj, idx) => {
+                            const isTempOption = wObj.wardId === 'WARD_TEMP_ACTIVE';
+                            // Only mark a regular ward as "Current Ward" if the patient is already in the Active Patient Table for that ward
+                            const isCurrentWard = wcPatient && (
+                              isTempOption
+                                ? wcPatient.isExplicitlyTemp
+                                : (!wcPatient.isFromTemporaryTable && wObj.wardId === wcPatient.currentWardId)
+                            );
+                            const isHighlighted = idx === wcDestHighlightIdx;
+                            const isSelected = wcDestinationWard === wObj.wardName;
 
-                        {relevantTempActiveRecordsForDropdown.length > 0 ? (
-                          relevantTempActiveRecordsForDropdown.map((tempRec, rIdx) => {
-                            const recIp = tempRec.patientId || tempRec.ipNumber || '-';
-                            const recDisplayWard = getDisplayWardByRecordSource(tempRec);
-                            const isSelectedPatient = wcPatient && String(wcPatient.patientId).toUpperCase() === String(recIp).toUpperCase();
                             return (
                               <div
-                                key={`temp_opt_${recIp}_${rIdx}`}
+                                key={wObj.wardId}
+                                data-dest-ward-idx={idx}
                                 onMouseDown={(e) => e.preventDefault()}
                                 onClick={() => {
+                                  if (isCurrentWard) {
+                                    setWcError(`Patient is already admitted in "${wObj.wardName}". Please choose a different ward.`);
+                                    return;
+                                  }
+                                  setWcError('');
+                                  setWcDestinationWard(wObj.wardName);
+                                  setWcDestHighlightIdx(idx);
                                   setWcDestDropdownOpen(false);
-                                  handleWardChangeLookup(null, tempRec);
+                                  setTimeout(() => {
+                                    if (wcSaveBtnRef.current) wcSaveBtnRef.current.focus({ preventScroll: true });
+                                  }, 40);
                                 }}
+                                onMouseEnter={() => setWcDestHighlightIdx(idx)}
                                 style={{
-                                  padding: '0.52rem 0.9rem',
-                                  cursor: 'pointer',
-                                  borderBottom: '1px solid #fef3c7',
-                                  backgroundColor: isSelectedPatient ? '#dcfce7' : (rIdx % 2 === 0 ? '#fffbeb' : '#ffffff'),
+                                  padding: '0.68rem 0.95rem',
+                                  cursor: isCurrentWard ? 'not-allowed' : 'pointer',
+                                  borderBottom: '1px solid #f1f5f9',
                                   display: 'flex',
                                   alignItems: 'center',
                                   justifyContent: 'space-between',
-                                  gap: '0.5rem',
-                                  fontSize: '0.82rem'
+                                  gap: '0.4rem',
+                                  fontSize: '0.95rem',
+                                  fontWeight: isHighlighted || isSelected || isTempOption ? 800 : 700,
+                                  backgroundColor: isHighlighted
+                                    ? '#dcfce7'
+                                    : isSelected
+                                    ? '#f0fdf4'
+                                    : isCurrentWard
+                                    ? '#f8fafc'
+                                    : isTempOption
+                                    ? '#fffbeb'
+                                    : '#ffffff',
+                                  color: isCurrentWard ? '#94a3b8' : isTempOption ? '#92400e' : '#0f172a'
                                 }}
                               >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>
-                                  <span style={{ fontWeight: 800, color: '#1d4ed8', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
-                                    {recIp}
+                                <span>{wObj.wardName}</span>
+                                {isCurrentWard && (
+                                  <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#dc2626', backgroundColor: '#fef2f2', padding: '0.12rem 0.48rem', borderRadius: '4px', flexShrink: 0 }}>
+                                    Current Ward
                                   </span>
-                                  <span style={{ fontWeight: 700, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    {tempRec.patientName || '-'}
-                                  </span>
-                                </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
-                                  <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#b45309', backgroundColor: '#fef3c7', padding: '0.08rem 0.4rem', borderRadius: '4px', border: '1px solid #fde68a' }}>
-                                    {recDisplayWard}
-                                  </span>
-                                  <span style={{ fontSize: '0.7rem', fontWeight: 800, color: tempRec.caseType === 'MLC' ? '#dc2626' : '#15803d' }}>
-                                    {tempRec.caseType || 'NON MLC'}
-                                  </span>
-                                </div>
+                                )}
                               </div>
                             );
-                          })
-                        ) : (
-                          <div style={{ padding: '0.65rem 0.9rem', fontSize: '0.8rem', color: '#64748b', textAlign: 'center', fontWeight: 600 }}>
-                            No Temporary Active Patient records found.
-                          </div>
-                        )}
-                      </div>
+                          })}
+                        </div>
+                      </>
                     )}
                   </div>
                 </div>
