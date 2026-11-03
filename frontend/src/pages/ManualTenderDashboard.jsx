@@ -41,13 +41,38 @@ const DEFAULT_FALLBACK_REQUIREMENT = {
   items: [],
 };
 
-// One-time cleanup of sample test data (HP Printer, Canon Printer, AFO Sheet, AF6 Sheet, Syringe 5 ml, Ores Powder)
-const SAMPLE_CLEANUP_FLAG_KEY = 'ghvdm_manual_sample_data_cleaned_2026_11_02_v1';
+// Restore any backed-up Manual Tender & Approved Rate Master data from pre-reset snapshot without deleting live user data
 try {
-  if (typeof window !== 'undefined' && localStorage.getItem(SAMPLE_CLEANUP_FLAG_KEY) !== 'DONE') {
-    localStorage.removeItem(MANUAL_TENDER_STORAGE_KEY);
-    localStorage.removeItem('ghvdm_approved_rate_master_v1');
-    localStorage.setItem(SAMPLE_CLEANUP_FLAG_KEY, 'DONE');
+  if (typeof window !== 'undefined') {
+    const snapRaw = localStorage.getItem('ghvdm_etender_pre_reset_backup_snapshot_v1');
+    if (snapRaw) {
+      const snap = JSON.parse(snapRaw);
+      const snapKeys = snap && snap.keys ? snap.keys : {};
+      if (snapKeys[MANUAL_TENDER_STORAGE_KEY]) {
+        const curRaw = localStorage.getItem(MANUAL_TENDER_STORAGE_KEY);
+        const snapObj = JSON.parse(snapKeys[MANUAL_TENDER_STORAGE_KEY] || '{}');
+        const curObj = curRaw ? JSON.parse(curRaw) : {};
+        const merged = { ...(snapObj && typeof snapObj === 'object' ? snapObj : {}), ...(curObj && typeof curObj === 'object' ? curObj : {}) };
+        if (Object.keys(merged).length > 0) {
+          localStorage.setItem(MANUAL_TENDER_STORAGE_KEY, JSON.stringify(merged));
+        }
+      }
+      if (snapKeys['ghvdm_approved_rate_master_v1']) {
+        const curMasterRaw = localStorage.getItem('ghvdm_approved_rate_master_v1');
+        const snapArr = JSON.parse(snapKeys['ghvdm_approved_rate_master_v1'] || '[]');
+        const curArr = curMasterRaw ? JSON.parse(curMasterRaw) : [];
+        if (Array.isArray(snapArr) && snapArr.length > 0) {
+          const byId = new Map();
+          snapArr.forEach((it, idx) => {
+            if (it) byId.set(String(it.id || it.drugCode || it.itemName || idx), it);
+          });
+          (Array.isArray(curArr) ? curArr : []).forEach((it, idx) => {
+            if (it) byId.set(String(it.id || it.drugCode || it.itemName || `cur-${idx}`), it);
+          });
+          localStorage.setItem('ghvdm_approved_rate_master_v1', JSON.stringify(Array.from(byId.values())));
+        }
+      }
+    }
   }
 } catch {}
 
@@ -133,6 +158,26 @@ export default function ManualTenderDashboard({
     } catch {}
     return {};
   });
+
+  useEffect(() => {
+    const syncManualMapFromStorage = () => {
+      try {
+        const raw = localStorage.getItem(MANUAL_TENDER_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            setManualTendersMap((prev) => ({ ...parsed, ...prev }));
+          }
+        }
+      } catch {}
+    };
+    window.addEventListener('storage', syncManualMapFromStorage);
+    window.addEventListener('ghvdm-etender-storage-synced', syncManualMapFromStorage);
+    return () => {
+      window.removeEventListener('storage', syncManualMapFromStorage);
+      window.removeEventListener('ghvdm-etender-storage-synced', syncManualMapFromStorage);
+    };
+  }, []);
 
   // Combine forwarded requirements + any saved Manual Tender reference records + Default Reference No.
   const allReferenceOptions = useMemo(() => {

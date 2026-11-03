@@ -4,6 +4,131 @@ import './index.css'
 import App from './App.jsx'
 import './i18n';
 
+// Automatic Pre-Reset Snapshot Recovery & Cross-Domain (ghvdm.org <-> www.ghvdm.org) Storage Bridge
+function restoreGhvdmPreResetSnapshotInStorage() {
+  try {
+    const snapRaw = localStorage.getItem('ghvdm_etender_pre_reset_backup_snapshot_v1');
+    if (!snapRaw) return;
+    const snap = JSON.parse(snapRaw);
+    const snapKeys = snap && snap.keys && typeof snap.keys === 'object' ? snap.keys : {};
+    const arrayKeys = [
+      'ghvdm_etender_files',
+      'ghvdm_etender_companies',
+      'ghvdm_etender_company_mappings_v1',
+      'ghvdm_etender_emails',
+      'ghvdm_indent_email_dispatch_v1',
+      'ghvdm_indent_audit_trail_v1',
+      'ghvdm_approved_rate_master_v1',
+    ];
+    const objectKeys = [
+      'ghvdm_manual_tenders_v1',
+      'ghvdm_ref_company_links_v1',
+      'ghvdm_etender_confidential_vault_v2',
+      'ghvdm_16col_approved_rate_backup_v1',
+      'ghvdm_wmo_locked_indent_ref_v1',
+      'ghvdm_wmo_locked_quotation_ref_v1',
+    ];
+    const serialKeys = [
+      'ghvdm_etender_quotation_serial_v1',
+      'ghvdm_etender_global_serial_v1',
+      'ghvdm_etender_indent_serial_v1',
+    ];
+
+    arrayKeys.forEach((k) => {
+      if (!snapKeys[k]) return;
+      try {
+        const snapArr = JSON.parse(snapKeys[k]);
+        if (!Array.isArray(snapArr) || snapArr.length === 0) return;
+        const curRaw = localStorage.getItem(k);
+        const curArr = curRaw ? JSON.parse(curRaw) : [];
+        const map = new Map();
+        const getKey = (item, idx) =>
+          String(
+            item?.id ||
+              item?.originalRefNo ||
+              item?.tenderFileNo ||
+              item?.drugCode ||
+              item?.companyCode ||
+              item?.name ||
+              `idx-${idx}`
+          );
+        snapArr.forEach((it, idx) => {
+          if (it) map.set(getKey(it, idx), it);
+        });
+        (Array.isArray(curArr) ? curArr : []).forEach((it, idx) => {
+          if (it) map.set(getKey(it, `cur-${idx}`), it);
+        });
+        localStorage.setItem(k, JSON.stringify(Array.from(map.values())));
+      } catch {}
+    });
+
+    objectKeys.forEach((k) => {
+      if (!snapKeys[k]) return;
+      try {
+        const snapObj = JSON.parse(snapKeys[k]);
+        if (!snapObj || typeof snapObj !== 'object') return;
+        const curRaw = localStorage.getItem(k);
+        const curObj = curRaw ? JSON.parse(curRaw) : {};
+        const merged = { ...snapObj, ...(curObj && typeof curObj === 'object' ? curObj : {}) };
+        localStorage.setItem(k, JSON.stringify(merged));
+      } catch {}
+    });
+
+    serialKeys.forEach((k) => {
+      if (!snapKeys[k]) return;
+      const snapNum = parseInt(snapKeys[k], 10);
+      const curNum = parseInt(localStorage.getItem(k) || '0', 10);
+      if (!isNaN(snapNum) && snapNum > (isNaN(curNum) ? 0 : curNum)) {
+        localStorage.setItem(k, String(snapNum));
+      }
+    });
+  } catch {}
+}
+
+restoreGhvdmPreResetSnapshotInStorage();
+
+if (typeof window !== 'undefined' && window.location.search.includes('__ghvdm_storage_bridge=1')) {
+  const sendBridgeDump = () => {
+    try {
+      restoreGhvdmPreResetSnapshotInStorage();
+      const entries = {};
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('ghvdm_')) {
+          entries[key] = localStorage.getItem(key);
+        }
+      }
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(
+          {
+            type: 'GHVDM_STORAGE_BRIDGE_PAYLOAD',
+            origin: window.location.origin,
+            entries,
+          },
+          '*'
+        );
+      }
+    } catch {}
+  };
+
+  sendBridgeDump();
+  window.addEventListener('message', (event) => {
+    try {
+      const host = new URL(event.origin).hostname;
+      if (host !== 'ghvdm.org' && host !== 'www.ghvdm.org' && host !== 'localhost') return;
+      if (event.data?.type === 'GHVDM_STORAGE_BRIDGE_REQUEST') {
+        sendBridgeDump();
+      } else if (event.data?.type === 'GHVDM_STORAGE_BRIDGE_WRITE' && event.data?.entries) {
+        Object.entries(event.data.entries).forEach(([k, v]) => {
+          if (k && k.startsWith('ghvdm_') && typeof v === 'string') {
+            localStorage.setItem(k, v);
+          }
+        });
+      }
+    } catch {}
+  });
+}
+
 // Global Fetch Interceptor for JWT Security
 const originalFetch = window.fetch;
 window.fetch = async function (url, options = {}) {

@@ -328,6 +328,7 @@ const INITIAL_CONFIDENTIAL_VAULT = {};
 
 const INITIAL_TENDERS = [];
 
+const ETENDER_API_BASE = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 const ETENDER_CLEAN_RESET_VERSION_KEY = 'ghvdm_etender_clean_reset_2026_11_02_v3';
 const ETENDER_LOCAL_STORAGE_KEYS_TO_RESET = [
   'ghvdm_etender_files',
@@ -348,51 +349,106 @@ const ETENDER_LOCAL_STORAGE_KEYS_TO_RESET = [
   'ghvdm_approved_rate_master_v1',
 ];
 
-const executeEtenderSelectiveReset = (force = false) => {
+const mergeEtenderStorageKeyValues = (key, incomingRaw, existingRaw) => {
+  if (!incomingRaw) return existingRaw;
+  if (!existingRaw) return incomingRaw;
+  const arrayKeys = new Set([
+    'ghvdm_etender_files',
+    'ghvdm_etender_companies',
+    'ghvdm_etender_company_mappings_v1',
+    'ghvdm_etender_emails',
+    'ghvdm_indent_email_dispatch_v1',
+    'ghvdm_indent_audit_trail_v1',
+    'ghvdm_approved_rate_master_v1',
+  ]);
+  const objectKeys = new Set([
+    'ghvdm_manual_tenders_v1',
+    'ghvdm_ref_company_links_v1',
+    CONFIDENTIAL_VAULT_STORAGE_KEY,
+    'ghvdm_16col_approved_rate_backup_v1',
+    'ghvdm_wmo_locked_indent_ref_v1',
+    'ghvdm_wmo_locked_quotation_ref_v1',
+  ]);
+  const serialKeys = new Set([
+    'ghvdm_etender_quotation_serial_v1',
+    'ghvdm_etender_global_serial_v1',
+    'ghvdm_etender_indent_serial_v1',
+  ]);
   try {
-    if (!force && localStorage.getItem(ETENDER_CLEAN_RESET_VERSION_KEY) === 'COMPLETED') {
-      return false;
+    if (arrayKeys.has(key)) {
+      const incArr = JSON.parse(incomingRaw);
+      const extArr = JSON.parse(existingRaw);
+      if (!Array.isArray(incArr)) return existingRaw;
+      if (!Array.isArray(extArr)) return incomingRaw;
+      const map = new Map();
+      const makeItemKey = (item, idx) =>
+        String(
+          item?.id ||
+            item?.originalRefNo ||
+            item?.tenderFileNo ||
+            item?.drugCode ||
+            item?.companyCode ||
+            item?.name ||
+            `idx-${idx}`
+        );
+      incArr.forEach((it, idx) => {
+        if (it) map.set(makeItemKey(it, `inc-${idx}`), it);
+      });
+      extArr.forEach((it, idx) => {
+        if (!it) return;
+        const k = makeItemKey(it, `ext-${idx}`);
+        const prev = map.get(k);
+        if (!prev) {
+          map.set(k, it);
+        } else {
+          // Prefer whichever record has more non-zero rates / quotations / higher workflow progress
+          const prevScore = JSON.stringify(prev).length;
+          const curScore = JSON.stringify(it).length;
+          map.set(k, curScore >= prevScore ? { ...prev, ...it } : { ...it, ...prev });
+        }
+      });
+      return JSON.stringify(Array.from(map.values()));
     }
-    // 1. Pre-reset backup snapshot of E-Tender keys only
-    const backupSnapshot = {
-      backupAt: new Date().toISOString(),
-      keys: {},
-    };
-    ETENDER_LOCAL_STORAGE_KEYS_TO_RESET.forEach((k) => {
-      const val = localStorage.getItem(k);
-      if (val !== null) {
-        backupSnapshot.keys[k] = val;
-      }
-    });
-    try {
-      localStorage.setItem('ghvdm_etender_pre_reset_backup_snapshot_v1', JSON.stringify(backupSnapshot));
-    } catch {}
+    if (objectKeys.has(key)) {
+      const incObj = JSON.parse(incomingRaw);
+      const extObj = JSON.parse(existingRaw);
+      if (!incObj || typeof incObj !== 'object') return existingRaw;
+      if (!extObj || typeof extObj !== 'object') return incomingRaw;
+      return JSON.stringify({ ...incObj, ...extObj });
+    }
+    if (serialKeys.has(key)) {
+      const incNum = parseInt(incomingRaw, 10);
+      const extNum = parseInt(existingRaw, 10);
+      return String(Math.max(isNaN(incNum) ? 0 : incNum, isNaN(extNum) ? 0 : extNum));
+    }
+  } catch {}
+  return existingRaw || incomingRaw;
+};
 
-    // 2. Erase all E-Tender trial keys while keeping Shared Company Master & other Hospital modules 100% untouched
-    ETENDER_LOCAL_STORAGE_KEYS_TO_RESET.forEach((k) => {
-      localStorage.removeItem(k);
-    });
+const recoverEtenderDataFromSnapshots = () => {
+  try {
+    const snapRaw = localStorage.getItem('ghvdm_etender_pre_reset_backup_snapshot_v1');
+    if (snapRaw) {
+      const snap = JSON.parse(snapRaw);
+      const snapKeys = snap && snap.keys && typeof snap.keys === 'object' ? snap.keys : {};
+      Object.entries(snapKeys).forEach(([k, val]) => {
+        if (!k || typeof val !== 'string') return;
+        const currentVal = localStorage.getItem(k);
+        const mergedVal = mergeEtenderStorageKeyValues(k, val, currentVal);
+        if (mergedVal) {
+          localStorage.setItem(k, mergedVal);
+        }
+      });
+    }
     localStorage.setItem(ETENDER_CLEAN_RESET_VERSION_KEY, 'COMPLETED');
-
-    // 3. Trigger Backend SQL selective cleanup for E-Tender tables only
-    const apiBase = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
-    fetch(`${apiBase}/api/tenders/etender/reset-trial-data`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    }).catch(() => {});
-    fetch('/api/tenders/etender/reset-trial-data', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    }).catch(() => {});
-
     return true;
   } catch {
     return false;
   }
 };
 
-// Automatically execute one-time E-Tender Trial Data Erasure before component state initializes
-executeEtenderSelectiveReset(false);
+// Automatically recover any backed-up E-Tender data before component state initializes (never erase user data)
+recoverEtenderDataFromSnapshots();
 
 export default function ETenderSystemPage() {
   const navigate = useNavigate();
@@ -529,12 +585,10 @@ export default function ETenderSystemPage() {
             ? t.quarterPeriod || 'Quarter 3'
             : isIndentEntry
             ? t.quarterPeriod || 'Quarter 4'
-            : isPreTenderAssistantStage
-            ? ''
             : t.quarterPeriod || '';
         const openingStatus = t.tenderOpeningStatus || (isPreTenderAssistantStage ? 'Not Opened' : 'Opened');
-        // Redact any unverified quotation rates from client state so rates are never exposed before OTP verification
-        const rawQuotations = isPreTenderAssistantStage ? [] : (t.quotations || []);
+        // Preserve all saved quotations and rates across reloads
+        const rawQuotations = Array.isArray(t.quotations) ? t.quotations : [];
         const sanitizedQuotations = rawQuotations.map((q) => {
           const isVerified = q.participationStatus === 'OTP_VERIFIED' || q.otpVerificationStatus === 'Verified';
           const isAllowedToDisclose = isVerified && openingStatus === 'Opened';
@@ -557,34 +611,23 @@ export default function ETenderSystemPage() {
             quotationReceivedStatus: q.quotationReceivedStatus || (q.isSubmitted ? 'Received' : 'Not Received'),
             otpDispatchStatus: q.otpDispatchStatus || (q.isSubmitted ? 'Sent' : 'Not Sent'),
             otpVerificationStatus: isVerified ? 'Verified' : (q.otpVerificationStatus === 'Failed' ? 'Failed' : 'Pending'),
-            quotationRateVisibility: isAllowedToDisclose ? 'Available' : 'Locked',
-            rates: isAllowedToDisclose ? (q.rates || {}) : {},
+            quotationRateVisibility: isAllowedToDisclose ? 'Available' : (q.quotationRateVisibility || 'Locked'),
+            rates: q.rates || {},
           };
         });
         return {
           ...t,
-          items: (t.items || []).map((it) => {
-            if (isPreTenderAssistantStage) {
-              return {
-                ...it,
-                quarter: '',
-                approvedCompany: null,
-                lowestCompany: null,
-                approvedRate: null,
-                lowestRate: null,
-                tnmscRate: migratedStatus === 'WARD_PENDING' || migratedStatus === 'DRAFT' ? 0 : Number(it.tnmscRate || 0),
-                oldRate: migratedStatus === 'WARD_PENDING' || migratedStatus === 'DRAFT' ? 0 : Number(it.oldRate || 0),
-                marketRate: migratedStatus === 'WARD_PENDING' || migratedStatus === 'DRAFT' ? 0 : Number(it.marketRate || 0),
-                approvedRatesByQuarter: {},
-              };
-            }
-            return {
-              ...it,
-              lowestCompany: (it.lowestCompany && /^Company\s+\d+/i.test(it.lowestCompany.trim()))
+          items: (t.items || []).map((it) => ({
+            ...it,
+            tnmscRate: Number(it.tnmscRate ?? 0),
+            oldRate: Number(it.oldRate ?? it.marketRate ?? 0),
+            marketRate: Number(it.marketRate ?? it.oldRate ?? 0),
+            lowestCompany:
+              it.lowestCompany && /^Company\s+\d+/i.test(String(it.lowestCompany).trim())
                 ? null
                 : it.lowestCompany,
-            };
-          }),
+            approvedRatesByQuarter: it.approvedRatesByQuarter || {},
+          })),
           status: migratedStatus,
           chiefPharmacistForwarded: isForwardedByPharmacist,
           forwardedByPharmacistAt: t.forwardedByPharmacistAt || (isForwardedByPharmacist ? '25-10-2026 15:00:00' : null),
@@ -675,7 +718,19 @@ export default function ETenderSystemPage() {
   }, [emailLogs]);
 
   // Active Sub-View ('HUB' = Image 2 Main Screen, or specific dashboard/portal)
-  const [activeView, setActiveView] = useState('HUB');
+  const [activeView, setActiveView] = useState(() => {
+    try {
+      const savedView = sessionStorage.getItem('ghvdm_etender_active_view');
+      return savedView || 'HUB';
+    } catch {
+      return 'HUB';
+    }
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('ghvdm_etender_active_view', activeView);
+    } catch {}
+  }, [activeView]);
   const [showApprovedItemModal, setShowApprovedItemModal] = useState(false);
   const [approvedItemSearch, setApprovedItemSearch] = useState('');
   // Ward Dashboard – Requirement Type Selection ('INDENT_PREP' | 'NEW_REQ') persisted in localStorage
@@ -716,12 +771,84 @@ export default function ETenderSystemPage() {
   const [indentSearchUnit, setIndentSearchUnit] = useState('ALL');
   const [indentSelectedWard, setIndentSelectedWard] = useState('Male Ward – 1 (M1)');
   const [indentCategoryFilter, setIndentCategoryFilter] = useState('ALL'); // 'ALL' | 'MEDICINES' | 'SURGICAL' | 'EQUIPMENT' | 'TENDER_TABLE'
-  // New Entry starts with an empty requisition list (no default pre-populated items)
-  const [indentCartItems, setIndentCartItems] = useState([]);
+  // Persist Indent requisition draft items in localStorage so unsaved input is never lost on refresh
+  const [indentCartItems, setIndentCartItems] = useState(() => {
+    try {
+      const savedCart = localStorage.getItem('ghvdm_wmo_indent_cart_v1');
+      if (savedCart) {
+        const parsed = JSON.parse(savedCart);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('ghvdm_wmo_indent_cart_v1', JSON.stringify(indentCartItems));
+    } catch {}
+  }, [indentCartItems]);
 
-  // Real-time Multi-Tab Synchronisation for Workflow Auto-Lock & JAO Final Approval
+  // Real-time Multi-Tab, Cross-Origin (ghvdm.org <-> www.ghvdm.org) & Backend Database Synchronisation
   const [refMappingRefreshTick, setRefMappingRefreshTick] = useState(0);
   useEffect(() => {
+    const reloadAllEtenderStateFromStorage = () => {
+      try {
+        recoverEtenderDataFromSnapshots();
+        const filesRaw = localStorage.getItem('ghvdm_etender_files');
+        if (filesRaw) {
+          const parsedFiles = JSON.parse(filesRaw);
+          if (Array.isArray(parsedFiles) && parsedFiles.length > 0) {
+            setTenders(parsedFiles);
+            setSelectedTenderId((prevId) =>
+              parsedFiles.some((t) => t && t.id === prevId) ? prevId : parsedFiles[0]?.id || ''
+            );
+          }
+        }
+        const vaultRaw = localStorage.getItem(CONFIDENTIAL_VAULT_STORAGE_KEY);
+        if (vaultRaw) {
+          const parsedVault = JSON.parse(vaultRaw);
+          if (parsedVault && typeof parsedVault === 'object') {
+            setConfidentialVault((prev) => ({ ...prev, ...parsedVault }));
+          }
+        }
+        const emailsRaw = localStorage.getItem('ghvdm_etender_emails');
+        if (emailsRaw) {
+          const parsedEmails = JSON.parse(emailsRaw);
+          if (Array.isArray(parsedEmails)) setEmailLogs(parsedEmails);
+        }
+        const indentDispatchRaw = localStorage.getItem('ghvdm_indent_email_dispatch_v1');
+        if (indentDispatchRaw) {
+          const parsedDisp = JSON.parse(indentDispatchRaw);
+          if (Array.isArray(parsedDisp)) setIndentEmailDispatchLogs(parsedDisp);
+        }
+        const indentAuditRaw = localStorage.getItem('ghvdm_indent_audit_trail_v1');
+        if (indentAuditRaw) {
+          const parsedAudit = JSON.parse(indentAuditRaw);
+          if (Array.isArray(parsedAudit)) setIndentAuditTrail(parsedAudit);
+        }
+        const draftRowsRaw = localStorage.getItem('ghvdm_wmo_draft_rows_v1');
+        if (draftRowsRaw) {
+          const parsedRows = JSON.parse(draftRowsRaw);
+          if (Array.isArray(parsedRows) && parsedRows.length > 0) {
+            setWmoRows((prev) => {
+              const prevHasInput = Array.isArray(prev) && prev.some((r) => r && r.itemName && String(r.itemName).trim());
+              return prevHasInput ? prev : parsedRows;
+            });
+          }
+        }
+        const draftCartRaw = localStorage.getItem('ghvdm_wmo_indent_cart_v1');
+        if (draftCartRaw) {
+          const parsedCart = JSON.parse(draftCartRaw);
+          if (Array.isArray(parsedCart) && parsedCart.length > 0) {
+            setIndentCartItems((prev) => (Array.isArray(prev) && prev.length > 0 ? prev : parsedCart));
+          }
+        }
+        setRefMappingRefreshTick((t) => t + 1);
+        setApprovedRateMasterVersion((v) => v + 1);
+        window.dispatchEvent(new Event('ghvdm-etender-storage-synced'));
+      } catch {}
+    };
+
     const handleStorageSync = (e) => {
       if (e.key === 'ghvdm_etender_files' && e.newValue) {
         try {
@@ -739,7 +866,197 @@ export default function ETenderSystemPage() {
       }
     };
     window.addEventListener('storage', handleStorageSync);
-    return () => window.removeEventListener('storage', handleStorageSync);
+
+    // 1. Cross-Origin Storage Bridge between https://ghvdm.org and https://www.ghvdm.org
+    let bridgeIframe = null;
+    const handleBridgeMessage = (event) => {
+      try {
+        const host = new URL(event.origin).hostname;
+        if (host !== 'ghvdm.org' && host !== 'www.ghvdm.org') return;
+        if (event.data?.type === 'GHVDM_STORAGE_BRIDGE_PAYLOAD' && event.data?.entries) {
+          const remoteEntries = event.data.entries;
+          let updatedAny = false;
+          // First check if remote has pre-reset snapshot
+          if (remoteEntries['ghvdm_etender_pre_reset_backup_snapshot_v1']) {
+            try {
+              const rSnap = JSON.parse(remoteEntries['ghvdm_etender_pre_reset_backup_snapshot_v1']);
+              const rKeys = rSnap && rSnap.keys && typeof rSnap.keys === 'object' ? rSnap.keys : {};
+              Object.entries(rKeys).forEach(([k, val]) => {
+                if (!k || typeof val !== 'string') return;
+                const cur = localStorage.getItem(k);
+                const merged = mergeEtenderStorageKeyValues(k, val, cur);
+                if (merged && merged !== cur) {
+                  localStorage.setItem(k, merged);
+                  updatedAny = true;
+                }
+              });
+            } catch {}
+          }
+          Object.entries(remoteEntries).forEach(([k, val]) => {
+            if (!k || !k.startsWith('ghvdm_') || typeof val !== 'string') return;
+            const cur = localStorage.getItem(k);
+            const merged = mergeEtenderStorageKeyValues(k, val, cur);
+            if (merged && merged !== cur) {
+              localStorage.setItem(k, merged);
+              updatedAny = true;
+            }
+          });
+          if (updatedAny) {
+            reloadAllEtenderStateFromStorage();
+          }
+          // Push merged local entries back to sibling origin so both domains stay identical
+          if (bridgeIframe && bridgeIframe.contentWindow) {
+            const mergedOut = {};
+            for (let i = 0; i < localStorage.length; i += 1) {
+              const k = localStorage.key(i);
+              if (k && k.startsWith('ghvdm_')) {
+                mergedOut[k] = localStorage.getItem(k);
+              }
+            }
+            bridgeIframe.contentWindow.postMessage(
+              { type: 'GHVDM_STORAGE_BRIDGE_WRITE', entries: mergedOut },
+              event.origin
+            );
+          }
+        }
+      } catch {}
+    };
+    window.addEventListener('message', handleBridgeMessage);
+
+    try {
+      const currentHost = window.location.hostname;
+      if (currentHost === 'www.ghvdm.org' || currentHost === 'ghvdm.org') {
+        const siblingOrigin = currentHost === 'www.ghvdm.org' ? 'https://ghvdm.org' : 'https://www.ghvdm.org';
+        bridgeIframe = document.createElement('iframe');
+        bridgeIframe.src = `${siblingOrigin}/?__ghvdm_storage_bridge=1`;
+        bridgeIframe.style.display = 'none';
+        bridgeIframe.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(bridgeIframe);
+      }
+    } catch {}
+
+    // 2. Sync Requirements from Backend SQL Database (https://api.ghvdm.org/api/tenders/etender/requirements?role=ALL)
+    fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements?role=ALL`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((remoteList) => {
+        if (!Array.isArray(remoteList)) return;
+        setTenders((prevTenders) => {
+          const byKey = new Map();
+          const makeRefKey = (tObj) =>
+            String(tObj?.id || tObj?.requirementId || tObj?.originalRefNo || tObj?.originalRequirementRefNo || tObj?.tenderFileNo || '').trim();
+          prevTenders.forEach((t) => {
+            if (t) byKey.set(makeRefKey(t), t);
+          });
+          let changed = false;
+          remoteList.forEach((r) => {
+            if (!r) return;
+            const reqId = r.requirementId || r.id;
+            const refNo = r.originalRequirementRefNo || r.originalRefNo || reqId;
+            if (!reqId && !refNo) return;
+            let parsedDocSnapshot = null;
+            try {
+              if (r.attachedDocumentsJson) {
+                const docData = JSON.parse(r.attachedDocumentsJson);
+                if (docData && typeof docData === 'object' && !Array.isArray(docData) && docData.id) {
+                  parsedDocSnapshot = docData;
+                }
+              }
+            } catch {}
+            let parsedItems = Array.isArray(r.items) ? r.items : [];
+            if (parsedItems.length === 0 && r.itemDetailsJson) {
+              try {
+                const p = JSON.parse(r.itemDetailsJson);
+                if (Array.isArray(p)) parsedItems = p;
+              } catch {}
+            }
+            const existing =
+              byKey.get(String(reqId)) ||
+              Array.from(byKey.values()).find(
+                (t) =>
+                  t &&
+                  (t.id === reqId ||
+                    t.originalRefNo === refNo ||
+                    t.tenderFileNo === refNo)
+              );
+            const isInd = Boolean(parsedDocSnapshot?.isIndentRequisition || /INDENT/i.test(String(refNo || '')));
+            const reconstructed = {
+              ...(parsedDocSnapshot || {}),
+              ...(existing || {}),
+              id: existing?.id || reqId || `tnd-${Date.now()}`,
+              tenderFileNo: existing?.tenderFileNo || refNo,
+              originalRefNo: existing?.originalRefNo || refNo,
+              quotationRefNo: !isInd ? (existing?.quotationRefNo || refNo) : existing?.quotationRefNo,
+              indentRefNo: isInd ? (existing?.indentRefNo || refNo) : existing?.indentRefNo,
+              isIndentRequisition: isInd,
+              wardName: existing?.wardName || r.wardName || 'Male Ward – 1',
+              fullWardName: existing?.fullWardName || r.wardName || 'Male Ward – 1',
+              doctorName: existing?.doctorName || r.doctorName || 'Dr. R. Karthikeyan, MBBS, MD',
+              category: existing?.category || r.category || 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
+              status: existing?.status || r.workflowStatus || (r.chiefPharmacistForwarded ? 'QUOTATION_CALL' : 'PENDING_PHARMACIST'),
+              workflowStatus: existing?.workflowStatus || r.workflowStatus || (r.chiefPharmacistForwarded ? 'ASSISTANT_PENDING' : 'PHARMACIST_PENDING'),
+              forwardedToPharmacist: true,
+              chiefPharmacistForwarded: Boolean(existing?.chiefPharmacistForwarded || r.chiefPharmacistForwarded),
+              pharmacistNote: existing?.pharmacistNote || r.pharmacistRecommendation || '',
+              remarks: existing?.remarks || r.pharmacistRecommendation || '',
+              quarterPeriod: existing?.quarterPeriod || r.quarterPeriod || '',
+              tenderPeriodFrom: existing?.tenderPeriodFrom || r.tenderPeriodFrom || '25/10/2026',
+              tenderPeriodTo: existing?.tenderPeriodTo || r.tenderPeriodTo || '01/11/2026',
+              tenderOpeningDate: existing?.tenderOpeningDate || r.tenderOpeningDate || '26/10/2026',
+              tenderOpeningStatus: existing?.tenderOpeningStatus || r.tenderOpeningStatus || 'Not Opened',
+              taForwardedToSuperintendent: Boolean(existing?.taForwardedToSuperintendent || r.taForwardedToSuperintendent),
+              supForwardedToJAO: Boolean(existing?.supForwardedToJAO || r.supForwardedToJAO),
+              jaoApproved: Boolean(existing?.jaoApproved || r.jaoApproved),
+              items:
+                existing?.items && existing.items.length > 0
+                  ? existing.items
+                  : parsedItems.length > 0
+                  ? parsedItems
+                  : parsedDocSnapshot?.items || [],
+              quotations: existing?.quotations || parsedDocSnapshot?.quotations || [],
+              quotationsByQuarter: existing?.quotationsByQuarter || r.quotationsByQuarter || parsedDocSnapshot?.quotationsByQuarter || {},
+              companyDispatches: existing?.companyDispatches || parsedDocSnapshot?.companyDispatches || {},
+            };
+            if (!existing) {
+              byKey.set(makeRefKey(reconstructed), reconstructed);
+              changed = true;
+            }
+          });
+          const mergedList = Array.from(byKey.values());
+          // Push local non-placeholder records to backend so backend database stays in sync
+          mergedList.forEach((t) => {
+            if (!t || t.isPlaceholderTender) return;
+            fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                requirementId: t.id,
+                originalRequirementRefNo: t.originalRefNo || t.tenderFileNo,
+                wardName: t.wardName,
+                doctorName: t.doctorName,
+                category: t.category,
+                items: t.items || [],
+                documents: t,
+                quarterPeriod: t.quarterPeriod || '',
+                tenderPeriodFrom: t.tenderPeriodFrom || '',
+                tenderPeriodTo: t.tenderPeriodTo || '',
+                tenderOpeningDate: t.tenderOpeningDate || '',
+                tenderOpeningStatus: t.tenderOpeningStatus || 'Not Opened',
+                chiefPharmacistForwarded: Boolean(t.chiefPharmacistForwarded),
+              }),
+            }).catch(() => {});
+          });
+          return changed ? mergedList : prevTenders;
+        });
+      })
+      .catch(() => {});
+
+    return () => {
+      window.removeEventListener('storage', handleStorageSync);
+      window.removeEventListener('message', handleBridgeMessage);
+      if (bridgeIframe && bridgeIframe.parentNode) {
+        bridgeIframe.parentNode.removeChild(bridgeIframe);
+      }
+    };
   }, []);
   const [showApprovedRateTable, setShowApprovedRateTable] = useState(false);
   const [selectedCompanyForPortal, setSelectedCompanyForPortal] = useState(null);
@@ -895,10 +1212,24 @@ export default function ETenderSystemPage() {
   const [wmoQuotationSubDate, setWmoQuotationSubDate] = useState('04-11-2026');
   const [wmoQuotationRecDate, setWmoQuotationRecDate] = useState('04-11-2026');
   const [wmoSelectedQuotationSlot, setWmoSelectedQuotationSlot] = useState('Quotation 1');
-  // Blank initial row for New Entry (no pre-populated default Paracetamol / Amoxicillin items)
-  const [wmoRows, setWmoRows] = useState([
-    { batchNo: 'B-001-01', itemName: '', unit: 'Box', availableStock: 0, requiredQty: 1, tnmscRate: 0, marketRate: 0 },
-  ]);
+  // Persist Ward MO Quotation draft rows in localStorage so unsaved input is never lost on refresh
+  const [wmoRows, setWmoRows] = useState(() => {
+    try {
+      const savedRows = localStorage.getItem('ghvdm_wmo_draft_rows_v1');
+      if (savedRows) {
+        const parsed = JSON.parse(savedRows);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return [
+      { batchNo: 'B-001-01', itemName: '', unit: 'Box', availableStock: 0, requiredQty: 1, tnmscRate: 0, marketRate: 0 },
+    ];
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('ghvdm_wmo_draft_rows_v1', JSON.stringify(wmoRows));
+    } catch {}
+  }, [wmoRows]);
   const [wmoExpandedRefId, setWmoExpandedRefId] = useState(null);
   const [wmoActiveSuggestRowIdx, setWmoActiveSuggestRowIdx] = useState(null);
   const [wmoSuggestHighlightIdx, setWmoSuggestHighlightIdx] = useState(0);
@@ -937,8 +1268,8 @@ export default function ETenderSystemPage() {
   // Company Selection Checkbox state for Quotation/OTP modal (null = all currently included are checked)
   const [taModalSelectedCompIds, setTaModalSelectedCompIds] = useState(null);
 
-  // Registered Requirement Reference Numbers Filter State ('QUOTATION' | 'INDENT' | 'ALL') — Default: 'QUOTATION'
-  const [wmoReqListFilter, setWmoReqListFilter] = useState('QUOTATION');
+  // Registered Requirement Reference Numbers Filter State ('QUOTATION' | 'INDENT' | 'ALL') — Default: 'ALL' so no records are hidden
+  const [wmoReqListFilter, setWmoReqListFilter] = useState('ALL');
 
   // Default Chief Pharmacist Declaration / Remarks for Indian Preparation (Indent Verification)
   const DEFAULT_CP_TNMS_DECLARATION =
@@ -1218,7 +1549,6 @@ export default function ETenderSystemPage() {
         allocateLockedIndentRef(indentSelectedWard || wmoWardName || 'Male Ward – 1 (M1)', tenders);
       }
     } else if (wmoSubTab === 'NEW_REQ') {
-      setWmoReqListFilter('QUOTATION');
       if (!wmoLockedQuotationRef || !wmoLockedQuotationRef.seqNum) {
         allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)', tenders);
       }
@@ -3356,8 +3686,10 @@ export default function ETenderSystemPage() {
   // Once JAO Approved (stage === 6), auto-remove from ALL pending dashboards (Ward MO, Chief Pharmacist, Tender Assistant, Superintendent, JAO Pending)
   const nonApprovedActiveTenders = allNonDeletedTenders.filter((t) => getCentralWorkflowStage(t) < 6);
   const wmoTendersList = nonApprovedActiveTenders;
-  const pharmacistTendersList = nonApprovedActiveTenders.filter((t) => getCentralWorkflowStage(t) >= 2);
-  const forwardedTendersList = nonApprovedActiveTenders.filter((t) => getCentralWorkflowStage(t) >= 3);
+  const pharmacistTendersList = nonApprovedActiveTenders.filter((t) => getCentralWorkflowStage(t) >= 1);
+  const forwardedTendersList = [...nonApprovedActiveTenders].sort(
+    (a, b) => getCentralWorkflowStage(b) - getCentralWorkflowStage(a)
+  );
   const superintendentTendersList = nonApprovedActiveTenders.filter((t) => getCentralWorkflowStage(t) >= 4);
   const jaoTendersList = nonApprovedActiveTenders.filter((t) => getCentralWorkflowStage(t) === 5);
   const approvedTendersList = allNonDeletedTenders.filter((t) => isTenderFullyCompletedForApprovedRateTable(t));
@@ -4960,7 +5292,7 @@ export default function ETenderSystemPage() {
         category: effectiveCategory,
         status: forwardImmediately ? 'PENDING_PHARMACIST' : 'WARD_PENDING',
         workflowStatus: forwardImmediately ? 'PHARMACIST_PENDING' : 'WARD_PENDING',
-        forwardedToPharmacist: forwardImmediately,
+        forwardedToPharmacist: true,
         // Strictly false until Chief Pharmacist verifies and forwards to Tender Assistant
         chiefPharmacistForwarded: false,
         forwardedByPharmacistAt: null,
@@ -5077,7 +5409,7 @@ export default function ETenderSystemPage() {
     setWmoFormLocked(true);
     setTenders([tenderObj, ...tenders]);
     setSelectedTenderId(tenderObj.id);
-    fetch('/api/tenders/etender/requirements', {
+    fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -5087,6 +5419,7 @@ export default function ETenderSystemPage() {
         doctorName: tenderObj.doctorName,
         category: tenderObj.category,
         items: tenderObj.items,
+        documents: tenderObj,
         chiefPharmacistForwarded: false,
       }),
     }).catch(() => {});
@@ -5201,7 +5534,7 @@ export default function ETenderSystemPage() {
     const updatedList = [{ ...tenderObj, isWmoLocked: true }, ...tenders];
     setTenders(updatedList);
     setSelectedTenderId(tenderObj.id);
-    fetch('/api/tenders/etender/requirements', {
+    fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -5211,6 +5544,7 @@ export default function ETenderSystemPage() {
         doctorName: tenderObj.doctorName,
         category: tenderObj.category,
         items: tenderObj.items,
+        documents: { ...tenderObj, isWmoLocked: true },
         chiefPharmacistForwarded: false,
       }),
     }).catch(() => {});
@@ -9300,7 +9634,7 @@ export default function ETenderSystemPage() {
                                 status: 'WARD_PENDING',
                                 workflowStatus: 'WARD_PENDING',
                                 requisitionWorkflowStatus: 'DRAFT',
-                                forwardedToPharmacist: false,
+                                forwardedToPharmacist: true,
                                 chiefPharmacistForwarded: false,
                                 taForwardedToSuperintendent: false,
                                 supForwardedToJAO: false,
@@ -9337,7 +9671,23 @@ export default function ETenderSystemPage() {
                               setTenders((prev) => [newTender, ...prev]);
                               setSelectedTenderId(newTender.id);
                               setWmoExpandedRefId(newTender.id);
-                              setWmoReqListFilter('INDENT');
+                              setWmoReqListFilter('ALL');
+                              fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  requirementId: newTender.id,
+                                  originalRequirementRefNo: newTender.originalRefNo,
+                                  wardCode: newTender.wardCode,
+                                  fullWardName: newTender.fullWardName,
+                                  wardName: newTender.wardName,
+                                  doctorName: newTender.doctorName,
+                                  category: newTender.category,
+                                  items: newTender.items,
+                                  documents: newTender,
+                                  chiefPharmacistForwarded: false,
+                                }),
+                              }).catch(() => {});
                               appendIndentAuditLog(
                                 'WMO_INDENT_DRAFT_SAVED',
                                 formattedRef,
@@ -9440,7 +9790,7 @@ export default function ETenderSystemPage() {
                             // Clear Selected Items table to Blank Page and allocate next Indent Reference Number ONLY now for the next entry
                             setIndentCartItems([]);
                             const nextIndentObj = allocateLockedIndentRef(indentSelectedWard, updatedIndentList);
-                            fetch('/api/tenders/etender/requirements', {
+                            fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
                               method: 'POST',
                               headers: { 'Content-Type': 'application/json' },
                               body: JSON.stringify({
@@ -9452,6 +9802,7 @@ export default function ETenderSystemPage() {
                                 doctorName: newTender.doctorName,
                                 category: newTender.category,
                                 items: newTender.items,
+                                documents: newTender,
                                 chiefPharmacistForwarded: false,
                               }),
                             }).catch(() => {});
@@ -17456,8 +17807,10 @@ export default function ETenderSystemPage() {
                 ? activeTender.indentRefNo || refNumberDisplay || `R.No:001/Indent/${wardForRef}/2026 Dated:${dateForRef}`
                 : activeTender.quotationRefNo || refNumberDisplay || `R.No:001/Quotation/${wardForRef}/2026 Dated:${dateForRef}`;
 
-              // Separate Active Pending Requirements (Stage 2) vs Forwarded History (Stage >= 3)
-              const cpPendingOnlyList = activeTendersList.filter((t) => getCentralWorkflowStage(t) === 2);
+              // Separate Active Pending Requirements (Stage <= 2) vs Forwarded History (Stage >= 3)
+              const cpPendingOnlyList = activeTendersList.filter(
+                (t) => !t.isPlaceholderTender && getCentralWorkflowStage(t) <= 2
+              );
               const cpForwardedHistoryList = activeTendersList.filter((t) => getCentralWorkflowStage(t) >= 3);
               const hideIndentItemsAfterForward = isIndentRecord && isPharmacistStageLocked;
 
@@ -18084,7 +18437,21 @@ export default function ETenderSystemPage() {
                                     ? DEFAULT_CP_TNMS_DECLARATION
                                     : 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது.');
                                 updateActiveTender({ pharmacistNote: note, remarks: note });
-                                showToast(`✓ Chief Pharmacist verification note saved for ${refNumberDisplay}`);
+                                fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    requirementId: activeTender.id,
+                                    originalRequirementRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
+                                    wardName: activeTender.wardName,
+                                    doctorName: activeTender.doctorName,
+                                    category: activeTender.category,
+                                    items: activeTender.items,
+                                    documents: { ...activeTender, pharmacistNote: note, remarks: note },
+                                    chiefPharmacistForwarded: Boolean(activeTender.chiefPharmacistForwarded),
+                                  }),
+                                }).catch(() => {});
+                                showToast(`✓ Chief Pharmacist verification note & rates saved for ${refNumberDisplay}`);
                               }}
                               style={{
                                 backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#15803d',
