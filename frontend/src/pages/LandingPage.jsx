@@ -9,7 +9,14 @@ const PORTAL_UNLOCK_SESSION_KEY = 'ghvdm_home_portal_unlocked';
 const LandingPage = () => {
   const [isPortalUnlocked, setIsPortalUnlocked] = useState(() => {
     try {
-      return sessionStorage.getItem(PORTAL_UNLOCK_SESSION_KEY) === 'true';
+      const unlocked =
+        localStorage.getItem(PORTAL_UNLOCK_SESSION_KEY) === 'true' ||
+        sessionStorage.getItem(PORTAL_UNLOCK_SESSION_KEY) === 'true';
+      if (unlocked) {
+        localStorage.setItem(PORTAL_UNLOCK_SESSION_KEY, 'true');
+        sessionStorage.setItem(PORTAL_UNLOCK_SESSION_KEY, 'true');
+      }
+      return unlocked;
     } catch {
       return false;
     }
@@ -75,6 +82,7 @@ const LandingPage = () => {
     e.preventDefault();
     if (loginUsername === 'GHVDM2023' && loginPassword === 'ghvdm230325') {
       try {
+        localStorage.setItem(PORTAL_UNLOCK_SESSION_KEY, 'true');
         sessionStorage.setItem(PORTAL_UNLOCK_SESSION_KEY, 'true');
       } catch {}
       setIsPortalUnlocked(true);
@@ -85,6 +93,15 @@ const LandingPage = () => {
     } else {
       setLoginError('Invalid User Name or Password! (Case-Sensitive)');
     }
+  };
+
+  const handleManualPortalLogout = () => {
+    try {
+      localStorage.removeItem(PORTAL_UNLOCK_SESSION_KEY);
+      sessionStorage.removeItem(PORTAL_UNLOCK_SESSION_KEY);
+    } catch {}
+    setIsPortalUnlocked(false);
+    setIsDropdownOpen(false);
   };
 
   return (
@@ -152,6 +169,23 @@ const LandingPage = () => {
                   <Link to="/diet-login" className="dropdown-item" style={{ color: '#7c3aed', fontWeight: 'bold' }}>🍲 Hospital Diet</Link>
                   <Link to="/e-tender" className="dropdown-item" style={{ color: '#dc2626', fontWeight: 'bold', backgroundColor: '#fef9c3' }}>📋 E-Tender</Link>
                   <Link to="/except-gh-login" className="dropdown-item" style={{ color: '#dc2626', fontWeight: 'bold', backgroundColor: '#f3e8ff' }}>🔐 Except GH Login</Link>
+                  <div className="dropdown-divider" />
+                  <button
+                    type="button"
+                    onClick={handleManualPortalLogout}
+                    className="dropdown-item"
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      border: 'none',
+                      background: '#fee2e2',
+                      color: '#b91c1c',
+                      fontWeight: 'bold',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    🚪 Logout
+                  </button>
                 </div>
               )}
             </div>

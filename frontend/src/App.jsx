@@ -97,9 +97,7 @@ const isTokenValid = (token) => {
   if (!token || typeof token !== 'string') return false;
   const payload = decodeToken(token);
   if (payload) {
-    if (payload.exp && Date.now() >= payload.exp * 1000) {
-      return false; // Token expired
-    }
+    // Auto-lock / session timeout permanently disabled
     return true;
   }
   // Fallback for non-JWT session tokens

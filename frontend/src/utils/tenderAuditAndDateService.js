@@ -1,0 +1,725 @@
+// Tender Management System – Quotation Date Settings, SQL Backup (pg_dump) & Append-Only Audit History Service
+const API_BASE =
+  (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL) ||
+  (typeof window !== 'undefined' &&
+  window.location &&
+  (window.location.hostname === 'ghvdm.org' || window.location.hostname === 'www.ghvdm.org')
+    ? 'https://api.ghvdm.org'
+    : '');
+
+export const QUOTATION_DATE_SETTINGS_STORAGE_KEY = 'ghvdm_quotation_date_settings_sql_v1';
+export const QUOTATION_DATE_BACKUP_STORAGE_KEY = 'ghvdm_quotation_date_settings_backup_sql_v1';
+export const TENDER_AUDIT_HISTORY_STORAGE_KEY = 'ghvdm_tender_audit_history_append_only_v1';
+
+export const FINANCIAL_YEAR_OPTIONS = [
+  '2025-2026',
+  '2026-2027',
+  '2027-2028',
+  '2028-2029',
+];
+
+// Quotation Period List Box Options (Half-Yearly H1-H2 & Quarter-wise Q1-Q4 based on Financial Year April to March)
+export const FINANCIAL_QUOTATION_PERIOD_OPTIONS = [
+  // Half-Yearly Selection
+  {
+    code: 'H1',
+    group: 'Half-Yearly Selection',
+    value: 'H1 – April to September',
+    shortLabel: 'H1 (Apr – Sep)',
+    quarterBadge: 'Half-Year – 1 (H1: April to September)',
+    quarterKey: 'H1',
+    supplyPeriodTamil: (fy) => {
+      const { fromDate, toDate } = computeFinancialYearPeriodDates(fy, 'H1');
+      return `${fromDate.replace(/-/g, '.')} முதல் ${toDate.replace(/-/g, '.')} வரை`;
+    },
+  },
+  {
+    code: 'H2',
+    group: 'Half-Yearly Selection',
+    value: 'H2 – October to March',
+    shortLabel: 'H2 (Oct – Mar)',
+    quarterBadge: 'Half-Year – 2 (H2: October to March)',
+    quarterKey: 'H2',
+    supplyPeriodTamil: (fy) => {
+      const { fromDate, toDate } = computeFinancialYearPeriodDates(fy, 'H2');
+      return `${fromDate.replace(/-/g, '.')} முதல் ${toDate.replace(/-/g, '.')} வரை`;
+    },
+  },
+  // Quarter-wise Selection
+  {
+    code: 'Q1',
+    group: 'Quarter-wise Selection',
+    value: 'Q1 – April to June',
+    shortLabel: 'Q1 (Apr – Jun)',
+    quarterBadge: 'Quarter – 1 (Q1: April to June)',
+    quarterKey: 'Q1',
+    supplyPeriodTamil: (fy) => {
+      const { fromDate, toDate } = computeFinancialYearPeriodDates(fy, 'Q1');
+      return `${fromDate.replace(/-/g, '.')} முதல் ${toDate.replace(/-/g, '.')} வரை`;
+    },
+  },
+  {
+    code: 'Q2',
+    group: 'Quarter-wise Selection',
+    value: 'Q2 – July to September',
+    shortLabel: 'Q2 (Jul – Sep)',
+    quarterBadge: 'Quarter – 2 (Q2: July to September)',
+    quarterKey: 'Q2',
+    supplyPeriodTamil: (fy) => {
+      const { fromDate, toDate } = computeFinancialYearPeriodDates(fy, 'Q2');
+      return `${fromDate.replace(/-/g, '.')} முதல் ${toDate.replace(/-/g, '.')} வரை`;
+    },
+  },
+  {
+    code: 'Q3',
+    group: 'Quarter-wise Selection',
+    value: 'Q3 – October to December',
+    shortLabel: 'Q3 (Oct – Dec)',
+    quarterBadge: 'Quarter – 3 (Q3: October to December)',
+    quarterKey: 'Q3',
+    supplyPeriodTamil: (fy) => {
+      const { fromDate, toDate } = computeFinancialYearPeriodDates(fy, 'Q3');
+      return `${fromDate.replace(/-/g, '.')} முதல் ${toDate.replace(/-/g, '.')} வரை`;
+    },
+  },
+  {
+    code: 'Q4',
+    group: 'Quarter-wise Selection',
+    value: 'Q4 – January to March',
+    shortLabel: 'Q4 (Jan – Mar)',
+    quarterBadge: 'Quarter – 4 (Q4: January to March)',
+    quarterKey: 'Q4',
+    supplyPeriodTamil: (fy) => {
+      const { fromDate, toDate } = computeFinancialYearPeriodDates(fy, 'Q4');
+      return `${fromDate.replace(/-/g, '.')} முதல் ${toDate.replace(/-/g, '.')} வரை`;
+    },
+  },
+];
+
+export function normalizeQuotationPeriodValue(rawVal) {
+  if (!rawVal) return 'Q1 – April to June';
+  const str = String(rawVal).trim();
+  const exact = FINANCIAL_QUOTATION_PERIOD_OPTIONS.find(
+    (o) => o.value === str || o.code.toLowerCase() === str.toLowerCase()
+  );
+  if (exact) return exact.value;
+  const upper = str.toUpperCase();
+  if (upper.startsWith('H1')) return 'H1 – April to September';
+  if (upper.startsWith('H2')) return 'H2 – October to March';
+  if (upper.includes('APR') && upper.includes('JUN')) return 'Q1 – April to June';
+  if (upper.includes('JUL') && upper.includes('SEP')) return 'Q2 – July to September';
+  if (upper.includes('OCT') && upper.includes('DEC')) return 'Q3 – October to December';
+  if (upper.includes('JAN') && upper.includes('MAR')) return 'Q4 – January to March';
+  if (upper.startsWith('Q1') || upper.includes('QUOTE 1')) return 'Q1 – April to June';
+  if (upper.startsWith('Q2') || upper.includes('QUOTE 2')) return 'Q2 – April to June'.replace('Q2 – April to June', 'Q2 – July to September');
+  if (upper.startsWith('Q3') || upper.includes('QUOTE 3')) return 'Q3 – October to December';
+  if (upper.startsWith('Q4') || upper.includes('QUOTE 4')) return 'Q4 – January to March';
+  return 'Q1 – April to June';
+}
+
+export function extractPeriodCode(periodValue) {
+  const norm = normalizeQuotationPeriodValue(periodValue);
+  const found = FINANCIAL_QUOTATION_PERIOD_OPTIONS.find((o) => o.value === norm);
+  return found ? found.code : 'Q1';
+}
+
+export function deriveFinancialYearFromRefOrDate(referenceNo, dateStr) {
+  // Check if dateStr (DD-MM-YYYY) has month & year
+  if (dateStr) {
+    const clean = String(dateStr).trim().replace(/[/.]/g, '-');
+    const parts = clean.split('-');
+    if (parts.length === 3) {
+      const mm = Number(parts[1]);
+      const yyyy = Number(parts[2].length === 4 ? parts[2] : parts[0]);
+      if (!isNaN(yyyy) && yyyy >= 2020 && yyyy <= 2035) {
+        if (!isNaN(mm) && mm >= 1 && mm <= 3) {
+          return `${yyyy - 1}-${yyyy}`;
+        }
+        return `${yyyy}-${yyyy + 1}`;
+      }
+    }
+  }
+  const refMatch = String(referenceNo || '').match(/(20\d{2})/);
+  if (refMatch) {
+    const yr = Number(refMatch[1]);
+    return `${yr}-${yr + 1}`;
+  }
+  return '2026-2027';
+}
+
+export function computeFinancialYearPeriodDates(financialYear, periodValue) {
+  const fyStr = String(financialYear || '2026-2027').trim();
+  const match = fyStr.match(/(\d{4})/);
+  const startYr = match ? Number(match[1]) : 2026;
+  const endYr = startYr + 1;
+  const code = extractPeriodCode(periodValue);
+
+  switch (code) {
+    case 'H1':
+      return { fromDate: `01-04-${startYr}`, toDate: `30-09-${startYr}`, code: 'H1' };
+    case 'H2':
+      return { fromDate: `01-10-${startYr}`, toDate: `31-03-${endYr}`, code: 'H2' };
+    case 'Q1':
+      return { fromDate: `01-04-${startYr}`, toDate: `30-06-${startYr}`, code: 'Q1' };
+    case 'Q2':
+      return { fromDate: `01-07-${startYr}`, toDate: `30-09-${startYr}`, code: 'Q2' };
+    case 'Q3':
+      return { fromDate: `01-10-${startYr}`, toDate: `31-12-${startYr}`, code: 'Q3' };
+    case 'Q4':
+    default:
+      return { fromDate: `01-01-${endYr}`, toDate: `31-03-${endYr}`, code: 'Q4' };
+  }
+}
+
+export function formatNowDdMmYyyyTime() {
+  const d = new Date();
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  let hrs = d.getHours();
+  const ampm = hrs >= 12 ? 'PM' : 'AM';
+  hrs = hrs % 12 || 12;
+  const hh = String(hrs).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  const sec = String(d.getSeconds()).padStart(2, '0');
+  return `${dd}-${mm}-${yyyy} ${hh}:${min}:${sec} ${ampm}`;
+}
+
+export function normalizeDdMmYyyy(rawDate) {
+  if (!rawDate) return '';
+  const str = String(rawDate).trim().replace(/[/.]/g, '-');
+  const parts = str.split('-');
+  if (parts.length === 3) {
+    if (parts[0].length === 4) {
+      return `${parts[2].padStart(2, '0')}-${parts[1].padStart(2, '0')}-${parts[0]}`;
+    }
+    return `${parts[0].padStart(2, '0')}-${parts[1].padStart(2, '0')}-${parts[2]}`;
+  }
+  return str;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// QUOTATION DATE SETTINGS & SQL BACKUP FUNCTIONS
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function loadLocalQuotationDateSettings() {
+  try {
+    const raw = localStorage.getItem(QUOTATION_DATE_SETTINGS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return [];
+}
+
+export function saveLocalQuotationDateSettings(list) {
+  try {
+    localStorage.setItem(QUOTATION_DATE_SETTINGS_STORAGE_KEY, JSON.stringify(list));
+  } catch {}
+}
+
+export function loadLocalQuotationDateBackups() {
+  try {
+    const raw = localStorage.getItem(QUOTATION_DATE_BACKUP_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return [];
+}
+
+export function appendLocalQuotationDateBackup(existingRecord, backupUser, backupAction) {
+  if (!existingRecord) return null;
+  const backups = loadLocalQuotationDateBackups();
+  const nextBackupId = backups.reduce((maxId, b) => Math.max(maxId, Number(b.backupId || 0)), 0) + 1;
+  const snap = {
+    backupId: nextBackupId,
+    originalRecordId: existingRecord.id || nextBackupId,
+    backupDateTime: formatNowDdMmYyyyTime(),
+    backupUser: backupUser || 'Authorised Officer',
+    backupAction: backupAction || 'BEFORE_UPDATE',
+    ...existingRecord,
+  };
+  const nextList = [snap, ...backups];
+  try {
+    localStorage.setItem(QUOTATION_DATE_BACKUP_STORAGE_KEY, JSON.stringify(nextList));
+  } catch {}
+  return snap;
+}
+
+export async function fetchQuotationDateSettingsFromSql() {
+  try {
+    const resp = await fetch(`${API_BASE}/api/tenders/quotation-date-settings`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (resp.ok) {
+      const serverRows = await resp.json();
+      if (Array.isArray(serverRows)) {
+        const localRows = loadLocalQuotationDateSettings();
+        const byKey = new Map();
+        localRows.forEach((r) => {
+          if (r && r.referenceNo) {
+            byKey.set(`${r.referenceNo}__${r.financialYear || '2026-2027'}`, r);
+          }
+        });
+        serverRows.forEach((r) => {
+          if (r && r.referenceNo) {
+            byKey.set(`${r.referenceNo}__${r.financialYear || '2026-2027'}`, r);
+          }
+        });
+        const merged = Array.from(byKey.values());
+        saveLocalQuotationDateSettings(merged);
+        return merged;
+      }
+    }
+  } catch {}
+  return loadLocalQuotationDateSettings();
+}
+
+export async function saveQuotationDateSettingToSql(payload) {
+  const referenceNo = String(payload.referenceNo || '').trim();
+  const financialYear = String(payload.financialYear || '2026-2027').trim();
+  const quotationPeriod = normalizeQuotationPeriodValue(payload.quotationPeriod);
+  const autoDates = computeFinancialYearPeriodDates(financialYear, quotationPeriod);
+  const periodFromDate = normalizeDdMmYyyy(payload.periodFromDate) || autoDates.fromDate;
+  const periodToDate = normalizeDdMmYyyy(payload.periodToDate) || autoDates.toDate;
+  const quotationCallDate = normalizeDdMmYyyy(payload.quotationCallDate || payload.quotationDate);
+  const lastDateForReceipt = normalizeDdMmYyyy(payload.lastDateForReceipt);
+  const comparativeStatementDate = normalizeDdMmYyyy(payload.comparativeStatementDate || payload.comparativeDate);
+  const tenderOpenDate = normalizeDdMmYyyy(payload.tenderOpenDate || comparativeStatementDate);
+
+  const currentList = loadLocalQuotationDateSettings();
+  const existingIdx = currentList.findIndex(
+    (r) =>
+      String(r.referenceNo).trim() === referenceNo &&
+      String(r.financialYear || '2026-2027').trim() === financialYear
+  );
+
+  let prevSnapshotStr = '';
+  if (existingIdx >= 0) {
+    const existing = currentList[existingIdx];
+    prevSnapshotStr = JSON.stringify(existing);
+    appendLocalQuotationDateBackup(existing, payload.savedBy || 'Tender Assistant', 'BEFORE_UPDATE');
+  }
+
+  const nextId =
+    existingIdx >= 0
+      ? currentList[existingIdx].id
+      : currentList.reduce((m, r) => Math.max(m, Number(r.id || 0)), 0) + 1;
+
+  const newRecord = {
+    id: nextId,
+    referenceNo,
+    wardId: payload.wardId || 'M1',
+    wardName: payload.wardName || 'Female Ward - 1',
+    financialYear,
+    quotationPeriod,
+    quotationPeriodCode: autoDates.code,
+    periodFromDate,
+    periodToDate,
+    quotationCallDate,
+    lastDateForReceipt,
+    comparativeStatementDate,
+    tenderOpenDate,
+    saveStatus: payload.saveStatus || 'Saved',
+    lockStatus: Boolean(payload.lockStatus),
+    hiddenStatus: Boolean(payload.hiddenStatus),
+    savedBy: payload.savedBy || 'Tender Assistant',
+    savedDateTime: formatNowDdMmYyyyTime(),
+    remarks: payload.remarks || `Period ${autoDates.code} (${financialYear}) Saved`,
+  };
+
+  const nextList = [...currentList];
+  if (existingIdx >= 0) {
+    nextList[existingIdx] = newRecord;
+  } else {
+    nextList.unshift(newRecord);
+  }
+  saveLocalQuotationDateSettings(nextList);
+
+  // Record in Append-Only Audit History
+  recordTenderAuditEvent({
+    referenceNo,
+    userName: newRecord.savedBy,
+    userRole: payload.userRole || 'Tender Assistant',
+    action: existingIdx >= 0 ? 'Saved' : 'Created',
+    previousData: prevSnapshotStr || 'New Quotation Date Setting',
+    updatedData: `Period: ${quotationPeriod} (${periodFromDate} to ${periodToDate}) | Call: ${quotationCallDate} | Last Date: ${lastDateForReceipt} | CS Date: ${comparativeStatementDate} | Open Date: ${tenderOpenDate}`,
+    remarks: newRecord.remarks,
+  });
+
+  try {
+    const resp = await fetch(`${API_BASE}/api/tenders/quotation-date-settings/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...newRecord,
+        authorisedOverride: Boolean(payload.authorisedOverride),
+      }),
+    });
+    if (resp.ok) {
+      const serverSaved = await resp.json();
+      if (serverSaved && serverSaved.referenceNo) {
+        const updatedList = loadLocalQuotationDateSettings().map((r) =>
+          r.referenceNo === referenceNo && r.financialYear === financialYear ? { ...newRecord, ...serverSaved } : r
+        );
+        saveLocalQuotationDateSettings(updatedList);
+        return { ...newRecord, ...serverSaved };
+      }
+    }
+  } catch {}
+
+  return newRecord;
+}
+
+export async function updateQuotationDateLockInSql({ referenceNo, financialYear, lockStatus, savedBy, userRole, remarks }) {
+  const list = loadLocalQuotationDateSettings();
+  const idx = list.findIndex(
+    (r) =>
+      String(r.referenceNo).trim() === String(referenceNo).trim() &&
+      (!financialYear || String(r.financialYear).trim() === String(financialYear).trim())
+  );
+  let prevStr = '';
+  if (idx >= 0) {
+    prevStr = `Lock Status: ${list[idx].lockStatus ? 'Locked' : 'Unlocked'}`;
+    appendLocalQuotationDateBackup(list[idx], savedBy, lockStatus ? 'BEFORE_LOCK' : 'BEFORE_UNLOCK');
+    list[idx] = {
+      ...list[idx],
+      lockStatus: Boolean(lockStatus),
+      savedBy: savedBy || 'Authorised Officer',
+      savedDateTime: formatNowDdMmYyyyTime(),
+      remarks: remarks || (lockStatus ? 'Locked Quotation Date Fields & Period' : 'Authorised Unlock'),
+    };
+    saveLocalQuotationDateSettings(list);
+  }
+
+  recordTenderAuditEvent({
+    referenceNo,
+    userName: savedBy || 'Authorised Officer',
+    userRole: userRole || 'Tender Assistant',
+    action: lockStatus ? 'Locked' : 'Unlocked',
+    previousData: prevStr || `Lock Status: ${!lockStatus ? 'Locked' : 'Unlocked'}`,
+    updatedData: `Lock Status: ${lockStatus ? 'Locked' : 'Unlocked'}`,
+    remarks: remarks || (lockStatus ? 'Locked Quotation Date Fields & Quotation Period' : 'Authorised Unlock of Quotation Dates'),
+  });
+
+  try {
+    await fetch(`${API_BASE}/api/tenders/quotation-date-settings/lock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ referenceNo, lockStatus, savedBy, userRole, remarks }),
+    });
+  } catch {}
+
+  return idx >= 0 ? list[idx] : null;
+}
+
+export async function updateQuotationDateHiddenInSql({ referenceNo, financialYear, hiddenStatus, savedBy, userRole, remarks }) {
+  const list = loadLocalQuotationDateSettings();
+  const idx = list.findIndex(
+    (r) =>
+      String(r.referenceNo).trim() === String(referenceNo).trim() &&
+      (!financialYear || String(r.financialYear).trim() === String(financialYear).trim())
+  );
+  let prevStr = '';
+  if (idx >= 0) {
+    prevStr = `Hidden Status: ${list[idx].hiddenStatus ? 'Hidden' : 'Visible'}`;
+    appendLocalQuotationDateBackup(list[idx], savedBy, hiddenStatus ? 'BEFORE_HIDE' : 'BEFORE_RESTORE');
+    list[idx] = {
+      ...list[idx],
+      hiddenStatus: Boolean(hiddenStatus),
+      savedBy: savedBy || 'Authorised Officer',
+      savedDateTime: formatNowDdMmYyyyTime(),
+      remarks: remarks || (hiddenStatus ? 'Date Section Hidden in UI (Saved in SQL)' : 'Hidden Date Section Restored by Authorised User'),
+    };
+    saveLocalQuotationDateSettings(list);
+  }
+
+  recordTenderAuditEvent({
+    referenceNo,
+    userName: savedBy || 'Authorised Officer',
+    userRole: userRole || 'Tender Assistant',
+    action: hiddenStatus ? 'Hidden' : 'Restored',
+    previousData: prevStr || `Hidden Status: ${!hiddenStatus ? 'Hidden' : 'Visible'}`,
+    updatedData: `Hidden Status: ${hiddenStatus ? 'Hidden (Data Preserved in SQL)' : 'Visible (Restored)'}`,
+    remarks: remarks || (hiddenStatus ? 'Quotation Date fields hidden from UI' : 'Quotation Date fields restored by Authorised User'),
+  });
+
+  try {
+    await fetch(`${API_BASE}/api/tenders/quotation-date-settings/hide`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ referenceNo, hiddenStatus, savedBy, userRole, remarks }),
+    });
+  } catch {}
+
+  return idx >= 0 ? list[idx] : null;
+}
+
+export async function restoreQuotationDateSettingFromBackupId(backupRecord, restoredBy = 'Authorised Administrator') {
+  if (!backupRecord) return null;
+  const list = loadLocalQuotationDateSettings();
+  const idx = list.findIndex(
+    (r) =>
+      String(r.referenceNo).trim() === String(backupRecord.referenceNo).trim() &&
+      String(r.financialYear || '2026-2027').trim() === String(backupRecord.financialYear || '2026-2027').trim()
+  );
+  if (idx >= 0) {
+    appendLocalQuotationDateBackup(list[idx], restoredBy, `BEFORE_RESTORE_FROM_BACKUP_${backupRecord.backupId}`);
+  }
+  const restoredItem = {
+    ...backupRecord,
+    saveStatus: 'Restored',
+    savedBy: restoredBy,
+    savedDateTime: formatNowDdMmYyyyTime(),
+    remarks: `Restored from SQL Backup #${backupRecord.backupId}`,
+  };
+  delete restoredItem.backupId;
+  delete restoredItem.originalRecordId;
+  delete restoredItem.backupDateTime;
+  delete restoredItem.backupUser;
+  delete restoredItem.backupAction;
+
+  if (idx >= 0) {
+    list[idx] = restoredItem;
+  } else {
+    list.unshift(restoredItem);
+  }
+  saveLocalQuotationDateSettings(list);
+
+  recordTenderAuditEvent({
+    referenceNo: restoredItem.referenceNo,
+    userName: restoredBy,
+    userRole: 'JAO / Hospital Superintendent',
+    action: 'Unlocked',
+    previousData: `Backup ID #${backupRecord.backupId}`,
+    updatedData: `Restored Period: ${restoredItem.quotationPeriod} | Call: ${restoredItem.quotationCallDate}`,
+    remarks: restoredItem.remarks,
+  });
+
+  if (backupRecord.backupId) {
+    try {
+      await fetch(`${API_BASE}/api/tenders/quotation-date-settings/restore/${backupRecord.backupId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ restoredBy }),
+      });
+    } catch {}
+  }
+  return restoredItem;
+}
+
+export async function downloadPostgreSqlPgDumpBackup(userName = 'Authorised Administrator') {
+  try {
+    const resp = await fetch(`${API_BASE}/api/tenders/quotation-date-settings/pg-dump`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userName, userRole: 'Administrator' }),
+    });
+    if (resp.ok) {
+      const text = await resp.text();
+      if (text && text.includes('CREATE TABLE')) {
+        triggerSqlFileDownload(text);
+        return true;
+      }
+    }
+  } catch {}
+
+  // Fallback client-side PostgreSQL pg_dump compatible SQL script generator
+  const settings = loadLocalQuotationDateSettings();
+  const backups = loadLocalQuotationDateBackups();
+  const audits = loadTenderAuditHistory();
+  const esc = (v) => {
+    if (v === null || v === undefined) return 'NULL';
+    if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+    if (typeof v === 'number') return String(v);
+    return `'${String(v).replace(/'/g, "''")}'`;
+  };
+  const toIsoDate = (ddmmyyyy) => {
+    const norm = normalizeDdMmYyyy(ddmmyyyy);
+    const p = norm.split('-');
+    return p.length === 3 ? `'${p[2]}-${p[1]}-${p[0]}'` : 'NULL';
+  };
+
+  let sql = `-- ============================================================================\n`;
+  sql += `-- PostgreSQL database dump (pg_dump format)\n`;
+  sql += `-- Government Hospital, Virudhachalam – Tender Management System\n`;
+  sql += `-- Generated At: ${new Date().toISOString()} by ${userName}\n`;
+  sql += `-- ============================================================================\n\n`;
+  sql += `CREATE TABLE IF NOT EXISTS quotation_date_settings (\n`;
+  sql += `    id BIGSERIAL PRIMARY KEY,\n    reference_no VARCHAR(255) NOT NULL,\n    ward_id VARCHAR(100),\n    ward_name VARCHAR(255),\n`;
+  sql += `    financial_year VARCHAR(50) NOT NULL,\n    quotation_period VARCHAR(100) NOT NULL,\n    period_from_date DATE,\n    period_to_date DATE,\n`;
+  sql += `    quotation_call_date DATE,\n    last_date_for_receipt DATE,\n    comparative_statement_date DATE,\n    tender_open_date DATE,\n`;
+  sql += `    save_status VARCHAR(50),\n    lock_status BOOLEAN DEFAULT FALSE,\n    hidden_status BOOLEAN DEFAULT FALSE,\n`;
+  sql += `    saved_by VARCHAR(255),\n    saved_date_time TIMESTAMP WITH TIME ZONE,\n    remarks TEXT\n);\n\n`;
+
+  settings.forEach((s, idx) => {
+    sql += `INSERT INTO quotation_date_settings (id, reference_no, ward_id, ward_name, financial_year, quotation_period, period_from_date, period_to_date, quotation_call_date, last_date_for_receipt, comparative_statement_date, tender_open_date, save_status, lock_status, hidden_status, saved_by, saved_date_time, remarks) VALUES (${Number(s.id || idx + 1)}, ${esc(s.referenceNo)}, ${esc(s.wardId)}, ${esc(s.wardName)}, ${esc(s.financialYear)}, ${esc(s.quotationPeriod)}, ${toIsoDate(s.periodFromDate)}, ${toIsoDate(s.periodToDate)}, ${toIsoDate(s.quotationCallDate)}, ${toIsoDate(s.lastDateForReceipt)}, ${toIsoDate(s.comparativeStatementDate)}, ${toIsoDate(s.tenderOpenDate)}, ${esc(s.saveStatus)}, ${esc(Boolean(s.lockStatus))}, ${esc(Boolean(s.hiddenStatus))}, ${esc(s.savedBy)}, CURRENT_TIMESTAMP, ${esc(s.remarks)});\n`;
+  });
+
+  sql += `\nCREATE TABLE IF NOT EXISTS quotation_date_settings_backup (\n`;
+  sql += `    backup_id BIGSERIAL PRIMARY KEY,\n    original_record_id BIGINT,\n    backup_date_time TIMESTAMP WITH TIME ZONE,\n    backup_user VARCHAR(255),\n    backup_action VARCHAR(100),\n    reference_no VARCHAR(255),\n    ward_name VARCHAR(255),\n    financial_year VARCHAR(50),\n    quotation_period VARCHAR(100),\n    period_from_date DATE,\n    period_to_date DATE,\n    quotation_call_date DATE,\n    last_date_for_receipt DATE,\n    comparative_statement_date DATE,\n    tender_open_date DATE,\n    save_status VARCHAR(50),\n    lock_status BOOLEAN,\n    hidden_status BOOLEAN,\n    saved_by VARCHAR(255),\n    remarks TEXT\n);\n\n`;
+
+  backups.forEach((b, idx) => {
+    sql += `INSERT INTO quotation_date_settings_backup (backup_id, original_record_id, backup_date_time, backup_user, backup_action, reference_no, ward_name, financial_year, quotation_period, period_from_date, period_to_date, quotation_call_date, last_date_for_receipt, comparative_statement_date, tender_open_date, save_status, lock_status, hidden_status, saved_by, remarks) VALUES (${Number(b.backupId || idx + 1)}, ${Number(b.originalRecordId || 1)}, CURRENT_TIMESTAMP, ${esc(b.backupUser)}, ${esc(b.backupAction)}, ${esc(b.referenceNo)}, ${esc(b.wardName)}, ${esc(b.financialYear)}, ${esc(b.quotationPeriod)}, ${toIsoDate(b.periodFromDate)}, ${toIsoDate(b.periodToDate)}, ${toIsoDate(b.quotationCallDate)}, ${toIsoDate(b.lastDateForReceipt)}, ${toIsoDate(b.comparativeStatementDate)}, ${toIsoDate(b.tenderOpenDate)}, ${esc(b.saveStatus)}, ${esc(Boolean(b.lockStatus))}, ${esc(Boolean(b.hiddenStatus))}, ${esc(b.savedBy)}, ${esc(b.remarks)});\n`;
+  });
+
+  sql += `\nCREATE TABLE IF NOT EXISTS tender_audit_history (\n`;
+  sql += `    audit_id BIGSERIAL PRIMARY KEY,\n    reference_no VARCHAR(255) NOT NULL,\n    user_name VARCHAR(255) NOT NULL,\n    user_role VARCHAR(255) NOT NULL,\n    action VARCHAR(255) NOT NULL,\n    previous_data TEXT,\n    updated_data TEXT,\n    date_time TIMESTAMP WITH TIME ZONE NOT NULL,\n    remarks TEXT,\n    ip_address VARCHAR(100)\n);\n\n`;
+
+  audits.forEach((a, idx) => {
+    sql += `INSERT INTO tender_audit_history (audit_id, reference_no, user_name, user_role, action, previous_data, updated_data, date_time, remarks, ip_address) VALUES (${Number(a.auditId || idx + 1)}, ${esc(a.referenceNo)}, ${esc(a.userName)}, ${esc(a.userRole)}, ${esc(a.action)}, ${esc(a.previousData)}, ${esc(a.updatedData)}, CURRENT_TIMESTAMP, ${esc(a.remarks)}, ${esc(a.ipAddress)});\n`;
+  });
+
+  triggerSqlFileDownload(sql);
+  return true;
+}
+
+function triggerSqlFileDownload(sqlContent) {
+  const blob = new Blob([sqlContent], { type: 'application/sql;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const d = new Date();
+  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+  a.href = url;
+  a.download = `ghvdm_quotation_date_settings_pg_dump_${stamp}.sql`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// APPEND-ONLY AUDIT HISTORY SERVICE (tender_audit_history)
+// ─────────────────────────────────────────────────────────────────────────────
+
+let cachedClientIp = '103.168.44.12';
+if (typeof window !== 'undefined') {
+  try {
+    const savedIp = sessionStorage.getItem('ghvdm_client_ip');
+    if (savedIp) cachedClientIp = savedIp;
+  } catch {}
+}
+
+export function loadTenderAuditHistory() {
+  try {
+    const raw = localStorage.getItem(TENDER_AUDIT_HISTORY_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return [];
+}
+
+/**
+ * Append-Only Audit Logger.
+ * Never edits or deletes existing entries.
+ */
+export function recordTenderAuditEvent({
+  referenceNo = 'N/A',
+  userName = 'Authorised User',
+  userRole = 'Ward Medical Officer',
+  action = 'Saved',
+  previousData = '—',
+  updatedData = '—',
+  remarks = '',
+  ipAddress = '',
+}) {
+  const existing = loadTenderAuditHistory();
+  const nextAuditId = existing.reduce((maxId, e) => Math.max(maxId, Number(e.auditId || 0)), 1000) + 1;
+  const nowStr = formatNowDdMmYyyyTime();
+  const entry = Object.freeze({
+    auditId: nextAuditId,
+    referenceNo: String(referenceNo || 'N/A').split(/\s+Dated:/i)[0].trim() || 'N/A',
+    userName: String(userName || 'Authorised User').trim(),
+    userRole: String(userRole || 'Ward Medical Officer').trim(),
+    action: String(action || 'Saved').trim(),
+    previousData: typeof previousData === 'object' ? JSON.stringify(previousData) : String(previousData || '—'),
+    updatedData: typeof updatedData === 'object' ? JSON.stringify(updatedData) : String(updatedData || '—'),
+    dateTime: nowStr,
+    dateTimeIso: new Date().toISOString(),
+    remarks: String(remarks || '—').trim(),
+    ipAddress: ipAddress || cachedClientIp || '103.168.44.12',
+  });
+
+  const nextList = [entry, ...existing];
+  try {
+    localStorage.setItem(TENDER_AUDIT_HISTORY_STORAGE_KEY, JSON.stringify(nextList));
+    window.dispatchEvent(new CustomEvent('ghvdm-tender-audit-updated', { detail: entry }));
+  } catch {}
+
+  // Persist asynchronously to SQL backend table `tender_audit_history`
+  try {
+    fetch(`${API_BASE}/api/tenders/audit-history`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(entry),
+    }).catch(() => {});
+  } catch {}
+
+  return entry;
+}
+
+export async function syncAuditHistoryWithServer() {
+  try {
+    const resp = await fetch(`${API_BASE}/api/tenders/audit-history`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (resp.ok) {
+      const serverList = await resp.json();
+      if (Array.isArray(serverList) && serverList.length > 0) {
+        const localList = loadTenderAuditHistory();
+        const map = new Map();
+        localList.forEach((item) => {
+          const key = `${item.referenceNo}__${item.action}__${item.dateTime}`;
+          map.set(key, item);
+        });
+        serverList.forEach((item) => {
+          const key = `${item.referenceNo}__${item.action}__${item.dateTime}`;
+          if (!map.has(key)) {
+            map.set(key, item);
+          }
+        });
+        const merged = Array.from(map.values()).sort(
+          (a, b) => Number(b.auditId || 0) - Number(a.auditId || 0)
+        );
+        localStorage.setItem(TENDER_AUDIT_HISTORY_STORAGE_KEY, JSON.stringify(merged));
+        return merged;
+      }
+    }
+  } catch {}
+  return loadTenderAuditHistory();
+}
+
+export function syncWmoRequisitionToSql(payload) {
+  try {
+    fetch(`${API_BASE}/api/tenders/workflow/wmo-requisition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).catch(() => {});
+  } catch {}
+}
+
+export function syncCpVerificationToSql(payload) {
+  try {
+    fetch(`${API_BASE}/api/tenders/workflow/cp-verification`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).catch(() => {});
+  } catch {}
+}
+
+export function syncTaFileToSql(payload) {
+  try {
+    fetch(`${API_BASE}/api/tenders/workflow/ta-file`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).catch(() => {});
+  } catch {}
+}

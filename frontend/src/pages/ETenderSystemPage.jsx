@@ -49,6 +49,13 @@ import {
 } from 'lucide-react';
 import CompanyManagementPage from './CompanyManagementPage';
 import ManualTenderDashboard from './ManualTenderDashboard';
+import TenderAuditHistoryPanel from '../components/TenderAuditHistoryPanel';
+import {
+  recordTenderAuditEvent,
+  syncWmoRequisitionToSql,
+  syncCpVerificationToSql,
+  syncTaFileToSql,
+} from '../utils/tenderAuditAndDateService';
 import {
   loadApprovedRateMasterList,
   upsertItemsToApprovedRateMaster,
@@ -4608,6 +4615,26 @@ export default function ETenderSystemPage() {
       localStorage.setItem('ghvdm_etender_files', JSON.stringify(nextTenders));
     } catch {}
 
+    syncTaFileToSql({
+      referenceNo: activeTender.originalRefNo || activeTender.tenderFileNo,
+      wardName: activeTender.wardName,
+      financialYear: '2026-2027',
+      quotationPeriod: activeTender.quarterPeriod || canonicalQ,
+      periodFromDate: periodFrom,
+      periodToDate: periodTo,
+      quotationCallDate: activeTender.requisitionDate || activeTender.requirementDate,
+      lastDateForReceipt: activeTender.tenderLastDate,
+      comparativeStatementDate: approvalDateStr,
+      tenderOpenDate: activeTender.tenderOpenDate,
+      items: activeTender.items,
+      lockStatus: true,
+      hiddenStatus: false,
+      workflowStatus: 'COMPARATIVE_STATEMENT_APPROVED',
+      savedBy: approvedByStr,
+      action: 'Verified & Approved Comparative Statement',
+      remarks: `Comparative Statement Approved for ${activeTender.originalRefNo || activeTender.tenderFileNo}`,
+    });
+
     showToast(
       `✓ Comparative Statement Approved for ${
         activeTender.originalRefNo || activeTender.tenderFileNo
@@ -4843,6 +4870,26 @@ export default function ETenderSystemPage() {
         tenderPeriodTo: lastFormatted,
       }),
     }).catch(() => {});
+
+    syncTaFileToSql({
+      referenceNo: activeTender.originalRefNo || activeTender.tenderFileNo,
+      wardName: activeTender.wardName,
+      financialYear: '2026-2027',
+      quotationPeriod: qOpt.quarterLabel,
+      periodFromDate: qOpt.periodFrom,
+      periodToDate: qOpt.periodTo,
+      quotationCallDate: activeTender.requisitionDate || activeTender.requirementDate,
+      lastDateForReceipt: lastFormatted,
+      comparativeStatementDate: openFormatted,
+      tenderOpenDate: openFormatted,
+      items: activeTender.items,
+      lockStatus: true,
+      hiddenStatus: false,
+      workflowStatus: 'TENDER_DATES_LOCKED',
+      savedBy: loginEmail || 'Tender Assistant',
+      action: 'Saved & Locked Tender Dates',
+      remarks: `Open: ${openFormatted} | Last: ${lastFormatted} | Quarter: ${qOpt.quarterLabel}`,
+    });
 
     showToast(
       `🔒 Tender Dates Saved & Locked! Open: ${openFormatted} | Last: ${lastFormatted} | Quarter: ${qOpt.quarterLabel}`
@@ -5423,6 +5470,17 @@ export default function ETenderSystemPage() {
         chiefPharmacistForwarded: false,
       }),
     }).catch(() => {});
+    syncWmoRequisitionToSql({
+      referenceNo: formattedRef,
+      wardName: tenderObj.wardName,
+      doctorName: tenderObj.doctorName,
+      category: tenderObj.category,
+      items: tenderObj.items,
+      status: 'SAVED',
+      forwardedToPharmacist: false,
+      action: 'Created & Saved',
+      remarks: `Registered ${tenderObj.items.length} item(s) under ${formattedRef}`,
+    });
     showToast(`🔒 Saved & Form Auto-Locked! Reference Number: ${formattedRef}`);
   };
 
@@ -5477,6 +5535,17 @@ export default function ETenderSystemPage() {
         },
         ...prev,
       ]);
+      syncWmoRequisitionToSql({
+        referenceNo: target?.originalRefNo || target?.tenderFileNo || '',
+        wardName: target?.wardName || wmoWardName,
+        doctorName: wmoDoctorName.trim() || target?.doctorName || 'Ward Medical Officer',
+        category: target?.category || wmoCategory,
+        items: target?.items || [],
+        status: 'FORWARDED_TO_PHARMACIST',
+        forwardedToPharmacist: true,
+        action: 'Forwarded',
+        remarks: `Forwarded to Chief Pharmacist (${target?.tenderFileNo || ''})`,
+      });
       // Reset form to a blank page and allocate the next Quotation Reference Number ONLY now for the new entry
       const nextQuoteRefObj = allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Cemonce Center', nextList);
       const nextSeqAfter = nextQuoteRefObj.seqNum;
@@ -5561,6 +5630,17 @@ export default function ETenderSystemPage() {
       },
       ...prev,
     ]);
+    syncWmoRequisitionToSql({
+      referenceNo: formattedRef,
+      wardName: tenderObj.wardName,
+      doctorName: tenderObj.doctorName,
+      category: tenderObj.category,
+      items: tenderObj.items,
+      status: 'FORWARDED_TO_PHARMACIST',
+      forwardedToPharmacist: true,
+      action: 'Created, Saved & Forwarded',
+      remarks: `Registered & Forwarded to Chief Pharmacist (${formattedRef})`,
+    });
     // Reset form to a blank page and allocate the next Quotation Reference Number ONLY now for the new entry
     const nextQuoteRefObj = allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Cemonce Center', updatedList);
     const nextSeqAfter = nextQuoteRefObj.seqNum;
@@ -5743,6 +5823,49 @@ export default function ETenderSystemPage() {
         })),
       }),
     }).catch(() => {});
+
+    if (nextStatus === 'QUOTATION_CALL' || nextStatus === 'ASSISTANT_PENDING') {
+      syncCpVerificationToSql({
+        referenceNo: targetTender.originalRefNo || targetTender.tenderFileNo,
+        wardName: targetTender.wardName,
+        verifiedBy: forwardingUser,
+        items: targetTender.items,
+        recommendation: roleNote || targetTender.pharmacistNote,
+        verificationStatus: 'VERIFIED_AND_FORWARDED',
+        forwardedToAssistant: true,
+        action: 'Verified & Forwarded',
+      });
+    } else if (nextStatus === 'PENDING_SUPERINTENDENT' || nextStatus === 'SUPERINTENDENT_PENDING') {
+      recordTenderAuditEvent({
+        referenceNo: targetTender.originalRefNo || targetTender.tenderFileNo,
+        userName: loginEmail || 'Tender Assistant',
+        userRole: 'Tender Assistant',
+        action: 'Forwarded',
+        previousData: 'Tender Assistant Verification',
+        updatedData: 'Forwarded to Hospital Superintendent',
+        remarks: roleNote || 'Comparative Statement Forwarded to Hospital Superintendent',
+      });
+    } else if (nextStatus === 'PENDING_JAO' || nextStatus === 'JAO_PENDING') {
+      recordTenderAuditEvent({
+        referenceNo: targetTender.originalRefNo || targetTender.tenderFileNo,
+        userName: loginEmail || 'Hospital Superintendent',
+        userRole: 'Hospital Superintendent',
+        action: 'Verified & Forwarded',
+        previousData: 'Hospital Superintendent Review',
+        updatedData: 'Forwarded to JAO',
+        remarks: roleNote || 'Verified & Forwarded to JAO',
+      });
+    } else if (nextStatus === 'PO_GENERATED' || nextStatus === 'APPROVED') {
+      recordTenderAuditEvent({
+        referenceNo: targetTender.originalRefNo || targetTender.tenderFileNo,
+        userName: loginEmail || 'JAO / Chief Civil Surgeon',
+        userRole: 'JAO',
+        action: 'Approved & Locked',
+        previousData: 'Pending Final Approval',
+        updatedData: 'Final Approved & Locked (PO Generated)',
+        remarks: roleNote || 'Final Approved by JAO & Chief Civil Surgeon / Medical Officer',
+      });
+    }
 
     if (nextStatus === 'QUOTATION_CALL') {
       fetch(`/api/tenders/etender/requirements/${encodeURIComponent(tenderId)}/forward-to-assistant`, {
@@ -19173,6 +19296,17 @@ export default function ETenderSystemPage() {
             })()}
           </div>
         )}
+
+        {/* ── MANDATORY APPEND-ONLY AUDIT HISTORY PANEL (ALL 6 E-TENDER DASHBOARDS) ── */}
+        <div style={{ marginTop: '1.5rem' }}>
+          <TenderAuditHistoryPanel
+            defaultReferenceNo={
+              activeTender && !activeTender.isPlaceholderTender
+                ? String(activeTender.originalRefNo || activeTender.tenderFileNo || '').split(/\s+Dated:/i)[0].trim()
+                : ''
+            }
+          />
+        </div>
       </div>
     </div>
   );
