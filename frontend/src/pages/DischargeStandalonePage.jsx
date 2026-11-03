@@ -22,7 +22,8 @@ import {
   isTrueActivePatient,
   isPatientActive,
   isPatientInActiveList,
-  deduplicateActiveAndTemporaryPatients
+  deduplicateActiveAndTemporaryPatients,
+  getDisplayWardByRecordSource
 } from '../utils/activePatientsHelper';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -62,6 +63,264 @@ export function getCanonicalWardName(wardNameOrId) {
   const found = STANDARD_WARD_DEFINITIONS.find(d => d.wardId === id);
   return found ? found.wardName : (wardNameOrId ? String(wardNameOrId).trim() : '');
 }
+
+// Smoothly updates ONLY the numeric text when the count value changes without causing layout shift or parent re-renders
+const SmoothCountValue = React.memo(function SmoothCountValue({ value }) {
+  const safeTarget = Number.isFinite(Number(value)) ? Number(value) : 0;
+  const [displayValue, setDisplayValue] = useState(safeTarget);
+  const currentRef = useRef(safeTarget);
+  const isFirstHydrationRef = useRef(safeTarget === 0);
+
+  useEffect(() => {
+    const startVal = currentRef.current;
+    if (startVal === safeTarget) return;
+
+    // On initial database hydration from 0, snap directly so the screen never flickers or counts from 0 on load
+    if (isFirstHydrationRef.current && startVal === 0 && safeTarget > 0) {
+      isFirstHydrationRef.current = false;
+      currentRef.current = safeTarget;
+      setDisplayValue(safeTarget);
+      return;
+    }
+    isFirstHydrationRef.current = false;
+
+    let rafId = null;
+    const durationMs = 240;
+    const startTime = performance.now();
+
+    const step = (now) => {
+      const elapsed = now - startTime;
+      const progress = Math.min(elapsed / durationMs, 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const nextVal = Math.round(startVal + (safeTarget - startVal) * eased);
+      if (currentRef.current !== nextVal) {
+        currentRef.current = nextVal;
+        setDisplayValue(nextVal);
+      }
+      if (progress < 1) {
+        rafId = requestAnimationFrame(step);
+      } else {
+        currentRef.current = safeTarget;
+        setDisplayValue(safeTarget);
+      }
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [safeTarget]);
+
+  return (
+    <span
+      style={{
+        display: 'inline-block',
+        minWidth: '4ch',
+        textAlign: 'right',
+        fontVariantNumeric: 'tabular-nums',
+        fontFeatureSettings: '"tnum"'
+      }}
+    >
+      {displayValue}
+    </span>
+  );
+});
+
+// Memoized Live Patient Count Report Panel — Fixed geometry, zero flickering, re-renders ONLY when patient counts change
+const LivePatientCountReport = React.memo(
+  function LivePatientCountReport({
+    tempCount,
+    activeCount,
+    totalCount,
+    onOpenTempModal,
+    onManualSync
+  }) {
+    return (
+      <div
+        style={{
+          backgroundColor: '#ffffff',
+          border: '1.5px solid #cbd5e1',
+          borderRadius: '10px',
+          overflow: 'hidden',
+          marginBottom: '1.25rem',
+          boxShadow: '0 2px 6px rgba(15, 23, 42, 0.04)',
+          boxSizing: 'border-box',
+          minHeight: '176px',
+          transform: 'translateZ(0)',
+          backfaceVisibility: 'hidden'
+        }}
+      >
+        <div
+          style={{
+            backgroundColor: '#0f172a',
+            color: '#ffffff',
+            padding: '0 1rem',
+            height: '38px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            boxSizing: 'border-box'
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              fontSize: '0.82rem',
+              fontWeight: 800,
+              letterSpacing: '0.4px',
+              textTransform: 'uppercase',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            <span
+              style={{
+                width: '8px',
+                height: '8px',
+                borderRadius: '50%',
+                backgroundColor: '#22c55e',
+                display: 'inline-block',
+                flexShrink: 0
+              }}
+            />
+            <span>Live Patient Count Report</span>
+          </div>
+          <button
+            type="button"
+            onClick={onManualSync}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '0.3rem',
+              backgroundColor: 'rgba(255,255,255,0.12)',
+              color: '#f8fafc',
+              border: '1px solid rgba(255,255,255,0.25)',
+              borderRadius: '5px',
+              padding: '0.2rem 0.6rem',
+              width: '88px',
+              height: '24px',
+              fontSize: '0.73rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              boxSizing: 'border-box'
+            }}
+            title="Sync latest database counts"
+          >
+            <RefreshCw size={12} />
+            <span>Live Sync</span>
+          </button>
+        </div>
+
+        <table
+          style={{
+            width: '100%',
+            tableLayout: 'fixed',
+            borderCollapse: 'collapse',
+            fontSize: '0.88rem'
+          }}
+        >
+          <colgroup>
+            <col style={{ width: '74%' }} />
+            <col style={{ width: '26%' }} />
+          </colgroup>
+          <thead>
+            <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '1.5px solid #cbd5e1', height: '34px' }}>
+              <th style={{ padding: '0 1rem', textAlign: 'left', fontWeight: 800, color: '#334155', whiteSpace: 'nowrap' }}>
+                Patient Category
+              </th>
+              <th style={{ padding: '0 1rem', textAlign: 'right', fontWeight: 800, color: '#334155', whiteSpace: 'nowrap' }}>
+                Patient Count
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              onClick={onOpenTempModal}
+              style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fffbeb', cursor: 'pointer', height: '34px' }}
+              title="Click to view Temporary Active Patient Table records"
+            >
+              <td style={{ padding: '0 1rem', fontWeight: 800, color: '#92400e', whiteSpace: 'nowrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <span>Temporary Active Patients (TAP)</span>
+                  <span
+                    style={{
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                      backgroundColor: '#fef3c7',
+                      color: '#b45309',
+                      border: '1px solid #f59e0b',
+                      padding: '0.05rem 0.4rem',
+                      borderRadius: '4px',
+                      lineHeight: 1.2
+                    }}
+                  >
+                    View Table
+                  </span>
+                </div>
+              </td>
+              <td
+                style={{
+                  padding: '0 1rem',
+                  textAlign: 'right',
+                  fontWeight: 900,
+                  fontSize: '0.96rem',
+                  color: '#b45309',
+                  fontFamily: 'monospace',
+                  fontVariantNumeric: 'tabular-nums'
+                }}
+              >
+                <SmoothCountValue value={tempCount} />
+              </td>
+            </tr>
+            <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#f0fdf4', height: '34px' }}>
+              <td style={{ padding: '0 1rem', fontWeight: 800, color: '#166534', whiteSpace: 'nowrap' }}>
+                Active Patients (AP)
+              </td>
+              <td
+                style={{
+                  padding: '0 1rem',
+                  textAlign: 'right',
+                  fontWeight: 900,
+                  fontSize: '0.96rem',
+                  color: '#15803d',
+                  fontFamily: 'monospace',
+                  fontVariantNumeric: 'tabular-nums'
+                }}
+              >
+                <SmoothCountValue value={activeCount} />
+              </td>
+            </tr>
+            <tr style={{ backgroundColor: '#eff6ff', borderTop: '1.5px solid #bfdbfe', height: '36px' }}>
+              <td style={{ padding: '0 1rem', fontWeight: 900, color: '#1e3a8a', whiteSpace: 'nowrap' }}>
+                Total Patients
+              </td>
+              <td
+                style={{
+                  padding: '0 1rem',
+                  textAlign: 'right',
+                  fontWeight: 900,
+                  fontSize: '1.02rem',
+                  color: '#1d4ed8',
+                  fontFamily: 'monospace',
+                  fontVariantNumeric: 'tabular-nums'
+                }}
+              >
+                <SmoothCountValue value={totalCount} />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    );
+  },
+  (prevProps, nextProps) =>
+    prevProps.tempCount === nextProps.tempCount &&
+    prevProps.activeCount === nextProps.activeCount &&
+    prevProps.totalCount === nextProps.totalCount
+);
 
 export default function DischargeStandalonePage() {
   const navigate = useNavigate();
@@ -127,6 +386,9 @@ export default function DischargeStandalonePage() {
   const wcDestTriggerRef = useRef(null);
   const wcDestListRef = useRef(null);
   const wcSaveBtnRef = useRef(null);
+  const isFetchingPatientsRef = useRef(false);
+  const lastDataSignatureRef = useRef('');
+  const hasLoadedOnceRef = useRef(false);
 
   // Format date (DD/MM/YYYY for Ward Changes, DD-MM-YYYY for Discharge)
   const formatDateSlash = (dateObj = new Date()) => {
@@ -213,25 +475,33 @@ export default function DischargeStandalonePage() {
     }
   }, []);
 
-  // Auto-populate date and time on load and keep refreshed
+  // Auto-populate date and time on load and keep refreshed without unnecessary re-renders
   useEffect(() => {
     syncServerDateTime();
     const interval = setInterval(() => {
       const now = new Date();
-      setDischargeTime(getFormattedCurrentTime(now));
+      const nextDisTime = getFormattedCurrentTime(now);
+      setDischargeTime(prev => (prev === nextDisTime ? prev : nextDisTime));
       if (!wcManualEdit) {
-        setWcDate(formatDateSlash(now));
-        setWcTime(getFormattedTimeWithSeconds(now));
+        const nextDate = formatDateSlash(now);
+        const nextTime = getFormattedTimeWithSeconds(now);
+        setWcDate(prev => (prev === nextDate ? prev : nextDate));
+        setWcTime(prev => (prev === nextTime ? prev : nextTime));
       }
     }, 1000);
     return () => clearInterval(interval);
   }, [wcManualEdit, syncServerDateTime]);
 
   // Build complete, strictly deduplicated Active Patient Table & Temporary Active Patient Table from Database
-  const fetchActivePatientsAndCounts = useCallback(async (wardOverride) => {
+  const fetchActivePatientsAndCounts = useCallback(async (wardOverride, silent = false) => {
+    if (isFetchingPatientsRef.current) return;
+    isFetchingPatientsRef.current = true;
+
     const effectiveWard = wardOverride !== undefined ? wardOverride : selectedWard;
     const targetWardId = getCanonicalWardId(effectiveWard);
-    setIsLoadingPatients(true);
+    if (!silent && !hasLoadedOnceRef.current) {
+      setIsLoadingPatients(true);
+    }
 
     try {
       const ts = Date.now();
@@ -304,15 +574,23 @@ export default function DischargeStandalonePage() {
 
       // 3. Fetch all non-discharged patient records from database (/api/patients)
       let rawDbPatients = [];
+      let dbFetchSucceeded = false;
       if (allRes && allRes.ok) {
         const allData = await allRes.json().catch(() => ({}));
         rawDbPatients = allData.content || (Array.isArray(allData) ? allData : []);
+        dbFetchSucceeded = true;
       } else {
         const fallbackAll = await fetch(`${API_BASE_URL}/api/patients?_t=${ts}`).catch(() => null);
         if (fallbackAll && fallbackAll.ok) {
           const fbData = await fallbackAll.json().catch(() => []);
           rawDbPatients = Array.isArray(fbData) ? fbData : [];
+          dbFetchSucceeded = true;
         }
+      }
+
+      // If a background poll transiently fails to reach the server, preserve existing stable display
+      if (!dbFetchSucceeded && rawDbPatients.length === 0 && hasLoadedOnceRef.current) {
+        return;
       }
 
       // Normalize ward overrides on raw DB records
@@ -451,8 +729,7 @@ export default function DischargeStandalonePage() {
         });
       }
 
-      setWcTempActiveList(formattedTempList);
-      setAllActivePatients(formattedActiveList);
+      hasLoadedOnceRef.current = true;
 
       // Filter Active Patients by selectedWard for the Discharge view
       const strictlyFiltered = formattedActiveList.filter(p => {
@@ -461,30 +738,41 @@ export default function DischargeStandalonePage() {
         return pWardId === targetWardId;
       });
 
-      setWardPatients(strictlyFiltered);
-      setTotalAdmittedCount(strictlyFiltered.length);
+      // Only trigger React state updates when patient records or counts actually change
+      const activeSig = formattedActiveList.map(p => `${p.patientId}:${p.canonicalWardName}`).join('|');
+      const tempSig = formattedTempList.map(p => `${p.patientId}:${p.previousWard}`).join('|');
+      const nextSignature = `${targetWardId}::A(${formattedActiveList.length}):${activeSig}::T(${formattedTempList.length}):${tempSig}`;
+
+      if (lastDataSignatureRef.current !== nextSignature) {
+        lastDataSignatureRef.current = nextSignature;
+        setWcTempActiveList(formattedTempList);
+        setAllActivePatients(formattedActiveList);
+        setWardPatients(strictlyFiltered);
+        setTotalAdmittedCount(strictlyFiltered.length);
+      }
     } catch (e) {
       console.warn('Could not fetch active and temporary active patients:', e);
     } finally {
+      isFetchingPatientsRef.current = false;
       setIsLoadingPatients(false);
     }
   }, [selectedWard]);
 
   useEffect(() => {
-    fetchActivePatientsAndCounts(selectedWard);
+    fetchActivePatientsAndCounts(selectedWard, false);
   }, [selectedWard, fetchActivePatientsAndCounts]);
 
-  // Real-time event listeners & automatic background sync so Live Patient Count Report stays up to date without manual refresh
+  // Real-time event listeners & automatic background sync so Live Patient Count Report stays up to date without manual refresh or flickering
   useEffect(() => {
     const handleLiveRefresh = () => {
-      fetchActivePatientsAndCounts(selectedWard);
+      fetchActivePatientsAndCounts(selectedWard, true);
     };
     window.addEventListener('gh_temp_active_updated', handleLiveRefresh);
     window.addEventListener('gh_discharge_updated', handleLiveRefresh);
     window.addEventListener('storage', handleLiveRefresh);
 
     const pollInterval = setInterval(() => {
-      fetchActivePatientsAndCounts(selectedWard);
+      fetchActivePatientsAndCounts(selectedWard, true);
     }, 10000);
 
     return () => {
@@ -528,8 +816,8 @@ export default function DischargeStandalonePage() {
     return combined.filter(p => {
       const pid = String(p.patientId || p.ipNumber || '').toLowerCase();
       const pName = String(p.patientName || '').toLowerCase();
-      const wName = String(p.canonicalWardName || p.wardName || p.previousWard || '').toLowerCase();
-      return pid.includes(q) || pName.includes(q) || wName.includes(q);
+      const dispWard = String(getDisplayWardByRecordSource(p) || '').toLowerCase();
+      return pid.includes(q) || pName.includes(q) || dispWard.includes(q);
     }).slice(0, 60);
   }, [allActivePatients, wcTempActiveList, wcIpNumber]);
 
@@ -547,7 +835,7 @@ export default function DischargeStandalonePage() {
     setWcIsIpDropdownOpen(false);
     setWcDestDropdownOpen(false);
     syncServerDateTime();
-    fetchActivePatientsAndCounts(selectedWard);
+    fetchActivePatientsAndCounts(selectedWard, true);
     if (mode === 'WARD_CHANGE') {
       setTimeout(() => {
         if (wcIpInputRef.current) {
@@ -643,15 +931,18 @@ export default function DischargeStandalonePage() {
       const override = wardOverrides[upperPid] || (numPart ? wardOverrides[`2026-${numPart}`] : null);
 
       const isExplicitlyTemp = isPatientTransferredToTempActive(found);
-      const isFromTemporaryTable = Boolean(inTempTable) || isExplicitlyTemp || !isTrueActivePatient(found);
+      const isFromTemporaryTable =
+        !inActiveTable && (Boolean(inTempTable) || found.tableSource === 'TEMPORARY_ACTIVE' || isExplicitlyTemp || !isTrueActivePatient(found));
       const recordedWard = getCanonicalWardName(override?.wardName || found.wardName || found.previousWard || found.admissionWard) || found.wardName || 'Unassigned';
 
-      const canonicalCurrent = isExplicitlyTemp
-        ? 'Temporary Active Patients'
-        : recordedWard;
+      // Display Logic:
+      // - AP (Active Patient Table): Actual current Ward Name (e.g., M1, M2, F1, F2, LWD, HD-M, SNCU)
+      // - TAP (Temporary Active Patient Table): 'TAP'
+      // - Other Patient Records: Actual Ward Name
+      const displayCurrentWard = isFromTemporaryTable ? 'TAP' : recordedWard;
       const currentWardId = isExplicitlyTemp
         ? 'WARD_TEMP_ACTIVE'
-        : getCanonicalWardId(canonicalCurrent, found.gender);
+        : getCanonicalWardId(recordedWard, found.gender);
 
       setWcIpNumber(cleanDigits);
       setWcPatient({
@@ -661,14 +952,14 @@ export default function DischargeStandalonePage() {
         age: found.age,
         gender: found.gender,
         caseType: found.caseType || 'NON MLC',
-        currentWardName: canonicalCurrent,
+        currentWardName: displayCurrentWard,
         recordedWardName: recordedWard,
         currentWardId,
         isFromTemporaryTable,
         isExplicitlyTemp,
         raw: found
       });
-      setWcCurrentWard(canonicalCurrent);
+      setWcCurrentWard(displayCurrentWard);
       setWcDestinationWard('');
       setWcDestHighlightIdx(0);
 
@@ -974,12 +1265,12 @@ export default function DischargeStandalonePage() {
 
       // Immediately refresh Live Patient Count Report & tables from DB
       await syncServerDateTime();
-      await fetchActivePatientsAndCounts(selectedWard);
+      await fetchActivePatientsAndCounts(selectedWard, true);
 
       const successText = isTransferToTempActive
         ? `✓ Transferred IP ${finalPid} (${finalName}) from "${finalPrevWard}" → "Temporary Active Patients" Table. Live Patient Count Report updated.`
         : wcPatient.isFromTemporaryTable
-        ? `✓ Transferred IP ${finalPid} (${finalName}) from "Temporary Active Patient Table (${finalPrevWard})" → Active Ward "${finalNewWard}". Live Patient Count Report updated.`
+        ? `✓ Transferred IP ${finalPid} (${finalName}) from "Temporary Active Patient Table (TAP)" → Active Ward "${finalNewWard}". Live Patient Count Report updated.`
         : `✓ Transferred IP ${finalPid} (${finalName}) from "${finalPrevWard}" → "${finalNewWard}" at ${apiData.transferTimestamp || timestampStr}. Live Patient Count Report updated.`;
       setWcSuccessMsg(successText);
 
@@ -1034,16 +1325,22 @@ export default function DischargeStandalonePage() {
     }
   };
 
-  // Open Dedicated Temporary Active Patients Table Modal
-  const handleOpenTemporaryActiveModal = async () => {
+  // Open Dedicated Temporary Active Patients Table Modal without flickering existing table data
+  const handleOpenTemporaryActiveModal = useCallback(async () => {
     setWcTempActiveModalOpen(true);
-    setWcLoadingTempActive(true);
+    if (!hasLoadedOnceRef.current) {
+      setWcLoadingTempActive(true);
+    }
     try {
-      await fetchActivePatientsAndCounts(selectedWard);
+      await fetchActivePatientsAndCounts(selectedWard, true);
     } finally {
       setWcLoadingTempActive(false);
     }
-  };
+  }, [selectedWard, fetchActivePatientsAndCounts]);
+
+  const handleManualLiveSync = useCallback(() => {
+    fetchActivePatientsAndCounts(selectedWard, true);
+  }, [selectedWard, fetchActivePatientsAndCounts]);
 
   // =========================================================================
   // DISCHARGE PATIENT HANDLERS (Existing Discharge Workflow Preserved)
@@ -1529,80 +1826,13 @@ export default function DischargeStandalonePage() {
               {/* ─────────────────────────────────────────────────────────
                   LIVE PATIENT COUNT REPORT (Real-Time Database Tables)
                   ───────────────────────────────────────────────────────── */}
-              <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden', marginBottom: '1.25rem', boxShadow: '0 2px 6px rgba(15, 23, 42, 0.04)' }}>
-                <div style={{ backgroundColor: '#0f172a', color: '#ffffff', padding: '0.55rem 1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.82rem', fontWeight: 800, letterSpacing: '0.4px', textTransform: 'uppercase' }}>
-                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block', boxShadow: '0 0 6px #22c55e' }} />
-                    <span>Live Patient Count Report</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => fetchActivePatientsAndCounts(selectedWard)}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.3rem',
-                      backgroundColor: 'rgba(255,255,255,0.12)',
-                      color: '#f8fafc',
-                      border: '1px solid rgba(255,255,255,0.25)',
-                      borderRadius: '5px',
-                      padding: '0.2rem 0.55rem',
-                      fontSize: '0.73rem',
-                      fontWeight: 700,
-                      cursor: 'pointer'
-                    }}
-                    title="Sync latest database counts"
-                  >
-                    <RefreshCw size={12} /> {isLoadingPatients ? 'Syncing...' : 'Live Sync'}
-                  </button>
-                </div>
-
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}>
-                  <thead>
-                    <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '1.5px solid #cbd5e1' }}>
-                      <th style={{ padding: '0.55rem 1rem', textAlign: 'left', fontWeight: 800, color: '#334155' }}>
-                        Patient Category
-                      </th>
-                      <th style={{ padding: '0.55rem 1rem', textAlign: 'right', fontWeight: 800, color: '#334155' }}>
-                        Patient Count
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr
-                      onClick={handleOpenTemporaryActiveModal}
-                      style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fffbeb', cursor: 'pointer' }}
-                      title="Click to view Temporary Active Patient Table records"
-                    >
-                      <td style={{ padding: '0.55rem 1rem', fontWeight: 800, color: '#92400e', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                        <span>Temporary Active Patients</span>
-                        <span style={{ fontSize: '0.7rem', fontWeight: 700, backgroundColor: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', padding: '0.05rem 0.4rem', borderRadius: '4px' }}>
-                          View Table
-                        </span>
-                      </td>
-                      <td style={{ padding: '0.55rem 1rem', textAlign: 'right', fontWeight: 900, fontSize: '0.96rem', color: '#b45309', fontFamily: 'monospace' }}>
-                        {isLoadingPatients && tempActivePatientCount === 0 ? '...' : tempActivePatientCount}
-                      </td>
-                    </tr>
-                    <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#f0fdf4' }}>
-                      <td style={{ padding: '0.55rem 1rem', fontWeight: 800, color: '#166534' }}>
-                        Active Patients
-                      </td>
-                      <td style={{ padding: '0.55rem 1rem', textAlign: 'right', fontWeight: 900, fontSize: '0.96rem', color: '#15803d', fontFamily: 'monospace' }}>
-                        {isLoadingPatients && activePatientCount === 0 ? '...' : activePatientCount}
-                      </td>
-                    </tr>
-                    <tr style={{ backgroundColor: '#eff6ff', borderTop: '1.5px solid #bfdbfe' }}>
-                      <td style={{ padding: '0.6rem 1rem', fontWeight: 900, color: '#1e3a8a' }}>
-                        Total Patients
-                      </td>
-                      <td style={{ padding: '0.6rem 1rem', textAlign: 'right', fontWeight: 900, fontSize: '1.02rem', color: '#1d4ed8', fontFamily: 'monospace' }}>
-                        {isLoadingPatients && combinedTotalPatientCount === 0 ? '...' : combinedTotalPatientCount}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+              <LivePatientCountReport
+                tempCount={tempActivePatientCount}
+                activeCount={activePatientCount}
+                totalCount={combinedTotalPatientCount}
+                onOpenTempModal={handleOpenTemporaryActiveModal}
+                onManualSync={handleManualLiveSync}
+              />
               
               {/* Auto Date & Time Bar */}
               <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '10px', padding: '0.85rem 1rem', marginBottom: '1.35rem' }}>
@@ -1804,6 +2034,7 @@ export default function DischargeStandalonePage() {
                         {filteredWardChangeIpSuggestions.map((p, idx) => {
                           const pid = p.patientId || p.ipNumber || '';
                           const isTemp = p.tableSource === 'TEMPORARY_ACTIVE';
+                          const displayWard = getDisplayWardByRecordSource(p);
                           return (
                             <div
                               key={`${pid}_${idx}`}
@@ -1831,7 +2062,7 @@ export default function DischargeStandalonePage() {
                               </div>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                                 <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#475569' }}>
-                                  {p.canonicalWardName || p.wardName || p.previousWard || '-'}
+                                  {displayWard}
                                 </span>
                                 <span
                                   style={{
@@ -1844,7 +2075,7 @@ export default function DischargeStandalonePage() {
                                     border: isTemp ? '1px solid #f59e0b' : '1px solid #86efac'
                                   }}
                                 >
-                                  {isTemp ? 'Temp Active' : 'Active'}
+                                  {isTemp ? 'TAP' : 'AP'}
                                 </span>
                               </div>
                             </div>
@@ -2057,7 +2288,7 @@ export default function DischargeStandalonePage() {
                         {relevantTempActiveRecordsForDropdown.length > 0 ? (
                           relevantTempActiveRecordsForDropdown.map((tempRec, rIdx) => {
                             const recIp = tempRec.patientId || tempRec.ipNumber || '-';
-                            const recWard = tempRec.previousWard || tempRec.wardName || '-';
+                            const recDisplayWard = getDisplayWardByRecordSource(tempRec);
                             const isSelectedPatient = wcPatient && String(wcPatient.patientId).toUpperCase() === String(recIp).toUpperCase();
                             return (
                               <div
@@ -2088,7 +2319,7 @@ export default function DischargeStandalonePage() {
                                 </div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
                                   <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#b45309', backgroundColor: '#fef3c7', padding: '0.08rem 0.4rem', borderRadius: '4px', border: '1px solid #fde68a' }}>
-                                    Ward: {recWard}
+                                    {recDisplayWard}
                                   </span>
                                   <span style={{ fontSize: '0.7rem', fontWeight: 800, color: tempRec.caseType === 'MLC' ? '#dc2626' : '#15803d' }}>
                                     {tempRec.caseType || 'NON MLC'}
@@ -2186,7 +2417,7 @@ export default function DischargeStandalonePage() {
                 WARD: <span style={{ color: '#1d4ed8' }}>{(selectedWard || 'All Ward').toUpperCase()}</span>
                 {' '}|{' '}
                 <strong style={{ color: '#dc2626', fontWeight: 900 }}>
-                  TOTAL ADMITTED PATIENTS: {isLoadingPatients ? '...' : totalAdmittedCount}
+                  TOTAL ADMITTED PATIENTS: <SmoothCountValue value={totalAdmittedCount} />
                 </strong>
               </div>
             </div>
@@ -2607,12 +2838,15 @@ export default function DischargeStandalonePage() {
                 const q = wcTempActiveSearch.trim().toLowerCase();
                 const filteredTemp = !q
                   ? wcTempActiveList
-                  : wcTempActiveList.filter(r =>
-                      String(r.ipNumber || r.patientId || '').toLowerCase().includes(q) ||
-                      String(r.patientName || '').toLowerCase().includes(q) ||
-                      String(r.previousWard || r.previousWardName || r.wardName || '').toLowerCase().includes(q) ||
-                      String(r.caseType || '').toLowerCase().includes(q)
-                    );
+                  : wcTempActiveList.filter(r => {
+                      const dispWard = String(getDisplayWardByRecordSource(r) || '').toLowerCase();
+                      return (
+                        String(r.ipNumber || r.patientId || '').toLowerCase().includes(q) ||
+                        String(r.patientName || '').toLowerCase().includes(q) ||
+                        dispWard.includes(q) ||
+                        String(r.caseType || '').toLowerCase().includes(q)
+                      );
+                    });
 
                 if (filteredTemp.length === 0) {
                   return (
@@ -2638,7 +2872,11 @@ export default function DischargeStandalonePage() {
                     <tbody>
                       {filteredTemp.map((row, idx) => {
                         const ipVal = row.ipNumber || row.patientId || '-';
-                        const prevWardVal = row.previousWard || row.previousWardName || row.wardName || '-';
+                        // Display Logic:
+                        // - TAP (Temporary Active Patient Table): Display 'TAP' instead of the Ward Name
+                        // - AP (Active Patient Table): Display actual current Ward Name
+                        // - Other Patient Records: Display actual Ward Name
+                        const displayWardVal = getDisplayWardByRecordSource(row);
                         const tDateVal = row.transferDate || row.admissionDate || (row.transferTimestamp ? String(row.transferTimestamp).split(' ')[0] : '-');
                         const tTimeVal = row.transferTime || row.admissionTime || (row.transferTimestamp && String(row.transferTimestamp).includes(' ') ? String(row.transferTimestamp).substring(String(row.transferTimestamp).indexOf(' ') + 1) : '-');
                         const caseTypeVal = row.caseType || 'NON MLC';
@@ -2656,7 +2894,7 @@ export default function DischargeStandalonePage() {
                             <td style={{ padding: '0.65rem 0.75rem', fontWeight: 800, color: '#92400e', textAlign: 'center' }}>{idx + 1}</td>
                             <td style={{ padding: '0.65rem 0.75rem', fontWeight: 800, color: '#1d4ed8', fontFamily: 'monospace' }}>{ipVal}</td>
                             <td style={{ padding: '0.65rem 0.75rem', fontWeight: 700, color: '#0f172a' }}>{row.patientName || '-'}</td>
-                            <td style={{ padding: '0.65rem 0.75rem', fontWeight: 800, color: '#b91c1c' }}>{prevWardVal}</td>
+                            <td style={{ padding: '0.65rem 0.75rem', fontWeight: 800, color: '#b91c1c' }}>{displayWardVal}</td>
                             <td style={{ padding: '0.65rem 0.75rem', fontWeight: 700, color: '#334155' }}>{tDateVal}</td>
                             <td style={{ padding: '0.65rem 0.75rem', fontWeight: 700, color: '#334155' }}>{tTimeVal}</td>
                             <td style={{ padding: '0.65rem 0.75rem', fontWeight: 800, color: caseTypeVal === 'MLC' ? '#dc2626' : '#15803d' }}>

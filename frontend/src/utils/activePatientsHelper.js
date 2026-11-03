@@ -344,6 +344,44 @@ export const deduplicateActiveAndTemporaryPatients = (patientsList, isActiveFn, 
   return { uniqueActivePatients, uniqueTemporaryActivePatients };
 };
 
+// Display logic for Ward / Previous Ward column based on Patient Record Source:
+// - Active Patient Table (AP): Actual Ward Name (e.g., M1, M2, F1, F2, LWD, HD-M, SNCU)
+// - Temporary Active Patient Table (TAP): 'TAP'
+// - Other Patient Records: Actual Ward Name
+export const getDisplayWardByRecordSource = (patient, { activePidSet = null, tempPidSet = null } = {}) => {
+  if (!patient) return '-';
+  const actualWard =
+    patient.canonicalWardName ||
+    patient.wardName ||
+    patient.previousWard ||
+    patient.previousWardName ||
+    patient.admissionWard ||
+    '-';
+
+  if (patient.tableSource === 'TEMPORARY_ACTIVE') {
+    return 'TAP';
+  }
+  if (patient.tableSource === 'ACTIVE') {
+    return actualWard;
+  }
+
+  const pid = String(patient.patientId || patient.customPatientId || patient.ipNumber || '').trim().toUpperCase();
+  if (pid && activePidSet && activePidSet.has(pid)) {
+    return actualWard;
+  }
+  if (pid && tempPidSet && tempPidSet.has(pid)) {
+    return 'TAP';
+  }
+
+  if (isPatientTransferredToTempActive(patient)) {
+    return 'TAP';
+  }
+  if (isPatientActive(patient) && !isTrueActivePatient(patient)) {
+    return 'TAP';
+  }
+  return actualWard;
+};
+
 
 // Official Ward Master Definitions (Code + Full Ward Name)
 export const WARD_MASTER_14 = [
