@@ -1503,7 +1503,19 @@ export default function ETenderSystemPage() {
       }
     } catch {}
     return [
-      { batchNo: 'B-001-01', itemName: '', unit: 'Box', availableStock: 0, requiredQty: 1, tnmscRate: 0, marketRate: 0 },
+      {
+        batchNo: 'B-001-01',
+        itemName: '',
+        categoryTitle: 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
+        itemQty: 1,
+        unit: 'Box',
+        unitSelection: 'Box',
+        customUnit: '',
+        availableStock: 0,
+        requiredQty: 1,
+        tnmscRate: 0,
+        marketRate: 0,
+      },
     ];
   });
   useEffect(() => {
@@ -1514,6 +1526,8 @@ export default function ETenderSystemPage() {
   const [wmoExpandedRefId, setWmoExpandedRefId] = useState(null);
   const [wmoActiveSuggestRowIdx, setWmoActiveSuggestRowIdx] = useState(null);
   const [wmoSuggestHighlightIdx, setWmoSuggestHighlightIdx] = useState(0);
+  const [wmoEditingItemRowIdx, setWmoEditingItemRowIdx] = useState(null);
+  const [wmoPreviewItemModal, setWmoPreviewItemModal] = useState(null);
   const [wmoLastSavedId, setWmoLastSavedId] = useState(() => {
     try {
       return localStorage.getItem('ghvdm_wmo_last_saved_id_v1') || null;
@@ -1652,8 +1666,8 @@ export default function ETenderSystemPage() {
   const [taIndentSelectedCompanyTab, setTaIndentSelectedCompanyTab] = useState('ALL');
   const [taDownloadingIndentPdf, setTaDownloadingIndentPdf] = useState(false);
 
-  // Type of Tender Mode in Tender Assistant Dashboard ('AUTO' | 'MANUAL')
-  const [tenderModeType, setTenderModeType] = useState('AUTO');
+  // Type of Tender Mode in Tender Assistant Dashboard ('AUTO' | 'MANUAL') - Default selection: Manual Tender
+  const [tenderModeType, setTenderModeType] = useState('MANUAL');
   const [approvedRateMasterVersion, setApprovedRateMasterVersion] = useState(0);
   const [indentSearchDrugCode, setIndentSearchDrugCode] = useState('');
 
@@ -2148,11 +2162,13 @@ export default function ETenderSystemPage() {
   };
 
   const renderWmoCategoryTitleSelector = ({ isLocked = false } = {}) => {
-    const selectedDropdownValue = CATEGORY_OPTIONS.includes(wmoCategory)
+    const selectedDropdownValue = !String(wmoCategory || '').trim()
+      ? ''
+      : CATEGORY_OPTIONS.includes(wmoCategory)
       ? wmoCategory
       : isOthersCategorySelected(wmoCategory) || Boolean(wmoCustomCategory)
       ? CATEGORY_OPTIONS.find((o) => isOthersCategorySelected(o)) || 'Others (மற்றவை)'
-      : CATEGORY_OPTIONS[0];
+      : CATEGORY_OPTIONS[0] || '';
 
     return (
       <div style={{ maxWidth: '580px' }}>
@@ -2337,23 +2353,48 @@ export default function ETenderSystemPage() {
             </div>
           )}
 
-          {/* Category / Requirement Title List Box Dropdown */}
+          {/* Category / Requirement Title List Box Dropdown (Mandatory) */}
           <div style={{ display: 'flex', position: 'relative' }}>
             <select
+              required
               disabled={isLocked}
               value={selectedDropdownValue}
               onChange={(e) => {
                 const val = e.target.value;
+                const prevCat = wmoCategory;
                 setWmoCategory(val);
                 if (!isOthersCategorySelected(val)) {
                   setWmoCustomCategory('');
+                }
+                if (val) {
+                  setWmoRows((prevRows) =>
+                    (prevRows || []).map((row) => ({
+                      ...row,
+                      categoryTitle: val,
+                    }))
+                  );
+                  const activeRef =
+                    wmoLockedQuotationRef?.fullLine ||
+                    wmoLockedQuotationRef?.refNo ||
+                    `R.No:001/Quotation/${extractWardCode(wmoWardName)}/${new Date().getFullYear()}`;
+                  recordTenderAuditEvent({
+                    referenceNo: activeRef,
+                    userName: wmoDoctorName.trim() || wmoSavedDoctorName || loginEmail || 'Ward Medical Officer',
+                    userRole: 'Ward Medical Officer',
+                    action: 'Category / Requirement Title Selected',
+                    actionType: 'Category / Requirement Title Selected',
+                    previousData: `Previous Category: ${prevCat || 'None'}`,
+                    updatedData: `Selected Category: ${val}`,
+                    status: 'Updated',
+                    remarks: `Selected Category / Requirement Title "${val}" for ${activeRef}`,
+                  });
                 }
               }}
               style={{
                 width: '100%',
                 padding: '0.55rem 0.75rem',
                 borderRadius: '8px',
-                border: '1.5px solid #cbd5e1',
+                border: !selectedDropdownValue ? '2px solid #dc2626' : '1.5px solid #cbd5e1',
                 boxSizing: 'border-box',
                 fontWeight: '800',
                 fontSize: '0.85rem',
@@ -2362,6 +2403,7 @@ export default function ETenderSystemPage() {
                 cursor: isLocked ? 'not-allowed' : 'pointer',
               }}
             >
+              <option value="">-- Select Category / Requirement Title * --</option>
               {CATEGORY_OPTIONS.map((opt, idx) => (
                 <option key={`${opt}-${idx}`} value={opt}>
                   {idx + 1}. {opt}
@@ -2494,7 +2536,9 @@ export default function ETenderSystemPage() {
         ? validRows.map((r, idx) => ({
             slNo: idx + 1,
             batchNo: r.batchNo || `B-${generatedSeqNo || 126}-${String(idx + 1).padStart(2, '0')}`,
-            itemName: r.itemName.trim(),
+            itemName: String(r.itemName || '').trim(),
+            categoryTitle: String(r.categoryTitle || categoryValue || wmoCategory || 'Medicine Procurement (மருந்துகள் கொள்முதல்)').trim(),
+            itemQty: String(r.itemQty ?? r.qty ?? 1).replace(/[^0-9.]/g, '') || '1',
             unit: String(r.unit || '1 No').trim(),
             requiredQty: String(r.requiredQty ?? 1).replace(/[^0-9.]/g, '') || String(r.requiredQty ?? 1),
           }))
@@ -2503,6 +2547,8 @@ export default function ETenderSystemPage() {
               slNo: 1,
               batchNo: `B-${generatedSeqNo || 126}-01`,
               itemName: fallbackPair[0],
+              categoryTitle: String(categoryValue || wmoCategory || 'Medicine Procurement (மருந்துகள் கொள்முதல்)').trim(),
+              itemQty: '1',
               unit: catKey === 'Medicine Procurement' ? 'Box' : catKey === 'Pipeline Repair' ? 'Job' : '1 No',
               requiredQty: catKey === 'Medicine Procurement' ? '200' : '1',
             },
@@ -2510,6 +2556,8 @@ export default function ETenderSystemPage() {
               slNo: 2,
               batchNo: `B-${generatedSeqNo || 126}-02`,
               itemName: fallbackPair[1],
+              categoryTitle: String(categoryValue || wmoCategory || 'Medicine Procurement (மருந்துகள் கொள்முதல்)').trim(),
+              itemQty: '1',
               unit: catKey === 'Medicine Procurement' ? 'Box' : catKey === 'Pipeline Repair' ? 'Job' : '1 No',
               requiredQty: catKey === 'Medicine Procurement' ? '100' : '1',
             },
@@ -3477,6 +3525,9 @@ export default function ETenderSystemPage() {
     </div>
 
     <div class="top-badge">${letter.badgeTitle}</div>
+    <div style="text-align: center; font-size: 13px; font-weight: 800; color: #1e3a8a; margin-top: -8px; margin-bottom: 12px;">
+      Category / Requirement Title: <span style="color: #9d174d;">${targetCategory}</span>
+    </div>
 
     <div class="addr-grid">
       <div class="addr-box">
@@ -6413,6 +6464,8 @@ export default function ETenderSystemPage() {
         itemId: resolveCanonicalItemId(r),
         batchNo: r.batchNo || `B-${seqNum}-${String(idx + 1).padStart(2, '0')}`,
         itemName: String(r.itemName).trim(),
+        categoryTitle: String(r.categoryTitle || effectiveCategory).trim(),
+        itemQty: Number(r.itemQty ?? r.qty ?? 1) || 1,
         unit: r.unit || 'Box',
         availableStock: Number(r.availableStock || 0),
         requiredQty: Number(r.requiredQty || 1),
@@ -6513,6 +6566,8 @@ export default function ETenderSystemPage() {
         batchNo: `B-${nextSeq}-01`,
         itemId: '',
         itemName: '',
+        categoryTitle: wmoCategory || DEFAULT_WMO_CATEGORY_OPTIONS[0],
+        itemQty: 1,
         unit: 'Box',
         unitSelection: 'Box',
         customUnit: '',
@@ -6578,6 +6633,8 @@ export default function ETenderSystemPage() {
               batchNo: it.batchNo || `B-${tItem.refCode || '001'}-${String(idx + 1).padStart(2, '0')}`,
               itemId: it.itemId || it.id || '',
               itemName: it.itemName || '',
+              categoryTitle: it.categoryTitle || tItem.category || wmoCategory,
+              itemQty: Number(it.itemQty ?? it.qty ?? 1) || 1,
               unit: unitStr,
               unitSelection: isStd ? unitStr : 'Other',
               customUnit: isStd ? '' : unitStr,
@@ -6661,6 +6718,8 @@ export default function ETenderSystemPage() {
         items: (wmoRows || []).map((r, idx) => ({
           batchNo: r.batchNo || `B-${lockedRef.seqNum || '001'}-${String(idx + 1).padStart(2, '0')}`,
           itemName: r.itemName || '',
+          categoryTitle: r.categoryTitle || effectiveCat,
+          itemQty: Number(r.itemQty ?? r.qty ?? 1) || 1,
           unit: r.unit || 'Box',
           availableStock: Number(r.availableStock || 0),
           requiredQty: Number(r.requiredQty || 1),
@@ -6810,6 +6869,10 @@ export default function ETenderSystemPage() {
       alert('தயவுசெய்து மருத்துவ அலுவலர் பெயரை உள்ளிடவும் (Please enter the Ward Medical Officer Name before saving).');
       return;
     }
+    if (!String(wmoCategory || '').trim()) {
+      alert('தயவுசெய்து Category / Requirement Title-ஐத் தேர்வு செய்யவும் (Category / Requirement Title is mandatory before Save).');
+      return;
+    }
     if (isOthersCategorySelected(wmoCategory) && !String(wmoCustomCategory || '').trim()) {
       alert('Please type the custom Category name in the Others (மற்றவை) input box.');
       return;
@@ -6824,6 +6887,10 @@ export default function ETenderSystemPage() {
       return;
     }
     for (const r of validRows) {
+      if (!String(r.categoryTitle || wmoCategory || '').trim()) {
+        alert(`தயவுசெய்து "${r.itemName}" பொருளுக்கான Category / Requirement Title-ஐத் தேர்வு செய்யவும்.`);
+        return;
+      }
       if (!String(r.unit || '').trim()) {
         alert(`தயவுசெய்து "${r.itemName}" பொருளுக்கான Unit அளவை உள்ளிடவும் (Please select or type a Unit for "${r.itemName}").`);
         return;
@@ -6951,6 +7018,10 @@ export default function ETenderSystemPage() {
       alert('Please select Ward Name and enter Ward Medical Officer Name before forwarding to the Chief Pharmacist.');
       return;
     }
+    if (!String(wmoCategory || '').trim()) {
+      alert('தயவுசெய்து Category / Requirement Title-ஐத் தேர்வு செய்யவும் (Category / Requirement Title is mandatory before Forward).');
+      return;
+    }
     if (isOthersCategorySelected(wmoCategory) && !String(wmoCustomCategory || '').trim()) {
       alert('Please type the custom Category name in the Others (மற்றவை) input box before forwarding.');
       return;
@@ -6966,6 +7037,10 @@ export default function ETenderSystemPage() {
       return;
     }
     for (const r of validRows) {
+      if (!String(r.categoryTitle || wmoCategory || '').trim()) {
+        alert(`தயவுசெய்து "${r.itemName}" பொருளுக்கான Category / Requirement Title-ஐத் தேர்வு செய்யவும்.`);
+        return;
+      }
       if (!String(r.unit || '').trim()) {
         alert(`தயவுசெய்து "${r.itemName}" பொருளுக்கான Unit அளவை உள்ளிடவும் (Please select or type a Unit for "${r.itemName}").`);
         return;
@@ -11689,23 +11764,38 @@ export default function ETenderSystemPage() {
                     )}
 
                     {/* Table for New Requirement Entry */}
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', marginBottom: '0.85rem', backgroundColor: '#fff' }}>
+                    <div style={{ width: '100%', overflowX: 'auto', marginBottom: '0.85rem' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', backgroundColor: '#fff' }}>
                       <thead>
                         <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left' }}>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '55px', textAlign: 'center' }}>Sl. No.</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '125px', textAlign: 'center', color: '#b91c1c' }}>Batch No</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '50px', textAlign: 'center' }}>Sl. No.</th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '115px', textAlign: 'center', color: '#b91c1c' }}>Batch No</th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', minWidth: '185px' }}>
                             {catKey === 'Medicine Procurement' ? 'Medicine / Item Name *' : 'Equipment / Repair Item Name *'}
                           </th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '175px' }}>Unit *</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '130px' }}>Available Stock</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '130px' }}>Required Qty *</th>
-                          {wmoRows.length > 1 && <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '50px', textAlign: 'center' }}>Del</th>}
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '215px', color: '#0f172a' }}>
+                            Category / <span style={{ color: '#2563eb' }}>Requirement Title</span> <span style={{ color: '#dc2626' }}>*</span>
+                          </th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '78px', textAlign: 'center', color: '#b91c1c' }}>
+                            Qty
+                          </th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '150px' }}>
+                            Unit <span style={{ color: '#dc2626' }}>*</span>
+                          </th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '115px' }}>Available Stock</th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '115px' }}>Required Qty *</th>
+                          {wmoRows.length > 1 && <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '45px', textAlign: 'center' }}>Del</th>}
                         </tr>
                       </thead>
                       <tbody>
                         {wmoRows.map((r, i) => {
                           const rowBatch = r.batchNo || `B-${nextWardSeq}-${String(i + 1).padStart(2, '0')}`;
+                          const fullItemNameStr = String(r.itemName || '');
+                          const isEditingThisItem = wmoEditingItemRowIdx === i;
+                          const displayItemNameValue = isEditingThisItem
+                            ? fullItemNameStr
+                            : fullItemNameStr.slice(0, 10);
+                          const rowCategoryVal = String(r.categoryTitle || wmoCategory || '');
                           return (
                             <tr key={i}>
                               <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', backgroundColor: '#f8fafc' }}>
@@ -11724,7 +11814,7 @@ export default function ETenderSystemPage() {
                                   style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', fontWeight: '700', color: '#b91c1c', textAlign: 'center', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
                                 />
                               </td>
-                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', position: 'relative' }}>
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', position: 'relative' }} title={fullItemNameStr ? `Full Item Name: ${fullItemNameStr}` : 'Enter full Item Name'}>
                                 {(() => {
                                   // Combine Master Items + Approved Tender Items + Hospital Medicine Master Directory
                                   const masterMedicinePool = [
@@ -11845,6 +11935,8 @@ export default function ETenderSystemPage() {
                                       ...copy[i],
                                       itemId: resolveCanonicalItemId(selItem),
                                       itemName: selItem.itemName,
+                                      categoryTitle: copy[i].categoryTitle || wmoCategory || '',
+                                      itemQty: copy[i].itemQty ?? 1,
                                       unit: normalizedUnit,
                                       unitSelection: isStdUnit ? normalizedUnit : 'Other',
                                       customUnit: isStdUnit ? '' : normalizedUnit,
@@ -11882,95 +11974,148 @@ export default function ETenderSystemPage() {
 
                                   return (
                                     <div style={{ position: 'relative', width: '100%' }}>
-                                      <input
-                                        type="text"
-                                        required
-                                        disabled={wmoFormLocked}
-                                        autoComplete="off"
-                                        placeholder=""
-                                        value={r.itemName}
-                                        onFocus={() => {
-                                          if (String(r.itemName || '').trim().length > 0) {
-                                            setWmoActiveSuggestRowIdx(i);
-                                            setWmoSuggestHighlightIdx(0);
-                                          }
-                                        }}
-                                        onBlur={() => {
-                                          setTimeout(() => {
-                                            setWmoActiveSuggestRowIdx((prev) => (prev === i ? null : prev));
-                                            const typedVal = String(wmoRows[i]?.itemName || '').trim();
-                                            if (typedVal) {
-                                              const dupCheck = checkDuplicateApprovedTenderItem({
-                                                itemId: wmoRows[i]?.itemId,
-                                                itemName: typedVal,
-                                              });
-                                              if (dupCheck.isDuplicate) {
-                                                setWmoDuplicateItemWarning(dupCheck);
-                                                setWmoRows((prevRows) => {
-                                                  const next = [...prevRows];
-                                                  if (next[i]) {
-                                                    next[i] = { ...next[i], itemId: '', itemName: '' };
-                                                  }
-                                                  return next;
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                        <input
+                                          type="text"
+                                          required
+                                          disabled={wmoFormLocked}
+                                          autoComplete="off"
+                                          placeholder=""
+                                          title={fullItemNameStr ? `Full Item Name: ${fullItemNameStr}` : 'Enter full Item Name'}
+                                          value={displayItemNameValue}
+                                          onFocus={(e) => {
+                                            if (!String(wmoCategory || r.categoryTitle || '').trim()) {
+                                              e.target.blur();
+                                              alert(
+                                                'தயவுசெய்து முதலில் Category / Requirement Title-ஐத் தேர்வு செய்யவும் (Category / Requirement Title is mandatory before Item Entry).'
+                                              );
+                                              return;
+                                            }
+                                            setWmoEditingItemRowIdx(i);
+                                            if (String(r.itemName || '').trim().length > 0) {
+                                              setWmoActiveSuggestRowIdx(i);
+                                              setWmoSuggestHighlightIdx(0);
+                                            }
+                                          }}
+                                          onBlur={() => {
+                                            setTimeout(() => {
+                                              setWmoEditingItemRowIdx((prev) => (prev === i ? null : prev));
+                                              setWmoActiveSuggestRowIdx((prev) => (prev === i ? null : prev));
+                                              const typedVal = String(wmoRows[i]?.itemName || '').trim();
+                                              if (typedVal) {
+                                                const dupCheck = checkDuplicateApprovedTenderItem({
+                                                  itemId: wmoRows[i]?.itemId,
+                                                  itemName: typedVal,
                                                 });
-                                                showToast(
-                                                  `⚠️ Duplicate Tender Item – Not Allowed: ${dupCheck.itemName}. Eligible Again From: ${dupCheck.eligibleAgainFrom}`
-                                                );
+                                                if (dupCheck.isDuplicate) {
+                                                  setWmoDuplicateItemWarning(dupCheck);
+                                                  setWmoRows((prevRows) => {
+                                                    const next = [...prevRows];
+                                                    if (next[i]) {
+                                                      next[i] = { ...next[i], itemId: '', itemName: '' };
+                                                    }
+                                                    return next;
+                                                  });
+                                                  showToast(
+                                                    `⚠️ Duplicate Tender Item – Not Allowed: ${dupCheck.itemName}. Eligible Again From: ${dupCheck.eligibleAgainFrom}`
+                                                  );
+                                                }
                                               }
+                                            }, 180);
+                                          }}
+                                          onChange={(e) => {
+                                            if (!String(wmoCategory || r.categoryTitle || '').trim()) {
+                                              alert(
+                                                'தயவுசெய்து முதலில் Category / Requirement Title-ஐத் தேர்வு செய்யவும் (Category / Requirement Title is mandatory before Item Entry).'
+                                              );
+                                              return;
                                             }
-                                          }, 180);
-                                        }}
-                                        onChange={(e) => {
-                                          const val = e.target.value;
-                                          const copy = [...wmoRows];
-                                          copy[i].itemName = val;
-                                          const exactMatch = uniqueSuggestCatalog.find(
-                                            (catIt) => catIt.itemName.toLowerCase() === val.trim().toLowerCase()
-                                          );
-                                          if (exactMatch && exactMatch.availableStock !== undefined) {
-                                            copy[i].availableStock = exactMatch.availableStock;
-                                          }
-                                          setWmoRows(copy);
-                                          if (val.trim().length > 0) {
-                                            setWmoActiveSuggestRowIdx(i);
-                                            setWmoSuggestHighlightIdx(0);
-                                          } else {
-                                            setWmoActiveSuggestRowIdx(null);
-                                          }
-                                        }}
-                                        onKeyDown={(e) => {
-                                          if (!isDropdownOpen) return;
-                                          if (e.key === 'ArrowDown') {
-                                            e.preventDefault();
-                                            if (matchingSuggestions.length > 0) {
-                                              setWmoSuggestHighlightIdx((prev) => (prev + 1) % matchingSuggestions.length);
+                                            const val = e.target.value;
+                                            const copy = [...wmoRows];
+                                            copy[i].itemName = val;
+                                            if (!copy[i].categoryTitle && wmoCategory) {
+                                              copy[i].categoryTitle = wmoCategory;
                                             }
-                                          } else if (e.key === 'ArrowUp') {
-                                            e.preventDefault();
-                                            if (matchingSuggestions.length > 0) {
-                                              setWmoSuggestHighlightIdx((prev) => (prev - 1 + matchingSuggestions.length) % matchingSuggestions.length);
+                                            const exactMatch = uniqueSuggestCatalog.find(
+                                              (catIt) => catIt.itemName.toLowerCase() === val.trim().toLowerCase()
+                                            );
+                                            if (exactMatch && exactMatch.availableStock !== undefined) {
+                                              copy[i].availableStock = exactMatch.availableStock;
                                             }
-                                          } else if (e.key === 'Enter') {
-                                            if (matchingSuggestions.length > 0) {
+                                            setWmoRows(copy);
+                                            if (val.trim().length > 0) {
+                                              setWmoActiveSuggestRowIdx(i);
+                                              setWmoSuggestHighlightIdx(0);
+                                            } else {
+                                              setWmoActiveSuggestRowIdx(null);
+                                            }
+                                          }}
+                                          onKeyDown={(e) => {
+                                            if (!isDropdownOpen) return;
+                                            if (e.key === 'ArrowDown') {
                                               e.preventDefault();
-                                              const chosen = matchingSuggestions[wmoSuggestHighlightIdx] || matchingSuggestions[0];
-                                              if (chosen) applySelectedSuggestion(chosen);
+                                              if (matchingSuggestions.length > 0) {
+                                                setWmoSuggestHighlightIdx((prev) => (prev + 1) % matchingSuggestions.length);
+                                              }
+                                            } else if (e.key === 'ArrowUp') {
+                                              e.preventDefault();
+                                              if (matchingSuggestions.length > 0) {
+                                                setWmoSuggestHighlightIdx((prev) => (prev - 1 + matchingSuggestions.length) % matchingSuggestions.length);
+                                              }
+                                            } else if (e.key === 'Enter') {
+                                              if (matchingSuggestions.length > 0) {
+                                                e.preventDefault();
+                                                const chosen = matchingSuggestions[wmoSuggestHighlightIdx] || matchingSuggestions[0];
+                                                if (chosen) applySelectedSuggestion(chosen);
+                                              }
+                                            } else if (e.key === 'Escape') {
+                                              setWmoActiveSuggestRowIdx(null);
                                             }
-                                          } else if (e.key === 'Escape') {
-                                            setWmoActiveSuggestRowIdx(null);
-                                          }
-                                        }}
-                                        style={{
-                                          width: '100%',
-                                          padding: '6px 8px',
-                                          border: isDropdownOpen ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
-                                          borderRadius: '4px',
-                                          boxSizing: 'border-box',
-                                          fontWeight: '700',
-                                          color: '#0f172a',
-                                          backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
-                                        }}
-                                      />
+                                          }}
+                                          style={{
+                                            width: '100%',
+                                            padding: '6px 8px',
+                                            border: isDropdownOpen ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                                            borderRadius: '4px',
+                                            boxSizing: 'border-box',
+                                            fontWeight: '700',
+                                            color: '#0f172a',
+                                            backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
+                                          }}
+                                        />
+                                        {fullItemNameStr.length > 10 && !isEditingThisItem && (
+                                          <button
+                                            type="button"
+                                            title={`Full Item Name: ${fullItemNameStr} (Click to View Details)`}
+                                            onClick={() =>
+                                              setWmoPreviewItemModal({
+                                                rowNo: i + 1,
+                                                batchNo: rowBatch,
+                                                itemName: fullItemNameStr,
+                                                categoryTitle: rowCategoryVal || '—',
+                                                itemQty: r.itemQty ?? 1,
+                                                unit: r.unit || 'Box',
+                                                availableStock: r.availableStock ?? 0,
+                                                requiredQty: r.requiredQty ?? 1,
+                                              })
+                                            }
+                                            style={{
+                                              backgroundColor: '#eff6ff',
+                                              color: '#1d4ed8',
+                                              border: '1px solid #93c5fd',
+                                              borderRadius: '4px',
+                                              padding: '4px 6px',
+                                              fontSize: '0.68rem',
+                                              fontWeight: '800',
+                                              cursor: 'pointer',
+                                              whiteSpace: 'nowrap',
+                                              flexShrink: 0,
+                                            }}
+                                          >
+                                            👁️
+                                          </button>
+                                        )}
+                                      </div>
 
                                       {isDropdownOpen && (
                                         <div
@@ -12051,6 +12196,109 @@ export default function ETenderSystemPage() {
                                     </div>
                                   );
                                 })()}
+                              </td>
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', verticalAlign: 'top' }} title={rowCategoryVal || 'Select Category / Requirement Title *'}>
+                                <select
+                                  required
+                                  disabled={wmoFormLocked}
+                                  value={rowCategoryVal}
+                                  onChange={(e) => {
+                                    const nextCatVal = e.target.value;
+                                    const prevCatVal = rowCategoryVal;
+                                    const copy = [...wmoRows];
+                                    copy[i] = {
+                                      ...copy[i],
+                                      categoryTitle: nextCatVal,
+                                    };
+                                    setWmoRows(copy);
+                                    if (nextCatVal && (!wmoCategory || i === 0)) {
+                                      setWmoCategory(nextCatVal);
+                                    }
+                                    if (nextCatVal && nextCatVal !== prevCatVal) {
+                                      const activeRef =
+                                        wmoLockedQuotationRef?.fullLine ||
+                                        wmoLockedQuotationRef?.refNo ||
+                                        `R.No:001/Quotation/${extractWardCode(wmoWardName)}/${new Date().getFullYear()}`;
+                                      recordTenderAuditEvent({
+                                        referenceNo: activeRef,
+                                        userName: wmoDoctorName.trim() || wmoSavedDoctorName || loginEmail || 'Ward Medical Officer',
+                                        userRole: 'Ward Medical Officer',
+                                        action: 'Category / Requirement Title Selection',
+                                        actionType: 'Category / Requirement Title Selection',
+                                        previousData: `Item: ${r.itemName || rowBatch} | Category: ${prevCatVal || 'None'}`,
+                                        updatedData: `Item: ${r.itemName || rowBatch} | Category: ${nextCatVal}`,
+                                        status: 'Updated',
+                                        remarks: `Row #${i + 1} Category / Requirement Title updated to "${nextCatVal}"`,
+                                      });
+                                    }
+                                  }}
+                                  style={{
+                                    width: '100%',
+                                    padding: '6px',
+                                    border: !rowCategoryVal ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
+                                    borderRadius: '4px',
+                                    boxSizing: 'border-box',
+                                    fontWeight: '700',
+                                    fontSize: '0.78rem',
+                                    color: !rowCategoryVal ? '#dc2626' : '#0f172a',
+                                    backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
+                                    cursor: wmoFormLocked ? 'not-allowed' : 'pointer',
+                                  }}
+                                >
+                                  <option value="">-- Select Category / Requirement Title * --</option>
+                                  {CATEGORY_OPTIONS.map((cOpt) => (
+                                    <option key={cOpt} value={cOpt}>
+                                      {cOpt}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', verticalAlign: 'top' }}>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  disabled={wmoFormLocked}
+                                  value={r.itemQty ?? 1}
+                                  onFocus={() => {
+                                    wmoRowFocusSnapRef.current[`itemQty-${i}`] = r.itemQty ?? 1;
+                                  }}
+                                  onBlur={() => {
+                                    const prevQtyVal = wmoRowFocusSnapRef.current[`itemQty-${i}`];
+                                    const currQtyVal = r.itemQty ?? 1;
+                                    if (prevQtyVal !== undefined && String(prevQtyVal) !== String(currQtyVal)) {
+                                      const activeRef =
+                                        wmoLockedQuotationRef?.fullLine ||
+                                        wmoLockedQuotationRef?.refNo ||
+                                        `R.No:001/Quotation/${extractWardCode(wmoWardName)}/${new Date().getFullYear()}`;
+                                      recordTenderAuditEvent({
+                                        referenceNo: activeRef,
+                                        userName: wmoDoctorName.trim() || loginEmail || 'Ward Medical Officer',
+                                        userRole: 'Ward Medical Officer',
+                                        action: 'Quantity Modification',
+                                        actionType: 'Quantity Modification',
+                                        previousData: `Item: ${r.itemName || rowBatch} | Qty: ${prevQtyVal}`,
+                                        updatedData: `Item: ${r.itemName || rowBatch} | Qty: ${currQtyVal}`,
+                                        status: 'Modified',
+                                        remarks: `Qty updated from ${prevQtyVal} to ${currQtyVal} for ${r.itemName || rowBatch}`,
+                                      });
+                                    }
+                                  }}
+                                  onChange={(e) => {
+                                    const copy = [...wmoRows];
+                                    copy[i].itemQty = e.target.value;
+                                    setWmoRows(copy);
+                                  }}
+                                  style={{
+                                    width: '100%',
+                                    padding: '6px',
+                                    border: '1px solid #cbd5e1',
+                                    borderRadius: '4px',
+                                    boxSizing: 'border-box',
+                                    fontWeight: '700',
+                                    textAlign: 'center',
+                                    backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
+                                  }}
+                                />
                               </td>
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1', verticalAlign: 'top' }}>
                                 {(() => {
@@ -12282,12 +12530,98 @@ export default function ETenderSystemPage() {
                         })}
                       </tbody>
                     </table>
+                    </div>
+
+                    {wmoPreviewItemModal && (
+                      <div
+                        onClick={() => setWmoPreviewItemModal(null)}
+                        style={{
+                          position: 'fixed',
+                          inset: 0,
+                          backgroundColor: 'rgba(15, 23, 42, 0.5)',
+                          zIndex: 9999,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          padding: '1rem',
+                        }}
+                      >
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          style={{
+                            backgroundColor: '#ffffff',
+                            border: '2px solid #2563eb',
+                            borderRadius: '12px',
+                            padding: '1.1rem 1.25rem',
+                            maxWidth: '560px',
+                            width: '100%',
+                            boxShadow: '0 20px 35px rgba(15, 23, 42, 0.25)',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                            <div style={{ fontSize: '0.92rem', fontWeight: '900', color: '#1e3a8a' }}>
+                              📋 Full Item Details – Row #{wmoPreviewItemModal.rowNo} ({wmoPreviewItemModal.batchNo})
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setWmoPreviewItemModal(null)}
+                              style={{
+                                backgroundColor: '#fee2e2',
+                                color: '#dc2626',
+                                border: '1px solid #fca5a5',
+                                borderRadius: '6px',
+                                padding: '3px 9px',
+                                fontSize: '0.78rem',
+                                fontWeight: '800',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ✕ Close
+                            </button>
+                          </div>
+                          <div style={{ display: 'grid', gap: '0.5rem', fontSize: '0.84rem', color: '#0f172a' }}>
+                            <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.6rem 0.75rem' }}>
+                              <div style={{ fontSize: '0.72rem', fontWeight: '800', color: '#475569', marginBottom: '2px' }}>
+                                Full Equipment / Repair / Medicine Item Name:
+                              </div>
+                              <div style={{ fontSize: '0.92rem', fontWeight: '900', color: '#0f172a', wordBreak: 'break-word' }}>
+                                {wmoPreviewItemModal.itemName}
+                              </div>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.5rem' }}>
+                              <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', padding: '0.5rem 0.65rem' }}>
+                                <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#1e40af' }}>Category / Requirement Title</div>
+                                <div style={{ fontWeight: '800', color: '#0f172a', marginTop: '2px' }}>{wmoPreviewItemModal.categoryTitle}</div>
+                              </div>
+                              <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.5rem 0.65rem' }}>
+                                <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#475569' }}>Qty & Unit</div>
+                                <div style={{ fontWeight: '800', color: '#0f172a', marginTop: '2px' }}>
+                                  Qty: {wmoPreviewItemModal.itemQty} | Unit: {wmoPreviewItemModal.unit}
+                                </div>
+                              </div>
+                              <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.5rem 0.65rem' }}>
+                                <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#475569' }}>Stock & Required Qty</div>
+                                <div style={{ fontWeight: '800', color: '#0f172a', marginTop: '2px' }}>
+                                  Stock: {wmoPreviewItemModal.availableStock} | Req Qty: {wmoPreviewItemModal.requiredQty}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
                       <button
                         type="button"
                         disabled={wmoFormLocked}
                         onClick={() => {
+                          if (!String(wmoCategory || '').trim()) {
+                            alert(
+                              'தயவுசெய்து முதலில் Category / Requirement Title-ஐத் தேர்வு செய்யவும் (Category / Requirement Title is mandatory before adding items).'
+                            );
+                            return;
+                          }
                           const newBatch = `B-${nextWardSeq}-${String(wmoRows.length + 1).padStart(2, '0')}`;
                           const newUnit = catKey === 'Medicine Procurement' ? 'Box' : 'No';
                           const newReqQty = catKey === 'Medicine Procurement' ? 100 : 1;
@@ -12296,6 +12630,8 @@ export default function ETenderSystemPage() {
                             {
                               batchNo: newBatch,
                               itemName: '',
+                              categoryTitle: wmoCategory || '',
+                              itemQty: 1,
                               unit: newUnit,
                               unitSelection: newUnit,
                               customUnit: '',
@@ -12317,7 +12653,7 @@ export default function ETenderSystemPage() {
                             action: 'Add Item',
                             actionType: 'Add Item',
                             previousData: `${wmoRows.length} item row(s)`,
-                            updatedData: `${nextRows.length} item row(s) (Added Batch: ${newBatch}, Unit: ${newUnit}, Qty: ${newReqQty})`,
+                            updatedData: `${nextRows.length} item row(s) (Added Batch: ${newBatch}, Category: ${wmoCategory}, Unit: ${newUnit}, Qty: ${newReqQty})`,
                             status: 'Item Added',
                             remarks: `Added item row #${nextRows.length} (${newBatch}) under ${activeRef}`,
                           });
@@ -12645,19 +12981,20 @@ export default function ETenderSystemPage() {
 
                                               if (!isInd && !isQuotationRateApproved) {
                                                 // Ward Medical Officer Requirement Generation Stage:
-                                                // Display ONLY Requirement fields (Sl.No, Batch No, Item Name, Unit, Required Qty, Requirement Date, Requirement Type, Status).
+                                                // Display ONLY Requirement fields (Sl.No, Batch No, Full Item Name, Category / Requirement Title, Qty, Unit, Required Qty, Requirement Date, Status).
                                                 // Strictly DO NOT display or auto-populate Approved Rate, Quarter, or Company Name.
                                                 return (
                                                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', marginBottom: '0.65rem', backgroundColor: '#ffffff' }}>
                                                     <thead>
                                                       <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left', color: '#0f172a' }}>
-                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '55px' }}>Sl.No.</th>
-                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '115px', color: '#b91c1c' }}>Batch No</th>
-                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
+                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '50px' }}>Sl.No.</th>
+                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '110px', color: '#b91c1c' }}>Batch No</th>
+                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Full Item Name</th>
+                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Category / Requirement Title</th>
+                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Qty</th>
                                                         <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Unit</th>
                                                         <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Required Qty</th>
                                                         <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Requirement Date</th>
-                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Requirement Type</th>
                                                         <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Status</th>
                                                       </tr>
                                                     </thead>
@@ -12674,8 +13011,17 @@ export default function ETenderSystemPage() {
                                                             <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#b91c1c', whiteSpace: 'nowrap' }}>
                                                               {rowBatchDisplay}
                                                             </td>
-                                                            <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                                                            <td
+                                                              title={it.itemName}
+                                                              style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a' }}
+                                                            >
                                                               {it.itemName}
+                                                            </td>
+                                                            <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#1e3a8a', whiteSpace: 'nowrap' }}>
+                                                              {it.categoryTitle || reqTypeDisplay}
+                                                            </td>
+                                                            <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                                                              {it.itemQty ?? 1}
                                                             </td>
                                                             <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>
                                                               {it.unit}
@@ -12685,9 +13031,6 @@ export default function ETenderSystemPage() {
                                                             </td>
                                                             <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap' }}>
                                                               {dateFormatted}
-                                                            </td>
-                                                            <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', color: '#1e3a8a', whiteSpace: 'nowrap' }}>
-                                                              {reqTypeDisplay}
                                                             </td>
                                                             <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: itemIssued ? '#166534' : isWmoAutoLocked ? '#b45309' : '#0369a1', whiteSpace: 'nowrap' }}>
                                                               {itemIssued ? '✓ Issued (Completed)' : statusBadgeLabel}
