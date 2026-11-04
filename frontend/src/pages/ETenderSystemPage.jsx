@@ -1528,6 +1528,72 @@ export default function ETenderSystemPage() {
   const [wmoSuggestHighlightIdx, setWmoSuggestHighlightIdx] = useState(0);
   const [wmoEditingItemRowIdx, setWmoEditingItemRowIdx] = useState(null);
   const [wmoPreviewItemModal, setWmoPreviewItemModal] = useState(null);
+  const [wmoSqlSaveInProgress, setWmoSqlSaveInProgress] = useState(false);
+  const [wmoSavedSnapshotSig, setWmoSavedSnapshotSig] = useState(() => {
+    try {
+      return localStorage.getItem('ghvdm_wmo_saved_snapshot_sig_v1') || null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    try {
+      if (wmoSavedSnapshotSig) {
+        localStorage.setItem('ghvdm_wmo_saved_snapshot_sig_v1', wmoSavedSnapshotSig);
+      } else {
+        localStorage.removeItem('ghvdm_wmo_saved_snapshot_sig_v1');
+      }
+    } catch {}
+  }, [wmoSavedSnapshotSig]);
+
+  const computeWmoFormSignature = (wardVal, isOtherW, otherWardVal, docVal, catVal, customCatVal, fileNameVal, rowsList) =>
+    JSON.stringify({
+      wardName: String(wardVal || '').trim(),
+      otherWard: isOtherW ? String(otherWardVal || '').trim() : '',
+      doctorName: String(docVal || '').trim(),
+      category: String(catVal || '').trim(),
+      customCategory: String(customCatVal || '').trim(),
+      uploadedFileName: String(fileNameVal || '').trim(),
+      rows: (rowsList || []).map((r) => ({
+        batchNo: String(r?.batchNo || '').trim(),
+        itemName: String(r?.itemName || '').trim(),
+        categoryTitle: String(r?.categoryTitle || catVal || '').trim(),
+        itemQty: String(r?.itemQty ?? 1).trim(),
+        unit: String(r?.unit || '').trim(),
+        unitSelection: String(r?.unitSelection || '').trim(),
+        customUnit: String(r?.customUnit || '').trim(),
+        availableStock: String(r?.availableStock ?? 0).trim(),
+        requiredQty: String(r?.requiredQty ?? 1).trim(),
+      })),
+    });
+
+  const currentWmoFormSignature = useMemo(
+    () =>
+      computeWmoFormSignature(
+        wmoWardName,
+        wmoIsOtherWard,
+        wmoOtherWardInput,
+        wmoDoctorName,
+        wmoCategory,
+        wmoCustomCategory,
+        wmoUploadedFile?.name,
+        wmoRows
+      ),
+    [
+      wmoWardName,
+      wmoIsOtherWard,
+      wmoOtherWardInput,
+      wmoDoctorName,
+      wmoCategory,
+      wmoCustomCategory,
+      wmoUploadedFile,
+      wmoRows,
+    ]
+  );
+
+  // True when the current form data matches the last SQL-saved snapshot (no data modified since last Save)
+  const isWmoAlreadySavedInSql = Boolean(wmoSavedSnapshotSig) && wmoSavedSnapshotSig === currentWmoFormSignature;
+  const isWmoModifiedAfterSave = Boolean(wmoSavedSnapshotSig) && wmoSavedSnapshotSig !== currentWmoFormSignature;
   const [wmoLastSavedId, setWmoLastSavedId] = useState(() => {
     try {
       return localStorage.getItem('ghvdm_wmo_last_saved_id_v1') || null;
@@ -6551,6 +6617,8 @@ export default function ETenderSystemPage() {
   const handleNewWmoEntry = () => {
     setWmoFormLocked(false);
     setWmoLastSavedId(null);
+    setWmoSavedSnapshotSig(null);
+    setWmoSqlSaveInProgress(false);
     setGeneratedAutoNo('');
     setWmoExpandedRefId(null);
     setWmoDuplicateItemWarning(null);
@@ -6667,6 +6735,43 @@ export default function ETenderSystemPage() {
       const lockedState = Boolean(tItem.forwardedToPharmacist || tItem.isWmoLocked || tItem.isLocked || stageRank >= 2);
       setWmoFormLocked(lockedState);
       setWmoDraftSaveState('SAVED');
+      const loadedRowsForSig =
+        Array.isArray(tItem.items) && tItem.items.length > 0
+          ? tItem.items.map((it, idx) => {
+              const unitStr = String(it.unit || 'Box').trim();
+              const isStd = WMO_STANDARD_UNITS.includes(unitStr);
+              return {
+                batchNo: it.batchNo || `B-${tItem.refCode || '001'}-${String(idx + 1).padStart(2, '0')}`,
+                itemName: it.itemName || '',
+                categoryTitle: it.categoryTitle || tItem.category || wmoCategory,
+                itemQty: Number(it.itemQty ?? it.qty ?? 1) || 1,
+                unit: unitStr,
+                unitSelection: isStd ? unitStr : 'Other',
+                customUnit: isStd ? '' : unitStr,
+                availableStock: Number(it.availableStock ?? 0),
+                requiredQty: Number(it.requiredQty ?? 1),
+              };
+            })
+          : wmoRows;
+      const loadedDocForSig =
+        tItem.doctorName &&
+        tItem.doctorName !== 'Dr. R. Karthikeyan, MBBS, MD' &&
+        tItem.doctorName !== 'Duty Medical Officer' &&
+        tItem.doctorName !== 'Ward Medical Officer'
+          ? tItem.doctorName
+          : wmoDoctorName;
+      setWmoSavedSnapshotSig(
+        computeWmoFormSignature(
+          matchingWardOption || wmoWardName,
+          false,
+          '',
+          loadedDocForSig,
+          tItem.category || wmoCategory,
+          wmoCustomCategory,
+          tItem.uploadedFileName || wmoUploadedFile?.name,
+          loadedRowsForSig
+        )
+      );
     }
     recordTenderAuditEvent({
       referenceNo: refText,
@@ -6911,6 +7016,25 @@ export default function ETenderSystemPage() {
       showToast(`🔒 Quotation already Forwarded & Locked under Reference Number: ${existing?.tenderFileNo}`);
       return;
     }
+    if (wmoSqlSaveInProgress || isWmoAlreadySavedInSql) {
+      showToast('✓ Already Saved in SQL Database! Duplicate Save prevented. Modify any data to Save again.');
+      return;
+    }
+
+    // Immediately lock/dim Save button with current form signature to prevent duplicate saves
+    const savedSigNow = computeWmoFormSignature(
+      effectiveWardVal,
+      false,
+      '',
+      effectiveDoctor,
+      wmoCategory,
+      wmoCustomCategory,
+      wmoUploadedFile?.name,
+      wmoRows
+    );
+    setWmoSavedSnapshotSig(savedSigNow);
+    setWmoSqlSaveInProgress(true);
+
     const { seqNum, formattedRef, tenderObj } = buildNewWmoTender(false);
     const enrichedTenderObj = {
       ...tenderObj,
@@ -6957,38 +7081,42 @@ export default function ETenderSystemPage() {
     setWmoDraftSaveState('SAVED');
     setWmoLastSavedDateTime(savedStamp);
 
-    fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        requirementId: savedId,
-        originalRequirementRefNo: enrichedTenderObj.originalRefNo,
-        wardCode: enrichedTenderObj.wardCode,
-        fullWardName: enrichedTenderObj.fullWardName,
+    Promise.allSettled([
+      fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requirementId: savedId,
+          originalRequirementRefNo: enrichedTenderObj.originalRefNo,
+          wardCode: enrichedTenderObj.wardCode,
+          fullWardName: enrichedTenderObj.fullWardName,
+          wardName: enrichedTenderObj.wardName,
+          doctorName: enrichedTenderObj.doctorName,
+          category: enrichedTenderObj.category,
+          items: enrichedTenderObj.items,
+          documents: { ...enrichedTenderObj, id: savedId },
+          chiefPharmacistForwarded: false,
+        }),
+      }),
+      syncWmoRequisitionToSql({
+        referenceNo: formattedRef,
+        requirementType: 'Quotation',
         wardName: enrichedTenderObj.wardName,
         doctorName: enrichedTenderObj.doctorName,
         category: enrichedTenderObj.category,
         items: enrichedTenderObj.items,
-        documents: { ...enrichedTenderObj, id: savedId },
-        chiefPharmacistForwarded: false,
+        uploadedFileName: wmoUploadedFile?.name || '',
+        uploadedFileData: wmoUploadedFile?.dataUrl || '',
+        requirementDate: wmoLockedQuotationRef?.dateStr || getBritishDateNow(),
+        isLocked: false,
+        status: 'SAVED',
+        forwardedToPharmacist: false,
+        action: 'Save / Update',
+        actionType: 'Save / Update',
+        remarks: `Saved ${enrichedTenderObj.items.length} item(s) permanently in SQL Database under ${formattedRef}`,
       }),
-    }).catch(() => {});
-    syncWmoRequisitionToSql({
-      referenceNo: formattedRef,
-      requirementType: 'Quotation',
-      wardName: enrichedTenderObj.wardName,
-      doctorName: enrichedTenderObj.doctorName,
-      category: enrichedTenderObj.category,
-      items: enrichedTenderObj.items,
-      uploadedFileName: wmoUploadedFile?.name || '',
-      uploadedFileData: wmoUploadedFile?.dataUrl || '',
-      requirementDate: wmoLockedQuotationRef?.dateStr || getBritishDateNow(),
-      isLocked: false,
-      status: 'SAVED',
-      forwardedToPharmacist: false,
-      action: 'Save / Update',
-      actionType: 'Save / Update',
-      remarks: `Saved ${enrichedTenderObj.items.length} item(s) permanently in SQL Database under ${formattedRef}`,
+    ]).finally(() => {
+      setWmoSqlSaveInProgress(false);
     });
     showToast(`✓ Quotation Saved Permanently in SQL Database! Reference Number: ${formattedRef}`);
   };
@@ -11587,6 +11715,42 @@ export default function ETenderSystemPage() {
                           >
                             {wmoDraftSaveState === 'UNSAVED' ? '⏳ Unsaved Changes' : '✓ Draft Saved Successfully'}
                           </span>
+                          {(wmoFormLocked || isWmoAlreadySavedInSql) && (
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                fontSize: '0.74rem',
+                                fontWeight: '900',
+                                padding: '2px 10px',
+                                borderRadius: '999px',
+                                backgroundColor: '#dcfce7',
+                                color: '#15803d',
+                                border: '1.5px solid #22c55e',
+                              }}
+                            >
+                              ✓ SQL Saved Status: Saved in SQL Database ({wmoLockedQuotationRef?.refNo || 'SQL'})
+                            </span>
+                          )}
+                          {!wmoFormLocked && isWmoModifiedAfterSave && (
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                fontSize: '0.74rem',
+                                fontWeight: '800',
+                                padding: '2px 10px',
+                                borderRadius: '999px',
+                                backgroundColor: '#dbeafe',
+                                color: '#1d4ed8',
+                                border: '1px solid #93c5fd',
+                              }}
+                            >
+                              ✏️ Data Modified – Save Enabled
+                            </span>
+                          )}
                           <span style={{ fontSize: '0.73rem', fontWeight: '700', color: '#475569' }}>
                             Last Saved Date & Time: <strong style={{ color: '#0f172a' }}>{wmoLastSavedDateTime}</strong>
                           </span>
@@ -12685,32 +12849,72 @@ export default function ETenderSystemPage() {
                           <Plus size={16} /> New Entry
                         </button>
 
-                        <button
-                          type="submit"
-                          disabled={wmoFormLocked}
-                          style={{
-                            backgroundColor: wmoFormLocked ? '#94a3b8' : '#15803d',
-                            color: '#fff',
-                            border: 'none',
-                            borderRadius: '8px',
-                            padding: '0.6rem 1.6rem',
-                            fontSize: '0.9rem',
-                            fontWeight: '800',
-                            cursor: wmoFormLocked ? 'not-allowed' : 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.4rem',
-                            boxShadow: '0 2px 6px rgba(21, 128, 61, 0.3)',
-                          }}
-                        >
-                          {wmoFormLocked ? (
-                            '🔒 Saved & Locked'
-                          ) : (
+                        {(() => {
+                          const isSaveBtnDisabled = wmoFormLocked || wmoSqlSaveInProgress || isWmoAlreadySavedInSql;
+                          return (
                             <>
-                              <Save size={16} /> Save
+                              {(wmoFormLocked || isWmoAlreadySavedInSql) && (
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    backgroundColor: '#dcfce7',
+                                    color: '#166534',
+                                    border: '1px solid #86efac',
+                                    borderRadius: '8px',
+                                    padding: '0.45rem 0.75rem',
+                                    fontSize: '0.76rem',
+                                    fontWeight: '900',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                  title="Saved permanently in SQL Database. Modify any data to re-enable Save."
+                                >
+                                  ✓ SQL Saved
+                                </span>
+                              )}
+                              <button
+                                type="submit"
+                                disabled={isSaveBtnDisabled}
+                                title={
+                                  wmoFormLocked
+                                    ? 'Quotation is Forwarded & Locked in SQL Database'
+                                    : isWmoAlreadySavedInSql
+                                    ? 'Already Saved in SQL Database (Duplicate Save Prevented — Modify any data to enable Save)'
+                                    : 'Save Quotation in SQL Database'
+                                }
+                                style={{
+                                  backgroundColor: isSaveBtnDisabled ? '#94a3b8' : '#15803d',
+                                  color: '#fff',
+                                  border: 'none',
+                                  borderRadius: '8px',
+                                  padding: '0.6rem 1.6rem',
+                                  fontSize: '0.9rem',
+                                  fontWeight: '800',
+                                  cursor: isSaveBtnDisabled ? 'not-allowed' : 'pointer',
+                                  opacity: isSaveBtnDisabled ? 0.65 : 1,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.4rem',
+                                  boxShadow: isSaveBtnDisabled ? 'none' : '0 2px 6px rgba(21, 128, 61, 0.3)',
+                                  transition: 'all 0.15s ease',
+                                }}
+                              >
+                                {wmoFormLocked ? (
+                                  '🔒 Saved & Locked'
+                                ) : wmoSqlSaveInProgress ? (
+                                  '⏳ Saving to SQL...'
+                                ) : isWmoAlreadySavedInSql ? (
+                                  '✓ Saved in SQL'
+                                ) : (
+                                  <>
+                                    <Save size={16} /> Save
+                                  </>
+                                )}
+                              </button>
                             </>
-                          )}
-                        </button>
+                          );
+                        })()}
 
                         <button
                           type="button"
