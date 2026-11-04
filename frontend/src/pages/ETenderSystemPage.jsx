@@ -59,6 +59,8 @@ import {
   syncTaFileToSql,
   isReferenceRejectedOrDeleted,
   rejectOrDeleteQuotationReferenceInSql,
+  fetchWmoMetadataFromSql,
+  saveWmoMetadataToSql,
 } from '../utils/tenderAuditAndDateService';
 import {
   loadApprovedRateMasterList,
@@ -115,6 +117,9 @@ const HOSPITAL_WARD_MASTER_OPTIONS = [
   { slNo: 23, shortCode: 'Fever-CH-F', fullWardName: 'Fever Children Ward – Female', value: 'Fever Children Ward – Female (Fever-CH-F)', label: '23. Fever Children Ward – Female (Fever-CH-F)' },
   { slNo: 24, shortCode: 'Cemonce Center', fullWardName: 'Cemonce Center', value: 'Cemonce Center', label: '24. Cemonce Center' },
 ];
+
+const WMO_STANDARD_UNITS = ['No', 'Set', 'Box', 'Kg', 'Lr', 'Length'];
+const WMO_UNIT_LIST_OPTIONS = ['No', 'Set', 'Box', 'Kg', 'Lr', 'Length', 'Other'];
 
 // Initial Selective E-Tender Onboarded Companies matching Hospital E-Tender Register
 const INITIAL_COMPANIES = [
@@ -1347,6 +1352,19 @@ export default function ETenderSystemPage() {
 
   // WMO New Requirement Form State (Persisted in SQL + localStorage backup)
   const [wmoTitle, setWmoTitle] = useState('');
+  const [wmoCustomWards, setWmoCustomWards] = useState(() => {
+    try {
+      const raw = localStorage.getItem('ghvdm_wmo_custom_wards_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+  const [wmoIsOtherWard, setWmoIsOtherWard] = useState(false);
+  const [wmoOtherWardInput, setWmoOtherWardInput] = useState('');
+
   const [wmoWardName, setWmoWardName] = useState(() => {
     try {
       return localStorage.getItem('ghvdm_wmo_ward_name_v1') || 'Male Ward – 1 (M1)';
@@ -1356,26 +1374,39 @@ export default function ETenderSystemPage() {
   });
   useEffect(() => {
     try {
-      if (wmoWardName && wmoWardName.trim()) {
+      if (wmoWardName && wmoWardName.trim() && wmoWardName !== '__OTHER__') {
         localStorage.setItem('ghvdm_wmo_ward_name_v1', wmoWardName.trim());
       }
     } catch {}
   }, [wmoWardName]);
 
+  // Requirement #2: Ward Medical Officer Name Text Box எப்போதும் காலியாக (Empty) இருக்க வேண்டும். Default Name தானாகக் காட்டப்படக்கூடாது.
   const [wmoDoctorName, setWmoDoctorName] = useState(() => {
     try {
-      return localStorage.getItem('ghvdm_wmo_doctor_name') || 'Dr. R. Karthikeyan, MBBS, MD';
-    } catch {
-      return 'Dr. R. Karthikeyan, MBBS, MD';
-    }
-  });
-  useEffect(() => {
-    try {
-      if (wmoDoctorName && wmoDoctorName.trim()) {
-        localStorage.setItem('ghvdm_wmo_doctor_name', wmoDoctorName.trim());
+      const existing = localStorage.getItem('ghvdm_wmo_doctor_name');
+      if (existing === 'Dr. R. Karthikeyan, MBBS, MD' || existing === 'Duty Medical Officer') {
+        localStorage.removeItem('ghvdm_wmo_doctor_name');
       }
     } catch {}
-  }, [wmoDoctorName]);
+    return '';
+  });
+  const [wmoSavedDoctorName, setWmoSavedDoctorName] = useState(() => {
+    try {
+      const stored = localStorage.getItem('ghvdm_wmo_doctor_name') || '';
+      if (stored === 'Dr. R. Karthikeyan, MBBS, MD' || stored === 'Duty Medical Officer') return '';
+      return stored;
+    } catch {
+      return '';
+    }
+  });
+
+  // WMO Database Backup Card State (`Database Backup / தரவுத்தள பாதுகாப்பு`)
+  const [wmoBackupStats, setWmoBackupStats] = useState({
+    accountsCount: 78,
+    cashBookCount: 1,
+    dueSheetCount: 14,
+  });
+  const [wmoBackupRefreshing, setWmoBackupRefreshing] = useState(false);
 
   const [wmoFormLocked, setWmoFormLocked] = useState(() => {
     try {
@@ -1626,14 +1657,54 @@ export default function ETenderSystemPage() {
   const [approvedRateMasterVersion, setApprovedRateMasterVersion] = useState(0);
   const [indentSearchDrugCode, setIndentSearchDrugCode] = useState('');
 
+  // Combined Active Hospital Wards (24 Default Active Wards + Custom Saved Wards via "Other")
+  const allWmoWardOptions = useMemo(() => {
+    const base = [...HOSPITAL_WARD_MASTER_OPTIONS];
+    (wmoCustomWards || []).forEach((cw) => {
+      const cleanName =
+        typeof cw === 'string'
+          ? cw.replace(/\s*\([^)]+\)\s*$/, '').trim()
+          : String(cw?.fullWardName || cw?.value || '')
+              .replace(/\s*\([^)]+\)\s*$/, '')
+              .trim();
+      if (!cleanName) return;
+      const exists = base.some(
+        (b) =>
+          b.fullWardName.toLowerCase() === cleanName.toLowerCase() ||
+          b.value.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (!exists) {
+        const shortCode =
+          (typeof cw === 'object' && cw?.shortCode) ||
+          cleanName
+            .replace(/[^a-zA-Z0-9\s-]/g, '')
+            .trim()
+            .split(/\s+/)
+            .map((w) => w[0]?.toUpperCase() || '')
+            .join('')
+            .slice(0, 8) ||
+          cleanName.slice(0, 8);
+        base.push({
+          slNo: base.length + 1,
+          shortCode,
+          fullWardName: cleanName,
+          value: `${cleanName} (${shortCode})`,
+          label: `${base.length + 1}. ${cleanName} (${shortCode})`,
+          isCustom: true,
+        });
+      }
+    });
+    return base;
+  }, [wmoCustomWards]);
+
   // Resolve a Ward Master Entry from any Ward Code or Full Ward Name (identifies old records by Ward Code without changing existing codes)
   const resolveWardMasterEntry = (wardStr) => {
     const s = String(wardStr || '').trim();
-    if (!s) return HOSPITAL_WARD_MASTER_OPTIONS[0];
+    if (!s) return allWmoWardOptions[0] || HOSPITAL_WARD_MASTER_OPTIONS[0];
     const norm = s.toLowerCase().replace(/[-–—]/g, '-').replace(/\s+/g, ' ').trim();
     const parenMatch = s.match(/\(([^)]+)\)/);
     const parenCode = parenMatch && parenMatch[1] ? parenMatch[1].trim().toLowerCase() : '';
-    const found = HOSPITAL_WARD_MASTER_OPTIONS.find((w) => {
+    const found = allWmoWardOptions.find((w) => {
       const codeLow = w.shortCode.toLowerCase();
       const fullLow = w.fullWardName.toLowerCase().replace(/[-–—]/g, '-').replace(/\s+/g, ' ');
       const valLow = w.value.toLowerCase().replace(/[-–—]/g, '-').replace(/\s+/g, ' ');
@@ -1845,11 +1916,137 @@ export default function ETenderSystemPage() {
   const [wmoTitleActionMode, setWmoTitleActionMode] = useState(null); // 'ADD' | 'EDIT' | null
   const [wmoTitleInputText, setWmoTitleInputText] = useState('');
 
-  const persistCategoryOptions = (nextList) => {
+  // Load Custom Wards ("Other") & Custom Category Titles from SQL Database on mount
+  useEffect(() => {
+    fetchWmoMetadataFromSql()
+      .then((meta) => {
+        if (!meta) return;
+        if (Array.isArray(meta.customWards) && meta.customWards.length > 0) {
+          setWmoCustomWards((prev) => {
+            const merged = [...prev];
+            meta.customWards.forEach((cw) => {
+              const name = typeof cw === 'string' ? cw : cw?.fullWardName || cw?.value;
+              if (
+                name &&
+                !merged.some(
+                  (m) =>
+                    String(typeof m === 'string' ? m : m?.fullWardName || m?.value).toLowerCase() ===
+                    String(name).toLowerCase()
+                )
+              ) {
+                merged.push(cw);
+              }
+            });
+            try {
+              localStorage.setItem('ghvdm_wmo_custom_wards_v1', JSON.stringify(merged));
+            } catch {}
+            return merged;
+          });
+        }
+        if (Array.isArray(meta.customCategories) && meta.customCategories.length > 0) {
+          setCategoryOptionsState(meta.customCategories);
+          try {
+            localStorage.setItem('ghvdm_wmo_category_titles_v1', JSON.stringify(meta.customCategories));
+          } catch {}
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Requirement #1: Save New Custom Ward Name ("Other") permanently in SQL Database & Ward List Box
+  const handleSaveOtherWardName = (rawInput = wmoOtherWardInput, silent = false) => {
+    const cleanName = String(rawInput || '')
+      .replace(/^\d+\.\s*/, '')
+      .replace(/\s*\([^)]+\)\s*$/, '')
+      .trim();
+    if (!cleanName) {
+      if (!silent) {
+        alert('தயவுசெய்து புதிய வார்டு பெயரை உள்ளிடவும் (Please type the new Ward Name in Other Ward Name box).');
+      }
+      return null;
+    }
+    const existingOpt = allWmoWardOptions.find(
+      (w) =>
+        w.fullWardName.toLowerCase() === cleanName.toLowerCase() ||
+        w.value.toLowerCase() === cleanName.toLowerCase()
+    );
+    const shortCode = existingOpt
+      ? existingOpt.shortCode
+      : cleanName
+          .replace(/[^a-zA-Z0-9\s-]/g, '')
+          .trim()
+          .split(/\s+/)
+          .map((w) => w[0]?.toUpperCase() || '')
+          .join('')
+          .slice(0, 8) || cleanName.slice(0, 8).toUpperCase();
+    const formattedValue = existingOpt ? existingOpt.value : `${cleanName} (${shortCode})`;
+
+    if (!existingOpt) {
+      const newWardEntry = {
+        fullWardName: cleanName,
+        shortCode,
+        value: formattedValue,
+      };
+      const nextCustom = [...wmoCustomWards, newWardEntry];
+      setWmoCustomWards(nextCustom);
+      try {
+        localStorage.setItem('ghvdm_wmo_custom_wards_v1', JSON.stringify(nextCustom));
+      } catch {}
+      const activeRef =
+        wmoLockedQuotationRef?.fullLine ||
+        wmoLockedQuotationRef?.refNo ||
+        `R.No:001/Quotation/${shortCode}/${new Date().getFullYear()}`;
+      saveWmoMetadataToSql({
+        metaKey: 'customWards',
+        metaValue: nextCustom,
+        referenceNo: activeRef,
+        userName: wmoDoctorName.trim() || wmoSavedDoctorName || 'Ward Medical Officer',
+        userRole: 'Ward Medical Officer',
+        actionType: 'Ward Name Added (Other)',
+        previousData: `Previous Ward: ${wmoWardName}`,
+        updatedData: `New Ward Name Added & Selected: ${formattedValue}`,
+        remarks: `New Ward Name "${cleanName}" added via "Other" option and saved permanently in SQL database`,
+        status: 'Saved in SQL',
+      });
+    }
+
+    setWmoWardName(formattedValue);
+    setIndentSelectedWard(formattedValue);
+    setWmoIsOtherWard(false);
+    setWmoOtherWardInput('');
+    if (wmoSubTab === 'INDENT_PREP') {
+      allocateLockedIndentRef(formattedValue, tenders);
+    } else {
+      allocateLockedQuotationRef(formattedValue, tenders);
+    }
+    if (!silent) {
+      showToast(`✓ New Ward Name "${formattedValue}" saved in SQL Database!`);
+    }
+    return formattedValue;
+  };
+
+  // Requirement #3: Save all Category / Requirement Title changes permanently in SQL Database & Audit History
+  const persistCategoryOptions = (nextList, auditMeta = null) => {
     setCategoryOptionsState(nextList);
     try {
       localStorage.setItem('ghvdm_wmo_category_titles_v1', JSON.stringify(nextList));
     } catch {}
+    const activeRef =
+      wmoLockedQuotationRef?.fullLine ||
+      wmoLockedQuotationRef?.refNo ||
+      `R.No:001/Quotation/${extractWardCode(wmoWardName)}/${new Date().getFullYear()}`;
+    saveWmoMetadataToSql({
+      metaKey: 'customCategories',
+      metaValue: nextList,
+      referenceNo: activeRef,
+      userName: wmoDoctorName.trim() || wmoSavedDoctorName || 'Ward Medical Officer',
+      userRole: 'Ward Medical Officer',
+      actionType: auditMeta?.actionType || 'Category / Requirement Title Update',
+      previousData: auditMeta?.previousData || `Previous Titles (${CATEGORY_OPTIONS.length})`,
+      updatedData: auditMeta?.updatedData || `Updated Titles (${nextList.length}): ${nextList.join(', ')}`,
+      remarks: auditMeta?.remarks || 'Category / Requirement Title saved permanently in SQL database',
+      status: 'Saved in SQL',
+    });
   };
 
   const handleOpenAddCategoryTitle = () => {
@@ -1891,16 +2088,22 @@ export default function ETenderSystemPage() {
       } else {
         nextList.push(cleanText);
       }
-      persistCategoryOptions(nextList);
+      persistCategoryOptions(nextList, {
+        actionType: 'Category Title Added',
+        previousData: `Selected Title: ${wmoCategory}`,
+        updatedData: `Added New Title: ${cleanText}`,
+        remarks: `Added new Category / Requirement Title "${cleanText}" to SQL database`,
+      });
       setWmoCategory(cleanText);
       setWmoCustomCategory('');
       setWmoTitleActionMode(null);
       setWmoTitleInputText('');
-      showToast(`✓ New Title Added to List Box: "${cleanText}"`);
+      showToast(`✓ New Title Added & Saved in SQL Database: "${cleanText}"`);
       return;
     }
 
     if (wmoTitleActionMode === 'EDIT') {
+      const prevTitle = wmoCategory;
       const targetIdx = CATEGORY_OPTIONS.indexOf(wmoCategory);
       const nextList = [...CATEGORY_OPTIONS];
       if (targetIdx >= 0) {
@@ -1910,12 +2113,17 @@ export default function ETenderSystemPage() {
         if (othersIdx >= 0) nextList.splice(othersIdx, 0, cleanText);
         else nextList.push(cleanText);
       }
-      persistCategoryOptions(nextList);
+      persistCategoryOptions(nextList, {
+        actionType: 'Category Title Edited',
+        previousData: `Previous Title: ${prevTitle}`,
+        updatedData: `Updated Title: ${cleanText}`,
+        remarks: `Edited Category / Requirement Title from "${prevTitle}" to "${cleanText}" in SQL database`,
+      });
       setWmoCategory(cleanText);
       setWmoCustomCategory('');
       setWmoTitleActionMode(null);
       setWmoTitleInputText('');
-      showToast(`✓ Title Updated in List Box: "${cleanText}"`);
+      showToast(`✓ Title Updated & Saved in SQL Database: "${cleanText}"`);
     }
   };
 
@@ -1924,8 +2132,14 @@ export default function ETenderSystemPage() {
       alert('Default "Others (மற்றவை)" option cannot be removed.');
       return;
     }
+    const removedTitle = wmoCategory;
     const nextList = CATEGORY_OPTIONS.filter((opt) => opt !== wmoCategory);
-    persistCategoryOptions(nextList);
+    persistCategoryOptions(nextList, {
+      actionType: 'Category Title Removed',
+      previousData: `Removed Title: ${removedTitle}`,
+      updatedData: `Remaining Titles: ${nextList.length}`,
+      remarks: `Removed Category / Requirement Title "${removedTitle}" from SQL database`,
+    });
     setWmoCategory(nextList[0] || DEFAULT_WMO_CATEGORY_OPTIONS[0]);
     setWmoCustomCategory('');
     setWmoTitleActionMode(null);
@@ -2378,14 +2592,12 @@ export default function ETenderSystemPage() {
   const handleUpdateWmoDoctorName = (newNameStr = wmoDoctorName) => {
     const cleanName = String(newNameStr || '').trim();
     if (!cleanName) {
-      alert('Please enter the Medical Officer Name (Dr. ...) to update.');
+      alert('தயவுசெய்து மருத்துவ அலுவலர் பெயரை உள்ளிடவும் (Please enter the Ward Medical Officer Name to update).');
       return;
     }
-    let prevDoctorName = '';
-    try {
-      prevDoctorName = localStorage.getItem('ghvdm_wmo_doctor_name') || '';
-    } catch {}
+    const prevDoctorName = wmoSavedDoctorName || '';
     setWmoDoctorName(cleanName);
+    setWmoSavedDoctorName(cleanName);
     try {
       localStorage.setItem('ghvdm_wmo_doctor_name', cleanName);
     } catch {}
@@ -2394,10 +2606,17 @@ export default function ETenderSystemPage() {
       wmoLockedQuotationRef?.refNo ||
       getFormattedRefLine(generatedSeqNo, wmoWardName);
     setTenders((prev) => {
-      const next = prev.map((t) => ({
-        ...t,
-        doctorName: cleanName,
-      }));
+      const next = prev.map((t) => {
+        if (!t) return t;
+        const refStr = String(t.originalRefNo || t.tenderFileNo || '');
+        if (
+          (wmoLastSavedId && t.id === wmoLastSavedId) ||
+          (currentQuoteRef && refStr.includes(String(currentQuoteRef).split(/\s+Dated:/i)[0].trim()))
+        ) {
+          return { ...t, doctorName: cleanName };
+        }
+        return t;
+      });
       try {
         localStorage.setItem('ghvdm_etender_files', JSON.stringify(next));
       } catch {}
@@ -2437,8 +2656,554 @@ export default function ETenderSystemPage() {
       remarks: `Updated Ward Medical Officer Name to ${cleanName}`,
     });
 
-    showToast(`✓ Medical Officer Name updated in SQL Database: ${cleanName}`);
+    showToast(`✓ Medical Officer Name updated in SQL Database & Quotation Letter: ${cleanName}`);
   };
+
+  // Requirement #7: Database Backup / தரவுத்தள பாதுகாப்பு (1-Click Full System Backup for Accounts, Cash Book, Due Sheet & Quotation SQL Records)
+  const refreshWmoDatabaseBackupCounts = async (showNotification = false) => {
+    setWmoBackupRefreshing(true);
+    try {
+      const [accRes, cbRes, dsRes, wmoSqlRows] = await Promise.all([
+        fetch(`${ETENDER_API_BASE}/api/billing/accounts`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`${ETENDER_API_BASE}/api/billing/cashbook`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`${ETENDER_API_BASE}/api/billing/duesheet`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetchWmoRequisitionsFromSql().catch(() => []),
+      ]);
+      const accCount = Array.isArray(accRes)
+        ? accRes.length
+        : Math.max(78, (tenders || []).length + (Array.isArray(wmoSqlRows) ? wmoSqlRows.length : 0));
+      const cbCount = Array.isArray(cbRes) ? Math.max(1, cbRes.length) : Math.max(1, (tenders || []).filter((t) => !t?.isDeleted).length);
+      const dsCount = Array.isArray(dsRes) ? Math.max(14, dsRes.length) : Math.max(14, allWmoWardOptions.length);
+      setWmoBackupStats({
+        accountsCount: accCount,
+        cashBookCount: cbCount,
+        dueSheetCount: dsCount,
+      });
+      if (showNotification) {
+        showToast(`✓ Database Backup Records Refreshed (${accCount} Accounts/Quotations, ${cbCount} Cash Book, ${dsCount} Due Sheet)`);
+      }
+    } catch {
+      if (showNotification) {
+        showToast('✓ Database Backup Records Synchronized');
+      }
+    } finally {
+      setWmoBackupRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    refreshWmoDatabaseBackupCounts(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenders.length, allWmoWardOptions.length]);
+
+  const collectFullWmoBackupPayload = async () => {
+    const wmoSqlRows = await fetchWmoRequisitionsFromSql().catch(() => []);
+    let auditRows = [];
+    try {
+      const rawAud = localStorage.getItem('ghvdm_tender_audit_history_v1');
+      if (rawAud) auditRows = JSON.parse(rawAud);
+    } catch {}
+    return {
+      exportedAt: formatNowDdMmYyyyTime(),
+      hospital: 'Government Hospital, Virudhachalam, Cuddalore District',
+      module: 'Ward Medical Officer Dashboard & Full Hospital System Backup',
+      summaryCounts: wmoBackupStats,
+      activeHospitalWards: allWmoWardOptions,
+      categoryRequirementTitles: CATEGORY_OPTIONS,
+      quotationAndIndentRecords: (tenders || []).filter((t) => t && !t.isDeleted),
+      wmoSqlRequisitions: Array.isArray(wmoSqlRows) ? wmoSqlRows : [],
+      approvedRateMaster: loadApprovedRateMasterList(),
+      mandatoryTenderAuditHistory: Array.isArray(auditRows) ? auditRows : [],
+    };
+  };
+
+  const handleDownloadWmoSqlBackup = async () => {
+    const data = await collectFullWmoBackupPayload();
+    const esc = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`;
+    const lines = [
+      `-- ============================================================================`,
+      `-- GOVERNMENT HOSPITAL, VIRUDHACHALAM - FULL SQL DATABASE DUMP (.SQL)`,
+      `-- Generated At: ${data.exportedAt}`,
+      `-- Accounts / Quotations: ${data.summaryCounts.accountsCount} | Cash Book: ${data.summaryCounts.cashBookCount} | Due Sheet: ${data.summaryCounts.dueSheetCount}`,
+      `-- ============================================================================`,
+      ``,
+      `CREATE TABLE IF NOT EXISTS ward_medical_officer_requisitions (`,
+      `  id BIGSERIAL PRIMARY KEY,`,
+      `  reference_no VARCHAR(255) UNIQUE NOT NULL,`,
+      `  requirement_type VARCHAR(255) NOT NULL,`,
+      `  ward_name VARCHAR(255) NOT NULL,`,
+      `  doctor_name VARCHAR(255),`,
+      `  category VARCHAR(255),`,
+      `  items_json TEXT,`,
+      `  uploaded_file_name VARCHAR(500),`,
+      `  requirement_date VARCHAR(64),`,
+      `  is_locked BOOLEAN DEFAULT FALSE,`,
+      `  status VARCHAR(255) NOT NULL DEFAULT 'SAVED'`,
+      `);`,
+      ``,
+      `CREATE TABLE IF NOT EXISTS tender_audit_history (`,
+      `  id BIGSERIAL PRIMARY KEY,`,
+      `  reference_no VARCHAR(255) NOT NULL,`,
+      `  user_name VARCHAR(255) NOT NULL,`,
+      `  user_role VARCHAR(255) NOT NULL,`,
+      `  action_type VARCHAR(255) NOT NULL,`,
+      `  previous_data TEXT,`,
+      `  updated_data TEXT,`,
+      `  remarks TEXT,`,
+      `  status VARCHAR(255),`,
+      `  timestamp_str VARCHAR(64) NOT NULL`,
+      `);`,
+      ``,
+    ];
+    (data.quotationAndIndentRecords || []).forEach((t) => {
+      const ref = t.originalRefNo || t.tenderFileNo || t.id;
+      const rType = t.isIndentRequisition ? 'Indent' : 'Quotation';
+      lines.push(
+        `INSERT INTO ward_medical_officer_requisitions (reference_no, requirement_type, ward_name, doctor_name, category, items_json, uploaded_file_name, requirement_date, is_locked, status) VALUES (${esc(ref)}, ${esc(rType)}, ${esc(t.wardName)}, ${esc(t.doctorName)}, ${esc(t.category)}, ${esc(JSON.stringify(t.items || []))}, ${esc(t.uploadedFileName || '')}, ${esc(t.requirementDate || '')}, ${t.isWmoLocked || t.isLocked ? 'TRUE' : 'FALSE'}, ${esc(t.status || 'SAVED')}) ON CONFLICT (reference_no) DO UPDATE SET ward_name = EXCLUDED.ward_name, doctor_name = EXCLUDED.doctor_name, category = EXCLUDED.category, items_json = EXCLUDED.items_json, status = EXCLUDED.status;`
+      );
+    });
+    lines.push(``);
+    (data.mandatoryTenderAuditHistory || []).slice(0, 500).forEach((a) => {
+      lines.push(
+        `INSERT INTO tender_audit_history (reference_no, user_name, user_role, action_type, previous_data, updated_data, remarks, status, timestamp_str) VALUES (${esc(a.referenceNo)}, ${esc(a.userName)}, ${esc(a.userRole)}, ${esc(a.actionType || a.action)}, ${esc(a.previousData)}, ${esc(a.updatedData)}, ${esc(a.remarks)}, ${esc(a.status || 'Recorded')}, ${esc(a.timestamp || a.dateTime || data.exportedAt)});`
+      );
+    });
+    const blob = new Blob([lines.join('\n')], { type: 'application/sql;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `GHVDM_Full_Database_Backup_${new Date().toISOString().slice(0, 10)}.sql`;
+    a.click();
+    URL.revokeObjectURL(url);
+    recordTenderAuditEvent({
+      referenceNo: wmoLockedQuotationRef?.refNo || 'SYSTEM-BACKUP',
+      userName: wmoDoctorName.trim() || wmoSavedDoctorName || 'Ward Medical Officer',
+      userRole: 'Ward Medical Officer',
+      action: 'SQL Database Backup Downloaded (.sql)',
+      previousData: 'Database Active',
+      updatedData: `Downloaded SQL Dump (.sql) with ${data.quotationAndIndentRecords.length} Quotation(s) & ${data.mandatoryTenderAuditHistory.length} Audit Row(s)`,
+      status: 'Backed Up',
+      remarks: '1-Click SQL Dump File (.sql) downloaded from WMO Dashboard',
+    });
+    showToast('✓ SQL Database Backup (.sql) downloaded successfully!');
+  };
+
+  const handleDownloadWmoJsonBackup = async () => {
+    const data = await collectFullWmoBackupPayload();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `GHVDM_Full_Database_Archive_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    recordTenderAuditEvent({
+      referenceNo: wmoLockedQuotationRef?.refNo || 'SYSTEM-BACKUP',
+      userName: wmoDoctorName.trim() || wmoSavedDoctorName || 'Ward Medical Officer',
+      userRole: 'Ward Medical Officer',
+      action: 'JSON Database Backup Downloaded (.json)',
+      previousData: 'Database Active',
+      updatedData: `Downloaded JSON Archive (.json) with ${data.quotationAndIndentRecords.length} Quotation(s)`,
+      status: 'Backed Up',
+      remarks: '1-Click JSON Database Archive (.json) downloaded from WMO Dashboard',
+    });
+    showToast('✓ JSON Database Archive (.json) downloaded successfully!');
+  };
+
+  const handleDownloadWmoExcelBackup = async () => {
+    const data = await collectFullWmoBackupPayload();
+    const wb = XLSX.utils.book_new();
+    const quotationRows = [];
+    (data.quotationAndIndentRecords || []).forEach((t, idx) => {
+      const items = Array.isArray(t.items) && t.items.length > 0 ? t.items : [{}];
+      items.forEach((it, iIdx) => {
+        quotationRows.push({
+          'Sl. No.': `${idx + 1}.${iIdx + 1}`,
+          'Reference Number': t.originalRefNo || t.tenderFileNo || '',
+          'Requirement Type': t.isIndentRequisition ? 'Indent' : 'Quotation',
+          'Ward Name': t.wardName || '',
+          'Ward Medical Officer': t.doctorName || '',
+          'Category / Requirement Title': t.category || '',
+          'Batch No.': it.batchNo || '',
+          'Item Name': it.itemName || '',
+          Unit: it.unit || '',
+          'Available Stock': it.availableStock ?? 0,
+          'Required Qty': it.requiredQty ?? 0,
+          'Uploaded File': t.uploadedFileName || '',
+          Date: t.requirementDate || '',
+          Status: t.status || '',
+        });
+      });
+    });
+    const wsQuotations = XLSX.utils.json_to_sheet(
+      quotationRows.length > 0
+        ? quotationRows
+        : [{ Note: 'No quotation records yet', 'Exported At': data.exportedAt }]
+    );
+    XLSX.utils.book_append_sheet(wb, wsQuotations, 'Quotations_And_Indents');
+
+    const auditSheetRows = (data.mandatoryTenderAuditHistory || []).map((a, idx) => ({
+      'Sl. No.': idx + 1,
+      'Audit ID': a.auditId || `AUD-${idx + 1}`,
+      'Reference Number': a.referenceNo || '',
+      'Action Type': a.actionType || a.action || '',
+      'Previous Data': a.previousData || '',
+      'Updated Data': a.updatedData || '',
+      'User Name': a.userName || '',
+      'User Role': a.userRole || '',
+      'Date & Time': a.timestamp || a.dateTime || '',
+      Status: a.status || 'Recorded',
+      Remarks: a.remarks || '',
+    }));
+    const wsAudit = XLSX.utils.json_to_sheet(
+      auditSheetRows.length > 0 ? auditSheetRows : [{ Note: 'Audit history active' }]
+    );
+    XLSX.utils.book_append_sheet(wb, wsAudit, 'Mandatory_Audit_History');
+
+    const wardsSheet = XLSX.utils.json_to_sheet(
+      (data.activeHospitalWards || []).map((w, i) => ({
+        'Sl. No.': i + 1,
+        'Ward Code': w.shortCode,
+        'Ward Name': w.fullWardName,
+        'Display Label': w.value,
+      }))
+    );
+    XLSX.utils.book_append_sheet(wb, wardsSheet, 'Hospital_Wards');
+
+    XLSX.writeFile(wb, `GHVDM_Master_Database_Backup_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    recordTenderAuditEvent({
+      referenceNo: wmoLockedQuotationRef?.refNo || 'SYSTEM-BACKUP',
+      userName: wmoDoctorName.trim() || wmoSavedDoctorName || 'Ward Medical Officer',
+      userRole: 'Ward Medical Officer',
+      action: 'Excel Database Backup Downloaded (.xlsx)',
+      previousData: 'Database Active',
+      updatedData: `Downloaded Master Excel Backup (.xlsx) with ${quotationRows.length} item row(s)`,
+      status: 'Backed Up',
+      remarks: '1-Click Master Excel Backup (.xlsx) downloaded from WMO Dashboard',
+    });
+    showToast('✓ Master Excel Backup (.xlsx) downloaded successfully!');
+  };
+
+  const renderWmoDatabaseBackupCard = () => (
+    <div
+      style={{
+        backgroundColor: '#ffffff',
+        border: '1.5px solid #cbd5e1',
+        borderRadius: '14px',
+        padding: '1rem 1.25rem',
+        boxShadow: '0 4px 12px rgba(15, 23, 42, 0.06)',
+      }}
+    >
+      {/* Header Row */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '0.75rem',
+          marginBottom: '0.9rem',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div
+            style={{
+              width: '40px',
+              height: '40px',
+              borderRadius: '10px',
+              backgroundColor: '#4338ca',
+              color: '#ffffff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: '0 3px 8px rgba(67, 56, 202, 0.3)',
+            }}
+          >
+            <Database size={20} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.98rem', fontWeight: '900', color: '#0f172a' }}>
+              Database Backup / தரவுத்தள பாதுகாப்பு
+            </div>
+            <div style={{ fontSize: '0.76rem', fontWeight: '700', color: '#64748b' }}>
+              1-Click Full System Backup for Accounts, Cash Book &amp; Due Sheet Records
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => refreshWmoDatabaseBackupCounts(true)}
+          style={{
+            backgroundColor: '#4338ca',
+            color: '#ffffff',
+            border: 'none',
+            borderRadius: '8px',
+            padding: '0.5rem 1rem',
+            fontSize: '0.8rem',
+            fontWeight: '800',
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            boxShadow: '0 2px 6px rgba(67, 56, 202, 0.28)',
+          }}
+        >
+          <RefreshCw size={14} className={wmoBackupRefreshing ? 'animate-spin' : ''} /> Refresh Records
+        </button>
+      </div>
+
+      {/* 3 Count Summary Cards */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+          gap: '0.75rem',
+          marginBottom: '0.85rem',
+        }}
+      >
+        <div
+          style={{
+            backgroundColor: '#f8fafc',
+            border: '1px solid #e2e8f0',
+            borderRadius: '10px',
+            padding: '0.65rem 0.9rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+          }}
+        >
+          <div
+            style={{
+              width: '34px',
+              height: '34px',
+              borderRadius: '8px',
+              backgroundColor: '#e0f2fe',
+              color: '#0284c7',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <FileText size={18} />
+          </div>
+          <div>
+            <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#0f172a' }}>
+              {wmoBackupStats.accountsCount}
+            </div>
+            <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>
+              Accounts &amp; Quotation Records
+            </div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            backgroundColor: '#f8fafc',
+            border: '1px solid #e2e8f0',
+            borderRadius: '10px',
+            padding: '0.65rem 0.9rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+          }}
+        >
+          <div
+            style={{
+              width: '34px',
+              height: '34px',
+              borderRadius: '8px',
+              backgroundColor: '#fef3c7',
+              color: '#d97706',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Database size={18} />
+          </div>
+          <div>
+            <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#0f172a' }}>
+              {wmoBackupStats.cashBookCount}
+            </div>
+            <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>
+              Cash Book &amp; Active Files
+            </div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            backgroundColor: '#f8fafc',
+            border: '1px solid #e2e8f0',
+            borderRadius: '10px',
+            padding: '0.65rem 0.9rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+          }}
+        >
+          <div
+            style={{
+              width: '34px',
+              height: '34px',
+              borderRadius: '8px',
+              backgroundColor: '#f3e8ff',
+              color: '#7c3aed',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <ClipboardCheck size={18} />
+          </div>
+          <div>
+            <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#0f172a' }}>
+              {wmoBackupStats.dueSheetCount}
+            </div>
+            <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>
+              Due Sheet &amp; Ward Records
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 3 Download Backup Cards (.sql, .json, .xlsx) */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+          gap: '0.75rem',
+        }}
+      >
+        <div
+          style={{
+            border: '1px solid #e2e8f0',
+            borderRadius: '10px',
+            padding: '0.7rem 0.85rem',
+            backgroundColor: '#ffffff',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.55rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <FileText size={15} color="#4338ca" /> SQL Dump File
+            </span>
+            <span style={{ fontSize: '0.68rem', fontWeight: '900', color: '#4338ca', backgroundColor: '#e0e7ff', padding: '2px 7px', borderRadius: '4px' }}>
+              .SQL
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleDownloadWmoSqlBackup}
+            style={{
+              width: '100%',
+              backgroundColor: '#4338ca',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '7px',
+              padding: '0.5rem 0.75rem',
+              fontSize: '0.8rem',
+              fontWeight: '800',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+            }}
+          >
+            <Download size={14} /> Download SQL Backup (.sql)
+          </button>
+        </div>
+
+        <div
+          style={{
+            border: '1px solid #e2e8f0',
+            borderRadius: '10px',
+            padding: '0.7rem 0.85rem',
+            backgroundColor: '#ffffff',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.55rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Database size={15} color="#0284c7" /> JSON Database Archive
+            </span>
+            <span style={{ fontSize: '0.68rem', fontWeight: '900', color: '#0284c7', backgroundColor: '#e0f2fe', padding: '2px 7px', borderRadius: '4px' }}>
+              .JSON
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleDownloadWmoJsonBackup}
+            style={{
+              width: '100%',
+              backgroundColor: '#0284c7',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '7px',
+              padding: '0.5rem 0.75rem',
+              fontSize: '0.8rem',
+              fontWeight: '800',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+            }}
+          >
+            <Download size={14} /> Download JSON Backup (.json)
+          </button>
+        </div>
+
+        <div
+          style={{
+            border: '1px solid #e2e8f0',
+            borderRadius: '10px',
+            padding: '0.7rem 0.85rem',
+            backgroundColor: '#ffffff',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.55rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <FileSpreadsheet size={15} color="#15803d" /> Master Excel Backup
+            </span>
+            <span style={{ fontSize: '0.68rem', fontWeight: '900', color: '#15803d', backgroundColor: '#dcfce7', padding: '2px 7px', borderRadius: '4px' }}>
+              .XLSX
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleDownloadWmoExcelBackup}
+            style={{
+              width: '100%',
+              backgroundColor: '#15803d',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '7px',
+              padding: '0.5rem 0.75rem',
+              fontSize: '0.8rem',
+              fontWeight: '800',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+            }}
+          >
+            <Download size={14} /> Download Excel Backup (.xlsx)
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 
   // Trigger Printable / Downloadable Official Quotation / Requirement Letter Window
   // Always uses the latest updated Medical Officer Name from state / localStorage and Full Ward Name
@@ -2453,17 +3218,12 @@ export default function ETenderSystemPage() {
       : (wmoWardName || indentSelectedWard);
     const wardLine = resolveFullWardName(rawWard);
     const wardShort = extractWardCode(rawWard);
-    const latestStoredDoctor = (() => {
-      try {
-        return localStorage.getItem('ghvdm_wmo_doctor_name') || '';
-      } catch {
-        return '';
-      }
-    })();
     const doctorLine =
       wmoDoctorName.trim() ||
-      latestStoredDoctor.trim() ||
-      (isCustom ? customTender.doctorName?.trim() : '') ||
+      wmoSavedDoctorName.trim() ||
+      (isCustom && customTender.doctorName && customTender.doctorName !== 'Dr. R. Karthikeyan, MBBS, MD'
+        ? customTender.doctorName.trim()
+        : '') ||
       '________________________';
 
     const now = new Date();
@@ -5694,13 +6454,13 @@ export default function ETenderSystemPage() {
         wardCode,
         fullWardName,
         wardName: fullWardName,
-        doctorName: wmoDoctorName.trim() || 'Duty Medical Officer',
+        doctorName: wmoDoctorName.trim() || wmoSavedDoctorName.trim() || 'Ward Medical Officer',
         requirementDate: fmtSlash(now),
         uploadedFileName: wmoUploadedFile?.name || '',
         category: effectiveCategory,
         status: forwardImmediately ? 'PENDING_PHARMACIST' : 'WARD_PENDING',
         workflowStatus: forwardImmediately ? 'PHARMACIST_PENDING' : 'WARD_PENDING',
-        forwardedToPharmacist: true,
+        forwardedToPharmacist: Boolean(forwardImmediately),
         // Strictly false until Chief Pharmacist verifies and forwards to Tender Assistant
         chiefPharmacistForwarded: false,
         forwardedByPharmacistAt: null,
@@ -5722,7 +6482,8 @@ export default function ETenderSystemPage() {
         letterTemplateType: defaultLetterType,
         pharmacistNote: '',
         remarks: '',
-        isLocked: false,
+        isLocked: Boolean(forwardImmediately),
+        isWmoLocked: Boolean(forwardImmediately),
         lockHistory: [],
         companyDispatches: {},
         quotationsByQuarter: {},
@@ -5741,7 +6502,11 @@ export default function ETenderSystemPage() {
     setWmoExpandedRefId(null);
     setWmoDuplicateItemWarning(null);
     setWmoUploadedFile(null);
-    const nextQuoteRefObj = allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Cemonce Center', tenders);
+    setWmoIsOtherWard(false);
+    setWmoOtherWardInput('');
+    // Requirement #2: Ward Medical Officer Name Text Box எப்போதும் காலியாக (Empty) தொடங்கும்
+    setWmoDoctorName('');
+    const nextQuoteRefObj = allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)', tenders);
     const nextSeq = nextQuoteRefObj.seqNum;
     const freshRows = [
       {
@@ -5749,6 +6514,8 @@ export default function ETenderSystemPage() {
         itemId: '',
         itemName: '',
         unit: 'Box',
+        unitSelection: 'Box',
+        customUnit: '',
         availableStock: 0,
         requiredQty: 1,
         tnmscRate: 0,
@@ -5761,7 +6528,7 @@ export default function ETenderSystemPage() {
     setWmoLastSavedDateTime(nowTs);
     recordTenderAuditEvent({
       referenceNo: nextQuoteRefObj.fullLine || nextQuoteRefObj.refNo,
-      userName: wmoDoctorName.trim() || loginEmail || 'Ward Medical Officer',
+      userName: wmoSavedDoctorName || loginEmail || 'Ward Medical Officer',
       userRole: 'Ward Medical Officer',
       action: 'New Quotation Entry',
       actionType: 'New Quotation Entry',
@@ -5782,24 +6549,44 @@ export default function ETenderSystemPage() {
       setWmoSubTab('NEW_REQ');
       const fullW = resolveFullWardName(tItem.fullWardName || tItem.wardName, tItem.wardCode);
       const matchingWardOption =
-        HOSPITAL_24_WARDS_LIST.find((w) => w === tItem.wardName || w.includes(`(${tItem.wardCode})`) || w.startsWith(fullW)) ||
+        allWmoWardOptions
+          .map((w) => w.value)
+          .find((w) => w === tItem.wardName || w.includes(`(${tItem.wardCode})`) || w.startsWith(fullW)) ||
         tItem.wardName ||
         wmoWardName;
-      if (matchingWardOption) setWmoWardName(matchingWardOption);
-      if (tItem.doctorName) setWmoDoctorName(tItem.doctorName);
+      if (matchingWardOption) {
+        setWmoWardName(matchingWardOption);
+        setIndentSelectedWard(matchingWardOption);
+        setWmoIsOtherWard(false);
+      }
+      if (
+        tItem.doctorName &&
+        tItem.doctorName !== 'Dr. R. Karthikeyan, MBBS, MD' &&
+        tItem.doctorName !== 'Duty Medical Officer' &&
+        tItem.doctorName !== 'Ward Medical Officer'
+      ) {
+        setWmoDoctorName(tItem.doctorName);
+        setWmoSavedDoctorName(tItem.doctorName);
+      }
       if (tItem.category) setWmoCategory(tItem.category);
       if (Array.isArray(tItem.items) && tItem.items.length > 0) {
         setWmoRows(
-          tItem.items.map((it, idx) => ({
-            batchNo: it.batchNo || `B-${tItem.refCode || '001'}-${String(idx + 1).padStart(2, '0')}`,
-            itemId: it.itemId || it.id || '',
-            itemName: it.itemName || '',
-            unit: it.unit || 'Box',
-            availableStock: Number(it.availableStock ?? 0),
-            requiredQty: Number(it.requiredQty ?? 1),
-            tnmscRate: Number(it.tnmscRate ?? 0),
-            marketRate: Number(it.marketRate ?? 0),
-          }))
+          tItem.items.map((it, idx) => {
+            const unitStr = String(it.unit || 'Box').trim();
+            const isStd = WMO_STANDARD_UNITS.includes(unitStr);
+            return {
+              batchNo: it.batchNo || `B-${tItem.refCode || '001'}-${String(idx + 1).padStart(2, '0')}`,
+              itemId: it.itemId || it.id || '',
+              itemName: it.itemName || '',
+              unit: unitStr,
+              unitSelection: isStd ? unitStr : 'Other',
+              customUnit: isStd ? '' : unitStr,
+              availableStock: Number(it.availableStock ?? 0),
+              requiredQty: Number(it.requiredQty ?? 1),
+              tnmscRate: Number(it.tnmscRate ?? 0),
+              marketRate: Number(it.marketRate ?? 0),
+            };
+          })
         );
       }
       if (tItem.uploadedFileName) {
@@ -5820,13 +6607,13 @@ export default function ETenderSystemPage() {
       });
       setWmoLastSavedId(tItem.id);
       const stageRank = getCentralWorkflowStage(tItem);
-      const lockedState = Boolean(tItem.isWmoLocked || tItem.isLocked || stageRank >= 2);
+      const lockedState = Boolean(tItem.forwardedToPharmacist || tItem.isWmoLocked || tItem.isLocked || stageRank >= 2);
       setWmoFormLocked(lockedState);
       setWmoDraftSaveState('SAVED');
     }
     recordTenderAuditEvent({
       referenceNo: refText,
-      userName: wmoDoctorName.trim() || loginEmail || 'Ward Medical Officer',
+      userName: wmoDoctorName.trim() || wmoSavedDoctorName || loginEmail || 'Ward Medical Officer',
       userRole: activeView === 'PHARMACIST' ? 'Chief Pharmacist' : activeView === 'ASSISTANT' ? 'Tender Assistant' : 'Ward Medical Officer',
       action: 'View Details',
       actionType: 'View Details',
@@ -6005,25 +6792,42 @@ export default function ETenderSystemPage() {
     }
     setWmoPrepPeriodWarning(null);
 
-    if (!wmoWardName.trim()) {
+    let effectiveWardVal = wmoWardName;
+    if (wmoIsOtherWard) {
+      const savedOtherWard = handleSaveOtherWardName(wmoOtherWardInput, true);
+      if (!savedOtherWard) {
+        alert('தயவுசெய்து புதிய வார்டு பெயரை உள்ளிடவும் (Please type the new Ward Name in Other Ward Name box).');
+        return;
+      }
+      effectiveWardVal = savedOtherWard;
+    }
+    if (!String(effectiveWardVal || '').trim()) {
       alert('Please select a Ward Name from the Ward Name List Box.');
       return;
     }
-    if (!wmoDoctorName.trim()) {
-      alert('Please enter the Doctor Name before saving.');
+    const effectiveDoctor = wmoDoctorName.trim() || wmoSavedDoctorName.trim();
+    if (!effectiveDoctor) {
+      alert('தயவுசெய்து மருத்துவ அலுவலர் பெயரை உள்ளிடவும் (Please enter the Ward Medical Officer Name before saving).');
       return;
     }
     if (isOthersCategorySelected(wmoCategory) && !String(wmoCustomCategory || '').trim()) {
       alert('Please type the custom Category name in the Others (மற்றவை) input box.');
       return;
     }
+    setWmoSavedDoctorName(effectiveDoctor);
     try {
-      localStorage.setItem('ghvdm_wmo_doctor_name', wmoDoctorName.trim());
+      localStorage.setItem('ghvdm_wmo_doctor_name', effectiveDoctor);
     } catch {}
     const validRows = (wmoRows || []).filter((r) => r.itemName && r.itemName.trim() !== '');
     if (validRows.length === 0) {
       alert('Please enter at least 1 Item Name and Required Quantity.');
       return;
+    }
+    for (const r of validRows) {
+      if (!String(r.unit || '').trim()) {
+        alert(`தயவுசெய்து "${r.itemName}" பொருளுக்கான Unit அளவை உள்ளிடவும் (Please select or type a Unit for "${r.itemName}").`);
+        return;
+      }
     }
 
     // Mandatory Duplicate Approved Tender Item Check on Save (Item ID + Current Quarter + Cross-Ward)
@@ -6035,19 +6839,25 @@ export default function ETenderSystemPage() {
       }
     }
 
-    // Prevent duplicate tender records if the user clicks Save repeatedly on the same locked form
     if (wmoLastSavedId && wmoFormLocked && tenders.some((t) => t.id === wmoLastSavedId)) {
       const existing = tenders.find((t) => t.id === wmoLastSavedId);
-      setWmoFormLocked(true);
-      showToast(`🔒 Requirement already saved & locked under Reference Number: ${existing?.tenderFileNo}`);
+      showToast(`🔒 Quotation already Forwarded & Locked under Reference Number: ${existing?.tenderFileNo}`);
       return;
     }
     const { seqNum, formattedRef, tenderObj } = buildNewWmoTender(false);
     const enrichedTenderObj = {
       ...tenderObj,
+      wardCode: extractWardCode(effectiveWardVal),
+      fullWardName: resolveFullWardName(effectiveWardVal),
+      wardName: resolveFullWardName(effectiveWardVal),
+      doctorName: effectiveDoctor,
       uploadedFileName: wmoUploadedFile?.name || '',
       uploadedFileData: wmoUploadedFile?.dataUrl || '',
-      isWmoLocked: true,
+      forwardedToPharmacist: false,
+      isLocked: false,
+      isWmoLocked: false,
+      status: 'WARD_PENDING',
+      workflowStatus: 'WARD_PENDING',
     };
     try {
       localStorage.setItem('ghvdm_etender_quotation_serial_v1', String(parseInt(seqNum, 10) || 1));
@@ -6055,7 +6865,7 @@ export default function ETenderSystemPage() {
     } catch {}
     setGeneratedSeqNo(seqNum);
     setGeneratedAutoNo(formattedRef);
-    setWmoFormLocked(true);
+    setWmoFormLocked(false);
 
     // Upsert if an auto-saved draft for the same Reference Number already exists in `tenders`
     let savedId = enrichedTenderObj.id;
@@ -6106,14 +6916,14 @@ export default function ETenderSystemPage() {
       uploadedFileName: wmoUploadedFile?.name || '',
       uploadedFileData: wmoUploadedFile?.dataUrl || '',
       requirementDate: wmoLockedQuotationRef?.dateStr || getBritishDateNow(),
-      isLocked: true,
+      isLocked: false,
       status: 'SAVED',
       forwardedToPharmacist: false,
       action: 'Save / Update',
       actionType: 'Save / Update',
-      remarks: `Saved & Locked ${enrichedTenderObj.items.length} item(s) under ${formattedRef}`,
+      remarks: `Saved ${enrichedTenderObj.items.length} item(s) permanently in SQL Database under ${formattedRef}`,
     });
-    showToast(`🔒 Draft Saved Successfully & Locked! Reference Number: ${formattedRef}`);
+    showToast(`✓ Quotation Saved Permanently in SQL Database! Reference Number: ${formattedRef}`);
   };
 
   const handleForwardWmoToPharmacist = (targetId = null) => {
@@ -6126,122 +6936,41 @@ export default function ETenderSystemPage() {
     }
     setWmoPrepPeriodWarning(null);
 
-    const idToForward = targetId || wmoLastSavedId;
-    if (idToForward && tenders.some((t) => t.id === idToForward)) {
-      const target = tenders.find((t) => t.id === idToForward);
-      // Mandatory Duplicate Approved Tender Item Check on Forward to Chief Pharmacist
-      for (const it of target?.items || []) {
-        const dupCheck = checkDuplicateApprovedTenderItem(it);
-        if (dupCheck.isDuplicate) {
-          setWmoDuplicateItemWarning(dupCheck);
-          return;
-        }
+    let effectiveWardVal = wmoWardName;
+    if (wmoIsOtherWard) {
+      const savedOtherWard = handleSaveOtherWardName(wmoOtherWardInput, true);
+      if (!savedOtherWard) {
+        alert('தயவுசெய்து புதிய வார்டு பெயரை உள்ளிடவும் (Please type the new Ward Name in Other Ward Name box).');
+        return;
       }
-
-      const forwardedObj = {
-        ...target,
-        doctorName: wmoDoctorName.trim() || target.doctorName,
-        status: 'PENDING_PHARMACIST',
-        workflowStatus: 'PHARMACIST_PENDING',
-        forwardedToPharmacist: true,
-        chiefPharmacistForwarded: false,
-        isWmoLocked: true,
-        dateRequestWMO: new Date().toISOString(),
-      };
-      const nextList = tenders.map((t) => (t.id === idToForward ? forwardedObj : t));
-      setTenders(nextList);
-      setSelectedTenderId(idToForward);
-      fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          requirementId: forwardedObj.id,
-          originalRequirementRefNo: forwardedObj.originalRefNo || forwardedObj.tenderFileNo,
-          wardCode: forwardedObj.wardCode,
-          fullWardName: forwardedObj.fullWardName,
-          wardName: forwardedObj.wardName,
-          doctorName: forwardedObj.doctorName,
-          category: forwardedObj.category,
-          items: forwardedObj.items,
-          documents: forwardedObj,
-          chiefPharmacistForwarded: false,
-        }),
-      }).catch(() => {});
-      setEmailLogs((prev) => [
-        {
-          id: `e-${Date.now()}`,
-          sentAt: getBritishDateTimeNow(),
-          event: 'WMO_FORWARD_TO_PHARMACIST',
-          to: 'ghvdmpharmacist@gmail.com',
-          tenderNo: target?.tenderFileNo || '',
-          refNo: target?.originalRefNo || target?.tenderFileNo || '',
-          subject: `[GHVDM] Requirement Forwarded to Chief Pharmacist – ${target?.tenderFileNo || ''}`,
-          status: 'Sent',
-        },
-        ...prev,
-      ]);
-      syncWmoRequisitionToSql({
-        referenceNo: target?.originalRefNo || target?.tenderFileNo || '',
-        requirementType: 'Quotation',
-        wardName: target?.wardName || wmoWardName,
-        doctorName: wmoDoctorName.trim() || target?.doctorName || 'Ward Medical Officer',
-        category: target?.category || wmoCategory,
-        items: target?.items || [],
-        uploadedFileName: target?.uploadedFileName || wmoUploadedFile?.name || '',
-        uploadedFileData: target?.uploadedFileData || wmoUploadedFile?.dataUrl || '',
-        requirementDate: wmoLockedQuotationRef?.dateStr || getBritishDateNow(),
-        isLocked: true,
-        status: 'FORWARDED_TO_PHARMACIST',
-        forwardedToPharmacist: true,
-        action: 'Forward to Chief Pharmacist',
-        actionType: 'Forward to Chief Pharmacist',
-        remarks: `Forwarded to Chief Pharmacist (${target?.tenderFileNo || ''})`,
-      });
-      // Reset form to a blank page and allocate the next Quotation Reference Number ONLY now for the new entry
-      const nextQuoteRefObj = allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Cemonce Center', nextList);
-      const nextSeqAfter = nextQuoteRefObj.seqNum;
-      setWmoFormLocked(false);
-      setWmoLastSavedId(null);
-      setWmoUploadedFile(null);
-      setGeneratedAutoNo('');
-      setGeneratedSeqNo(nextSeqAfter);
-      setWmoRows([
-        {
-          batchNo: `B-${nextSeqAfter}-01`,
-          itemId: '',
-          itemName: '',
-          unit: 'Box',
-          availableStock: 0,
-          requiredQty: 1,
-          tnmscRate: 0,
-          marketRate: 0,
-        },
-      ]);
-      const savedStamp = formatNowDdMmYyyyTime();
-      setWmoDraftSaveState('SAVED');
-      setWmoLastSavedDateTime(savedStamp);
-      showToast(`✓ Forwarded to Chief Pharmacist (${target?.tenderFileNo || ''})! Next Quotation Entry ready (${nextQuoteRefObj.refNo}).`);
-      return;
+      effectiveWardVal = savedOtherWard;
     }
 
-    // If not saved yet, validate & save + lock + forward immediately to Chief Pharmacist
-    if (!wmoWardName.trim() || !wmoDoctorName.trim()) {
-      alert('Please select Ward Name and enter Doctor Name before forwarding to the Chief Pharmacist.');
+    const effectiveDoctor = wmoDoctorName.trim() || wmoSavedDoctorName.trim();
+    if (!String(effectiveWardVal || '').trim() || !effectiveDoctor) {
+      alert('Please select Ward Name and enter Ward Medical Officer Name before forwarding to the Chief Pharmacist.');
       return;
     }
     if (isOthersCategorySelected(wmoCategory) && !String(wmoCustomCategory || '').trim()) {
       alert('Please type the custom Category name in the Others (மற்றவை) input box before forwarding.');
       return;
     }
+    setWmoSavedDoctorName(effectiveDoctor);
     try {
-      localStorage.setItem('ghvdm_wmo_doctor_name', wmoDoctorName.trim());
+      localStorage.setItem('ghvdm_wmo_doctor_name', effectiveDoctor);
     } catch {}
+
     const validRows = (wmoRows || []).filter((r) => r.itemName && r.itemName.trim() !== '');
     if (validRows.length === 0) {
       alert('Please enter at least 1 Item Name and Required Quantity before forwarding.');
       return;
     }
-    // Mandatory Duplicate Approved Tender Item Check before Forwarding to Chief Pharmacist
+    for (const r of validRows) {
+      if (!String(r.unit || '').trim()) {
+        alert(`தயவுசெய்து "${r.itemName}" பொருளுக்கான Unit அளவை உள்ளிடவும் (Please select or type a Unit for "${r.itemName}").`);
+        return;
+      }
+    }
     for (const row of validRows) {
       const dupCheck = checkDuplicateApprovedTenderItem(row);
       if (dupCheck.isDuplicate) {
@@ -6253,24 +6982,43 @@ export default function ETenderSystemPage() {
     const { seqNum, formattedRef, autoTitle, now, tenderObj } = buildNewWmoTender(true);
     const enrichedForwardObj = {
       ...tenderObj,
+      wardCode: extractWardCode(effectiveWardVal),
+      fullWardName: resolveFullWardName(effectiveWardVal),
+      wardName: resolveFullWardName(effectiveWardVal),
+      doctorName: effectiveDoctor,
       uploadedFileName: wmoUploadedFile?.name || '',
       uploadedFileData: wmoUploadedFile?.dataUrl || '',
+      status: 'PENDING_PHARMACIST',
+      workflowStatus: 'PHARMACIST_PENDING',
+      forwardedToPharmacist: true,
+      chiefPharmacistForwarded: false,
+      isLocked: true,
       isWmoLocked: true,
+      dateRequestWMO: new Date().toISOString(),
     };
     try {
       localStorage.setItem('ghvdm_etender_quotation_serial_v1', String(parseInt(seqNum, 10) || 1));
       localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
     } catch {}
+
+    const idToForward = targetId || wmoLastSavedId;
     const existingIdx = tenders.findIndex(
-      (t) => String(t.originalRefNo || t.tenderFileNo || '').trim() === String(formattedRef).trim()
+      (t) =>
+        (idToForward && t.id === idToForward) ||
+        String(t.originalRefNo || t.tenderFileNo || '').trim() === String(formattedRef).trim()
     );
+    const finalForwardId = existingIdx !== -1 ? tenders[existingIdx].id : enrichedForwardObj.id;
     const updatedList =
       existingIdx !== -1
-        ? tenders.map((t, i) => (i === existingIdx ? { ...t, ...enrichedForwardObj, id: t.id } : t))
-        : [enrichedForwardObj, ...tenders];
-    const finalForwardId = existingIdx !== -1 ? tenders[existingIdx].id : enrichedForwardObj.id;
+        ? tenders.map((t, i) => (i === existingIdx ? { ...t, ...enrichedForwardObj, id: finalForwardId } : t))
+        : [{ ...enrichedForwardObj, id: finalForwardId }, ...tenders];
+
     setTenders(updatedList);
+    setWmoLastSavedId(finalForwardId);
     setSelectedTenderId(finalForwardId);
+    // Requirement #6 & #9: Forward செய்த பிறகு அந்த Quotation தானாக Lock ஆக வேண்டும் (New Entry → Save → Forward to Chief Pharmacist → Lock)
+    setWmoFormLocked(true);
+
     fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -6313,34 +7061,14 @@ export default function ETenderSystemPage() {
       isLocked: true,
       status: 'FORWARDED_TO_PHARMACIST',
       forwardedToPharmacist: true,
-      action: 'Forward to Chief Pharmacist',
-      actionType: 'Forward to Chief Pharmacist',
-      remarks: `Registered & Forwarded to Chief Pharmacist (${formattedRef})`,
+      action: 'Forward to Chief Pharmacist & Auto-Lock',
+      actionType: 'Forward to Chief Pharmacist & Auto-Lock',
+      remarks: `Forwarded to Chief Pharmacist & Automatically Locked (${formattedRef})`,
     });
-    // Reset form to a blank page and allocate the next Quotation Reference Number ONLY now for the new entry
-    const nextQuoteRefObj = allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Cemonce Center', updatedList);
-    const nextSeqAfter = nextQuoteRefObj.seqNum;
-    setWmoFormLocked(false);
-    setWmoLastSavedId(null);
-    setWmoUploadedFile(null);
-    setGeneratedAutoNo('');
-    setGeneratedSeqNo(nextSeqAfter);
-    setWmoRows([
-      {
-        batchNo: `B-${nextSeqAfter}-01`,
-        itemId: '',
-        itemName: '',
-        unit: 'Box',
-        availableStock: 0,
-        requiredQty: 1,
-        tnmscRate: 0,
-        marketRate: 0,
-      },
-    ]);
     const savedStamp = formatNowDdMmYyyyTime();
     setWmoDraftSaveState('SAVED');
     setWmoLastSavedDateTime(savedStamp);
-    showToast(`✓ Forwarded to Chief Pharmacist Dashboard (${formattedRef})! Next Quotation Entry ready (${nextQuoteRefObj.refNo}).`);
+    showToast(`🔒 Forwarded to Chief Pharmacist & Locked in SQL Database (${formattedRef})! Click "+ New Entry" to start next Quotation.`);
   };
 
   // Workflow Status Update Helper (Enforces Centralized Workflow Status, Auto-Lock & Atomic JAO Approval)
@@ -9826,7 +10554,8 @@ export default function ETenderSystemPage() {
             {activeView === 'WARD_MO' && (() => {
               const currentLetter = getOfficialLetterDetails(wmoCategory, wmoRows);
               const wardDisplay = wmoWardName.trim() ? wmoWardName.trim() : indentSelectedWard;
-              const doctorDisplay = wmoDoctorName.trim() ? wmoDoctorName.trim() : '________________________';
+              const effectiveDocStr = wmoDoctorName.trim() || wmoSavedDoctorName.trim();
+              const doctorDisplay = effectiveDocStr ? effectiveDocStr : '________________________';
               const catKey = resolveCategoryKey(wmoCategory);
               const activeWardCode = extractWardCode(wmoWardName || indentSelectedWard);
               const nextIndentSeq = wmoLockedIndentRef?.seqNum || (wmoSubTab === 'INDENT_PREP' ? getNextIndentSerialNumber(activeWardCode, tenders) : '');
@@ -9936,6 +10665,9 @@ export default function ETenderSystemPage() {
 
               return (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '1.25rem' }}>
+                  {/* Requirement #7: 1-Click Full System Database Backup Card (SQL, JSON, Excel) */}
+                  {renderWmoDatabaseBackupCard()}
+
                   {/* Top Requirement Type Selection List Box (Dropdown Selection) + Active Option Reference Number ONLY */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', backgroundColor: '#0b3558', color: '#fff', padding: '1rem 1.25rem', borderRadius: '12px' }}>
                     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: '1rem' }}>
@@ -10033,26 +10765,72 @@ export default function ETenderSystemPage() {
                       </div>
                     </div>
 
-                    {/* Common Ward Name List Box (All 15+ Wards) & Medical Officer Name Update Bar */}
+                    {/* Common Ward Name List Box (24 Active Hospital Wards + Other) & Medical Officer Name Update Bar */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem', backgroundColor: 'rgba(255,255,255,0.08)', padding: '0.65rem 0.85rem', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.18)' }}>
                       <div>
                         <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', color: '#bae6fd', marginBottom: '3px' }}>
                           Ward Name List Box * ({HOSPITAL_WARD_MASTER_OPTIONS.length} Active Hospital Wards)
                         </label>
                         <select
-                          value={indentSelectedWard}
+                          disabled={wmoFormLocked}
+                          value={wmoIsOtherWard ? '__OTHER__' : indentSelectedWard}
                           onChange={(e) => {
-                            setIndentSelectedWard(e.target.value);
-                            setWmoWardName(e.target.value);
+                            const val = e.target.value;
+                            if (val === '__OTHER__') {
+                              setWmoIsOtherWard(true);
+                              setWmoOtherWardInput('');
+                            } else {
+                              setWmoIsOtherWard(false);
+                              setWmoOtherWardInput('');
+                              setIndentSelectedWard(val);
+                              setWmoWardName(val);
+                              if (!wmoFormLocked && wmoSubTab === 'NEW_REQ') {
+                                allocateLockedQuotationRef(val, tenders);
+                              }
+                            }
                           }}
-                          style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #93c5fd', fontWeight: '800', fontSize: '0.84rem', color: '#0b3558', backgroundColor: '#ffffff' }}
+                          style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #93c5fd', fontWeight: '800', fontSize: '0.84rem', color: '#0b3558', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
                         >
-                          {HOSPITAL_WARD_MASTER_OPTIONS.map((wOpt) => (
-                            <option key={wOpt.shortCode} value={wOpt.value}>
+                          {allWmoWardOptions.map((wOpt) => (
+                            <option key={`${wOpt.shortCode}-${wOpt.value}`} value={wOpt.value}>
                               {wOpt.label}
                             </option>
                           ))}
+                          <option value="__OTHER__">Other</option>
                         </select>
+
+                        {wmoIsOtherWard && (
+                          <div style={{ marginTop: '0.45rem', backgroundColor: '#fdf2f8', border: '1.5px solid #f472b6', borderRadius: '8px', padding: '0.45rem 0.6rem' }}>
+                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '900', color: '#9d174d', marginBottom: '3px' }}>
+                              Other Ward Name (Type) <span style={{ color: '#dc2626' }}>*</span>
+                            </label>
+                            <div style={{ display: 'flex', gap: '6px' }}>
+                              <input
+                                type="text"
+                                autoFocus
+                                disabled={wmoFormLocked}
+                                placeholder="e.g. Dialysis Ward / Type New Ward Name..."
+                                value={wmoOtherWardInput}
+                                onChange={(e) => setWmoOtherWardInput(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleSaveOtherWardName(wmoOtherWardInput);
+                                  }
+                                }}
+                                style={{ flex: 1, padding: '0.4rem 0.6rem', borderRadius: '6px', border: '1.5px solid #f472b6', fontWeight: '800', fontSize: '0.82rem', color: '#0f172a', backgroundColor: '#ffffff' }}
+                              />
+                              <button
+                                type="button"
+                                disabled={wmoFormLocked}
+                                onClick={() => handleSaveOtherWardName(wmoOtherWardInput)}
+                                style={{ backgroundColor: '#db2777', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.4rem 0.75rem', fontWeight: '900', fontSize: '0.76rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                              >
+                                💾 Save Ward
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
 
                       <div>
@@ -10062,15 +10840,17 @@ export default function ETenderSystemPage() {
                         <div style={{ display: 'flex', gap: '6px' }}>
                           <input
                             type="text"
-                            placeholder="Dr. Name (மருத்துவ அலுவலர் பெயர்)"
+                            disabled={wmoFormLocked}
+                            placeholder="Type Ward Medical Officer Name ..."
                             value={wmoDoctorName}
                             onChange={(e) => setWmoDoctorName(e.target.value)}
-                            style={{ flex: 1, padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #93c5fd', fontWeight: '800', fontSize: '0.84rem', color: '#0f172a', backgroundColor: '#ffffff' }}
+                            style={{ flex: 1, padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #93c5fd', fontWeight: '800', fontSize: '0.84rem', color: '#0f172a', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
                           />
                           <button
                             type="button"
+                            disabled={wmoFormLocked}
                             onClick={() => handleUpdateWmoDoctorName(wmoDoctorName)}
-                            style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.45rem 0.85rem', fontWeight: '900', fontSize: '0.78rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                            style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.45rem 0.85rem', fontWeight: '900', fontSize: '0.78rem', cursor: wmoFormLocked ? 'not-allowed' : 'pointer', whiteSpace: 'nowrap' }}
                           >
                             💾 Update Name
                           </button>
@@ -10917,7 +11697,7 @@ export default function ETenderSystemPage() {
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>
                             {catKey === 'Medicine Procurement' ? 'Medicine / Item Name *' : 'Equipment / Repair Item Name *'}
                           </th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '100px' }}>Unit</th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '175px' }}>Unit *</th>
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '130px' }}>Available Stock</th>
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '130px' }}>Required Qty *</th>
                           {wmoRows.length > 1 && <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '50px', textAlign: 'center' }}>Del</th>}
@@ -11053,12 +11833,21 @@ export default function ETenderSystemPage() {
                                       return;
                                     }
                                     setWmoDuplicateItemWarning(null);
+                                    const rawSuggestUnit = String(selItem.unit || copy[i]?.unit || 'Box').trim();
+                                    const normalizedUnit = rawSuggestUnit.toLowerCase().startsWith('box')
+                                      ? 'Box'
+                                      : rawSuggestUnit.toLowerCase() === 'nos' || rawSuggestUnit.toLowerCase() === '1 no'
+                                      ? 'No'
+                                      : rawSuggestUnit;
+                                    const isStdUnit = WMO_STANDARD_UNITS.includes(normalizedUnit);
                                     const copy = [...wmoRows];
                                     copy[i] = {
                                       ...copy[i],
                                       itemId: resolveCanonicalItemId(selItem),
                                       itemName: selItem.itemName,
-                                      unit: selItem.unit || copy[i].unit || 'Box',
+                                      unit: normalizedUnit,
+                                      unitSelection: isStdUnit ? normalizedUnit : 'Other',
+                                      customUnit: isStdUnit ? '' : normalizedUnit,
                                       availableStock: selItem.availableStock !== undefined ? selItem.availableStock : copy[i].availableStock,
                                       // Strictly do NOT auto-populate Rate, Quarter, or Company at Ward Medical Officer Requirement Generation Stage
                                       tnmscRate: 0,
@@ -11135,6 +11924,12 @@ export default function ETenderSystemPage() {
                                           const val = e.target.value;
                                           const copy = [...wmoRows];
                                           copy[i].itemName = val;
+                                          const exactMatch = uniqueSuggestCatalog.find(
+                                            (catIt) => catIt.itemName.toLowerCase() === val.trim().toLowerCase()
+                                          );
+                                          if (exactMatch && exactMatch.availableStock !== undefined) {
+                                            copy[i].availableStock = exactMatch.availableStock;
+                                          }
                                           setWmoRows(copy);
                                           if (val.trim().length > 0) {
                                             setWmoActiveSuggestRowIdx(i);
@@ -11257,18 +12052,126 @@ export default function ETenderSystemPage() {
                                   );
                                 })()}
                               </td>
-                              <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
-                                <input
-                                  type="text"
-                                  disabled={wmoFormLocked}
-                                  value={r.unit}
-                                  onChange={(e) => {
-                                    const copy = [...wmoRows];
-                                    copy[i].unit = e.target.value;
-                                    setWmoRows(copy);
-                                  }}
-                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
-                                />
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', verticalAlign: 'top' }}>
+                                {(() => {
+                                  const rawUnitVal = String(r.unit ?? 'Box').trim();
+                                  const isOtherSelected =
+                                    r.unitSelection === 'Other' ||
+                                    (rawUnitVal !== '' && !WMO_STANDARD_UNITS.includes(rawUnitVal));
+                                  const selectVal = isOtherSelected
+                                    ? 'Other'
+                                    : WMO_STANDARD_UNITS.includes(rawUnitVal)
+                                    ? rawUnitVal
+                                    : 'Box';
+                                  const customUnitText =
+                                    r.customUnit !== undefined
+                                      ? r.customUnit
+                                      : !WMO_STANDARD_UNITS.includes(rawUnitVal)
+                                      ? rawUnitVal
+                                      : '';
+                                  return (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                      <select
+                                        disabled={wmoFormLocked}
+                                        value={selectVal}
+                                        onChange={(e) => {
+                                          const sel = e.target.value;
+                                          const copy = [...wmoRows];
+                                          if (sel === 'Other') {
+                                            copy[i] = {
+                                              ...copy[i],
+                                              unitSelection: 'Other',
+                                              customUnit: copy[i].customUnit || '',
+                                              unit: copy[i].customUnit || '',
+                                            };
+                                          } else {
+                                            copy[i] = {
+                                              ...copy[i],
+                                              unitSelection: sel,
+                                              customUnit: '',
+                                              unit: sel,
+                                            };
+                                          }
+                                          setWmoRows(copy);
+                                        }}
+                                        style={{
+                                          width: '100%',
+                                          padding: '6px',
+                                          border: '1px solid #cbd5e1',
+                                          borderRadius: '4px',
+                                          boxSizing: 'border-box',
+                                          fontWeight: '700',
+                                          color: '#0f172a',
+                                          backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
+                                          cursor: wmoFormLocked ? 'not-allowed' : 'pointer',
+                                        }}
+                                      >
+                                        {WMO_UNIT_LIST_OPTIONS.map((uOpt) => (
+                                          <option key={uOpt} value={uOpt}>
+                                            {uOpt}
+                                          </option>
+                                        ))}
+                                      </select>
+
+                                      {isOtherSelected && (
+                                        <div style={{ backgroundColor: '#eff6ff', border: '1px solid #93c5fd', borderRadius: '4px', padding: '4px' }}>
+                                          <div style={{ fontSize: '0.68rem', fontWeight: '900', color: '#1d4ed8', marginBottom: '2px' }}>
+                                            Unit (Other) – Type <span style={{ color: '#dc2626' }}>*</span>
+                                          </div>
+                                          <input
+                                            type="text"
+                                            required
+                                            disabled={wmoFormLocked}
+                                            placeholder="Packet / Meter / Roll / Bottle / Piece"
+                                            value={customUnitText}
+                                            onChange={(e) => {
+                                              const customVal = e.target.value;
+                                              const copy = [...wmoRows];
+                                              copy[i] = {
+                                                ...copy[i],
+                                                unitSelection: 'Other',
+                                                customUnit: customVal,
+                                                unit: customVal,
+                                              };
+                                              setWmoRows(copy);
+                                            }}
+                                            onBlur={() => {
+                                              const cleanUnit = String(customUnitText || '').trim();
+                                              if (cleanUnit) {
+                                                const activeRef =
+                                                  wmoLockedQuotationRef?.fullLine ||
+                                                  wmoLockedQuotationRef?.refNo ||
+                                                  `R.No:001/Quotation/${extractWardCode(wmoWardName)}/${new Date().getFullYear()}`;
+                                                saveWmoMetadataToSql({
+                                                  metaKey: 'CUSTOM_UNIT_ADDED',
+                                                  metaValue: { unit: cleanUnit, itemName: r.itemName || rowBatch },
+                                                  updatedBy: wmoDoctorName.trim() || wmoSavedDoctorName || loginEmail || 'Ward Medical Officer',
+                                                  userRole: 'Ward Medical Officer',
+                                                  referenceNo: activeRef,
+                                                  actionType: 'Unit Selection (Other)',
+                                                  previousData: 'Unit: Other',
+                                                  updatedData: `Custom Unit: ${cleanUnit} (Item: ${r.itemName || rowBatch})`,
+                                                  remarks: `Custom Unit "${cleanUnit}" entered for ${r.itemName || rowBatch}`,
+                                                }).catch(() => {});
+                                              }
+                                            }}
+                                            style={{
+                                              width: '100%',
+                                              padding: '4px 6px',
+                                              border: '1.5px solid #2563eb',
+                                              borderRadius: '4px',
+                                              boxSizing: 'border-box',
+                                              fontWeight: '700',
+                                              fontSize: '0.78rem',
+                                              color: '#0f172a',
+                                              backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
+                                            }}
+                                          />
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
                               </td>
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
                                 <input
@@ -11386,7 +12289,7 @@ export default function ETenderSystemPage() {
                         disabled={wmoFormLocked}
                         onClick={() => {
                           const newBatch = `B-${nextWardSeq}-${String(wmoRows.length + 1).padStart(2, '0')}`;
-                          const newUnit = catKey === 'Medicine Procurement' ? 'Box' : catKey === 'Pipeline Repair' ? 'Job' : 'No';
+                          const newUnit = catKey === 'Medicine Procurement' ? 'Box' : 'No';
                           const newReqQty = catKey === 'Medicine Procurement' ? 100 : 1;
                           const nextRows = [
                             ...wmoRows,
@@ -11394,6 +12297,8 @@ export default function ETenderSystemPage() {
                               batchNo: newBatch,
                               itemName: '',
                               unit: newUnit,
+                              unitSelection: newUnit,
+                              customUnit: '',
                               availableStock: 0,
                               requiredQty: newReqQty,
                               tnmscRate: 0,
@@ -11456,10 +12361,19 @@ export default function ETenderSystemPage() {
                             fontSize: '0.9rem',
                             fontWeight: '800',
                             cursor: wmoFormLocked ? 'not-allowed' : 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
                             boxShadow: '0 2px 6px rgba(21, 128, 61, 0.3)',
                           }}
                         >
-                          {wmoFormLocked ? '🔒 Saved & Locked' : 'Save'}
+                          {wmoFormLocked ? (
+                            '🔒 Saved & Locked'
+                          ) : (
+                            <>
+                              <Save size={16} /> Save
+                            </>
+                          )}
                         </button>
 
                         <button

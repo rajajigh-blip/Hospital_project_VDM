@@ -9,6 +9,7 @@
     { "source": "/api/tenders/audit-history", "destination": "/api/tenders-sql?route=audit-history" },
     { "source": "/api/tenders/workflow/wmo-requisition", "destination": "/api/tenders-sql?route=wmo-requisition" },
     { "source": "/api/tenders/workflow/wmo-doctor-name", "destination": "/api/tenders-sql?route=wmo-doctor-name" },
+    { "source": "/api/tenders/workflow/wmo-metadata", "destination": "/api/tenders-sql?route=wmo-metadata" },
     { "source": "/api/tenders/workflow/cp-verification", "destination": "/api/tenders-sql?route=cp-verification" },
     { "source": "/api/tenders/workflow/ta-file", "destination": "/api/tenders-sql?route=ta-file" },
     { "source": "/api/tenders/workflow/reject-delete-reference", "destination": "/api/tenders-sql?route=reject-delete-reference" },

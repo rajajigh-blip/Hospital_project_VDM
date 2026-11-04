@@ -1245,3 +1245,66 @@ export async function rejectOrDeleteQuotationReferenceInSql({
   };
 }
 
+// ─── 8. WMO CUSTOM METADATA (Custom Wards "Other", Category Titles, Custom Units) ───
+
+export async function fetchWmoMetadataFromSql() {
+  try {
+    const resp = await fetch(`${API_BASE}/api/tenders/workflow/wmo-metadata`);
+    if (resp.ok) {
+      return await resp.json();
+    }
+  } catch {}
+  return null;
+}
+
+export async function saveWmoMetadataToSql({
+  metaKey,
+  metaValue,
+  referenceNo = 'WMO-MASTER',
+  userName = 'Ward Medical Officer',
+  userRole = 'Ward Medical Officer',
+  actionType = 'Save / Update',
+  previousData = 'Previous Value',
+  updatedData = 'Updated Value',
+  remarks = 'Saved permanently in SQL database',
+  status = 'Saved in SQL',
+  skipAudit = false,
+}) {
+  if (!skipAudit) {
+    recordTenderAuditEvent({
+      referenceNo,
+      userName,
+      userRole,
+      action: actionType,
+      previousData,
+      updatedData,
+      remarks,
+      status,
+    });
+  }
+  try {
+    const resp = await fetch(`${API_BASE}/api/tenders/workflow/wmo-metadata`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        metaKey,
+        metaValue,
+        referenceNo,
+        userName,
+        userRole,
+        actionType,
+        previousData,
+        updatedData,
+        remarks,
+        status,
+        skipAudit: true,
+      }),
+    });
+    if (resp.ok) {
+      return await resp.json();
+    }
+  } catch {}
+  return null;
+}
+
+

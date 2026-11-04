@@ -106,6 +106,16 @@ async function ensureSchema(db) {
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
   `);
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS wmo_custom_metadata (
+      id BIGSERIAL PRIMARY KEY,
+      meta_key VARCHAR(128) UNIQUE NOT NULL,
+      meta_value_json TEXT NOT NULL,
+      updated_by VARCHAR(255),
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
   schemaInitialized = true;
 }
 
@@ -469,6 +479,70 @@ export default async function handler(req, res) {
         doctorName: newDoctorName,
         updatedAt: formatNowIstDdMmYyyyTime(),
       });
+    }
+
+    // 3b. WMO Custom Metadata (`wmo-metadata`: Custom Wards ("Other"), Category/Requirement Titles, Custom Units)
+    if (route === 'wmo-metadata') {
+      if (req.method === 'GET') {
+        const q = await db.query(`SELECT meta_key, meta_value_json, updated_by, updated_at FROM wmo_custom_metadata`);
+        const result = {
+          customWards: [],
+          customCategories: null,
+          customUnits: [],
+        };
+        for (const r of q.rows) {
+          const parsed = safeJsonParse(r.meta_value_json, null);
+          if (r.meta_key === 'customWards' && Array.isArray(parsed)) {
+            result.customWards = parsed;
+          } else if (r.meta_key === 'customCategories' && Array.isArray(parsed)) {
+            result.customCategories = parsed;
+          } else if (r.meta_key === 'customUnits' && Array.isArray(parsed)) {
+            result.customUnits = parsed;
+          } else if (r.meta_key) {
+            result[r.meta_key] = parsed;
+          }
+        }
+        return res.status(200).json(result);
+      }
+
+      if (req.method === 'POST') {
+        const metaKey = String(body.metaKey || 'customMetadata').trim();
+        const metaValueJson =
+          typeof body.metaValue === 'string' ? body.metaValue : JSON.stringify(body.metaValue ?? []);
+        const userName = String(body.userName || 'Ward Medical Officer').trim();
+        const userRole = String(body.userRole || 'Ward Medical Officer').trim();
+        const referenceNo = String(body.referenceNo || 'WMO-MASTER').trim();
+
+        await db.query(
+          `INSERT INTO wmo_custom_metadata (meta_key, meta_value_json, updated_by, updated_at)
+           VALUES ($1, $2, $3, NOW())
+           ON CONFLICT (meta_key) DO UPDATE
+           SET meta_value_json = EXCLUDED.meta_value_json,
+               updated_by = EXCLUDED.updated_by,
+               updated_at = NOW()`,
+          [metaKey, metaValueJson, userName]
+        );
+
+        if (!body.skipAudit) {
+          await appendAuditRecord(db, {
+            referenceNo,
+            userName,
+            userRole,
+            actionType: body.actionType || body.action || `Metadata Update (${metaKey})`,
+            previousData: body.previousData || 'Previous List',
+            updatedData: body.updatedData || metaValueJson,
+            remarks: body.remarks || `Saved ${metaKey} permanently in SQL database`,
+            status: body.status || 'Saved in SQL',
+          });
+        }
+
+        return res.status(200).json({
+          success: true,
+          metaKey,
+          metaValue: safeJsonParse(metaValueJson, []),
+          savedAt: formatNowIstDdMmYyyyTime(),
+        });
+      }
     }
 
     // 4. E-Tender Requirements (`etender_requirements`)

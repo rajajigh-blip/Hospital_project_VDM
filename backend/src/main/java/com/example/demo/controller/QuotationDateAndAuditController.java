@@ -939,6 +939,7 @@ public class QuotationDateAndAuditController {
         }
         List<Map<String, Object>> result = new ArrayList<>();
         for (WardMedicalOfficerRequisition w : list) {
+            if ("__WMO_CUSTOM_METADATA__".equals(w.getReferenceNo())) continue;
             result.add(toWmoRequisitionDto(w));
         }
         return ResponseEntity.ok(result);
@@ -1155,6 +1156,86 @@ public class QuotationDateAndAuditController {
         resp.put("doctorName", doctorName);
         resp.put("referenceNo", referenceNo);
         resp.put("updatedCount", updatedCount);
+        resp.put("savedAt", formatTimestamp(OffsetDateTime.now(IST_OFFSET)));
+        return ResponseEntity.ok(resp);
+    }
+
+    @GetMapping("/workflow/wmo-metadata")
+    public ResponseEntity<Map<String, Object>> getWmoMetadata() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("customWards", Collections.emptyList());
+        result.put("customCategories", null);
+        result.put("customUnits", Collections.emptyList());
+        Optional<WardMedicalOfficerRequisition> metaOpt = wmoRepo.findByReferenceNo("__WMO_CUSTOM_METADATA__");
+        if (metaOpt.isPresent() && metaOpt.get().getFullPayloadJson() != null) {
+            try {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> stored = objectMapper.readValue(metaOpt.get().getFullPayloadJson(), Map.class);
+                if (stored != null) {
+                    result.putAll(stored);
+                }
+            } catch (Exception ignored) {}
+        }
+        return ResponseEntity.ok(result);
+    }
+
+    @PostMapping("/workflow/wmo-metadata")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> saveWmoMetadata(
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        String metaKey = String.valueOf(body.getOrDefault("metaKey", "customMetadata")).trim();
+        Object metaValue = body.get("metaValue");
+        String userName = String.valueOf(body.getOrDefault("userName", "Ward Medical Officer")).trim();
+        String userRole = String.valueOf(body.getOrDefault("userRole", "Ward Medical Officer")).trim();
+        String referenceNo = String.valueOf(body.getOrDefault("referenceNo", "WMO-MASTER")).trim();
+
+        WardMedicalOfficerRequisition metaRow = wmoRepo.findByReferenceNo("__WMO_CUSTOM_METADATA__")
+                .orElseGet(WardMedicalOfficerRequisition::new);
+        metaRow.setReferenceNo("__WMO_CUSTOM_METADATA__");
+        metaRow.setRequirementType("SYSTEM_METADATA");
+        metaRow.setWardName("ALL_WARDS");
+        metaRow.setDoctorName(userName);
+        metaRow.setWorkflowStatus("SYSTEM_METADATA");
+
+        Map<String, Object> stored = new LinkedHashMap<>();
+        if (metaRow.getFullPayloadJson() != null && !metaRow.getFullPayloadJson().isBlank()) {
+            try {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> parsed = objectMapper.readValue(metaRow.getFullPayloadJson(), Map.class);
+                if (parsed != null) stored.putAll(parsed);
+            } catch (Exception ignored) {}
+        }
+        stored.put(metaKey, metaValue);
+        try {
+            metaRow.setFullPayloadJson(objectMapper.writeValueAsString(stored));
+        } catch (Exception ignored) {}
+        wmoRepo.save(metaRow);
+
+        if (!Boolean.TRUE.equals(body.get("skipAudit"))) {
+            String actionType = String.valueOf(body.getOrDefault("actionType",
+                    body.getOrDefault("action", "Metadata Update (" + metaKey + ")"))).trim();
+            String previousData = String.valueOf(body.getOrDefault("previousData", "Previous List"));
+            String updatedData = String.valueOf(body.getOrDefault("updatedData", String.valueOf(metaValue)));
+            String remarks = String.valueOf(body.getOrDefault("remarks", "Saved " + metaKey + " permanently in SQL database"));
+            String status = String.valueOf(body.getOrDefault("status", "Saved in SQL"));
+            appendAuditRecord(
+                    referenceNo,
+                    userName.isEmpty() ? "Ward Medical Officer" : userName,
+                    userRole,
+                    actionType,
+                    previousData,
+                    updatedData,
+                    remarks,
+                    status,
+                    resolveClientIp(request, body)
+            );
+        }
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("success", true);
+        resp.put("metaKey", metaKey);
+        resp.put("metaValue", metaValue);
         resp.put("savedAt", formatTimestamp(OffsetDateTime.now(IST_OFFSET)));
         return ResponseEntity.ok(resp);
     }
