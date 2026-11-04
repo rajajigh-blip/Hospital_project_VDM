@@ -442,10 +442,14 @@ export default function ManualTenderDashboard({
       isDateLocked: Boolean(saved?.isDateLocked || saved?.isLocked),
       isDateHidden: isSectionHidden,
       isComparativeHidden: isSectionHidden,
-      dateSaveStatus: saved?.dateSaveStatus || 'Saved',
+      dateSaveStatus: saved?.dateSaveStatus || 'Draft',
       dateSavedBy: saved?.dateSavedBy || 'Tender Assistant',
       dateSavedAt: saved?.dateSavedAt || '',
       dateRemarks: saved?.dateRemarks || '',
+      topHalfSavedSig: saved?.topHalfSavedSig || '',
+      bottomSaveStatus: saved?.bottomSaveStatus || 'Draft',
+      bottomSavedAt: saved?.bottomSavedAt || '',
+      bottomHalfSavedSig: saved?.bottomHalfSavedSig || '',
       isFinalApproved: Boolean(saved?.isFinalApproved),
       isClearedState: false,
       unlockHistory: Array.isArray(saved?.unlockHistory) ? saved.unlockHistory : [],
@@ -852,9 +856,103 @@ export default function ManualTenderDashboard({
     });
   };
 
-  // 3. Save Button (Near Quotation Period / Ward section)
+  // 3. First Save Button – Top Half of the Page (Reference No., Ward, Quotation Period, Dates & Company List)
+  const [isSavingTopHalf, setIsSavingTopHalf] = useState(false);
+  const [topHalfSaveBannerMsg, setTopHalfSaveBannerMsg] = useState('');
+  const [isSavingBottomHalf, setIsSavingBottomHalf] = useState(false);
+  const [bottomHalfSaveBannerMsg, setBottomHalfSaveBannerMsg] = useState('');
+
+  const computeTopHalfSig = (rec) =>
+    JSON.stringify({
+      referenceNo: String(rec?.referenceNo || '').trim(),
+      wardName: String(rec?.wardName || '').trim(),
+      financialYear: String(rec?.financialYear || '').trim(),
+      quotationPeriod: String(rec?.quotationPeriod || '').trim(),
+      periodFromDate: String(rec?.periodFromDate || '').trim(),
+      periodToDate: String(rec?.periodToDate || '').trim(),
+      quotationDate: String(rec?.quotationDate || '').trim(),
+      lastDateForReceipt: String(rec?.lastDateForReceipt || '').trim(),
+      comparativeDate: String(rec?.comparativeDate || '').trim(),
+      tenderOpenDate: String(rec?.tenderOpenDate || rec?.comparativeDate || '').trim(),
+      companies: (rec?.companies || []).map((c) => ({
+        id: String(c?.id || c?.companyId || '').trim(),
+        name: String(c?.name || '').trim(),
+        address: String(c?.address || '').trim(),
+        email: String(c?.email || '').trim(),
+      })),
+    });
+
+  const computeBottomHalfSig = (rec) =>
+    JSON.stringify({
+      ratesMap: rec?.ratesMap || {},
+      items: (rec?.items || []).map((it) => ({
+        id: String(it?.id || ''),
+        itemName: String(it?.itemName || ''),
+        unit: String(it?.unit || ''),
+        requiredQty: Number(it?.requiredQty ?? 0),
+        tnmscRate: Number(it?.tnmscRate ?? 0),
+        oldRate: Number(it?.oldRate ?? 0),
+      })),
+      supplyOrderNo: String(rec?.supplyOrderNo || '').trim(),
+      supplyOrderDate: String(rec?.supplyOrderDate || '').trim(),
+      signatoryDesignation: String(rec?.signatoryDesignation || 'CCSMO').trim(),
+    });
+
+  const currentTopHalfSig = useMemo(
+    () => computeTopHalfSig(currentManualRecord),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      currentManualRecord.referenceNo,
+      currentManualRecord.wardName,
+      currentManualRecord.financialYear,
+      currentManualRecord.quotationPeriod,
+      currentManualRecord.periodFromDate,
+      currentManualRecord.periodToDate,
+      currentManualRecord.quotationDate,
+      currentManualRecord.lastDateForReceipt,
+      currentManualRecord.comparativeDate,
+      currentManualRecord.tenderOpenDate,
+      currentManualRecord.companies,
+    ]
+  );
+
+  const currentBottomHalfSig = useMemo(
+    () => computeBottomHalfSig(currentManualRecord),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      currentManualRecord.ratesMap,
+      currentManualRecord.items,
+      currentManualRecord.supplyOrderNo,
+      currentManualRecord.supplyOrderDate,
+      currentManualRecord.signatoryDesignation,
+    ]
+  );
+
+  const isTopHalfAlreadySaved =
+    Boolean(currentManualRecord.topHalfSavedSig) &&
+    currentManualRecord.topHalfSavedSig === currentTopHalfSig;
+  const isTopHalfModifiedAfterSave =
+    Boolean(currentManualRecord.topHalfSavedSig) &&
+    currentManualRecord.topHalfSavedSig !== currentTopHalfSig;
+
+  const isBottomHalfAlreadySaved =
+    Boolean(currentManualRecord.bottomHalfSavedSig) &&
+    currentManualRecord.bottomHalfSavedSig === currentBottomHalfSig;
+  const isBottomHalfModifiedAfterSave =
+    Boolean(currentManualRecord.bottomHalfSavedSig) &&
+    currentManualRecord.bottomHalfSavedSig !== currentBottomHalfSig;
+
+  // Clear inline banners when user edits top or bottom section
+  useEffect(() => {
+    if (isTopHalfModifiedAfterSave) setTopHalfSaveBannerMsg('');
+  }, [isTopHalfModifiedAfterSave]);
+
+  useEffect(() => {
+    if (isBottomHalfModifiedAfterSave) setBottomHalfSaveBannerMsg('');
+  }, [isBottomHalfModifiedAfterSave]);
+
   const handleSaveQuotationDatesToSql = async () => {
-    if (selectedRefId === CLEARED_REF_ID) {
+    if (selectedRefId === CLEARED_REF_ID || currentManualRecord.isClearedState) {
       showToast('⚠️ முதலில் Reference No. தேர்வு செய்யவும்.');
       return;
     }
@@ -862,46 +960,89 @@ export default function ManualTenderDashboard({
       showToast('🔒 Quotation Date Fields are Locked! Only authorised users can unlock and edit.');
       return;
     }
+    if (isSavingTopHalf || isTopHalfAlreadySaved) {
+      showToast('✓ Saved! முதல் பகுதி தரவுகள் ஏற்கனவே SQL Database-ல் Save செய்யப்பட்டுள்ளன (Duplicate Save Prevented).');
+      return;
+    }
+
     const fy = currentManualRecord.financialYear || '2026-2027';
     const period = currentManualRecord.quotationPeriod || 'Q1 – April to June';
     const range = computeFinancialYearPeriodDates(fy, period);
     const fromDate = currentManualRecord.periodFromDate || range.fromDate;
     const toDate = currentManualRecord.periodToDate || range.toDate;
-    const savedRow = await saveQuotationDateSettingToSql({
-      referenceNo: currentManualRecord.referenceNo,
-      wardId: 'M1',
-      wardName: currentManualRecord.wardName,
+
+    const nextTopSig = computeTopHalfSig({
+      ...currentManualRecord,
       financialYear: fy,
       quotationPeriod: period,
       periodFromDate: fromDate,
       periodToDate: toDate,
-      quotationCallDate: currentManualRecord.quotationDate,
-      lastDateForReceipt: currentManualRecord.lastDateForReceipt,
-      comparativeStatementDate: currentManualRecord.comparativeDate,
-      tenderOpenDate: currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate,
-      saveStatus: 'Saved',
-      lockStatus: Boolean(currentManualRecord.isDateLocked),
-      hiddenStatus: Boolean(currentManualRecord.isDateHidden),
-      savedBy: 'Tender Assistant',
-      userRole: 'Tender Assistant',
-      remarks: `Saved for ${currentManualRecord.referenceNo} (${fy} – ${period})`,
     });
 
+    // Immediately disable/dim First Save button and show Saved status
+    setIsSavingTopHalf(true);
+    const nowTimeStr = new Date().toLocaleString('en-IN');
     updateCurrentManualRecord({
       financialYear: fy,
       quotationPeriod: period,
       periodFromDate: fromDate,
       periodToDate: toDate,
       dateSaveStatus: 'Saved',
-      dateSavedBy: savedRow.savedBy || 'Tender Assistant',
-      dateSavedAt: savedRow.savedDateTime || new Date().toLocaleString('en-IN'),
-      dateRemarks: savedRow.remarks,
+      dateSavedBy: 'Tender Assistant',
+      dateSavedAt: nowTimeStr,
+      topHalfSavedSig: nextTopSig,
     });
-    setQuotationDateSettingsList(loadLocalQuotationDateSettings());
-    setQuotationDateBackupsList(loadLocalQuotationDateBackups());
-    showToast(
-      `✓ Quotation Period (${period}: ${fromDate} to ${toDate}) & All Dates Successfully Saved to SQL Database for ${currentManualRecord.referenceNo}!`
-    );
+
+    const msgText = `✓ Saved! முதல் பகுதி தரவுகள் (Top Section: ${currentManualRecord.referenceNo} | ${period}) SQL Database-ல் வெற்றிகரமாக Save செய்யப்பட்டது!`;
+    setTopHalfSaveBannerMsg(msgText);
+    showToast(msgText);
+
+    try {
+      // Save ONLY Top-Half records: Quotation Date Settings + Added Company List
+      const savedRow = await saveQuotationDateSettingToSql({
+        referenceNo: currentManualRecord.referenceNo,
+        wardId: 'M1',
+        wardName: currentManualRecord.wardName,
+        financialYear: fy,
+        quotationPeriod: period,
+        periodFromDate: fromDate,
+        periodToDate: toDate,
+        quotationCallDate: currentManualRecord.quotationDate,
+        lastDateForReceipt: currentManualRecord.lastDateForReceipt,
+        comparativeStatementDate: currentManualRecord.comparativeDate,
+        tenderOpenDate: currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate,
+        saveStatus: 'Saved',
+        lockStatus: Boolean(currentManualRecord.isDateLocked),
+        hiddenStatus: Boolean(currentManualRecord.isDateHidden),
+        savedBy: 'Tender Assistant',
+        userRole: 'Tender Assistant',
+        remarks: `First Save (Top Section) – Saved Quotation Period (${fy} – ${period}) & Dates for ${currentManualRecord.referenceNo}`,
+      });
+
+      if ((currentManualRecord.companies || []).length > 0) {
+        await syncQuotationCompaniesToSql({
+          referenceNo: currentManualRecord.referenceNo,
+          companies: currentManualRecord.companies,
+          wardName: currentManualRecord.wardName,
+          financialYear: fy,
+          quotationPeriod: period,
+          savedBy: 'Tender Assistant',
+          action: 'First Save – Top Section (Company List & Dates)',
+          remarks: `First Save: Saved ${(currentManualRecord.companies || []).length} company record(s) & quotation dates for ${currentManualRecord.referenceNo}`,
+        });
+      }
+
+      updateCurrentManualRecord({
+        dateSavedBy: savedRow?.savedBy || 'Tender Assistant',
+        dateSavedAt: savedRow?.savedDateTime || nowTimeStr,
+        dateRemarks: savedRow?.remarks || '',
+        topHalfSavedSig: nextTopSig,
+      });
+      setQuotationDateSettingsList(loadLocalQuotationDateSettings());
+      setQuotationDateBackupsList(loadLocalQuotationDateBackups());
+    } finally {
+      setIsSavingTopHalf(false);
+    }
   };
 
   // 4. Lock Button (Adjacent to Save)
@@ -1197,6 +1338,71 @@ export default function ManualTenderDashboard({
     showToast('✓ Quotation Date Settings exported to Excel!');
   };
 
+  // Second Save – Bottom Half of the Page (Saves ONLY Comparative Statement Item Table, Quoted Rates, L1, Remarks & Supply Order Settings to SQL without re-saving Top-Half Date Settings)
+  const handleSaveBottomSectionToSql = () => {
+    if (selectedRefId === CLEARED_REF_ID || currentManualRecord.isClearedState) {
+      showToast('⚠️ முதலில் Reference No. தேர்வு செய்யவும்.');
+      return;
+    }
+    if (currentManualRecord.isLocked) {
+      showToast('🔒 Comparative Statement Bottom Section is Locked! Use Authorised Unlock to edit.');
+      return;
+    }
+    if (isSavingBottomHalf || isBottomHalfAlreadySaved) {
+      showToast('✓ Saved! இரண்டாவது பகுதி தரவுகள் (Bottom Section) ஏற்கனவே SQL Database-ல் Save செய்யப்பட்டுள்ளன (Duplicate Save Prevented).');
+      return;
+    }
+
+    const nextBottomSig = computeBottomHalfSig(currentManualRecord);
+    const nowTimeStr = new Date().toLocaleString('en-IN');
+    setIsSavingBottomHalf(true);
+
+    updateCurrentManualRecord({
+      bottomSaveStatus: 'Saved',
+      bottomSavedAt: nowTimeStr,
+      bottomHalfSavedSig: nextBottomSig,
+    });
+
+    // Persist ONLY the Bottom Half Comparative Statement items, rates, L1 & remarks to SQL (`tender_assistant_comparative_files`)
+    syncTaFileToSql({
+      referenceNo: currentManualRecord.referenceNo,
+      wardName: currentManualRecord.wardName,
+      financialYear: currentManualRecord.financialYear,
+      quotationPeriod: currentManualRecord.quotationPeriod,
+      periodFromDate: currentManualRecord.periodFromDate,
+      periodToDate: currentManualRecord.periodToDate,
+      quotationCallDate: currentManualRecord.quotationDate,
+      lastDateForReceipt: currentManualRecord.lastDateForReceipt,
+      comparativeStatementDate: currentManualRecord.comparativeDate,
+      tenderOpenDate: currentManualRecord.tenderOpenDate,
+      companies: currentManualRecord.companies,
+      items: computedRows,
+      lockStatus: Boolean(currentManualRecord.isLocked),
+      hiddenStatus: Boolean(currentManualRecord.isDateHidden),
+      workflowStatus: 'SAVED_BOTTOM_SECTION',
+      savedBy: 'Tender Assistant',
+      action: 'Second Save – Bottom Section (Comparative Statement Rates & L1)',
+      remarks: `Second Save (Bottom Section) – Items: ${computedRows.length} | L1 Total: ₹${totalLowestQuotedAmount.toFixed(2)} | Recommended: ${recommendedCompanyLabel}`,
+    });
+
+    recordTenderAuditEvent({
+      referenceNo: currentManualRecord.referenceNo,
+      userName: 'Tender Assistant',
+      userRole: 'Tender Assistant',
+      action: 'Second Save – Bottom Section (Comparative Statement)',
+      actionType: 'Second Save – Bottom Section (Comparative Statement)',
+      previousData: `Bottom Section Status: ${currentManualRecord.bottomSaveStatus || 'Draft'}`,
+      updatedData: `Items: ${computedRows.length} | L1 Total: ₹${totalLowestQuotedAmount.toFixed(2)} | Recommended: ${recommendedCompanyLabel}`,
+      status: 'Saved',
+      remarks: `Second Save (Bottom Section): Comparative Statement rates, L1 calculation & remarks saved in SQL Database for ${currentManualRecord.referenceNo}`,
+    });
+
+    setIsSavingBottomHalf(false);
+    const msgText = `✓ Saved! இரண்டாவது பகுதி தரவுகள் (Bottom Section – Comparative Statement Rates & L1: ₹${totalLowestQuotedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) SQL Database-ல் வெற்றிகரமாக Save செய்யப்பட்டது!`;
+    setBottomHalfSaveBannerMsg(msgText);
+    showToast(msgText);
+  };
+
   const handleSaveAndProceed = () => {
     if ((currentManualRecord.companies || []).length === 0) {
       showToast('⚠️ முதலில் குறைந்தது ஒரு நிறுவனத்தையாவது "Add Company" மூலம் சேர்க்கவும்.');
@@ -1207,9 +1413,14 @@ export default function ManualTenderDashboard({
       showToast('⚠️ குறைந்தது ஒரு பொருளுக்காவது Company Rate பதிவு செய்யவும்.');
       return;
     }
+    const nextBottomSig = computeBottomHalfSig(currentManualRecord);
+    const nowTimeStr = new Date().toLocaleString('en-IN');
     updateCurrentManualRecord({
       isLocked: true,
       isDateLocked: true,
+      bottomSaveStatus: 'Saved',
+      bottomSavedAt: nowTimeStr,
+      bottomHalfSavedSig: nextBottomSig,
       savedAt: new Date().toISOString(),
     });
     syncTaFileToSql({
@@ -1229,15 +1440,26 @@ export default function ManualTenderDashboard({
       hiddenStatus: Boolean(currentManualRecord.isDateHidden),
       workflowStatus: 'LOCKED_COMPARATIVE_STATEMENT',
       savedBy: 'Tender Assistant',
-      action: 'Saved & Locked Comparative Statement',
+      action: 'Second Save & Lock – Bottom Section (Comparative Statement)',
       remarks: `L1 Total: ₹${totalLowestQuotedAmount.toFixed(2)} | Recommended: ${recommendedCompanyLabel}`,
     });
-    showToast(
-      `🔒 Save and Proceed முடிந்தது! Lowest Rate (L1: ₹${totalLowestQuotedAmount.toLocaleString('en-IN', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })}) கணக்கிடப்பட்டு அனைத்து Rate Input-களும் Lock செய்யப்பட்டன.`
-    );
+    recordTenderAuditEvent({
+      referenceNo: currentManualRecord.referenceNo,
+      userName: 'Tender Assistant',
+      userRole: 'Tender Assistant',
+      action: 'Second Save & Lock – Bottom Section',
+      actionType: 'Second Save & Lock – Bottom Section',
+      previousData: 'Bottom Section Unlocked',
+      updatedData: `Locked Comparative Statement | L1 Total: ₹${totalLowestQuotedAmount.toFixed(2)} | Recommended: ${recommendedCompanyLabel}`,
+      status: 'Saved & Locked',
+      remarks: `Second Save & Proceed completed for ${currentManualRecord.referenceNo}`,
+    });
+    const msgText = `✓ Saved & Locked! இரண்டாவது பகுதி தரவுகள் (Bottom Section – Lowest Rate L1: ₹${totalLowestQuotedAmount.toLocaleString('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}) SQL Database-ல் Save செய்யப்பட்டு Lock செய்யப்பட்டது!`;
+    setBottomHalfSaveBannerMsg(msgText);
+    showToast(msgText);
   };
 
   // 1. Authorised Unlock – Send 6-Digit OTP to rajaji.gh@gmail.com and verify before unlocking
@@ -2041,113 +2263,184 @@ export default function ManualTenderDashboard({
             </span>
           </div>
 
-          {/* 3. Save Button, 4. Lock Button & Reject / Delete Button (Placed below Ward near Reference No. section) */}
+          {/* 3. First Save Button (Top Half), 4. Lock Button & Reject / Delete Button (Placed below Ward near Reference No. section) */}
           {!refProp && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.55rem',
-                flexWrap: 'wrap',
-                marginTop: '2px',
-              }}
-            >
-              <button
-                type="button"
-                disabled={currentManualRecord.isDateLocked || currentManualRecord.isClearedState}
-                onClick={handleSaveQuotationDatesToSql}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '2px' }}>
+              <div
                 style={{
-                  backgroundColor: currentManualRecord.isDateLocked ? '#94a3b8' : '#16a34a',
-                  color: '#ffffff',
-                  border: '2px solid #15803d',
-                  borderRadius: '6px',
-                  padding: '5px 16px',
-                  fontWeight: '900',
-                  fontSize: '0.84rem',
-                  cursor:
-                    currentManualRecord.isDateLocked || currentManualRecord.isClearedState
-                      ? 'not-allowed'
-                      : 'pointer',
-                  display: 'inline-flex',
+                  display: 'flex',
                   alignItems: 'center',
-                  gap: '5px',
-                  boxShadow: '0 2px 5px rgba(22, 163, 74, 0.25)',
+                  gap: '0.55rem',
+                  flexWrap: 'wrap',
                 }}
               >
-                <Save size={14} /> Save
-              </button>
+                {(() => {
+                  const isFirstSaveDisabled =
+                    currentManualRecord.isDateLocked ||
+                    currentManualRecord.isClearedState ||
+                    isSavingTopHalf ||
+                    isTopHalfAlreadySaved;
+                  return (
+                    <button
+                      type="button"
+                      disabled={isFirstSaveDisabled}
+                      onClick={handleSaveQuotationDatesToSql}
+                      title={
+                        currentManualRecord.isDateLocked
+                          ? 'Top Section is Locked'
+                          : isTopHalfAlreadySaved
+                          ? 'Already Saved in SQL Database (Duplicate Save Prevented — Modify any Top-Half field to re-enable Save)'
+                          : 'First Save – Save Top Section (Quotation Period, Dates & Company List) to SQL Database'
+                      }
+                      style={{
+                        backgroundColor: isFirstSaveDisabled ? '#94a3b8' : '#16a34a',
+                        color: '#ffffff',
+                        border: isFirstSaveDisabled ? '2px solid #64748b' : '2px solid #15803d',
+                        borderRadius: '6px',
+                        padding: '5px 16px',
+                        fontWeight: '900',
+                        fontSize: '0.84rem',
+                        cursor: isFirstSaveDisabled ? 'not-allowed' : 'pointer',
+                        opacity: isFirstSaveDisabled ? 0.65 : 1,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        boxShadow: isFirstSaveDisabled ? 'none' : '0 2px 5px rgba(22, 163, 74, 0.25)',
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      <Save size={14} />{' '}
+                      {isSavingTopHalf
+                        ? 'Saving...'
+                        : isTopHalfAlreadySaved || currentManualRecord.isDateLocked
+                        ? '✓ Saved'
+                        : 'Save'}
+                    </button>
+                  );
+                })()}
 
-              <button
-                type="button"
-                disabled={currentManualRecord.isClearedState}
-                onClick={handleLockQuotationDates}
-                style={{
-                  backgroundColor: currentManualRecord.isDateLocked ? '#dc2626' : '#052e5c',
-                  color: '#ffffff',
-                  border: currentManualRecord.isDateLocked ? '2px solid #991b1b' : '2px solid #04244b',
-                  borderRadius: '6px',
-                  padding: '5px 16px',
-                  fontWeight: '900',
-                  fontSize: '0.84rem',
-                  cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  boxShadow: '0 2px 5px rgba(5, 46, 92, 0.25)',
-                }}
-              >
-                {currentManualRecord.isDateLocked ? (
-                  <>
-                    <Lock size={14} /> Locked (Unlock)
-                  </>
-                ) : (
-                  <>
-                    <Lock size={14} /> Lock
-                  </>
-                )}
-              </button>
-
-              {currentManualRecord.dateSaveStatus === 'Saved' && (
-                <span
+                <button
+                  type="button"
+                  disabled={currentManualRecord.isClearedState}
+                  onClick={handleLockQuotationDates}
                   style={{
-                    fontSize: '0.74rem',
+                    backgroundColor: currentManualRecord.isDateLocked ? '#dc2626' : '#052e5c',
+                    color: '#ffffff',
+                    border: currentManualRecord.isDateLocked ? '2px solid #991b1b' : '2px solid #04244b',
+                    borderRadius: '6px',
+                    padding: '5px 16px',
                     fontWeight: '900',
-                    color: '#15803d',
-                    backgroundColor: '#dcfce7',
-                    border: '1px solid #86efac',
-                    padding: '2px 8px',
-                    borderRadius: '999px',
+                    fontSize: '0.84rem',
+                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    boxShadow: '0 2px 5px rgba(5, 46, 92, 0.25)',
                   }}
                 >
-                  ✓ SQL Saved {currentManualRecord.isDateLocked ? '• 🔒 Locked' : ''}
-                </span>
-              )}
+                  {currentManualRecord.isDateLocked ? (
+                    <>
+                      <Lock size={14} /> Locked (Unlock)
+                    </>
+                  ) : (
+                    <>
+                      <Lock size={14} /> Lock
+                    </>
+                  )}
+                </button>
 
-              {/* Reject / Delete Button – Enabled for Draft, Saved, Locked & Approved Quotation References */}
-              <button
-                type="button"
-                disabled={currentManualRecord.isClearedState}
-                onClick={handleOpenRejectDeleteModal}
-                title="Reject or Delete the selected Quotation Reference (Works for Draft, Saved, Locked & Approved records; preserves historical Audit History)"
-                style={{
-                  backgroundColor: currentManualRecord.isClearedState ? '#cbd5e1' : '#ffffff',
-                  color: currentManualRecord.isClearedState ? '#64748b' : '#dc2626',
-                  border: currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #dc2626',
-                  borderRadius: '6px',
-                  padding: '5px 14px',
-                  fontWeight: '900',
-                  fontSize: '0.84rem',
-                  cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  boxShadow: currentManualRecord.isClearedState
-                    ? 'none'
-                    : '0 2px 5px rgba(220, 38, 38, 0.18)',
-                }}
-              >
-                <Trash2 size={14} /> Reject / Delete
-              </button>
+                {(isTopHalfAlreadySaved || currentManualRecord.isDateLocked) && (
+                  <span
+                    style={{
+                      fontSize: '0.74rem',
+                      fontWeight: '900',
+                      color: '#15803d',
+                      backgroundColor: '#dcfce7',
+                      border: '1px solid #86efac',
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                    }}
+                  >
+                    ✓ SQL Saved {currentManualRecord.isDateLocked ? '• 🔒 Locked' : ''}
+                  </span>
+                )}
+
+                {!currentManualRecord.isDateLocked && isTopHalfModifiedAfterSave && (
+                  <span
+                    style={{
+                      fontSize: '0.72rem',
+                      fontWeight: '800',
+                      color: '#1d4ed8',
+                      backgroundColor: '#dbeafe',
+                      border: '1px solid #93c5fd',
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                    }}
+                  >
+                    ✏️ Modified – Save Enabled
+                  </span>
+                )}
+
+                {/* Reject / Delete Button – Enabled for Draft, Saved, Locked & Approved Quotation References */}
+                <button
+                  type="button"
+                  disabled={currentManualRecord.isClearedState}
+                  onClick={handleOpenRejectDeleteModal}
+                  title="Reject or Delete the selected Quotation Reference (Works for Draft, Saved, Locked & Approved records; preserves historical Audit History)"
+                  style={{
+                    backgroundColor: currentManualRecord.isClearedState ? '#cbd5e1' : '#ffffff',
+                    color: currentManualRecord.isClearedState ? '#64748b' : '#dc2626',
+                    border: currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #dc2626',
+                    borderRadius: '6px',
+                    padding: '5px 14px',
+                    fontWeight: '900',
+                    fontSize: '0.84rem',
+                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    boxShadow: currentManualRecord.isClearedState
+                      ? 'none'
+                      : '0 2px 5px rgba(220, 38, 38, 0.18)',
+                  }}
+                >
+                  <Trash2 size={14} /> Reject / Delete
+                </button>
+              </div>
+
+              {topHalfSaveBannerMsg && (
+                <div
+                  style={{
+                    backgroundColor: '#dcfce7',
+                    color: '#14532d',
+                    border: '1.5px solid #22c55e',
+                    borderRadius: '6px',
+                    padding: '4px 10px',
+                    fontSize: '0.76rem',
+                    fontWeight: '900',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                  }}
+                >
+                  <span>{topHalfSaveBannerMsg}</span>
+                  <button
+                    type="button"
+                    onClick={() => setTopHalfSaveBannerMsg('')}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: '#14532d',
+                      fontWeight: '900',
+                      cursor: 'pointer',
+                      padding: '0 4px',
+                    }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -4260,7 +4553,7 @@ export default function ManualTenderDashboard({
       {/* ── STEP 2 & 5: MANUAL TENDER COMPARATIVE STATEMENT TABLE (EXACT SCREENSHOT 1 DESIGN) ── */}
       {renderComparativeStatementTemplate(null)}
 
-      {/* ── ACTION BAR: SAVE AND PROCEED (AUTO L1 + LOCK) | AUTHORISED UNLOCK | FINAL APPROVAL TO MASTER (Hidden when Comparative Statement is hidden) ── */}
+      {/* ── ACTION BAR: SECOND SAVE (BOTTOM HALF) | SAVE AND PROCEED (AUTO L1 + LOCK) | AUTHORISED UNLOCK | FINAL APPROVAL TO MASTER (Hidden when Comparative Statement is hidden) ── */}
       {!currentManualRecord.isComparativeHidden && (
         <div
           style={{
@@ -4269,101 +4562,221 @@ export default function ManualTenderDashboard({
             borderRadius: '12px',
             padding: '0.9rem 1.25rem',
             display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '0.85rem',
+            flexDirection: 'column',
+            gap: '0.65rem',
           }}
         >
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
-            <button
-              type="button"
-              disabled={currentManualRecord.isLocked || currentManualRecord.isClearedState}
-              onClick={handleSaveAndProceed}
-              style={{
-                backgroundColor: currentManualRecord.isLocked ? '#94a3b8' : '#16a34a',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '8px',
-                padding: '0.65rem 1.35rem',
-                fontWeight: '900',
-                fontSize: '0.88rem',
-                cursor: currentManualRecord.isLocked || currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '7px',
-                boxShadow: '0 3px 8px rgba(22, 163, 74, 0.28)',
-              }}
-            >
-              <Save size={16} />
-              {currentManualRecord.isLocked ? '🔒 Saved & Locked' : 'Save and Proceed (Calculate L1 & Lock)'}
-            </button>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.85rem',
+            }}
+          >
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
+              {(() => {
+                const isSecondSaveDisabled =
+                  currentManualRecord.isLocked ||
+                  currentManualRecord.isClearedState ||
+                  isSavingBottomHalf ||
+                  isBottomHalfAlreadySaved;
+                return (
+                  <button
+                    type="button"
+                    disabled={isSecondSaveDisabled}
+                    onClick={handleSaveBottomSectionToSql}
+                    title={
+                      currentManualRecord.isLocked
+                        ? 'Bottom Section is Locked'
+                        : isBottomHalfAlreadySaved
+                        ? 'Already Saved in SQL Database (Duplicate Save Prevented — Modify any Bottom-Half field/rate to re-enable Save)'
+                        : 'Second Save – Save Bottom Section (Comparative Statement Rates, L1 & Remarks) to SQL Database'
+                    }
+                    style={{
+                      backgroundColor: isSecondSaveDisabled ? '#94a3b8' : '#16a34a',
+                      color: '#ffffff',
+                      border: isSecondSaveDisabled ? '2px solid #64748b' : '2px solid #15803d',
+                      borderRadius: '8px',
+                      padding: '0.6rem 1.35rem',
+                      fontWeight: '900',
+                      fontSize: '0.88rem',
+                      cursor: isSecondSaveDisabled ? 'not-allowed' : 'pointer',
+                      opacity: isSecondSaveDisabled ? 0.65 : 1,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '7px',
+                      boxShadow: isSecondSaveDisabled ? 'none' : '0 3px 8px rgba(22, 163, 74, 0.28)',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <Save size={16} />
+                    {isSavingBottomHalf
+                      ? 'Saving...'
+                      : isBottomHalfAlreadySaved || currentManualRecord.isLocked
+                      ? '✓ Saved'
+                      : 'Save'}
+                  </button>
+                );
+              })()}
 
-            {currentManualRecord.isLocked && (
+              {(isBottomHalfAlreadySaved || currentManualRecord.isLocked) && (
+                <span
+                  style={{
+                    fontSize: '0.76rem',
+                    fontWeight: '900',
+                    color: '#15803d',
+                    backgroundColor: '#dcfce7',
+                    border: '1px solid #86efac',
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                  }}
+                >
+                  ✓ SQL Saved {currentManualRecord.isLocked ? '• 🔒 Locked' : ''}
+                </span>
+              )}
+
+              {!currentManualRecord.isLocked && isBottomHalfModifiedAfterSave && (
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    fontWeight: '800',
+                    color: '#1d4ed8',
+                    backgroundColor: '#dbeafe',
+                    border: '1px solid #93c5fd',
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                  }}
+                >
+                  ✏️ Modified – Save Enabled
+                </span>
+              )}
+
               <button
                 type="button"
-                onClick={handleAuthorisedUnlock}
+                disabled={currentManualRecord.isLocked || currentManualRecord.isClearedState}
+                onClick={handleSaveAndProceed}
                 style={{
-                  backgroundColor: '#4f46e5',
+                  backgroundColor: currentManualRecord.isLocked ? '#94a3b8' : '#052e5c',
                   color: '#ffffff',
                   border: 'none',
                   borderRadius: '8px',
-                  padding: '0.65rem 1.2rem',
+                  padding: '0.65rem 1.35rem',
                   fontWeight: '900',
-                  fontSize: '0.84rem',
+                  fontSize: '0.88rem',
+                  cursor: currentManualRecord.isLocked || currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                  opacity: currentManualRecord.isLocked ? 0.65 : 1,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  boxShadow: '0 3px 8px rgba(5, 46, 92, 0.28)',
+                }}
+              >
+                <Lock size={16} />
+                {currentManualRecord.isLocked ? '🔒 Saved & Locked' : 'Save and Proceed (Calculate L1 & Lock)'}
+              </button>
+
+              {currentManualRecord.isLocked && (
+                <button
+                  type="button"
+                  onClick={handleAuthorisedUnlock}
+                  style={{
+                    backgroundColor: '#4f46e5',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '0.65rem 1.2rem',
+                    fontWeight: '900',
+                    fontSize: '0.84rem',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <Unlock size={15} /> Authorised Unlock (Gmail OTP)
+                </button>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={handleFinalApproveAndSyncMaster}
+                style={{
+                  backgroundColor: currentManualRecord.isFinalApproved ? '#15803d' : '#7c3aed',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.65rem 1.35rem',
+                  fontWeight: '900',
+                  fontSize: '0.86rem',
                   cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '6px',
+                  gap: '7px',
+                  boxShadow: '0 3px 8px rgba(124, 58, 237, 0.28)',
                 }}
               >
-                <Unlock size={15} /> Authorised Unlock (Gmail OTP)
+                <Award size={16} />
+                {currentManualRecord.isFinalApproved
+                  ? '✓ Approved & Added to Approved Rate List (Master)'
+                  : '✓ Approve & Add to Approved Rate List (0001, 0002...)'}
               </button>
-            )}
+
+              <button
+                type="button"
+                onClick={() => setApprovedRateListModalOpen(true)}
+                style={{
+                  backgroundColor: '#0b3558',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.65rem 1.15rem',
+                  fontWeight: '800',
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                }}
+              >
+                📋 View Approved Rate List ({masterApprovedList.length})
+              </button>
+            </div>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
-            <button
-              type="button"
-              onClick={handleFinalApproveAndSyncMaster}
+          {bottomHalfSaveBannerMsg && (
+            <div
               style={{
-                backgroundColor: currentManualRecord.isFinalApproved ? '#15803d' : '#7c3aed',
-                color: '#ffffff',
-                border: 'none',
+                backgroundColor: '#dcfce7',
+                color: '#14532d',
+                border: '1.5px solid #22c55e',
                 borderRadius: '8px',
-                padding: '0.65rem 1.35rem',
-                fontWeight: '900',
-                fontSize: '0.86rem',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '7px',
-                boxShadow: '0 3px 8px rgba(124, 58, 237, 0.28)',
-              }}
-            >
-              <Award size={16} />
-              {currentManualRecord.isFinalApproved
-                ? '✓ Approved & Added to Approved Rate List (Master)'
-                : '✓ Approve & Add to Approved Rate List (0001, 0002...)'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setApprovedRateListModalOpen(true)}
-              style={{
-                backgroundColor: '#0b3558',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '8px',
-                padding: '0.65rem 1.15rem',
-                fontWeight: '800',
+                padding: '6px 12px',
                 fontSize: '0.82rem',
-                cursor: 'pointer',
+                fontWeight: '900',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
               }}
             >
-              📋 View Approved Rate List ({masterApprovedList.length})
-            </button>
-          </div>
+              <span>{bottomHalfSaveBannerMsg}</span>
+              <button
+                type="button"
+                onClick={() => setBottomHalfSaveBannerMsg('')}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#14532d',
+                  fontWeight: '900',
+                  cursor: 'pointer',
+                  padding: '0 4px',
+                }}
+              >
+                ✕
+              </button>
+            </div>
+          )}
         </div>
       )}
 

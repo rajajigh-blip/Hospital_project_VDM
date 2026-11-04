@@ -9351,30 +9351,38 @@ export default function ETenderSystemPage() {
         </div>
       </header>
 
-      {/* Notification Toast */}
+      {/* Notification Toast (Fixed at Top of Viewport so "Saved" message is always visible at any scroll position) */}
       {bannerMsg && (
         <div
           style={{
-            maxWidth: '1400px',
-            margin: '0.75rem auto 0',
+            position: 'fixed',
+            top: '16px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 99999,
+            maxWidth: '92vw',
+            width: 'max-content',
+            minWidth: '340px',
             backgroundColor: '#065f46',
             color: '#ffffff',
-            padding: '0.75rem 1.25rem',
-            borderRadius: '10px',
-            fontWeight: '700',
-            fontSize: '0.9rem',
+            border: '2px solid #34d399',
+            padding: '0.8rem 1.35rem',
+            borderRadius: '12px',
+            fontWeight: '800',
+            fontSize: '0.92rem',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            boxShadow: '0 4px 12px rgba(6,95,70,0.25)',
+            gap: '1rem',
+            boxShadow: '0 10px 28px rgba(6, 95, 70, 0.45)',
           }}
         >
-          <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <CheckCircle2 size={18} /> {bannerMsg}
+          <span style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+            <CheckCircle2 size={20} /> {bannerMsg}
           </span>
           <button
             onClick={() => setBannerMsg('')}
-            style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer' }}
+            style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer', flexShrink: 0 }}
           >
             <X size={16} />
           </button>
