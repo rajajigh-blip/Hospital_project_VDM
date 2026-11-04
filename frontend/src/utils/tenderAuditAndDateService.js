@@ -1,11 +1,7 @@
 // Tender Management System – Quotation Date Settings, SQL Backup (pg_dump) & Append-Only Audit History Service
 const API_BASE =
   (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL) ||
-  (typeof window !== 'undefined' &&
-  window.location &&
-  (window.location.hostname === 'ghvdm.org' || window.location.hostname === 'www.ghvdm.org')
-    ? 'https://api.ghvdm.org'
-    : '');
+  '';
 
 export const QUOTATION_DATE_SETTINGS_STORAGE_KEY = 'ghvdm_quotation_date_settings_sql_v1';
 export const QUOTATION_DATE_BACKUP_STORAGE_KEY = 'ghvdm_quotation_date_settings_backup_sql_v1';
@@ -178,13 +174,10 @@ export function formatNowDdMmYyyyTime() {
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const yyyy = d.getFullYear();
-  let hrs = d.getHours();
-  const ampm = hrs >= 12 ? 'PM' : 'AM';
-  hrs = hrs % 12 || 12;
-  const hh = String(hrs).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
   const min = String(d.getMinutes()).padStart(2, '0');
   const sec = String(d.getSeconds()).padStart(2, '0');
-  return `${dd}-${mm}-${yyyy} ${hh}:${min}:${sec} ${ampm}`;
+  return `${dd}/${mm}/${yyyy} ${hh}:${min}:${sec}`;
 }
 
 export function normalizeDdMmYyyy(rawDate) {
@@ -618,6 +611,25 @@ export function loadTenderAuditHistory() {
   return [];
 }
 
+export function deriveAuditStatusLabel(action, explicitStatus) {
+  if (explicitStatus && String(explicitStatus).trim()) {
+    return String(explicitStatus).trim();
+  }
+  const a = String(action || '').toLowerCase();
+  if (a.includes('forward')) return 'Forwarded to Chief Pharmacist';
+  if (a.includes('approv')) return 'Approved';
+  if (a.includes('reject') || a.includes('delet')) return 'Rejected';
+  if (a.includes('return')) return 'Returned';
+  if (a.includes('lock')) return 'Saved & Locked';
+  if (a.includes('draft')) return 'Draft Saved';
+  if (a.includes('upload')) return 'File Uploaded';
+  if (a.includes('view')) return 'Viewed';
+  if (a.includes('new') || a.includes('creat')) return 'Created';
+  if (a.includes('updat') || a.includes('modif') || a.includes('add') || a.includes('remov')) return 'Updated';
+  if (a.includes('save')) return 'Saved';
+  return 'Recorded';
+}
+
 /**
  * Append-Only Audit Logger.
  * Never edits or deletes existing entries.
@@ -626,27 +638,34 @@ export function recordTenderAuditEvent({
   referenceNo = 'N/A',
   userName = 'Authorised User',
   userRole = 'Ward Medical Officer',
-  action = 'Saved',
+  action = 'Save / Update',
+  actionType = '',
   previousData = '—',
   updatedData = '—',
+  status = '',
   remarks = '',
   ipAddress = '',
 }) {
   const existing = loadTenderAuditHistory();
   const nextAuditId = existing.reduce((maxId, e) => Math.max(maxId, Number(e.auditId || 0)), 1000) + 1;
   const nowStr = formatNowDdMmYyyyTime();
+  const resolvedAction = String(actionType || action || 'Save / Update').trim();
+  const resolvedStatus = deriveAuditStatusLabel(resolvedAction, status);
   const entry = Object.freeze({
     auditId: nextAuditId,
     referenceNo: String(referenceNo || 'N/A').split(/\s+Dated:/i)[0].trim() || 'N/A',
     userName: String(userName || 'Authorised User').trim(),
     userRole: String(userRole || 'Ward Medical Officer').trim(),
-    action: String(action || 'Saved').trim(),
+    action: resolvedAction,
+    actionType: resolvedAction,
     previousData: typeof previousData === 'object' ? JSON.stringify(previousData) : String(previousData || '—'),
     updatedData: typeof updatedData === 'object' ? JSON.stringify(updatedData) : String(updatedData || '—'),
     dateTime: nowStr,
     dateTimeIso: new Date().toISOString(),
+    status: resolvedStatus,
     remarks: String(remarks || '—').trim(),
     ipAddress: ipAddress || cachedClientIp || '103.168.44.12',
+    syncedToSql: false,
   });
 
   const nextList = [entry, ...existing];
@@ -661,7 +680,27 @@ export function recordTenderAuditEvent({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(entry),
-    }).catch(() => {});
+    })
+      .then((res) => (res && res.ok ? res.json() : null))
+      .then((savedRow) => {
+        if (!savedRow) return;
+        try {
+          const current = loadTenderAuditHistory();
+          const updated = current.map((item) =>
+            item.auditId === entry.auditId && item.dateTimeIso === entry.dateTimeIso
+              ? {
+                  ...item,
+                  dbAuditId: savedRow.auditId,
+                  status: savedRow.status || item.status,
+                  syncedToSql: true,
+                }
+              : item
+          );
+          localStorage.setItem(TENDER_AUDIT_HISTORY_STORAGE_KEY, JSON.stringify(updated));
+          window.dispatchEvent(new CustomEvent('ghvdm-tender-audit-updated', { detail: savedRow }));
+        } catch {}
+      })
+      .catch(() => {});
   } catch {}
 
   return entry;
@@ -669,28 +708,60 @@ export function recordTenderAuditEvent({
 
 export async function syncAuditHistoryWithServer() {
   try {
+    const localList = loadTenderAuditHistory();
+    // Push any unsynced local entries to SQL first
+    const unsynced = localList.filter((item) => item && item.syncedToSql === false);
+    for (const item of unsynced.slice(0, 25)) {
+      try {
+        const postResp = await fetch(`${API_BASE}/api/tenders/audit-history`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(item),
+        });
+        if (postResp.ok) {
+          item.syncedToSql = true;
+        }
+      } catch {}
+    }
+
     const resp = await fetch(`${API_BASE}/api/tenders/audit-history`, {
       headers: { Accept: 'application/json' },
     });
     if (resp.ok) {
       const serverList = await resp.json();
-      if (Array.isArray(serverList) && serverList.length > 0) {
-        const localList = loadTenderAuditHistory();
+      if (Array.isArray(serverList)) {
         const map = new Map();
-        localList.forEach((item) => {
-          const key = `${item.referenceNo}__${item.action}__${item.dateTime}`;
-          map.set(key, item);
-        });
         serverList.forEach((item) => {
-          const key = `${item.referenceNo}__${item.action}__${item.dateTime}`;
+          const normDt = String(item.dateTime || '').replace(/-/g, '/');
+          const key = `${item.referenceNo}__${item.action}__${normDt.slice(0, 16)}__${String(item.updatedData || '').slice(0, 40)}`;
+          map.set(key, {
+            ...item,
+            actionType: item.actionType || item.action,
+            dateTime: normDt || item.dateTime,
+            status: item.status || deriveAuditStatusLabel(item.action, ''),
+            syncedToSql: true,
+          });
+        });
+        localList.forEach((item) => {
+          const normDt = String(item.dateTime || '').replace(/-/g, '/');
+          const key = `${item.referenceNo}__${item.action}__${normDt.slice(0, 16)}__${String(item.updatedData || '').slice(0, 40)}`;
           if (!map.has(key)) {
-            map.set(key, item);
+            map.set(key, {
+              ...item,
+              actionType: item.actionType || item.action,
+              dateTime: normDt || item.dateTime,
+              status: item.status || deriveAuditStatusLabel(item.action, ''),
+            });
           }
         });
-        const merged = Array.from(map.values()).sort(
-          (a, b) => Number(b.auditId || 0) - Number(a.auditId || 0)
-        );
+        const merged = Array.from(map.values()).sort((a, b) => {
+          const tA = a.dateTimeIso ? new Date(a.dateTimeIso).getTime() : 0;
+          const tB = b.dateTimeIso ? new Date(b.dateTimeIso).getTime() : 0;
+          if (tB !== tA) return tB - tA;
+          return Number(b.auditId || 0) - Number(a.auditId || 0);
+        });
         localStorage.setItem(TENDER_AUDIT_HISTORY_STORAGE_KEY, JSON.stringify(merged));
+        window.dispatchEvent(new CustomEvent('ghvdm-tender-audit-updated'));
         return merged;
       }
     }
@@ -698,14 +769,32 @@ export async function syncAuditHistoryWithServer() {
   return loadTenderAuditHistory();
 }
 
-export function syncWmoRequisitionToSql(payload) {
+export async function syncWmoRequisitionToSql(payload) {
   try {
-    fetch(`${API_BASE}/api/tenders/workflow/wmo-requisition`, {
+    const resp = await fetch(`${API_BASE}/api/tenders/workflow/wmo-requisition`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-    }).catch(() => {});
+    });
+    if (resp.ok) {
+      return await resp.json();
+    }
   } catch {}
+  return null;
+}
+
+export async function fetchWmoRequisitionsFromSql(referenceNo = '') {
+  try {
+    const qs = referenceNo ? `?referenceNo=${encodeURIComponent(referenceNo)}` : '';
+    const resp = await fetch(`${API_BASE}/api/tenders/workflow/wmo-requisition${qs}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (Array.isArray(data)) return data;
+    }
+  } catch {}
+  return [];
 }
 
 export function syncCpVerificationToSql(payload) {

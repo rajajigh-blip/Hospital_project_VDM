@@ -129,6 +129,44 @@ if (typeof window !== 'undefined' && window.location.search.includes('__ghvdm_st
   });
 }
 
+// Safeguard Storage.prototype.clear so login/logout flows never wipe persistent E-Tender, WMO Quotation & Audit History data
+try {
+  const originalLocalStorageClear = Storage.prototype.clear;
+  Storage.prototype.clear = function () {
+    if (this === window.localStorage) {
+      const preserved = [];
+      try {
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const key = window.localStorage.key(i);
+          if (
+            key &&
+            (key.startsWith('ghvdm_etender_') ||
+              key.startsWith('ghvdm_wmo_') ||
+              key.startsWith('ghvdm_tender_') ||
+              key.startsWith('ghvdm_quotation_') ||
+              key.startsWith('ghvdm_indent_') ||
+              key.startsWith('ghvdm_manual_') ||
+              key.startsWith('ghvdm_ref_') ||
+              key.startsWith('ghvdm_16col_') ||
+              key.startsWith('ghvdm_approved_rate_') ||
+              key.startsWith('ghvdm_rejected_'))
+          ) {
+            preserved.push([key, window.localStorage.getItem(key)]);
+          }
+        }
+      } catch {}
+      originalLocalStorageClear.call(this);
+      try {
+        for (const [k, v] of preserved) {
+          if (v !== null) window.localStorage.setItem(k, v);
+        }
+      } catch {}
+      return;
+    }
+    return originalLocalStorageClear.call(this);
+  };
+} catch {}
+
 // Global Fetch Interceptor for JWT Security
 const originalFetch = window.fetch;
 window.fetch = async function (url, options = {}) {
@@ -151,10 +189,16 @@ window.fetch = async function (url, options = {}) {
 
   const response = await originalFetch(url, options);
 
-  // ✅ On 401 — clear ALL tokens and redirect to correct login
+  // ✅ On 401 — clear ALL tokens and redirect to correct login (preserve /e-tender quotation work)
   if (response.status === 401) {
     const path = window.location.pathname;
-    if (path !== '/' && !path.includes('/login') && !path.includes('/register')) {
+    if (path.includes('/e-tender')) {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('ghvdm-etender-session-expired', { detail: { url: String(url || '') } })
+        );
+      } catch {}
+    } else if (path !== '/' && !path.includes('/login') && !path.includes('/register')) {
       // Clear main section tokens
       localStorage.removeItem('jwtToken');
 

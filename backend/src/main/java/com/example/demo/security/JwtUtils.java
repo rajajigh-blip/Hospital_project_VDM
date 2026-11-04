@@ -28,8 +28,8 @@ public class JwtUtils {
         this.key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(secretString));
     }
 
-    // Token valid for 24 hours (86,400,000 milliseconds)
-    private static final long EXPIRATION_TIME = 86400000;
+    // Token valid for 7 days (604,800,000 milliseconds) to prevent session drop during tender preparation
+    private static final long EXPIRATION_TIME = 604800000L;
 
     public String generateToken(String username, String role) {
         Map<String, Object> claims = new HashMap<>();

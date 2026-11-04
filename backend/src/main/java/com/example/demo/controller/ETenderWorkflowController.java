@@ -184,9 +184,28 @@ public class ETenderWorkflowController {
         req.setWardName(getString(payload, "wardName", getString(payload, "ward", req.getWardName())));
         req.setDoctorName(getString(payload, "doctorName", getString(payload, "wmoName", req.getDoctorName())));
         req.setCategory(getString(payload, "category", req.getCategory()));
-        req.setItemDetailsJson(toJsonString(payload.getOrDefault("items", payload.get("itemDetailsJson")), req.getItemDetailsJson()));
+
+        String candidateItemsJson = toJsonString(payload.getOrDefault("items", payload.get("itemDetailsJson")), req.getItemDetailsJson());
+        String existingItemsJson = req.getItemDetailsJson();
+        boolean existingHasItems = existingItemsJson != null && !existingItemsJson.isBlank() && !"[]".equals(existingItemsJson.trim()) && !"null".equalsIgnoreCase(existingItemsJson.trim());
+        boolean candidateIsEmpty = candidateItemsJson == null || candidateItemsJson.isBlank() || "[]".equals(candidateItemsJson.trim()) || "null".equalsIgnoreCase(candidateItemsJson.trim());
+        if (existingHasItems && candidateIsEmpty && !Boolean.TRUE.equals(payload.get("allowEmptyItems"))) {
+            req.setItemDetailsJson(existingItemsJson);
+        } else {
+            req.setItemDetailsJson(candidateItemsJson);
+        }
+
+        String candidateDocsJson = toJsonString(payload.getOrDefault("documents", payload.get("attachedDocumentsJson")), req.getAttachedDocumentsJson());
+        String existingDocsJson = req.getAttachedDocumentsJson();
+        boolean existingHasDocs = existingDocsJson != null && !existingDocsJson.isBlank() && !"{}".equals(existingDocsJson.trim()) && !"[]".equals(existingDocsJson.trim()) && !"null".equalsIgnoreCase(existingDocsJson.trim());
+        boolean candidateDocsIsEmpty = candidateDocsJson == null || candidateDocsJson.isBlank() || "{}".equals(candidateDocsJson.trim()) || "[]".equals(candidateDocsJson.trim()) || "null".equalsIgnoreCase(candidateDocsJson.trim());
+        if (existingHasDocs && candidateDocsIsEmpty && !Boolean.TRUE.equals(payload.get("allowEmptyDocuments"))) {
+            req.setAttachedDocumentsJson(existingDocsJson);
+        } else {
+            req.setAttachedDocumentsJson(candidateDocsJson);
+        }
+
         req.setSelectedCompaniesJson(toJsonString(payload.get("selectedCompanies"), req.getSelectedCompaniesJson()));
-        req.setAttachedDocumentsJson(toJsonString(payload.get("documents"), req.getAttachedDocumentsJson()));
 
         if (payload.containsKey("quarterPeriod")) {
             String q = normalizeQuarter(getString(payload, "quarterPeriod", null));
@@ -205,16 +224,42 @@ public class ETenderWorkflowController {
         if (payload.containsKey("tenderOpeningStatus")) {
             req.setTenderOpeningStatus(getString(payload, "tenderOpeningStatus", req.getTenderOpeningStatus()));
         }
+        if (payload.containsKey("isLocked")) {
+            req.setIsLocked(Boolean.TRUE.equals(payload.get("isLocked")));
+        }
 
-        // Preserve forwarding status; new WMO requirements default to unforwarded
+        // Preserve and update forwarding & workflow status cleanly
+        boolean forwardedInPayload = Boolean.TRUE.equals(payload.get("chiefPharmacistForwarded"));
+        String requestedStatus = getString(payload, "workflowStatus", getString(payload, "status", null));
         if (existingOpt.isEmpty()) {
-            boolean forwardedInPayload = Boolean.TRUE.equals(payload.get("chiefPharmacistForwarded"));
             req.setChiefPharmacistForwarded(forwardedInPayload);
-            req.setWorkflowStatus(forwardedInPayload ? "QUOTATION_CALL" : "PENDING_PHARMACIST");
+            req.setWorkflowStatus(requestedStatus != null && !requestedStatus.isBlank()
+                    ? requestedStatus
+                    : (forwardedInPayload ? "QUOTATION_CALL" : "PENDING_PHARMACIST"));
             if (forwardedInPayload) {
                 req.setForwardedDate(LocalDateTime.now());
                 req.setForwardedByUser(getString(payload, "forwardedByUser", "Chief Pharmacist"));
                 req.setPharmacistRecommendation(getString(payload, "pharmacistRecommendation", "Verified & Recommended"));
+            }
+        } else {
+            if (forwardedInPayload && !Boolean.TRUE.equals(req.getChiefPharmacistForwarded())) {
+                req.setChiefPharmacistForwarded(true);
+                if (req.getForwardedDate() == null) {
+                    req.setForwardedDate(LocalDateTime.now());
+                }
+                req.setForwardedByUser(getString(payload, "forwardedByUser",
+                        req.getForwardedByUser() != null ? req.getForwardedByUser() : "Chief Pharmacist"));
+                req.setPharmacistRecommendation(getString(payload, "pharmacistRecommendation",
+                        req.getPharmacistRecommendation() != null ? req.getPharmacistRecommendation() : "Verified & Recommended"));
+            }
+            if (requestedStatus != null && !requestedStatus.isBlank()) {
+                boolean isAdvanced = Boolean.TRUE.equals(req.getChiefPharmacistForwarded())
+                        || Boolean.TRUE.equals(req.getJaoApproved())
+                        || Boolean.TRUE.equals(req.getSupForwardedToJao())
+                        || Boolean.TRUE.equals(req.getTaForwardedToSuperintendent());
+                if (!isAdvanced || !"WARD_PENDING".equalsIgnoreCase(requestedStatus)) {
+                    req.setWorkflowStatus(requestedStatus);
+                }
             }
         }
 
@@ -1366,11 +1411,31 @@ public class ETenderWorkflowController {
 
     private Map<String, Object> buildSanitizedRequirementResponse(ETenderRequirement req, String activeQuarter) {
         Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("id", req.getRequirementId());
         dto.put("requirementId", req.getRequirementId());
         dto.put("originalRequirementRefNo", req.getOriginalRequirementRefNo());
         dto.put("wardName", req.getWardName());
+        dto.put("ward", req.getWardName());
         dto.put("doctorName", req.getDoctorName());
+        dto.put("wmoName", req.getDoctorName());
         dto.put("category", req.getCategory());
+        dto.put("itemDetailsJson", req.getItemDetailsJson());
+        Object parsedItems = Collections.emptyList();
+        if (req.getItemDetailsJson() != null && !req.getItemDetailsJson().isBlank()) {
+            try {
+                parsedItems = objectMapper.readValue(req.getItemDetailsJson(), Object.class);
+            } catch (Exception ignored) {}
+        }
+        dto.put("items", parsedItems);
+        dto.put("attachedDocumentsJson", req.getAttachedDocumentsJson());
+        Object parsedDocs = Collections.emptyMap();
+        if (req.getAttachedDocumentsJson() != null && !req.getAttachedDocumentsJson().isBlank()) {
+            try {
+                parsedDocs = objectMapper.readValue(req.getAttachedDocumentsJson(), Object.class);
+            } catch (Exception ignored) {}
+        }
+        dto.put("documents", parsedDocs);
+        dto.put("selectedCompaniesJson", req.getSelectedCompaniesJson());
         dto.put("chiefPharmacistForwarded", Boolean.TRUE.equals(req.getChiefPharmacistForwarded()));
         dto.put("forwardedDate", req.getForwardedDate());
         dto.put("forwardedByUser", req.getForwardedByUser());
@@ -1392,6 +1457,8 @@ public class ETenderWorkflowController {
         dto.put("jaoApprovedBy", req.getJaoApprovedBy());
         dto.put("approvedRatesJson", req.getApprovedRatesJson());
         dto.put("approvalHistoryJson", req.getApprovalHistoryJson());
+        dto.put("createdAt", req.getCreatedAt());
+        dto.put("updatedAt", req.getUpdatedAt());
 
         List<ETenderCompanyQuotation> allQuotes =
                 quotationRepository.findByTenderRequirementIdOrderByCompanyNameAsc(req.getRequirementId());

@@ -15,20 +15,34 @@ import {
 import {
   loadTenderAuditHistory,
   syncAuditHistoryWithServer,
+  deriveAuditStatusLabel,
 } from '../utils/tenderAuditAndDateService';
 
 const DASHBOARD_ROLES = [
   'ALL',
   'Ward Medical Officer',
   'Chief Pharmacist',
+  'QA Pharmacist',
   'Tender Assistant',
   'Hospital Superintendent',
   'JAO',
+  'CCSMO',
   'Chief Civil Surgeon / Medical Officer',
 ];
 
 const AUDIT_ACTIONS = [
   'ALL',
+  'New Quotation Entry',
+  'Save / Update',
+  'Ward Medical Officer Name Update',
+  'Add Item',
+  'Remove Item',
+  'Quantity Modification',
+  'File Upload',
+  'Forward to Chief Pharmacist',
+  'Approval / Rejection / Return',
+  'Status Changes',
+  'View Details',
   'Created',
   'Saved',
   'Verified',
@@ -37,13 +51,16 @@ const AUDIT_ACTIONS = [
   'Rejected',
   'Locked',
   'Unlocked',
-  'Hidden',
-  'Restored',
 ];
+
+function formatDisplayAuditDateTime(dateTimeStr) {
+  if (!dateTimeStr) return '—';
+  return String(dateTimeStr).trim().replace(/^(\d{2})-(\d{2})-(\d{4})/, '$1/$2/$3');
+}
 
 function parseAuditDateToComparable(dateTimeStr) {
   if (!dateTimeStr) return null;
-  // Format: DD-MM-YYYY hh:mm:ss AM/PM or YYYY-MM-DD
+  // Format: DD/MM/YYYY HH:MM:SS or DD-MM-YYYY hh:mm:ss AM/PM or YYYY-MM-DD
   const datePart = String(dateTimeStr).trim().split(' ')[0].replace(/[/.]/g, '-');
   const p = datePart.split('-');
   if (p.length === 3) {
@@ -57,17 +74,7 @@ function parseAuditDateToComparable(dateTimeStr) {
 
 export default function TenderAuditHistoryPanel({ defaultReferenceNo = '' }) {
   const [auditList, setAuditList] = useState(() => loadTenderAuditHistory());
-  const [isAdminUnlocked, setIsAdminUnlocked] = useState(() => {
-    try {
-      return (
-        localStorage.getItem('ghvdm_audit_admin_unlocked') === 'true' ||
-        localStorage.getItem('ghvdm_home_portal_unlocked') === 'true' ||
-        sessionStorage.getItem('ghvdm_home_portal_unlocked') === 'true'
-      );
-    } catch {
-      return true;
-    }
-  });
+  const [isAdminUnlocked, setIsAdminUnlocked] = useState(true);
   const [adminUser, setAdminUser] = useState('');
   const [adminPass, setAdminPass] = useState('');
   const [adminErr, setAdminErr] = useState('');
@@ -130,6 +137,10 @@ export default function TenderAuditHistoryPanel({ defaultReferenceNo = '' }) {
         userFilter.trim() &&
         !String(a.userName || '').toLowerCase().includes(userFilter.trim().toLowerCase()) &&
         !String(a.referenceNo || '').toLowerCase().includes(userFilter.trim().toLowerCase()) &&
+        !String(a.action || '').toLowerCase().includes(userFilter.trim().toLowerCase()) &&
+        !String(a.previousData || '').toLowerCase().includes(userFilter.trim().toLowerCase()) &&
+        !String(a.updatedData || '').toLowerCase().includes(userFilter.trim().toLowerCase()) &&
+        !String(a.status || '').toLowerCase().includes(userFilter.trim().toLowerCase()) &&
         !String(a.remarks || '').toLowerCase().includes(userFilter.trim().toLowerCase())
       ) {
         return false;
@@ -155,13 +166,14 @@ export default function TenderAuditHistoryPanel({ defaultReferenceNo = '' }) {
     const rows = filteredAudits.map((a, idx) => ({
       'Sl.No': idx + 1,
       'Audit ID': a.auditId,
-      'Reference No.': a.referenceNo,
-      'User Name': a.userName,
-      'User Role': a.userRole,
-      Action: a.action,
+      'Quotation Reference Number': a.referenceNo,
+      'Action Type': a.actionType || a.action,
       'Previous Data': a.previousData,
       'Updated Data': a.updatedData,
-      'Date & Time': a.dateTime,
+      'User Name': a.userName,
+      'User Role': a.userRole,
+      'Action Date & Time (DD/MM/YYYY HH:MM:SS)': formatDisplayAuditDateTime(a.dateTime),
+      Status: a.status || deriveAuditStatusLabel(a.action, ''),
       Remarks: a.remarks,
       'IP Address': a.ipAddress,
     }));
@@ -185,7 +197,7 @@ export default function TenderAuditHistoryPanel({ defaultReferenceNo = '' }) {
     );
 
     const headers = [
-      ['Audit ID', 'Reference No.', 'User Name', 'User Role', 'Action', 'Previous Data', 'Updated Data', 'Date & Time', 'Remarks', 'IP Address'],
+      ['Audit ID', 'Quotation Ref No.', 'Action Type', 'Previous Data', 'Updated Data', 'User Name', 'User Role', 'Date & Time', 'Status', 'Remarks'],
     ];
     let y = 26;
     doc.setFillColor(5, 46, 92);
@@ -193,7 +205,7 @@ export default function TenderAuditHistoryPanel({ defaultReferenceNo = '' }) {
     doc.rect(10, y - 5, 277, 7, 'F');
     doc.setFontSize(7.5);
     doc.setFont('helvetica', 'bold');
-    const colX = [12, 26, 62, 92, 128, 152, 188, 224, 252, 272];
+    const colX = [12, 26, 62, 95, 130, 165, 192, 222, 252, 270];
     headers[0].forEach((h, i) => {
       doc.text(h, colX[i], y);
     });
@@ -209,14 +221,14 @@ export default function TenderAuditHistoryPanel({ defaultReferenceNo = '' }) {
       const vals = [
         String(a.auditId || ''),
         String(a.referenceNo || '').slice(0, 22),
-        String(a.userName || '').slice(0, 18),
-        String(a.userRole || '').slice(0, 22),
-        String(a.action || '').slice(0, 15),
-        String(a.previousData || '—').slice(0, 22),
-        String(a.updatedData || '—').slice(0, 22),
-        String(a.dateTime || '').slice(0, 19),
+        String(a.actionType || a.action || '').slice(0, 18),
+        String(a.previousData || '—').slice(0, 20),
+        String(a.updatedData || '—').slice(0, 20),
+        String(a.userName || '').slice(0, 15),
+        String(a.userRole || '').slice(0, 16),
+        formatDisplayAuditDateTime(a.dateTime).slice(0, 19),
+        String(a.status || deriveAuditStatusLabel(a.action, '')).slice(0, 12),
         String(a.remarks || '—').slice(0, 14),
-        String(a.ipAddress || ''),
       ];
       vals.forEach((v, i) => {
         doc.text(v, colX[i], y);
@@ -546,21 +558,21 @@ export default function TenderAuditHistoryPanel({ defaultReferenceNo = '' }) {
             </div>
           </div>
 
-          {/* 10-Column Immutable Audit History Table */}
+          {/* Immutable Audit History Table */}
           <div style={{ overflowX: 'auto', maxHeight: '420px', overflowY: 'auto', padding: '0.75rem 1rem' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.79rem', border: '1.5px solid #052e5c' }}>
               <thead>
                 <tr style={{ backgroundColor: '#052e5c', color: '#ffffff', position: 'sticky', top: 0, zIndex: 2 }}>
                   <th style={{ padding: '8px 6px', border: '1px solid #475569', textAlign: 'center', width: '72px' }}>Audit ID</th>
-                  <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'left', minWidth: '155px' }}>Reference No.</th>
-                  <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'left', minWidth: '120px' }}>User Name</th>
-                  <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'left', minWidth: '150px' }}>User Role</th>
-                  <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'center', minWidth: '105px' }}>Action</th>
+                  <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'left', minWidth: '160px' }}>Quotation Reference No.</th>
+                  <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'center', minWidth: '125px' }}>Action Type</th>
                   <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'left', minWidth: '165px' }}>Previous Data</th>
                   <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'left', minWidth: '185px' }}>Updated Data</th>
-                  <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'center', minWidth: '145px' }}>Date &amp; Time</th>
-                  <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'left', minWidth: '140px' }}>Remarks</th>
-                  <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'center', width: '105px' }}>IP Address</th>
+                  <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'left', minWidth: '125px' }}>User Name</th>
+                  <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'left', minWidth: '145px' }}>User Role</th>
+                  <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'center', minWidth: '150px' }}>Action Date &amp; Time</th>
+                  <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'center', minWidth: '115px' }}>Status</th>
+                  <th style={{ padding: '8px 8px', border: '1px solid #475569', textAlign: 'left', minWidth: '150px' }}>Remarks</th>
                 </tr>
               </thead>
               <tbody>
@@ -576,95 +588,121 @@ export default function TenderAuditHistoryPanel({ defaultReferenceNo = '' }) {
                         backgroundColor: '#f8fafc',
                       }}
                     >
-                      No audit entries match the current filters. All actions across Ward Medical Officer, Chief Pharmacist, Tender Assistant, Hospital Superintendent, JAO, and CCSMO are automatically recorded here.
+                      No audit entries match the current filters. All actions across Ward Medical Officer, Chief Pharmacist, QA Pharmacist, Tender Assistant, Hospital Superintendent, JAO, and CCSMO are automatically recorded here.
                     </td>
                   </tr>
                 ) : (
-                  filteredAudits.map((row, idx) => (
-                    <tr key={row.auditId || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                      <td style={{ padding: '6px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900', color: '#1e3a8a' }}>
-                        #{row.auditId}
-                      </td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0f172a', whiteSpace: 'nowrap' }}>
-                        {row.referenceNo}
-                      </td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#1e293b' }}>
-                        {row.userName}
-                      </td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0b3558' }}>
-                        {row.userRole}
-                      </td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                        <span
+                  filteredAudits.map((row, idx) => {
+                    const rowAction = row.actionType || row.action || 'Saved';
+                    const rowStatus = row.status || deriveAuditStatusLabel(rowAction, '');
+                    return (
+                      <tr key={row.auditId || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                        <td style={{ padding: '6px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900', color: '#1e3a8a' }}>
+                          #{row.auditId}
+                        </td>
+                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                          {row.referenceNo}
+                        </td>
+                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              fontSize: '0.72rem',
+                              fontWeight: '900',
+                              backgroundColor:
+                                String(rowAction).toLowerCase().includes('lock') && !String(rowAction).toLowerCase().includes('unlock')
+                                  ? '#fee2e2'
+                                  : String(rowAction).toLowerCase().includes('approv')
+                                  ? '#dcfce7'
+                                  : String(rowAction).toLowerCase().includes('forward')
+                                  ? '#fef3c7'
+                                  : '#dbeafe',
+                              color:
+                                String(rowAction).toLowerCase().includes('lock') && !String(rowAction).toLowerCase().includes('unlock')
+                                  ? '#991b1b'
+                                  : String(rowAction).toLowerCase().includes('approv')
+                                  ? '#166534'
+                                  : String(rowAction).toLowerCase().includes('forward')
+                                  ? '#92400e'
+                                  : '#1e3a8a',
+                            }}
+                          >
+                            {rowAction}
+                          </span>
+                        </td>
+                        <td
                           style={{
-                            display: 'inline-block',
-                            padding: '2px 8px',
-                            borderRadius: '999px',
-                            fontSize: '0.72rem',
-                            fontWeight: '900',
-                            backgroundColor:
-                              String(row.action).toLowerCase().includes('lock') && !String(row.action).toLowerCase().includes('unlock')
-                                ? '#fee2e2'
-                                : String(row.action).toLowerCase().includes('approv')
-                                ? '#dcfce7'
-                                : String(row.action).toLowerCase().includes('forward')
-                                ? '#fef3c7'
-                                : '#dbeafe',
-                            color:
-                              String(row.action).toLowerCase().includes('lock') && !String(row.action).toLowerCase().includes('unlock')
-                                ? '#991b1b'
-                                : String(row.action).toLowerCase().includes('approv')
-                                ? '#166534'
-                                : String(row.action).toLowerCase().includes('forward')
-                                ? '#92400e'
-                                : '#1e3a8a',
+                            padding: '6px 8px',
+                            border: '1px solid #cbd5e1',
+                            fontSize: '0.74rem',
+                            color: '#475569',
+                            maxWidth: '220px',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
                           }}
+                          title={row.previousData}
                         >
-                          {row.action}
-                        </span>
-                      </td>
-                      <td
-                        style={{
-                          padding: '6px 8px',
-                          border: '1px solid #cbd5e1',
-                          fontSize: '0.74rem',
-                          color: '#475569',
-                          maxWidth: '220px',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                        title={row.previousData}
-                      >
-                        {row.previousData || '—'}
-                      </td>
-                      <td
-                        style={{
-                          padding: '6px 8px',
-                          border: '1px solid #cbd5e1',
-                          fontSize: '0.74rem',
-                          fontWeight: '700',
-                          color: '#0f172a',
-                          maxWidth: '240px',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                        title={row.updatedData}
-                      >
-                        {row.updatedData || '—'}
-                      </td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>
-                        {row.dateTime}
-                      </td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#334155' }}>
-                        {row.remarks || '—'}
-                      </td>
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#475569', fontFamily: 'monospace' }}>
-                        {row.ipAddress || '103.168.44.12'}
-                      </td>
-                    </tr>
-                  ))
+                          {row.previousData || '—'}
+                        </td>
+                        <td
+                          style={{
+                            padding: '6px 8px',
+                            border: '1px solid #cbd5e1',
+                            fontSize: '0.74rem',
+                            fontWeight: '700',
+                            color: '#0f172a',
+                            maxWidth: '240px',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                          title={row.updatedData}
+                        >
+                          {row.updatedData || '—'}
+                        </td>
+                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#1e293b' }}>
+                          {row.userName}
+                        </td>
+                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0b3558' }}>
+                          {row.userRole}
+                        </td>
+                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                          {formatDisplayAuditDateTime(row.dateTime)}
+                        </td>
+                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              fontSize: '0.71rem',
+                              fontWeight: '900',
+                              backgroundColor:
+                                String(rowStatus).toLowerCase().includes('reject')
+                                  ? '#fee2e2'
+                                  : String(rowStatus).toLowerCase().includes('forward')
+                                  ? '#fef3c7'
+                                  : '#dcfce7',
+                              color:
+                                String(rowStatus).toLowerCase().includes('reject')
+                                  ? '#991b1b'
+                                  : String(rowStatus).toLowerCase().includes('forward')
+                                  ? '#92400e'
+                                  : '#166534',
+                            }}
+                          >
+                            {rowStatus}
+                          </span>
+                        </td>
+                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#334155' }}>
+                          {row.remarks || '—'}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

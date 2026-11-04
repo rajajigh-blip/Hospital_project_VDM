@@ -37,6 +37,9 @@ public class TenderAuditHistory {
     @Column(name = "remarks", columnDefinition = "TEXT", updatable = false)
     private String remarks;
 
+    @Column(name = "status", updatable = false)
+    private String status = "Recorded";
+
     @Column(name = "ip_address", updatable = false)
     private String ipAddress;
 
@@ -44,6 +47,9 @@ public class TenderAuditHistory {
     public void onAuditPersist() {
         if (this.dateTime == null) {
             this.dateTime = OffsetDateTime.now(ZoneOffset.ofHoursMinutes(5, 30));
+        }
+        if (this.status == null || this.status.isBlank()) {
+            this.status = "Recorded";
         }
     }
 
@@ -73,6 +79,9 @@ public class TenderAuditHistory {
 
     public String getRemarks() { return remarks; }
     public void setRemarks(String remarks) { this.remarks = remarks; }
+
+    public String getStatus() { return status; }
+    public void setStatus(String status) { this.status = status; }
 
     public String getIpAddress() { return ipAddress; }
     public void setIpAddress(String ipAddress) { this.ipAddress = ipAddress; }

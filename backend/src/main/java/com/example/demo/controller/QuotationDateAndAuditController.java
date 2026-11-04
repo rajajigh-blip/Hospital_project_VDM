@@ -31,7 +31,7 @@ public class QuotationDateAndAuditController {
 
     private static final ZoneOffset IST_OFFSET = ZoneOffset.ofHoursMinutes(5, 30);
     private static final DateTimeFormatter DD_MM_YYYY = DateTimeFormatter.ofPattern("dd-MM-yyyy");
-    private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("dd-MM-yyyy hh:mm:ss a");
+    private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
 
     private final QuotationDateSettingsRepository dateSettingsRepo;
     private final QuotationDateSettingsBackupRepository dateBackupRepo;
@@ -209,6 +209,26 @@ public class QuotationDateAndAuditController {
         return dateBackupRepo.save(b);
     }
 
+    private String deriveAuditStatus(String action, String explicitStatus) {
+        if (explicitStatus != null && !explicitStatus.isBlank()) {
+            return explicitStatus.trim();
+        }
+        if (action == null || action.isBlank()) return "Recorded";
+        String a = action.toLowerCase();
+        if (a.contains("forward")) return "Forwarded";
+        if (a.contains("approv")) return "Approved";
+        if (a.contains("reject") || a.contains("delet")) return "Rejected";
+        if (a.contains("return")) return "Returned";
+        if (a.contains("lock")) return "Saved & Locked";
+        if (a.contains("draft")) return "Draft Saved";
+        if (a.contains("upload")) return "File Uploaded";
+        if (a.contains("view")) return "Viewed";
+        if (a.contains("new") || a.contains("creat")) return "Created";
+        if (a.contains("updat") || a.contains("modif") || a.contains("add") || a.contains("remov")) return "Updated";
+        if (a.contains("save")) return "Saved";
+        return "Completed";
+    }
+
     private TenderAuditHistory appendAuditRecord(
             String referenceNo,
             String userName,
@@ -218,15 +238,30 @@ public class QuotationDateAndAuditController {
             String updatedData,
             String remarks,
             String ipAddress) {
+        return appendAuditRecord(referenceNo, userName, userRole, action, previousData, updatedData, remarks, null, ipAddress);
+    }
+
+    private TenderAuditHistory appendAuditRecord(
+            String referenceNo,
+            String userName,
+            String userRole,
+            String action,
+            String previousData,
+            String updatedData,
+            String remarks,
+            String status,
+            String ipAddress) {
         TenderAuditHistory audit = new TenderAuditHistory();
         audit.setReferenceNo(referenceNo != null && !referenceNo.isBlank() ? referenceNo : "N/A");
         audit.setUserName(userName != null && !userName.isBlank() ? userName : "Authorised Officer");
         audit.setUserRole(userRole != null && !userRole.isBlank() ? userRole : "Tender Assistant");
-        audit.setAction(action != null && !action.isBlank() ? action : "SAVED");
+        String resolvedAction = action != null && !action.isBlank() ? action : "Save / Update";
+        audit.setAction(resolvedAction);
         audit.setPreviousData(previousData != null ? previousData : "");
         audit.setUpdatedData(updatedData != null ? updatedData : "");
         audit.setDateTime(OffsetDateTime.now(IST_OFFSET));
         audit.setRemarks(remarks != null ? remarks : "");
+        audit.setStatus(deriveAuditStatus(resolvedAction, status));
         audit.setIpAddress(ipAddress != null && !ipAddress.isBlank() ? ipAddress : "127.0.0.1");
         return auditHistoryRepo.save(audit);
     }
@@ -809,10 +844,12 @@ public class QuotationDateAndAuditController {
             row.put("userName", a.getUserName());
             row.put("userRole", a.getUserRole());
             row.put("action", a.getAction());
+            row.put("actionType", a.getAction());
             row.put("previousData", a.getPreviousData());
             row.put("updatedData", a.getUpdatedData());
             row.put("dateTime", formatTimestamp(a.getDateTime()));
             row.put("dateTimeIso", a.getDateTime() != null ? a.getDateTime().toString() : "");
+            row.put("status", a.getStatus() != null && !a.getStatus().isBlank() ? a.getStatus() : deriveAuditStatus(a.getAction(), null));
             row.put("remarks", a.getRemarks());
             row.put("ipAddress", a.getIpAddress());
             result.add(row);
@@ -828,14 +865,15 @@ public class QuotationDateAndAuditController {
         String referenceNo = String.valueOf(body.getOrDefault("referenceNo", "N/A")).trim();
         String userName = String.valueOf(body.getOrDefault("userName", "Authorised User")).trim();
         String userRole = String.valueOf(body.getOrDefault("userRole", "Ward Medical Officer")).trim();
-        String action = String.valueOf(body.getOrDefault("action", "Saved")).trim();
+        String action = String.valueOf(body.getOrDefault("action", body.getOrDefault("actionType", "Save / Update"))).trim();
         String previousData = String.valueOf(body.getOrDefault("previousData", ""));
         String updatedData = String.valueOf(body.getOrDefault("updatedData", ""));
         String remarks = String.valueOf(body.getOrDefault("remarks", ""));
+        String status = body.get("status") != null ? String.valueOf(body.get("status")).trim() : null;
         String ipAddress = resolveClientIp(request, body);
 
         TenderAuditHistory saved = appendAuditRecord(
-                referenceNo, userName, userRole, action, previousData, updatedData, remarks, ipAddress);
+                referenceNo, userName, userRole, action, previousData, updatedData, remarks, status, ipAddress);
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("auditId", saved.getAuditId());
@@ -843,10 +881,12 @@ public class QuotationDateAndAuditController {
         resp.put("userName", saved.getUserName());
         resp.put("userRole", saved.getUserRole());
         resp.put("action", saved.getAction());
+        resp.put("actionType", saved.getAction());
         resp.put("previousData", saved.getPreviousData());
         resp.put("updatedData", saved.getUpdatedData());
         resp.put("dateTime", formatTimestamp(saved.getDateTime()));
         resp.put("dateTimeIso", saved.getDateTime() != null ? saved.getDateTime().toString() : "");
+        resp.put("status", saved.getStatus());
         resp.put("remarks", saved.getRemarks());
         resp.put("ipAddress", saved.getIpAddress());
         return ResponseEntity.ok(resp);
@@ -856,38 +896,267 @@ public class QuotationDateAndAuditController {
     // 4. DEDICATED WORKFLOW TABLES (WMO, CHIEF PHARMACIST, TENDER ASSISTANT)
     // ─────────────────────────────────────────────────────────────────────────
 
+    private Map<String, Object> toWmoRequisitionDto(WardMedicalOfficerRequisition w) {
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("id", w.getId());
+        dto.put("referenceNo", w.getReferenceNo());
+        dto.put("requirementType", w.getRequirementType());
+        dto.put("wardName", w.getWardName());
+        dto.put("doctorName", w.getDoctorName());
+        dto.put("category", w.getCategory());
+        dto.put("itemsJson", w.getItemsJson());
+        Object parsedItems = Collections.emptyList();
+        if (w.getItemsJson() != null && !w.getItemsJson().isBlank()) {
+            try {
+                parsedItems = objectMapper.readValue(w.getItemsJson(), Object.class);
+            } catch (Exception ignored) {}
+        }
+        dto.put("items", parsedItems);
+        dto.put("uploadedFileName", w.getUploadedFileName());
+        dto.put("uploadedFileData", w.getUploadedFileData());
+        dto.put("requirementDate", w.getRequirementDate());
+        dto.put("isLocked", Boolean.TRUE.equals(w.getIsLocked()));
+        dto.put("fullPayloadJson", w.getFullPayloadJson());
+        dto.put("remarks", w.getRemarks());
+        dto.put("workflowStatus", w.getWorkflowStatus());
+        dto.put("forwardedToPharmacist", Boolean.TRUE.equals(w.getForwardedToPharmacist()));
+        dto.put("createdAt", formatTimestamp(w.getCreatedAt()));
+        dto.put("updatedAt", formatTimestamp(w.getUpdatedAt()));
+        dto.put("updatedAtIso", w.getUpdatedAt() != null ? w.getUpdatedAt().toString() : "");
+        return dto;
+    }
+
+    @GetMapping("/workflow/wmo-requisition")
+    public ResponseEntity<List<Map<String, Object>>> listWmoRequisitions(
+            @RequestParam(required = false) String referenceNo) {
+        List<WardMedicalOfficerRequisition> list;
+        if (referenceNo != null && !referenceNo.isBlank()) {
+            list = wmoRepo.findByReferenceNo(referenceNo.trim())
+                    .map(List::of)
+                    .orElse(Collections.emptyList());
+        } else {
+            list = wmoRepo.findAllByOrderByUpdatedAtDesc();
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (WardMedicalOfficerRequisition w : list) {
+            result.add(toWmoRequisitionDto(w));
+        }
+        return ResponseEntity.ok(result);
+    }
+
     @PostMapping("/workflow/wmo-requisition")
     @Transactional
-    public ResponseEntity<WardMedicalOfficerRequisition> saveWmoRequisition(
+    public ResponseEntity<Map<String, Object>> saveWmoRequisition(
             @RequestBody Map<String, Object> body,
             HttpServletRequest request) {
         String refNo = String.valueOf(body.getOrDefault("referenceNo", "")).trim();
+        if (refNo.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "referenceNo is required"));
+        }
         WardMedicalOfficerRequisition req = wmoRepo.findByReferenceNo(refNo)
                 .orElseGet(WardMedicalOfficerRequisition::new);
         boolean isNew = req.getId() == null;
+        String prevSummary = isNew ? "—" : ("Ward: " + req.getWardName() + ", MO: " + req.getDoctorName() + ", Status: " + req.getWorkflowStatus());
+
         req.setReferenceNo(refNo);
-        req.setRequirementType(String.valueOf(body.getOrDefault("requirementType", "Medicine Requirement")));
-        req.setWardName(String.valueOf(body.getOrDefault("wardName", "")));
-        req.setDoctorName(String.valueOf(body.getOrDefault("doctorName", "Ward Medical Officer")));
-        req.setRemarks(String.valueOf(body.getOrDefault("remarks", "")));
-        req.setWorkflowStatus(String.valueOf(body.getOrDefault("workflowStatus", "SAVED")));
-        req.setForwardedToPharmacist(Boolean.TRUE.equals(body.get("forwardedToPharmacist")));
+        req.setRequirementType(String.valueOf(body.getOrDefault("requirementType",
+                req.getRequirementType() != null ? req.getRequirementType() : "2. Quotation Preparation – New Requirement Entry")));
+        if (body.get("wardName") != null) {
+            req.setWardName(String.valueOf(body.get("wardName")));
+        }
+        if (body.get("doctorName") != null) {
+            req.setDoctorName(String.valueOf(body.get("doctorName")));
+        } else if (req.getDoctorName() == null) {
+            req.setDoctorName("Ward Medical Officer");
+        }
+        if (body.get("category") != null) {
+            req.setCategory(String.valueOf(body.get("category")));
+        }
+        if (body.get("uploadedFileName") != null) {
+            req.setUploadedFileName(String.valueOf(body.get("uploadedFileName")));
+        }
+        if (body.get("uploadedFileData") != null) {
+            req.setUploadedFileData(String.valueOf(body.get("uploadedFileData")));
+        }
+        if (body.get("requirementDate") != null) {
+            req.setRequirementDate(String.valueOf(body.get("requirementDate")));
+        } else if (req.getRequirementDate() == null) {
+            req.setRequirementDate(LocalDate.now(IST_OFFSET).format(DD_MM_YYYY));
+        }
+        if (body.containsKey("isLocked")) {
+            req.setIsLocked(Boolean.TRUE.equals(body.get("isLocked")));
+        }
+        if (body.get("remarks") != null) {
+            req.setRemarks(String.valueOf(body.get("remarks")));
+        }
+        if (body.get("workflowStatus") != null) {
+            req.setWorkflowStatus(String.valueOf(body.get("workflowStatus")));
+        } else if (req.getWorkflowStatus() == null) {
+            req.setWorkflowStatus("SAVED");
+        }
+        if (body.containsKey("forwardedToPharmacist")) {
+            req.setForwardedToPharmacist(Boolean.TRUE.equals(body.get("forwardedToPharmacist")));
+        }
+
         try {
-            req.setItemsJson(objectMapper.writeValueAsString(body.getOrDefault("items", Collections.emptyList())));
+            Object rawItems = body.get("items");
+            if (rawItems != null) {
+                String candidateJson = objectMapper.writeValueAsString(rawItems);
+                String existingJson = req.getItemsJson();
+                boolean existingHasItems = existingJson != null && !existingJson.isBlank() && !"[]".equals(existingJson.trim());
+                boolean candidateEmpty = "[]".equals(candidateJson.trim()) || "null".equalsIgnoreCase(candidateJson.trim());
+                if (!existingHasItems || !candidateEmpty || Boolean.TRUE.equals(body.get("allowEmptyItems"))) {
+                    req.setItemsJson(candidateJson);
+                }
+            } else if (req.getItemsJson() == null) {
+                req.setItemsJson("[]");
+            }
+            if (body.get("fullPayload") != null) {
+                req.setFullPayloadJson(objectMapper.writeValueAsString(body.get("fullPayload")));
+            }
         } catch (Exception ignored) {}
 
         WardMedicalOfficerRequisition saved = wmoRepo.save(req);
-        appendAuditRecord(
-                refNo,
-                saved.getDoctorName(),
-                "Ward Medical Officer",
-                Boolean.TRUE.equals(saved.getForwardedToPharmacist()) ? "Forwarded" : (isNew ? "Created" : "Saved"),
-                "",
-                saved.getItemsJson(),
-                saved.getRemarks(),
-                resolveClientIp(request, body)
-        );
-        return ResponseEntity.ok(saved);
+
+        // Also keep etender_requirements synchronized so GET /api/tenders/etender/requirements?role=ALL always returns it
+        try {
+            String reqId = String.valueOf(body.getOrDefault("requirementId", refNo)).trim();
+            Optional<ETenderRequirement> etOpt = etenderRequirementRepo.findByRequirementId(reqId);
+            if (etOpt.isEmpty()) {
+                etOpt = etenderRequirementRepo.findByOriginalRequirementRefNo(refNo);
+            }
+            ETenderRequirement et = etOpt.orElseGet(ETenderRequirement::new);
+            if (et.getRequirementId() == null || et.getRequirementId().isBlank()) {
+                et.setRequirementId(reqId);
+            }
+            et.setOriginalRequirementRefNo(refNo);
+            if (saved.getWardName() != null && !saved.getWardName().isBlank()) {
+                et.setWardName(saved.getWardName());
+            }
+            if (saved.getDoctorName() != null && !saved.getDoctorName().isBlank()) {
+                et.setDoctorName(saved.getDoctorName());
+            }
+            if (saved.getCategory() != null && !saved.getCategory().isBlank()) {
+                et.setCategory(saved.getCategory());
+            }
+            if (saved.getItemsJson() != null && !saved.getItemsJson().isBlank() && !"[]".equals(saved.getItemsJson().trim())) {
+                et.setItemDetailsJson(saved.getItemsJson());
+            }
+            if (body.get("documents") != null) {
+                et.setAttachedDocumentsJson(objectMapper.writeValueAsString(body.get("documents")));
+            }
+            if (saved.getIsLocked() != null) {
+                et.setIsLocked(saved.getIsLocked());
+            }
+            if (Boolean.TRUE.equals(saved.getForwardedToPharmacist())) {
+                if (et.getWorkflowStatus() == null || "WARD_PENDING".equalsIgnoreCase(et.getWorkflowStatus())) {
+                    et.setWorkflowStatus("PENDING_PHARMACIST");
+                }
+            } else if (et.getWorkflowStatus() == null) {
+                et.setWorkflowStatus(saved.getWorkflowStatus() != null ? saved.getWorkflowStatus() : "WARD_PENDING");
+            }
+            etenderRequirementRepo.save(et);
+        } catch (Exception ignored) {}
+
+        if (!Boolean.TRUE.equals(body.get("skipAudit"))) {
+            String auditAction = String.valueOf(body.getOrDefault("auditAction",
+                    Boolean.TRUE.equals(saved.getForwardedToPharmacist())
+                            ? "Forward to Chief Pharmacist"
+                            : (isNew ? "New Quotation Entry" : "Save / Update"))).trim();
+            String auditUser = String.valueOf(body.getOrDefault("userName", saved.getDoctorName())).trim();
+            String auditRole = String.valueOf(body.getOrDefault("userRole", "Ward Medical Officer")).trim();
+            String auditStatus = String.valueOf(body.getOrDefault("auditStatus", saved.getWorkflowStatus())).trim();
+            String updatedSummary = String.valueOf(body.getOrDefault("updatedData", saved.getItemsJson()));
+            String prevData = String.valueOf(body.getOrDefault("previousData", prevSummary));
+            appendAuditRecord(
+                    refNo,
+                    auditUser,
+                    auditRole,
+                    auditAction,
+                    prevData,
+                    updatedSummary,
+                    saved.getRemarks(),
+                    auditStatus,
+                    resolveClientIp(request, body)
+            );
+        }
+        return ResponseEntity.ok(toWmoRequisitionDto(saved));
+    }
+
+    @PostMapping("/workflow/wmo-doctor-name")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> updateWmoDoctorName(
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        String wardCode = String.valueOf(body.getOrDefault("wardCode", "")).trim();
+        String wardName = String.valueOf(body.getOrDefault("wardName", "")).trim();
+        String doctorName = String.valueOf(body.getOrDefault("doctorName", "")).trim();
+        String referenceNo = String.valueOf(body.getOrDefault("referenceNo", "")).trim();
+        String previousDoctorName = String.valueOf(body.getOrDefault("previousDoctorName", "")).trim();
+        String userRole = String.valueOf(body.getOrDefault("userRole", "Ward Medical Officer")).trim();
+
+        int updatedCount = 0;
+        if (!referenceNo.isEmpty()) {
+            Optional<WardMedicalOfficerRequisition> wOpt = wmoRepo.findByReferenceNo(referenceNo);
+            if (wOpt.isPresent()) {
+                WardMedicalOfficerRequisition w = wOpt.get();
+                if (previousDoctorName.isEmpty() && w.getDoctorName() != null) {
+                    previousDoctorName = w.getDoctorName();
+                }
+                w.setDoctorName(doctorName);
+                wmoRepo.save(w);
+                updatedCount++;
+            }
+            Optional<ETenderRequirement> eOpt = etenderRequirementRepo.findByOriginalRequirementRefNo(referenceNo);
+            if (eOpt.isPresent()) {
+                ETenderRequirement e = eOpt.get();
+                e.setDoctorName(doctorName);
+                etenderRequirementRepo.save(e);
+                updatedCount++;
+            }
+        }
+
+        // Also update any requisitions for the same wardName
+        if (!wardName.isEmpty()) {
+            for (WardMedicalOfficerRequisition w : wmoRepo.findAllByOrderByUpdatedAtDesc()) {
+                if (wardName.equalsIgnoreCase(w.getWardName()) || (w.getWardName() != null && w.getWardName().contains(wardName))) {
+                    w.setDoctorName(doctorName);
+                    wmoRepo.save(w);
+                    updatedCount++;
+                }
+            }
+            for (ETenderRequirement e : etenderRequirementRepo.findAllByOrderByCreatedAtDesc()) {
+                if (wardName.equalsIgnoreCase(e.getWardName()) || (e.getWardName() != null && e.getWardName().contains(wardName))) {
+                    e.setDoctorName(doctorName);
+                    etenderRequirementRepo.save(e);
+                    updatedCount++;
+                }
+            }
+        }
+
+        if (!Boolean.TRUE.equals(body.get("skipAudit"))) {
+            appendAuditRecord(
+                    !referenceNo.isEmpty() ? referenceNo : ("WARD-" + (!wardCode.isEmpty() ? wardCode : wardName)),
+                    doctorName.isEmpty() ? "Ward Medical Officer" : doctorName,
+                    userRole,
+                    "Ward Medical Officer Name Update",
+                    previousDoctorName.isEmpty() ? ("Ward: " + wardName) : ("Ward: " + wardName + " | Previous MO: " + previousDoctorName),
+                    "Ward: " + wardName + " | Updated MO: " + doctorName,
+                    "Ward Medical Officer Name permanently saved in SQL database & quotation letters",
+                    "Updated",
+                    resolveClientIp(request, body)
+            );
+        }
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("success", true);
+        resp.put("wardCode", wardCode);
+        resp.put("wardName", wardName);
+        resp.put("doctorName", doctorName);
+        resp.put("referenceNo", referenceNo);
+        resp.put("updatedCount", updatedCount);
+        resp.put("savedAt", formatTimestamp(OffsetDateTime.now(IST_OFFSET)));
+        return ResponseEntity.ok(resp);
     }
 
     @PostMapping("/workflow/cp-verification")

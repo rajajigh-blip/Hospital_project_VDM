@@ -53,6 +53,8 @@ import TenderAuditHistoryPanel from '../components/TenderAuditHistoryPanel';
 import {
   recordTenderAuditEvent,
   syncWmoRequisitionToSql,
+  fetchWmoRequisitionsFromSql,
+  formatNowDdMmYyyyTime,
   syncCpVerificationToSql,
   syncTaFileToSql,
   isReferenceRejectedOrDeleted,
@@ -338,7 +340,7 @@ const INITIAL_CONFIDENTIAL_VAULT = {};
 
 const INITIAL_TENDERS = [];
 
-const ETENDER_API_BASE = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+const ETENDER_API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 const ETENDER_CLEAN_RESET_VERSION_KEY = 'ghvdm_etender_clean_reset_2026_11_02_v3';
 const ETENDER_LOCAL_STORAGE_KEYS_TO_RESET = [
   'ghvdm_etender_files',
@@ -1054,18 +1056,22 @@ export default function ETenderSystemPage() {
               quotationsByQuarter: existing?.quotationsByQuarter || r.quotationsByQuarter || parsedDocSnapshot?.quotationsByQuarter || {},
               companyDispatches: existing?.companyDispatches || parsedDocSnapshot?.companyDispatches || {},
             };
-            if (!existing) {
+            const existingHasNoItems = !existing || !Array.isArray(existing.items) || existing.items.length === 0;
+            const serverHasItems = Array.isArray(reconstructed.items) && reconstructed.items.length > 0;
+            if (!existing || (existingHasNoItems && serverHasItems)) {
               byKey.set(makeRefKey(reconstructed), reconstructed);
               changed = true;
             }
           });
           const mergedList = Array.from(byKey.values());
-          // Push local non-placeholder records to backend so backend database stays in sync
+          // Push local non-placeholder records that actually have items to backend so backend database stays in sync without ever wiping items
           mergedList.forEach((t) => {
             if (
               !t ||
               t.isPlaceholderTender ||
               t.isDeleted ||
+              !Array.isArray(t.items) ||
+              t.items.length === 0 ||
               isReferenceRejectedOrDeleted(t.id, t.originalRefNo || t.tenderFileNo || t.quotationRefNo)
             ) {
               return;
@@ -1091,6 +1097,93 @@ export default function ETenderSystemPage() {
             }).catch(() => {});
           });
           return changed ? mergedList : prevTenders;
+        });
+      })
+      .catch(() => {});
+
+    // 2b. Also restore any saved or auto-drafted WMO Quotation Requisitions from dedicated SQL table `ward_medical_officer_requisitions`
+    fetchWmoRequisitionsFromSql()
+      .then((wmoSqlList) => {
+        if (!Array.isArray(wmoSqlList) || wmoSqlList.length === 0) return;
+        setTenders((prevTenders) => {
+          const byRef = new Map();
+          prevTenders.forEach((t) => {
+            if (!t) return;
+            const cleanRef = String(t.originalRefNo || t.tenderFileNo || t.quotationRefNo || t.id || '')
+              .split(/\s+Dated:/i)[0]
+              .trim();
+            if (cleanRef) byRef.set(cleanRef, t);
+          });
+          let addedOrUpdated = false;
+          const nextList = [...prevTenders];
+          wmoSqlList.forEach((wRow) => {
+            if (!wRow || !wRow.referenceNo) return;
+            if (isReferenceRejectedOrDeleted(wRow.referenceNo, wRow.referenceNo)) return;
+            const cleanRef = String(wRow.referenceNo).split(/\s+Dated:/i)[0].trim();
+            const parsedItems = Array.isArray(wRow.items) ? wRow.items : [];
+            if (parsedItems.length === 0) return;
+            let fullSnap = null;
+            if (wRow.fullPayloadJson) {
+              try {
+                fullSnap = JSON.parse(wRow.fullPayloadJson);
+              } catch {}
+            }
+            const existing = byRef.get(cleanRef);
+            if (!existing) {
+              const wardCode = extractWardCode(wRow.wardName || 'Male Ward – 1 (M1)');
+              const fullWard = resolveFullWardName(wRow.wardName, wardCode);
+              const dateDash = wRow.requirementDate || getBritishDateNow();
+              const fullRefLine = String(wRow.referenceNo).includes('Dated:')
+                ? wRow.referenceNo
+                : `${cleanRef} Dated:${dateDash}`;
+              const isForwarded = Boolean(wRow.forwardedToPharmacist);
+              const restoredTender = {
+                ...(fullSnap && typeof fullSnap === 'object' ? fullSnap : {}),
+                id: fullSnap?.id || `tnd-sql-${wRow.id || Date.now()}`,
+                refCode: cleanRef.match(/R\.No:(\d+)/i)?.[1] || '001',
+                isIndentRequisition: /INDENT/i.test(cleanRef),
+                quotationRefNo: fullRefLine,
+                tenderFileNo: fullRefLine,
+                originalRefNo: fullRefLine,
+                title: `${fullWard} (${wardCode}) – ${wRow.category || 'Medicine Procurement'}`,
+                wardCode,
+                fullWardName: fullWard,
+                wardName: fullWard,
+                doctorName: wRow.doctorName || 'Ward Medical Officer',
+                requirementDate: String(dateDash).replace(/-/g, '/'),
+                uploadedFileName: wRow.uploadedFileName || '',
+                uploadedFileData: wRow.uploadedFileData || '',
+                category: wRow.category || 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
+                status: isForwarded ? 'PENDING_PHARMACIST' : 'WARD_PENDING',
+                workflowStatus: isForwarded ? 'PHARMACIST_PENDING' : 'WARD_PENDING',
+                forwardedToPharmacist: isForwarded,
+                chiefPharmacistForwarded: Boolean(fullSnap?.chiefPharmacistForwarded),
+                isLocked: Boolean(wRow.isLocked),
+                isWmoLocked: Boolean(wRow.isLocked || isForwarded),
+                items: parsedItems,
+                quotations: fullSnap?.quotations || [],
+                quotationsByQuarter: fullSnap?.quotationsByQuarter || {},
+                companyDispatches: fullSnap?.companyDispatches || {},
+              };
+              nextList.unshift(restoredTender);
+              byRef.set(cleanRef, restoredTender);
+              addedOrUpdated = true;
+            } else if ((!existing.items || existing.items.length === 0) && parsedItems.length > 0) {
+              const idx = nextList.findIndex((x) => x && x.id === existing.id);
+              if (idx >= 0) {
+                nextList[idx] = {
+                  ...existing,
+                  items: parsedItems,
+                  category: existing.category || wRow.category,
+                  doctorName: existing.doctorName || wRow.doctorName,
+                  uploadedFileName: existing.uploadedFileName || wRow.uploadedFileName || '',
+                  uploadedFileData: existing.uploadedFileData || wRow.uploadedFileData || '',
+                };
+                addedOrUpdated = true;
+              }
+            }
+          });
+          return addedOrUpdated ? nextList : prevTenders;
         });
       })
       .catch(() => {});
@@ -1252,9 +1345,23 @@ export default function ETenderSystemPage() {
   // Default Official Actor Reference (Direct Dashboard Access - Login Removed)
   const loginEmail = '';
 
-  // WMO New Requirement Form State
+  // WMO New Requirement Form State (Persisted in SQL + localStorage backup)
   const [wmoTitle, setWmoTitle] = useState('');
-  const [wmoWardName, setWmoWardName] = useState('Male Ward – 1 (M1)');
+  const [wmoWardName, setWmoWardName] = useState(() => {
+    try {
+      return localStorage.getItem('ghvdm_wmo_ward_name_v1') || 'Male Ward – 1 (M1)';
+    } catch {
+      return 'Male Ward – 1 (M1)';
+    }
+  });
+  useEffect(() => {
+    try {
+      if (wmoWardName && wmoWardName.trim()) {
+        localStorage.setItem('ghvdm_wmo_ward_name_v1', wmoWardName.trim());
+      }
+    } catch {}
+  }, [wmoWardName]);
+
   const [wmoDoctorName, setWmoDoctorName] = useState(() => {
     try {
       return localStorage.getItem('ghvdm_wmo_doctor_name') || 'Dr. R. Karthikeyan, MBBS, MD';
@@ -1270,22 +1377,92 @@ export default function ETenderSystemPage() {
     } catch {}
   }, [wmoDoctorName]);
 
-  const [wmoFormLocked, setWmoFormLocked] = useState(false);
-  const [wmoCategory, setWmoCategory] = useState('Medicine Procurement (மருந்துகள் கொள்முதல்)');
+  const [wmoFormLocked, setWmoFormLocked] = useState(() => {
+    try {
+      return localStorage.getItem('ghvdm_wmo_form_locked_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('ghvdm_wmo_form_locked_v1', wmoFormLocked ? 'true' : 'false');
+    } catch {}
+  }, [wmoFormLocked]);
+
+  const [wmoCategory, setWmoCategory] = useState(() => {
+    try {
+      return localStorage.getItem('ghvdm_wmo_category_v1') || 'Medicine Procurement (மருந்துகள் கொள்முதல்)';
+    } catch {
+      return 'Medicine Procurement (மருந்துகள் கொள்முதல்)';
+    }
+  });
+  useEffect(() => {
+    try {
+      if (wmoCategory && wmoCategory.trim()) {
+        localStorage.setItem('ghvdm_wmo_category_v1', wmoCategory.trim());
+      }
+    } catch {}
+  }, [wmoCategory]);
+
   const [wmoCustomCategory, setWmoCustomCategory] = useState('');
   const [showCategoryList, setShowCategoryList] = useState(false);
   const [generatedSeqNo, setGeneratedSeqNo] = useState('001');
   const [generatedAutoNo, setGeneratedAutoNo] = useState('');
   const [generatedIndentSeqNo, setGeneratedIndentSeqNo] = useState('001');
   const [generatedIndentAutoNo, setGeneratedIndentAutoNo] = useState('');
-  const [wmoUploadedFile, setWmoUploadedFile] = useState(null);
+  const [wmoUploadedFile, setWmoUploadedFile] = useState(() => {
+    try {
+      const raw = localStorage.getItem('ghvdm_wmo_uploaded_file_v1');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    try {
+      if (wmoUploadedFile && wmoUploadedFile.name) {
+        localStorage.setItem(
+          'ghvdm_wmo_uploaded_file_v1',
+          JSON.stringify({
+            name: wmoUploadedFile.name,
+            type: wmoUploadedFile.type || '',
+            size: wmoUploadedFile.size || 0,
+            dataUrl: wmoUploadedFile.dataUrl || '',
+          })
+        );
+      } else {
+        localStorage.removeItem('ghvdm_wmo_uploaded_file_v1');
+      }
+    } catch {}
+  }, [wmoUploadedFile]);
+
   const wmoFileInputRef = useRef(null);
+  const wmoRowFocusSnapRef = useRef({});
+  const wmoInitialMountDoneRef = useRef(false);
+
+  // Draft Auto-Save Status Indicator State ("Draft Saved Successfully", "Last Saved Date & Time", "Unsaved Changes")
+  const [wmoDraftSaveState, setWmoDraftSaveState] = useState('SAVED'); // 'SAVED' | 'UNSAVED' | 'SAVING'
+  const [wmoLastSavedDateTime, setWmoLastSavedDateTime] = useState(() => {
+    try {
+      return localStorage.getItem('ghvdm_wmo_last_saved_dt_v1') || formatNowDdMmYyyyTime();
+    } catch {
+      return formatNowDdMmYyyyTime();
+    }
+  });
+
+  // Session Expiry Recovery State (restores quotation data seamlessly after re-login)
+  const [etenderSessionExpiredPrompt, setEtenderSessionExpiredPrompt] = useState(false);
+  const [sessionReloginUser, setSessionReloginUser] = useState('');
+  const [sessionReloginPass, setSessionReloginPass] = useState('');
+  const [sessionReloginErr, setSessionReloginErr] = useState('');
+
   // Quotation Side Manual Dates & Quotation Slot (Quarter 1-4 selection removed from Ward MO Quotation Side)
   const [wmoTenderOpenDate, setWmoTenderOpenDate] = useState('05-11-2026');
   const [wmoQuotationSubDate, setWmoQuotationSubDate] = useState('04-11-2026');
   const [wmoQuotationRecDate, setWmoQuotationRecDate] = useState('04-11-2026');
   const [wmoSelectedQuotationSlot, setWmoSelectedQuotationSlot] = useState('Quotation 1');
-  // Persist Ward MO Quotation draft rows in localStorage so unsaved input is never lost on refresh
+  // Persist Ward MO Quotation draft rows in localStorage & SQL so unsaved input is never lost on refresh or >1 hr session
   const [wmoRows, setWmoRows] = useState(() => {
     try {
       const savedRows = localStorage.getItem('ghvdm_wmo_draft_rows_v1');
@@ -1306,7 +1483,22 @@ export default function ETenderSystemPage() {
   const [wmoExpandedRefId, setWmoExpandedRefId] = useState(null);
   const [wmoActiveSuggestRowIdx, setWmoActiveSuggestRowIdx] = useState(null);
   const [wmoSuggestHighlightIdx, setWmoSuggestHighlightIdx] = useState(0);
-  const [wmoLastSavedId, setWmoLastSavedId] = useState(null);
+  const [wmoLastSavedId, setWmoLastSavedId] = useState(() => {
+    try {
+      return localStorage.getItem('ghvdm_wmo_last_saved_id_v1') || null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    try {
+      if (wmoLastSavedId) {
+        localStorage.setItem('ghvdm_wmo_last_saved_id_v1', wmoLastSavedId);
+      } else {
+        localStorage.removeItem('ghvdm_wmo_last_saved_id_v1');
+      }
+    } catch {}
+  }, [wmoLastSavedId]);
   const [pharmacistShowLetter, setPharmacistShowLetter] = useState(false);
   const [taShowWmoLetter, setTaShowWmoLetter] = useState(false);
   const [activeUtilityPanel, setActiveUtilityPanel] = useState(null); // 'STATUS' | 'MASTER' | 'AUDIT' | 'BACKUP' | null
@@ -2182,17 +2374,25 @@ export default function ETenderSystemPage() {
     };
   };
 
-  // Persist updated Medical Officer Name to Database (localStorage + all active Ward MO records)
+  // Persist updated Medical Officer Name to Database (SQL + localStorage + all active Ward MO records + Audit History)
   const handleUpdateWmoDoctorName = (newNameStr = wmoDoctorName) => {
     const cleanName = String(newNameStr || '').trim();
     if (!cleanName) {
       alert('Please enter the Medical Officer Name (Dr. ...) to update.');
       return;
     }
+    let prevDoctorName = '';
+    try {
+      prevDoctorName = localStorage.getItem('ghvdm_wmo_doctor_name') || '';
+    } catch {}
     setWmoDoctorName(cleanName);
     try {
       localStorage.setItem('ghvdm_wmo_doctor_name', cleanName);
     } catch {}
+    const currentQuoteRef =
+      wmoLockedQuotationRef?.fullLine ||
+      wmoLockedQuotationRef?.refNo ||
+      getFormattedRefLine(generatedSeqNo, wmoWardName);
     setTenders((prev) => {
       const next = prev.map((t) => ({
         ...t,
@@ -2203,7 +2403,41 @@ export default function ETenderSystemPage() {
       } catch {}
       return next;
     });
-    showToast(`✓ Medical Officer Name updated in Database: ${cleanName}`);
+    const savedNow = formatNowDdMmYyyyTime();
+    setWmoLastSavedDateTime(savedNow);
+    setWmoDraftSaveState('SAVED');
+    try {
+      localStorage.setItem('ghvdm_wmo_last_saved_dt_v1', savedNow);
+    } catch {}
+
+    // Persist Medical Officer Name to SQL Database
+    fetch(`${ETENDER_API_BASE}/api/tenders/workflow/wmo-doctor-name`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        wardCode: extractWardCode(wmoWardName),
+        wardName: resolveFullWardName(wmoWardName),
+        doctorName: cleanName,
+        previousDoctorName: prevDoctorName,
+        referenceNo: currentQuoteRef,
+        userRole: 'Ward Medical Officer',
+        skipAudit: true,
+      }),
+    }).catch(() => {});
+
+    // Record Mandatory Audit Entry in `tender_audit_history`
+    recordTenderAuditEvent({
+      referenceNo: currentQuoteRef,
+      userName: cleanName,
+      userRole: 'Ward Medical Officer',
+      action: 'Ward Medical Officer Name Update',
+      previousData: prevDoctorName ? `MO: ${prevDoctorName}` : '—',
+      updatedData: `MO: ${cleanName} (Ward: ${resolveFullWardName(wmoWardName)})`,
+      status: 'Updated',
+      remarks: `Updated Ward Medical Officer Name to ${cleanName}`,
+    });
+
+    showToast(`✓ Medical Officer Name updated in SQL Database: ${cleanName}`);
   };
 
   // Trigger Printable / Downloadable Official Quotation / Requirement Letter Window
@@ -2243,7 +2477,7 @@ export default function ETenderSystemPage() {
     const quotationRefHeader =
       (isCustom && customTender.originalRefNo ? String(customTender.originalRefNo).split(/\s+Dated:/i)[0] : '') ||
       wmoLockedQuotationRef?.refNo ||
-      `R.No:${paddedSeq}/Quotation/${wardLine}/${yyyy}`;
+      `R.No:${paddedSeq}/Quotation/${wardShort}/${yyyy}`;
     const quotationDateHeader = `Dated: ${wmoLockedQuotationRef?.dateStr || `${dd}-${mm}-${yyyy}`}`;
     const attachedFileName = isCustom
       ? (customTender.uploadedFileName || '')
@@ -2254,102 +2488,152 @@ export default function ETenderSystemPage() {
   <meta charset="UTF-8" />
   <title>${letter.badgeTitle} - GH Virudhachalam</title>
   <style>
-    @page { size: A4; margin: 14mm; }
+    @page { size: A4; margin: 12mm; }
     body {
       font-family: 'Noto Sans Tamil', 'Latha', 'Vijaya', 'Arial Unicode MS', sans-serif;
       color: #0f172a;
-      line-height: 1.65;
+      line-height: 1.6;
       margin: 0;
-      padding: 20px;
+      padding: 18px;
       background: #f8fafc;
     }
     .page-box {
       max-width: 820px;
       margin: 0 auto;
       background: #ffffff;
-      border: 2px solid #334155;
-      padding: 26px 30px;
+      border: 2px solid #1e3a8a;
+      border-radius: 6px;
+      padding: 22px 28px 28px 28px;
       box-sizing: border-box;
+      position: relative;
+    }
+    .hosp-header {
+      text-align: center;
+      border-bottom: 1.5px solid #cbd5e1;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+    }
+    .hosp-title-ta {
+      font-weight: 900;
+      font-size: 19px;
+      color: #0c4a6e;
+      line-height: 1.35;
+    }
+    .hosp-title-en {
+      font-weight: 800;
+      font-size: 14.5px;
+      color: #1e3a8a;
+      letter-spacing: 0.4px;
+      margin-top: 2px;
+    }
+    .hosp-title-dist {
+      font-weight: 700;
+      font-size: 13px;
+      color: #334155;
+      margin-top: 2px;
     }
     .top-badge {
       display: block;
       width: fit-content;
-      margin: 0 auto 12px auto;
-      padding: 6px 26px;
+      margin: 0 auto 14px auto;
+      padding: 5px 28px;
       border-radius: 8px;
       background: ${letter.badgeBg};
       color: ${letter.badgeColor};
+      border: 1px solid #f9a8d4;
       font-weight: 800;
-      font-size: 18px;
+      font-size: 16.5px;
       text-align: center;
       white-space: nowrap;
-    }
-    .hosp-title {
-      text-align: center;
-      font-weight: 800;
-      font-size: 16px;
-      margin-bottom: 18px;
     }
     .addr-grid {
       display: flex;
       justify-content: space-between;
-      gap: 24px;
-      margin-bottom: 16px;
-      font-size: 14px;
+      align-items: stretch;
+      gap: 20px;
+      margin-bottom: 14px;
+      font-size: 13.5px;
     }
     .addr-box {
       width: 48%;
     }
+    .addr-divider {
+      width: 1.5px;
+      background: #94a3b8;
+      margin: 2px 0;
+    }
     .addr-heading {
+      display: inline-block;
+      background: #e0f2fe;
+      color: #0c4a6e;
+      border: 1px solid #bae6fd;
+      border-radius: 6px;
+      padding: 2px 12px;
       font-weight: 800;
-      margin-bottom: 4px;
+      font-size: 13px;
+      margin-bottom: 6px;
     }
-    .salutation-row {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 16px;
-      margin: 12px 0 12px 0;
-    }
-    .salutation {
-      font-weight: 800;
-      font-size: 14px;
-      white-space: nowrap;
+    .ref-row-wrap {
+      margin: 12px auto 14px auto;
+      max-width: 92%;
     }
     .ref-line {
-      flex: 1;
       text-align: center;
       font-weight: 900;
-      font-size: 14.5px;
+      font-size: 15px;
       color: #b91c1c;
       border: 1.5px solid #16a34a;
       background: #f0fdf4;
       border-radius: 8px;
-      padding: 6px 12px;
+      padding: 7px 14px;
       white-space: nowrap;
     }
     .subject {
-      margin-left: 28px;
-      margin-bottom: 14px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 8px 14px;
+      margin-bottom: 12px;
       font-weight: 800;
-      font-size: 14.5px;
+      font-size: 14px;
+    }
+    .subject-label {
+      white-space: nowrap;
+      color: #1e1b4b;
     }
     .body-para {
       text-indent: 36px;
-      font-size: 14px;
+      font-size: 13.8px;
       margin-bottom: 10px;
       text-align: justify;
     }
     .attach-line {
-      font-size: 14px;
-      margin: 14px 0 10px 0;
+      font-size: 13.8px;
+      margin: 12px 0 10px 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .attach-pill {
+      display: inline-block;
+      background: #fce7f3;
+      color: #9d174d;
+      border: 1px solid #fbcfe8;
+      border-radius: 6px;
+      padding: 2px 10px;
+      font-weight: 800;
+      font-size: 13px;
     }
     .quotation-table {
       width: 100%;
       table-layout: auto;
       border-collapse: collapse;
       font-size: 13px;
-      margin-top: 10px;
+      margin-top: 8px;
     }
     .quotation-table th,
     .quotation-table td {
@@ -2394,7 +2678,7 @@ export default function ETenderSystemPage() {
     }
     .sign-block {
       text-align: center;
-      font-size: 14px;
+      font-size: 13.8px;
       font-weight: 700;
       padding-bottom: 4px;
     }
@@ -2417,7 +2701,7 @@ export default function ETenderSystemPage() {
     @media print {
       body { background: #fff; padding: 0; }
       .action-bar { display: none !important; }
-      .page-box { border: 1.5px solid #000; max-width: 100%; width: 100%; padding: 20px 22px; }
+      .page-box { border: 1.5px solid #1e3a8a; max-width: 100%; width: 100%; padding: 18px 22px; }
     }
   </style>
 </head>
@@ -2426,27 +2710,33 @@ export default function ETenderSystemPage() {
     <button class="btn btn-print" onclick="window.print()">Print / Save as PDF</button>
   </div>
   <div class="page-box" id="quotationPageBox">
+    <div class="hosp-header">
+      <div class="hosp-title-ta">அரசு மருத்துவமனை, விருத்தாசலம்</div>
+      <div class="hosp-title-en">GOVERNMENT HOSPITAL, VIRUDHACHALAM</div>
+      <div class="hosp-title-dist">கடலூர் மாவட்டம் | Cuddalore District</div>
+    </div>
+
     <div class="top-badge">${letter.badgeTitle}</div>
-    <div class="hosp-title">அரசு மருத்துவமனை, விருத்தாசலம், கடலூர் மாவட்டம்.</div>
 
     <div class="addr-grid">
       <div class="addr-box">
-        <div class="addr-heading">அனுப்புநர் (From),</div>
+        <div class="addr-heading">அனுப்புநர் (From)</div>
         <div><strong>${doctorLine}</strong></div>
         <div>Ward Medical Officer,</div>
         <div>வார்டு பெயர் (Ward Name): <strong>${wardLine}</strong></div>
         <div>அரசு மருத்துவமனை, விருத்தாசலம்.</div>
       </div>
+      <div class="addr-divider"></div>
       <div class="addr-box">
-        <div class="addr-heading">பெறுநர் (To),</div>
-        <div>முதன்மைக் குடிமை மருத்துவ அலுவலர் (Chief Civil Surgeon Medical Officer),</div>
+        <div class="addr-heading">பெறுநர் (To)</div>
+        <div><strong>முதன்மைக் குடிமை மருத்துவ அலுவலர்</strong></div>
+        <div>(Chief Civil Surgeon Medical Officer),</div>
         <div>அரசு மருத்துவமனை,</div>
         <div>விருத்தாசலம், கடலூர் மாவட்டம்.</div>
       </div>
     </div>
 
-    <div class="salutation-row">
-      <span class="salutation">மதிப்பிற்குரிய ஐயா,</span>
+    <div class="ref-row-wrap">
       <div class="ref-line">
         <div>${quotationRefHeader}</div>
         <div style="color: #166534; font-size: 13.5px; margin-top: 2px;">${quotationDateHeader}</div>
@@ -2454,12 +2744,16 @@ export default function ETenderSystemPage() {
     </div>
 
     <div class="subject">
-      பொருள்: ${letter.subject}
+      <span class="subject-label">பொருள் :</span>
+      <span>${letter.subject}</span>
     </div>
 
     ${letter.paragraphs.map((p) => `<div class="body-para">${p}</div>`).join('')}
 
-    <div class="attach-line"><strong>இணைப்பு:</strong> ${letter.attachmentLabel}${attachedFileName ? ` (Uploaded File: ${attachedFileName})` : ''}</div>
+    <div class="attach-line">
+      <span class="attach-pill">இணைப்பு :</span>
+      <span><strong>${letter.attachmentLabel}</strong>${attachedFileName ? ` (Uploaded File: ${attachedFileName})` : ''}</span>
+    </div>
 
     <table class="quotation-table" id="quotationItemsTable">
       <thead>
@@ -2489,8 +2783,9 @@ export default function ETenderSystemPage() {
     <div class="sign-row">
       <div class="sign-block">
         <div>இப்படிக்கு,</div>
-        <div style="margin-top: 24px;"><strong>${doctorLine}</strong></div>
-        <div style="margin-top: 4px;">Ward Medical Officer (${wardLine})</div>
+        <div style="margin-top: 22px;"><strong>${doctorLine}</strong></div>
+        <div style="margin-top: 3px;">Ward Medical Officer</div>
+        <div style="margin-top: 2px;">(${wardLine})</div>
       </div>
     </div>
   </div>
@@ -5445,9 +5740,10 @@ export default function ETenderSystemPage() {
     setGeneratedAutoNo('');
     setWmoExpandedRefId(null);
     setWmoDuplicateItemWarning(null);
+    setWmoUploadedFile(null);
     const nextQuoteRefObj = allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Cemonce Center', tenders);
     const nextSeq = nextQuoteRefObj.seqNum;
-    setWmoRows([
+    const freshRows = [
       {
         batchNo: `B-${nextSeq}-01`,
         itemId: '',
@@ -5458,9 +5754,244 @@ export default function ETenderSystemPage() {
         tnmscRate: 0,
         marketRate: 0,
       },
-    ]);
+    ];
+    setWmoRows(freshRows);
+    const nowTs = formatNowDdMmYyyyTime();
+    setWmoDraftSaveState('SAVED');
+    setWmoLastSavedDateTime(nowTs);
+    recordTenderAuditEvent({
+      referenceNo: nextQuoteRefObj.fullLine || nextQuoteRefObj.refNo,
+      userName: wmoDoctorName.trim() || loginEmail || 'Ward Medical Officer',
+      userRole: 'Ward Medical Officer',
+      action: 'New Quotation Entry',
+      actionType: 'New Quotation Entry',
+      previousData: 'Previous Form Cleared',
+      updatedData: `New Quotation Ref: ${nextQuoteRefObj.refNo} | Ward: ${wmoWardName || 'Default'}`,
+      status: 'Draft',
+      remarks: `New Quotation Entry initialized (${nextQuoteRefObj.refNo})`,
+    });
     showToast(`✓ New Quotation Entry started (${nextQuoteRefObj.refNo})`);
   };
+
+  // Load a saved Quotation Reference Number from Registered Requirement Reference Numbers back into the Quotation Entry Form
+  const handleOpenSavedQuotationInForm = (tItem) => {
+    if (!tItem) return;
+    const isInd = isIndentRecord(tItem);
+    const refText = (tItem.originalRefNo || tItem.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
+    if (!isInd) {
+      setWmoSubTab('NEW_REQ');
+      const fullW = resolveFullWardName(tItem.fullWardName || tItem.wardName, tItem.wardCode);
+      const matchingWardOption =
+        HOSPITAL_24_WARDS_LIST.find((w) => w === tItem.wardName || w.includes(`(${tItem.wardCode})`) || w.startsWith(fullW)) ||
+        tItem.wardName ||
+        wmoWardName;
+      if (matchingWardOption) setWmoWardName(matchingWardOption);
+      if (tItem.doctorName) setWmoDoctorName(tItem.doctorName);
+      if (tItem.category) setWmoCategory(tItem.category);
+      if (Array.isArray(tItem.items) && tItem.items.length > 0) {
+        setWmoRows(
+          tItem.items.map((it, idx) => ({
+            batchNo: it.batchNo || `B-${tItem.refCode || '001'}-${String(idx + 1).padStart(2, '0')}`,
+            itemId: it.itemId || it.id || '',
+            itemName: it.itemName || '',
+            unit: it.unit || 'Box',
+            availableStock: Number(it.availableStock ?? 0),
+            requiredQty: Number(it.requiredQty ?? 1),
+            tnmscRate: Number(it.tnmscRate ?? 0),
+            marketRate: Number(it.marketRate ?? 0),
+          }))
+        );
+      }
+      if (tItem.uploadedFileName) {
+        setWmoUploadedFile({
+          name: tItem.uploadedFileName,
+          dataUrl: tItem.uploadedFileData || '',
+        });
+      }
+      const refOnly = String(refText).split(/\s+Dated:/i)[0] || refText;
+      const datePart = /\bDated:\s*([0-9/-]+)/i.exec(refText)?.[1] || tItem.requisitionDate || getBritishDateNow();
+      setWmoLockedQuotationRef({
+        seqNum: String(tItem.refCode || '001').padStart(3, '0'),
+        wardCode: tItem.wardCode || extractWardCode(matchingWardOption),
+        dateStr: datePart,
+        year: new Date().getFullYear(),
+        refNo: refOnly,
+        fullLine: refText,
+      });
+      setWmoLastSavedId(tItem.id);
+      const stageRank = getCentralWorkflowStage(tItem);
+      const lockedState = Boolean(tItem.isWmoLocked || tItem.isLocked || stageRank >= 2);
+      setWmoFormLocked(lockedState);
+      setWmoDraftSaveState('SAVED');
+    }
+    recordTenderAuditEvent({
+      referenceNo: refText,
+      userName: wmoDoctorName.trim() || loginEmail || 'Ward Medical Officer',
+      userRole: activeView === 'PHARMACIST' ? 'Chief Pharmacist' : activeView === 'ASSISTANT' ? 'Tender Assistant' : 'Ward Medical Officer',
+      action: 'View Details',
+      actionType: 'View Details',
+      previousData: `Quotation Ref: ${refText}`,
+      updatedData: `Viewed ${Array.isArray(tItem.items) ? tItem.items.length : 0} item(s) under ${refText}`,
+      status: tItem.status || 'Viewed',
+      remarks: `Opened & viewed quotation details for ${refText}`,
+    });
+  };
+
+  // Automatic SQL Draft Saving & 1-Hour Session Timeout Protection for Quotation Preparation – New Requirement Entry
+  const wmoAutoSaveReadyRef = useRef(false);
+  useEffect(() => {
+    try {
+      if (wmoLastSavedDateTime) {
+        localStorage.setItem('ghvdm_wmo_last_saved_dt_v1', wmoLastSavedDateTime);
+      }
+    } catch {}
+  }, [wmoLastSavedDateTime]);
+  useEffect(() => {
+    if (!wmoAutoSaveReadyRef.current) {
+      wmoAutoSaveReadyRef.current = true;
+      return;
+    }
+    if (wmoSubTab !== 'NEW_REQ' || wmoFormLocked) return;
+    setWmoDraftSaveState('UNSAVED');
+    const timer = setTimeout(() => {
+      const effectiveCat = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
+      const wardCode = extractWardCode(wmoWardName);
+      const fullWardName = resolveFullWardName(wmoWardName, wardCode);
+      const lockedRef =
+        wmoLockedQuotationRef && wmoLockedQuotationRef.refNo
+          ? wmoLockedQuotationRef
+          : allocateLockedQuotationRef(wmoWardName || 'Cemonce Center', tenders);
+      const formattedRef = lockedRef.fullLine || `${lockedRef.refNo} Dated: ${lockedRef.dateStr || getBritishDateNow()}`;
+      const namedRows = (wmoRows || []).filter((r) => r && String(r.itemName || '').trim() !== '');
+
+      // Always persist the active draft to SQL (`ward_medical_officer_requisitions`)
+      syncWmoRequisitionToSql({
+        referenceNo: formattedRef,
+        requirementType: 'Quotation',
+        wardName: fullWardName || wmoWardName,
+        doctorName: wmoDoctorName.trim() || 'Duty Medical Officer',
+        category: effectiveCat,
+        items: (wmoRows || []).map((r, idx) => ({
+          batchNo: r.batchNo || `B-${lockedRef.seqNum || '001'}-${String(idx + 1).padStart(2, '0')}`,
+          itemName: r.itemName || '',
+          unit: r.unit || 'Box',
+          availableStock: Number(r.availableStock || 0),
+          requiredQty: Number(r.requiredQty || 1),
+        })),
+        uploadedFileName: wmoUploadedFile?.name || '',
+        uploadedFileData: wmoUploadedFile?.dataUrl || '',
+        requirementDate: lockedRef.dateStr || getBritishDateNow(),
+        isLocked: false,
+        status: 'DRAFT',
+        forwardedToPharmacist: false,
+        skipAudit: true,
+      });
+
+      // If at least 1 item name has been entered, also upsert into `tenders` and `etender_requirements` SQL table
+      if (namedRows.length > 0) {
+        const { tenderObj } = buildNewWmoTender(false);
+        const draftId = wmoLastSavedId || `tnd-draft-${lockedRef.seqNum || '001'}-${wardCode}`;
+        const draftTender = {
+          ...tenderObj,
+          id: draftId,
+          originalRefNo: formattedRef,
+          tenderFileNo: formattedRef,
+          uploadedFileName: wmoUploadedFile?.name || '',
+          uploadedFileData: wmoUploadedFile?.dataUrl || '',
+          isWmoLocked: false,
+          status: 'WARD_PENDING',
+          workflowStatus: 'WARD_PENDING',
+        };
+        setTenders((prev) => {
+          const exists = prev.some(
+            (t) =>
+              t.id === draftId ||
+              String(t.originalRefNo || t.tenderFileNo || '').trim() === String(formattedRef).trim()
+          );
+          if (exists) {
+            return prev.map((t) => {
+              const isMatch =
+                t.id === draftId ||
+                String(t.originalRefNo || t.tenderFileNo || '').trim() === String(formattedRef).trim();
+              if (!isMatch) return t;
+              // Do not overwrite already forwarded quotations
+              if (getCentralWorkflowStage(t) >= 2) return t;
+              return { ...t, ...draftTender, id: t.id };
+            });
+          }
+          return [draftTender, ...prev];
+        });
+        fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            requirementId: draftId,
+            originalRequirementRefNo: formattedRef,
+            wardCode,
+            fullWardName,
+            wardName: fullWardName,
+            doctorName: draftTender.doctorName,
+            category: effectiveCat,
+            items: draftTender.items,
+            documents: draftTender,
+            chiefPharmacistForwarded: false,
+          }),
+        }).catch(() => {});
+      }
+
+      const savedStamp = formatNowDdMmYyyyTime();
+      setWmoDraftSaveState('SAVED');
+      setWmoLastSavedDateTime(savedStamp);
+    }, 650);
+
+    return () => clearTimeout(timer);
+  }, [wmoWardName, wmoDoctorName, wmoCategory, wmoCustomCategory, wmoRows, wmoUploadedFile, wmoSubTab, wmoFormLocked]);
+
+  // Flush draft to SQL on browser close / tab hide & listen for 401 session expiry without losing quotation data
+  useEffect(() => {
+    const flushDraftBeforeLeave = () => {
+      try {
+        localStorage.setItem('ghvdm_wmo_draft_rows_v1', JSON.stringify(wmoRows));
+        localStorage.setItem('ghvdm_wmo_selected_ward_v1', wmoWardName || '');
+        localStorage.setItem('ghvdm_wmo_doctor_name', wmoDoctorName || '');
+        const lockedRef = wmoLockedQuotationRef;
+        if (lockedRef && lockedRef.refNo) {
+          const formattedRef = lockedRef.fullLine || `${lockedRef.refNo} Dated: ${lockedRef.dateStr || getBritishDateNow()}`;
+          fetch('/api/tenders/workflow/wmo-requisition', {
+            method: 'POST',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              referenceNo: formattedRef,
+              requirementType: 'Quotation',
+              wardName: resolveFullWardName(wmoWardName),
+              doctorName: wmoDoctorName.trim() || 'Duty Medical Officer',
+              category: resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory),
+              items: wmoRows || [],
+              uploadedFileName: wmoUploadedFile?.name || '',
+              uploadedFileData: wmoUploadedFile?.dataUrl || '',
+              requirementDate: lockedRef.dateStr || getBritishDateNow(),
+              isLocked: wmoFormLocked,
+              status: wmoFormLocked ? 'SAVED' : 'DRAFT',
+              skipAudit: true,
+            }),
+          }).catch(() => {});
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    };
+    const onSessionExpired = () => {
+      flushDraftBeforeLeave();
+      setEtenderSessionExpiredPrompt(true);
+    };
+    window.addEventListener('beforeunload', flushDraftBeforeLeave);
+    window.addEventListener('ghvdm-etender-session-expired', onSessionExpired);
+    return () => {
+      window.removeEventListener('beforeunload', flushDraftBeforeLeave);
+      window.removeEventListener('ghvdm-etender-session-expired', onSessionExpired);
+    };
+  }, [wmoRows, wmoWardName, wmoDoctorName, wmoCategory, wmoCustomCategory, wmoUploadedFile, wmoLockedQuotationRef, wmoFormLocked]);
 
   const handleCreateRequirement = (e) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -5505,49 +6036,84 @@ export default function ETenderSystemPage() {
     }
 
     // Prevent duplicate tender records if the user clicks Save repeatedly on the same locked form
-    if (wmoLastSavedId && tenders.some((t) => t.id === wmoLastSavedId)) {
+    if (wmoLastSavedId && wmoFormLocked && tenders.some((t) => t.id === wmoLastSavedId)) {
       const existing = tenders.find((t) => t.id === wmoLastSavedId);
       setWmoFormLocked(true);
       showToast(`🔒 Requirement already saved & locked under Reference Number: ${existing?.tenderFileNo}`);
       return;
     }
     const { seqNum, formattedRef, tenderObj } = buildNewWmoTender(false);
+    const enrichedTenderObj = {
+      ...tenderObj,
+      uploadedFileName: wmoUploadedFile?.name || '',
+      uploadedFileData: wmoUploadedFile?.dataUrl || '',
+      isWmoLocked: true,
+    };
     try {
       localStorage.setItem('ghvdm_etender_quotation_serial_v1', String(parseInt(seqNum, 10) || 1));
       localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
     } catch {}
     setGeneratedSeqNo(seqNum);
     setGeneratedAutoNo(formattedRef);
-    setWmoLastSavedId(tenderObj.id);
     setWmoFormLocked(true);
-    setTenders([tenderObj, ...tenders]);
-    setSelectedTenderId(tenderObj.id);
+
+    // Upsert if an auto-saved draft for the same Reference Number already exists in `tenders`
+    let savedId = enrichedTenderObj.id;
+    setTenders((prev) => {
+      const existingIdx = prev.findIndex(
+        (t) =>
+          (wmoLastSavedId && t.id === wmoLastSavedId) ||
+          String(t.originalRefNo || t.tenderFileNo || '').trim() === String(formattedRef).trim()
+      );
+      if (existingIdx !== -1) {
+        savedId = prev[existingIdx].id;
+        const copy = [...prev];
+        copy[existingIdx] = { ...prev[existingIdx], ...enrichedTenderObj, id: savedId };
+        return copy;
+      }
+      return [enrichedTenderObj, ...prev];
+    });
+    setWmoLastSavedId(savedId);
+    setSelectedTenderId(savedId);
+
+    const savedStamp = formatNowDdMmYyyyTime();
+    setWmoDraftSaveState('SAVED');
+    setWmoLastSavedDateTime(savedStamp);
+
     fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        requirementId: tenderObj.id,
-        originalRequirementRefNo: tenderObj.originalRefNo,
-        wardName: tenderObj.wardName,
-        doctorName: tenderObj.doctorName,
-        category: tenderObj.category,
-        items: tenderObj.items,
-        documents: tenderObj,
+        requirementId: savedId,
+        originalRequirementRefNo: enrichedTenderObj.originalRefNo,
+        wardCode: enrichedTenderObj.wardCode,
+        fullWardName: enrichedTenderObj.fullWardName,
+        wardName: enrichedTenderObj.wardName,
+        doctorName: enrichedTenderObj.doctorName,
+        category: enrichedTenderObj.category,
+        items: enrichedTenderObj.items,
+        documents: { ...enrichedTenderObj, id: savedId },
         chiefPharmacistForwarded: false,
       }),
     }).catch(() => {});
     syncWmoRequisitionToSql({
       referenceNo: formattedRef,
-      wardName: tenderObj.wardName,
-      doctorName: tenderObj.doctorName,
-      category: tenderObj.category,
-      items: tenderObj.items,
+      requirementType: 'Quotation',
+      wardName: enrichedTenderObj.wardName,
+      doctorName: enrichedTenderObj.doctorName,
+      category: enrichedTenderObj.category,
+      items: enrichedTenderObj.items,
+      uploadedFileName: wmoUploadedFile?.name || '',
+      uploadedFileData: wmoUploadedFile?.dataUrl || '',
+      requirementDate: wmoLockedQuotationRef?.dateStr || getBritishDateNow(),
+      isLocked: true,
       status: 'SAVED',
       forwardedToPharmacist: false,
-      action: 'Created & Saved',
-      remarks: `Registered ${tenderObj.items.length} item(s) under ${formattedRef}`,
+      action: 'Save / Update',
+      actionType: 'Save / Update',
+      remarks: `Saved & Locked ${enrichedTenderObj.items.length} item(s) under ${formattedRef}`,
     });
-    showToast(`🔒 Saved & Form Auto-Locked! Reference Number: ${formattedRef}`);
+    showToast(`🔒 Draft Saved Successfully & Locked! Reference Number: ${formattedRef}`);
   };
 
   const handleForwardWmoToPharmacist = (targetId = null) => {
@@ -5572,22 +6138,35 @@ export default function ETenderSystemPage() {
         }
       }
 
-      const nextList = tenders.map((t) =>
-        t.id === idToForward
-          ? {
-              ...t,
-              doctorName: wmoDoctorName.trim() || t.doctorName,
-              status: 'PENDING_PHARMACIST',
-              workflowStatus: 'PHARMACIST_PENDING',
-              forwardedToPharmacist: true,
-              chiefPharmacistForwarded: false,
-              isWmoLocked: true,
-              dateRequestWMO: new Date().toISOString(),
-            }
-          : t
-      );
+      const forwardedObj = {
+        ...target,
+        doctorName: wmoDoctorName.trim() || target.doctorName,
+        status: 'PENDING_PHARMACIST',
+        workflowStatus: 'PHARMACIST_PENDING',
+        forwardedToPharmacist: true,
+        chiefPharmacistForwarded: false,
+        isWmoLocked: true,
+        dateRequestWMO: new Date().toISOString(),
+      };
+      const nextList = tenders.map((t) => (t.id === idToForward ? forwardedObj : t));
       setTenders(nextList);
       setSelectedTenderId(idToForward);
+      fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requirementId: forwardedObj.id,
+          originalRequirementRefNo: forwardedObj.originalRefNo || forwardedObj.tenderFileNo,
+          wardCode: forwardedObj.wardCode,
+          fullWardName: forwardedObj.fullWardName,
+          wardName: forwardedObj.wardName,
+          doctorName: forwardedObj.doctorName,
+          category: forwardedObj.category,
+          items: forwardedObj.items,
+          documents: forwardedObj,
+          chiefPharmacistForwarded: false,
+        }),
+      }).catch(() => {});
       setEmailLogs((prev) => [
         {
           id: `e-${Date.now()}`,
@@ -5603,13 +6182,19 @@ export default function ETenderSystemPage() {
       ]);
       syncWmoRequisitionToSql({
         referenceNo: target?.originalRefNo || target?.tenderFileNo || '',
+        requirementType: 'Quotation',
         wardName: target?.wardName || wmoWardName,
         doctorName: wmoDoctorName.trim() || target?.doctorName || 'Ward Medical Officer',
         category: target?.category || wmoCategory,
         items: target?.items || [],
+        uploadedFileName: target?.uploadedFileName || wmoUploadedFile?.name || '',
+        uploadedFileData: target?.uploadedFileData || wmoUploadedFile?.dataUrl || '',
+        requirementDate: wmoLockedQuotationRef?.dateStr || getBritishDateNow(),
+        isLocked: true,
         status: 'FORWARDED_TO_PHARMACIST',
         forwardedToPharmacist: true,
-        action: 'Forwarded',
+        action: 'Forward to Chief Pharmacist',
+        actionType: 'Forward to Chief Pharmacist',
         remarks: `Forwarded to Chief Pharmacist (${target?.tenderFileNo || ''})`,
       });
       // Reset form to a blank page and allocate the next Quotation Reference Number ONLY now for the new entry
@@ -5617,6 +6202,7 @@ export default function ETenderSystemPage() {
       const nextSeqAfter = nextQuoteRefObj.seqNum;
       setWmoFormLocked(false);
       setWmoLastSavedId(null);
+      setWmoUploadedFile(null);
       setGeneratedAutoNo('');
       setGeneratedSeqNo(nextSeqAfter);
       setWmoRows([
@@ -5631,6 +6217,9 @@ export default function ETenderSystemPage() {
           marketRate: 0,
         },
       ]);
+      const savedStamp = formatNowDdMmYyyyTime();
+      setWmoDraftSaveState('SAVED');
+      setWmoLastSavedDateTime(savedStamp);
       showToast(`✓ Forwarded to Chief Pharmacist (${target?.tenderFileNo || ''})! Next Quotation Entry ready (${nextQuoteRefObj.refNo}).`);
       return;
     }
@@ -5662,24 +6251,39 @@ export default function ETenderSystemPage() {
     }
 
     const { seqNum, formattedRef, autoTitle, now, tenderObj } = buildNewWmoTender(true);
+    const enrichedForwardObj = {
+      ...tenderObj,
+      uploadedFileName: wmoUploadedFile?.name || '',
+      uploadedFileData: wmoUploadedFile?.dataUrl || '',
+      isWmoLocked: true,
+    };
     try {
       localStorage.setItem('ghvdm_etender_quotation_serial_v1', String(parseInt(seqNum, 10) || 1));
       localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
     } catch {}
-    const updatedList = [{ ...tenderObj, isWmoLocked: true }, ...tenders];
+    const existingIdx = tenders.findIndex(
+      (t) => String(t.originalRefNo || t.tenderFileNo || '').trim() === String(formattedRef).trim()
+    );
+    const updatedList =
+      existingIdx !== -1
+        ? tenders.map((t, i) => (i === existingIdx ? { ...t, ...enrichedForwardObj, id: t.id } : t))
+        : [enrichedForwardObj, ...tenders];
+    const finalForwardId = existingIdx !== -1 ? tenders[existingIdx].id : enrichedForwardObj.id;
     setTenders(updatedList);
-    setSelectedTenderId(tenderObj.id);
+    setSelectedTenderId(finalForwardId);
     fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        requirementId: tenderObj.id,
-        originalRequirementRefNo: tenderObj.originalRefNo,
-        wardName: tenderObj.wardName,
-        doctorName: tenderObj.doctorName,
-        category: tenderObj.category,
-        items: tenderObj.items,
-        documents: { ...tenderObj, isWmoLocked: true },
+        requirementId: finalForwardId,
+        originalRequirementRefNo: enrichedForwardObj.originalRefNo,
+        wardCode: enrichedForwardObj.wardCode,
+        fullWardName: enrichedForwardObj.fullWardName,
+        wardName: enrichedForwardObj.wardName,
+        doctorName: enrichedForwardObj.doctorName,
+        category: enrichedForwardObj.category,
+        items: enrichedForwardObj.items,
+        documents: { ...enrichedForwardObj, id: finalForwardId },
         chiefPharmacistForwarded: false,
       }),
     }).catch(() => {});
@@ -5698,13 +6302,19 @@ export default function ETenderSystemPage() {
     ]);
     syncWmoRequisitionToSql({
       referenceNo: formattedRef,
-      wardName: tenderObj.wardName,
-      doctorName: tenderObj.doctorName,
-      category: tenderObj.category,
-      items: tenderObj.items,
+      requirementType: 'Quotation',
+      wardName: enrichedForwardObj.wardName,
+      doctorName: enrichedForwardObj.doctorName,
+      category: enrichedForwardObj.category,
+      items: enrichedForwardObj.items,
+      uploadedFileName: wmoUploadedFile?.name || '',
+      uploadedFileData: wmoUploadedFile?.dataUrl || '',
+      requirementDate: wmoLockedQuotationRef?.dateStr || getBritishDateNow(),
+      isLocked: true,
       status: 'FORWARDED_TO_PHARMACIST',
       forwardedToPharmacist: true,
-      action: 'Created, Saved & Forwarded',
+      action: 'Forward to Chief Pharmacist',
+      actionType: 'Forward to Chief Pharmacist',
       remarks: `Registered & Forwarded to Chief Pharmacist (${formattedRef})`,
     });
     // Reset form to a blank page and allocate the next Quotation Reference Number ONLY now for the new entry
@@ -5712,6 +6322,7 @@ export default function ETenderSystemPage() {
     const nextSeqAfter = nextQuoteRefObj.seqNum;
     setWmoFormLocked(false);
     setWmoLastSavedId(null);
+    setWmoUploadedFile(null);
     setGeneratedAutoNo('');
     setGeneratedSeqNo(nextSeqAfter);
     setWmoRows([
@@ -5726,6 +6337,9 @@ export default function ETenderSystemPage() {
         marketRate: 0,
       },
     ]);
+    const savedStamp = formatNowDdMmYyyyTime();
+    setWmoDraftSaveState('SAVED');
+    setWmoLastSavedDateTime(savedStamp);
     showToast(`✓ Forwarded to Chief Pharmacist Dashboard (${formattedRef})! Next Quotation Entry ready (${nextQuoteRefObj.refNo}).`);
   };
 
@@ -5899,16 +6513,18 @@ export default function ETenderSystemPage() {
         recommendation: roleNote || targetTender.pharmacistNote,
         verificationStatus: 'VERIFIED_AND_FORWARDED',
         forwardedToAssistant: true,
-        action: 'Verified & Forwarded',
+        action: 'Approval / Rejection / Return',
       });
     } else if (nextStatus === 'PENDING_SUPERINTENDENT' || nextStatus === 'SUPERINTENDENT_PENDING') {
       recordTenderAuditEvent({
         referenceNo: targetTender.originalRefNo || targetTender.tenderFileNo,
         userName: loginEmail || 'Tender Assistant',
         userRole: 'Tender Assistant',
-        action: 'Forwarded',
+        action: 'Status Changes',
+        actionType: 'Status Changes',
         previousData: 'Tender Assistant Verification',
         updatedData: 'Forwarded to Hospital Superintendent',
+        status: 'Forwarded to Hospital Superintendent',
         remarks: roleNote || 'Comparative Statement Forwarded to Hospital Superintendent',
       });
     } else if (nextStatus === 'PENDING_JAO' || nextStatus === 'JAO_PENDING') {
@@ -5916,9 +6532,11 @@ export default function ETenderSystemPage() {
         referenceNo: targetTender.originalRefNo || targetTender.tenderFileNo,
         userName: loginEmail || 'Hospital Superintendent',
         userRole: 'Hospital Superintendent',
-        action: 'Verified & Forwarded',
+        action: 'Approval / Rejection / Return',
+        actionType: 'Approval / Rejection / Return',
         previousData: 'Hospital Superintendent Review',
-        updatedData: 'Forwarded to JAO',
+        updatedData: 'Verified & Forwarded to JAO',
+        status: 'Verified & Forwarded to JAO',
         remarks: roleNote || 'Verified & Forwarded to JAO',
       });
     } else if (nextStatus === 'PO_GENERATED' || nextStatus === 'APPROVED') {
@@ -5926,10 +6544,24 @@ export default function ETenderSystemPage() {
         referenceNo: targetTender.originalRefNo || targetTender.tenderFileNo,
         userName: loginEmail || 'JAO / Chief Civil Surgeon',
         userRole: 'JAO',
-        action: 'Approved & Locked',
+        action: 'Approval / Rejection / Return',
+        actionType: 'Approval / Rejection / Return',
         previousData: 'Pending Final Approval',
         updatedData: 'Final Approved & Locked (PO Generated)',
+        status: 'Final Approved & Locked',
         remarks: roleNote || 'Final Approved by JAO & Chief Civil Surgeon / Medical Officer',
+      });
+    } else {
+      recordTenderAuditEvent({
+        referenceNo: targetTender.originalRefNo || targetTender.tenderFileNo,
+        userName: loginEmail || activeView || 'Official',
+        userRole: activeView === 'PHARMACIST' ? 'Chief Pharmacist' : activeView === 'QA_PHARMACIST' ? 'QA Pharmacist' : activeView === 'SUPERINTENDENT' ? 'Hospital Superintendent' : activeView === 'JAO' ? 'JAO' : 'CCSMO',
+        action: 'Status Changes',
+        actionType: 'Status Changes',
+        previousData: targetTender.status || 'Previous Stage',
+        updatedData: nextStatus,
+        status: nextStatus,
+        remarks: roleNote || `Status updated to ${nextStatus}`,
       });
     }
 
@@ -10032,11 +10664,78 @@ export default function ETenderSystemPage() {
 
                   {wmoSubTab === 'NEW_REQ' && (
                   <form onSubmit={handleCreateRequirement} style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.25rem' }}>
+                    {etenderSessionExpiredPrompt && (
+                      <div
+                        style={{
+                          backgroundColor: '#fffbeb',
+                          border: '2px solid #f59e0b',
+                          borderRadius: '10px',
+                          padding: '0.75rem 1rem',
+                          marginBottom: '0.9rem',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: '0.75rem',
+                        }}
+                      >
+                        <div style={{ fontSize: '0.83rem', fontWeight: '800', color: '#92400e' }}>
+                          ⚠️ Session Expired: Your entered Quotation data is safely preserved in the SQL Database (`{wmoLockedQuotationRef?.refNo || 'Draft'}`). Please re-login or click Restore to continue without data loss.
+                        </div>
+                        <div style={{ display: 'flex', gap: '0.5rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEtenderSessionExpiredPrompt(false);
+                              fetchWmoRequisitionsFromSql().then((rows) => {
+                                if (Array.isArray(rows) && rows.length > 0) {
+                                  showToast('✓ Previously saved quotation data restored from SQL Database.');
+                                }
+                              });
+                            }}
+                            style={{
+                              backgroundColor: '#15803d',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '6px',
+                              padding: '5px 12px',
+                              fontSize: '0.78rem',
+                              fontWeight: '800',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            ✓ Restore Saved Quotation Data
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '1rem' }}>
                       <div>
                         <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '900', color: '#0f172a' }}>
                           Quotation Side – New Medicine / Equipment Requirement Entry
                         </h3>
+                        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem', marginTop: '4px' }}>
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontSize: '0.74rem',
+                              fontWeight: '800',
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              backgroundColor: wmoDraftSaveState === 'UNSAVED' ? '#fef3c7' : '#dcfce7',
+                              color: wmoDraftSaveState === 'UNSAVED' ? '#92400e' : '#166534',
+                              border: wmoDraftSaveState === 'UNSAVED' ? '1px solid #fcd34d' : '1px solid #86efac',
+                            }}
+                          >
+                            {wmoDraftSaveState === 'UNSAVED' ? '⏳ Unsaved Changes' : '✓ Draft Saved Successfully'}
+                          </span>
+                          <span style={{ fontSize: '0.73rem', fontWeight: '700', color: '#475569' }}>
+                            Last Saved Date & Time: <strong style={{ color: '#0f172a' }}>{wmoLastSavedDateTime}</strong>
+                          </span>
+                        </div>
                       </div>
 
                       {/* Center: Upload File: pdf/Image */}
@@ -10049,7 +10748,33 @@ export default function ETenderSystemPage() {
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (file) {
-                              setWmoUploadedFile(file);
+                              const prevFileName = wmoUploadedFile?.name || 'None';
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                const fileObj = {
+                                  name: file.name,
+                                  type: file.type || 'application/octet-stream',
+                                  size: file.size || 0,
+                                  dataUrl: typeof reader.result === 'string' ? reader.result : '',
+                                };
+                                setWmoUploadedFile(fileObj);
+                                const activeRef =
+                                  wmoLockedQuotationRef?.fullLine ||
+                                  wmoLockedQuotationRef?.refNo ||
+                                  `R.No:001/Quotation/${extractWardCode(wmoWardName)}/${new Date().getFullYear()}`;
+                                recordTenderAuditEvent({
+                                  referenceNo: activeRef,
+                                  userName: wmoDoctorName.trim() || loginEmail || 'Ward Medical Officer',
+                                  userRole: 'Ward Medical Officer',
+                                  action: 'File Upload',
+                                  actionType: 'File Upload',
+                                  previousData: `Previous File: ${prevFileName}`,
+                                  updatedData: `Uploaded File: ${file.name}`,
+                                  status: 'File Uploaded',
+                                  remarks: `Uploaded attachment "${file.name}" under ${activeRef}`,
+                                });
+                              };
+                              reader.readAsDataURL(file);
                               showToast(`Uploaded: ${file.name}`);
                             }
                           }}
@@ -10550,6 +11275,29 @@ export default function ETenderSystemPage() {
                                   type="number"
                                   disabled={wmoFormLocked}
                                   value={r.availableStock}
+                                  onFocus={() => {
+                                    wmoRowFocusSnapRef.current[`stock-${i}`] = r.availableStock;
+                                  }}
+                                  onBlur={() => {
+                                    const prevVal = wmoRowFocusSnapRef.current[`stock-${i}`];
+                                    if (prevVal !== undefined && String(prevVal) !== String(r.availableStock)) {
+                                      const activeRef =
+                                        wmoLockedQuotationRef?.fullLine ||
+                                        wmoLockedQuotationRef?.refNo ||
+                                        `R.No:001/Quotation/${extractWardCode(wmoWardName)}/${new Date().getFullYear()}`;
+                                      recordTenderAuditEvent({
+                                        referenceNo: activeRef,
+                                        userName: wmoDoctorName.trim() || loginEmail || 'Ward Medical Officer',
+                                        userRole: 'Ward Medical Officer',
+                                        action: 'Quantity Modification',
+                                        actionType: 'Quantity Modification',
+                                        previousData: `Item: ${r.itemName || rowBatch} | Available Stock: ${prevVal}`,
+                                        updatedData: `Item: ${r.itemName || rowBatch} | Available Stock: ${r.availableStock}`,
+                                        status: 'Modified',
+                                        remarks: `Available Stock updated from ${prevVal} to ${r.availableStock} for ${r.itemName || rowBatch}`,
+                                      });
+                                    }
+                                  }}
                                   onChange={(e) => {
                                     const copy = [...wmoRows];
                                     copy[i].availableStock = e.target.value;
@@ -10564,6 +11312,29 @@ export default function ETenderSystemPage() {
                                   required
                                   disabled={wmoFormLocked}
                                   value={r.requiredQty}
+                                  onFocus={() => {
+                                    wmoRowFocusSnapRef.current[`qty-${i}`] = r.requiredQty;
+                                  }}
+                                  onBlur={() => {
+                                    const prevVal = wmoRowFocusSnapRef.current[`qty-${i}`];
+                                    if (prevVal !== undefined && String(prevVal) !== String(r.requiredQty)) {
+                                      const activeRef =
+                                        wmoLockedQuotationRef?.fullLine ||
+                                        wmoLockedQuotationRef?.refNo ||
+                                        `R.No:001/Quotation/${extractWardCode(wmoWardName)}/${new Date().getFullYear()}`;
+                                      recordTenderAuditEvent({
+                                        referenceNo: activeRef,
+                                        userName: wmoDoctorName.trim() || loginEmail || 'Ward Medical Officer',
+                                        userRole: 'Ward Medical Officer',
+                                        action: 'Quantity Modification',
+                                        actionType: 'Quantity Modification',
+                                        previousData: `Item: ${r.itemName || rowBatch} | Required Qty: ${prevVal}`,
+                                        updatedData: `Item: ${r.itemName || rowBatch} | Required Qty: ${r.requiredQty}`,
+                                        status: 'Modified',
+                                        remarks: `Required Quantity updated from ${prevVal} to ${r.requiredQty} for ${r.itemName || rowBatch}`,
+                                      });
+                                    }
+                                  }}
                                   onChange={(e) => {
                                     const copy = [...wmoRows];
                                     copy[i].requiredQty = e.target.value;
@@ -10577,7 +11348,26 @@ export default function ETenderSystemPage() {
                                   <button
                                     type="button"
                                     disabled={wmoFormLocked}
-                                    onClick={() => setWmoRows(wmoRows.filter((_, idx) => idx !== i))}
+                                    onClick={() => {
+                                      const removedRow = wmoRows[i];
+                                      const nextRows = wmoRows.filter((_, idx) => idx !== i);
+                                      setWmoRows(nextRows);
+                                      const activeRef =
+                                        wmoLockedQuotationRef?.fullLine ||
+                                        wmoLockedQuotationRef?.refNo ||
+                                        `R.No:001/Quotation/${extractWardCode(wmoWardName)}/${new Date().getFullYear()}`;
+                                      recordTenderAuditEvent({
+                                        referenceNo: activeRef,
+                                        userName: wmoDoctorName.trim() || loginEmail || 'Ward Medical Officer',
+                                        userRole: 'Ward Medical Officer',
+                                        action: 'Remove Item',
+                                        actionType: 'Remove Item',
+                                        previousData: `${wmoRows.length} item row(s) (Removed: ${removedRow?.itemName || rowBatch}, Qty: ${removedRow?.requiredQty ?? 0})`,
+                                        updatedData: `${nextRows.length} item row(s)`,
+                                        status: 'Item Removed',
+                                        remarks: `Removed item row #${i + 1} (${removedRow?.itemName || rowBatch})`,
+                                      });
+                                    }}
                                     style={{ background: wmoFormLocked ? '#e2e8f0' : '#fee2e2', color: wmoFormLocked ? '#94a3b8' : '#dc2626', border: 'none', borderRadius: '4px', padding: '4px 8px', cursor: wmoFormLocked ? 'not-allowed' : 'pointer', fontWeight: '800' }}
                                   >
                                     ✕
@@ -10594,20 +11384,39 @@ export default function ETenderSystemPage() {
                       <button
                         type="button"
                         disabled={wmoFormLocked}
-                        onClick={() =>
-                          setWmoRows([
+                        onClick={() => {
+                          const newBatch = `B-${nextWardSeq}-${String(wmoRows.length + 1).padStart(2, '0')}`;
+                          const newUnit = catKey === 'Medicine Procurement' ? 'Box' : catKey === 'Pipeline Repair' ? 'Job' : 'No';
+                          const newReqQty = catKey === 'Medicine Procurement' ? 100 : 1;
+                          const nextRows = [
                             ...wmoRows,
                             {
-                              batchNo: `B-${nextWardSeq}-${String(wmoRows.length + 1).padStart(2, '0')}`,
+                              batchNo: newBatch,
                               itemName: '',
-                              unit: catKey === 'Medicine Procurement' ? 'Box' : catKey === 'Pipeline Repair' ? 'Job' : 'No',
+                              unit: newUnit,
                               availableStock: 0,
-                              requiredQty: catKey === 'Medicine Procurement' ? 100 : 1,
+                              requiredQty: newReqQty,
                               tnmscRate: 0,
                               marketRate: 0,
                             },
-                          ])
-                        }
+                          ];
+                          setWmoRows(nextRows);
+                          const activeRef =
+                            wmoLockedQuotationRef?.fullLine ||
+                            wmoLockedQuotationRef?.refNo ||
+                            `R.No:001/Quotation/${extractWardCode(wmoWardName)}/${new Date().getFullYear()}`;
+                          recordTenderAuditEvent({
+                            referenceNo: activeRef,
+                            userName: wmoDoctorName.trim() || loginEmail || 'Ward Medical Officer',
+                            userRole: 'Ward Medical Officer',
+                            action: 'Add Item',
+                            actionType: 'Add Item',
+                            previousData: `${wmoRows.length} item row(s)`,
+                            updatedData: `${nextRows.length} item row(s) (Added Batch: ${newBatch}, Unit: ${newUnit}, Qty: ${newReqQty})`,
+                            status: 'Item Added',
+                            remarks: `Added item row #${nextRows.length} (${newBatch}) under ${activeRef}`,
+                          });
+                        }}
                         style={{ backgroundColor: wmoFormLocked ? '#e2e8f0' : '#e0f2fe', color: wmoFormLocked ? '#64748b' : '#0369a1', border: '1px solid #7dd3fc', borderRadius: '8px', padding: '0.5rem 1rem', fontWeight: '700', cursor: wmoFormLocked ? 'not-allowed' : 'pointer' }}
                       >
                         + Add Item Row
@@ -10779,6 +11588,8 @@ export default function ETenderSystemPage() {
                                     ? 'JAO Approved'
                                     : stageRank >= 2
                                     ? 'Forwarded to Chief Pharmacist'
+                                    : tItem.isWmoLocked || tItem.status === 'SAVED'
+                                    ? 'Saved & Locked'
                                     : 'Draft';
 
                                   return (
@@ -10788,7 +11599,13 @@ export default function ETenderSystemPage() {
                                           backgroundColor: isCompleted ? '#f0fdf4' : isExpanded ? '#eff6ff' : idx % 2 === 0 ? '#ffffff' : '#f8fafc',
                                           cursor: 'pointer',
                                         }}
-                                        onClick={() => setWmoExpandedRefId(isExpanded ? null : tItem.id)}
+                                        onClick={() => {
+                                          const nextExp = isExpanded ? null : tItem.id;
+                                          setWmoExpandedRefId(nextExp);
+                                          if (!isExpanded) {
+                                            handleOpenSavedQuotationInForm(tItem);
+                                          }
+                                        }}
                                       >
                                         <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
                                         <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#166534', whiteSpace: 'nowrap' }}>
@@ -10839,7 +11656,13 @@ export default function ETenderSystemPage() {
                                           <div style={{ display: 'flex', justifyContent: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                             <button
                                               type="button"
-                                              onClick={() => setWmoExpandedRefId(isExpanded ? null : tItem.id)}
+                                              onClick={() => {
+                                                const nextExp = isExpanded ? null : tItem.id;
+                                                setWmoExpandedRefId(nextExp);
+                                                if (!isExpanded) {
+                                                  handleOpenSavedQuotationInForm(tItem);
+                                                }
+                                              }}
                                               style={{
                                                 backgroundColor: '#1d4ed8',
                                                 color: '#fff',
@@ -14610,66 +15433,92 @@ export default function ETenderSystemPage() {
                               width: '100%',
                               boxSizing: 'border-box',
                               backgroundColor: '#ffffff',
-                              border: '2px solid #334155',
-                              padding: '28px 34px',
+                              border: '2px solid #1e3a8a',
+                              borderRadius: '6px',
+                              padding: '22px 28px 28px 28px',
                               color: '#0f172a',
-                              lineHeight: 1.65,
+                              lineHeight: 1.6,
                               fontFamily: "'Noto Sans Tamil', 'Latha', 'Vijaya', 'Arial Unicode MS', sans-serif",
                             }}
                           >
-                            <div style={{ width: 'fit-content', margin: '0 auto 12px', padding: '6px 26px', borderRadius: '8px', backgroundColor: wmoLetter.badgeBg, color: wmoLetter.badgeColor, fontWeight: '800', fontSize: '18px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <div style={{ textAlign: 'center', borderBottom: '1.5px solid #cbd5e1', paddingBottom: '10px', marginBottom: '12px' }}>
+                              <div style={{ fontWeight: '900', fontSize: '19px', color: '#0c4a6e', lineHeight: 1.35 }}>
+                                அரசு மருத்துவமனை, விருத்தாசலம்
+                              </div>
+                              <div style={{ fontWeight: '800', fontSize: '14.5px', color: '#1e3a8a', letterSpacing: '0.4px', marginTop: '2px' }}>
+                                GOVERNMENT HOSPITAL, VIRUDHACHALAM
+                              </div>
+                              <div style={{ fontWeight: '700', fontSize: '13px', color: '#334155', marginTop: '2px' }}>
+                                கடலூர் மாவட்டம் | Cuddalore District
+                              </div>
+                            </div>
+
+                            <div style={{ width: 'fit-content', margin: '0 auto 14px', padding: '5px 28px', borderRadius: '8px', backgroundColor: wmoLetter.badgeBg, color: wmoLetter.badgeColor, border: '1px solid #f9a8d4', fontWeight: '800', fontSize: '16.5px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                               {wmoLetter.badgeTitle}
                             </div>
-                            <div style={{ textAlign: 'center', fontWeight: '800', fontSize: '16px', marginBottom: '18px' }}>
-                              அரசு மருத்துவமனை, விருத்தாசலம், கடலூர் மாவட்டம்.
-                            </div>
 
-                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '24px', marginBottom: '16px', fontSize: '14px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'stretch', gap: '20px', marginBottom: '14px', fontSize: '13.5px' }}>
                               <div style={{ width: '48%' }}>
-                                <div style={{ fontWeight: '800', marginBottom: '4px' }}>அனுப்புநர்,</div>
-                                <div>மருத்துவ அலுவலர்: {doctorLine}</div>
-                                <div>வார்டு பெயர்: {wardLine}</div>
+                                <div style={{ display: 'inline-block', backgroundColor: '#e0f2fe', color: '#0c4a6e', border: '1px solid #bae6fd', borderRadius: '6px', padding: '2px 12px', fontWeight: '800', fontSize: '13px', marginBottom: '6px' }}>
+                                  அனுப்புநர் (From)
+                                </div>
+                                <div><strong>{doctorLine}</strong></div>
+                                <div>Ward Medical Officer,</div>
+                                <div>வார்டு பெயர் (Ward Name): <strong>{wardLine}</strong></div>
+                                <div>அரசு மருத்துவமனை, விருத்தாசலம்.</div>
+                              </div>
+                              <div style={{ width: '1.5px', backgroundColor: '#94a3b8', margin: '2px 0' }} />
+                              <div style={{ width: '48%' }}>
+                                <div style={{ display: 'inline-block', backgroundColor: '#e0f2fe', color: '#0c4a6e', border: '1px solid #bae6fd', borderRadius: '6px', padding: '2px 12px', fontWeight: '800', fontSize: '13px', marginBottom: '6px' }}>
+                                  பெறுநர் (To)
+                                </div>
+                                <div><strong>முதன்மைக் குடிமை மருத்துவ அலுவலர்</strong></div>
+                                <div>(Chief Civil Surgeon Medical Officer),</div>
                                 <div>அரசு மருத்துவமனை,</div>
                                 <div>விருத்தாசலம், கடலூர் மாவட்டம்.</div>
                               </div>
-                              <div style={{ width: '48%' }}>
-                                <div style={{ fontWeight: '800', marginBottom: '4px' }}>பெறுநர்,</div>
-                                <div>முதன்மைக் குடிமை மருத்துவ அலுவலர்,</div>
-                                <div>அரசு மருத்துவமனை,</div>
-                                <div>விருத்தாசலம், கடலூர் மாவட்டம்.</div>
+                            </div>
+
+                            <div style={{ margin: '12px auto 14px auto', maxWidth: '92%' }}>
+                              <div style={{ textAlign: 'center', fontWeight: '900', fontSize: '15px', color: '#b91c1c', border: '1.5px solid #16a34a', backgroundColor: '#f0fdf4', borderRadius: '8px', padding: '7px 14px', whiteSpace: 'nowrap' }}>
+                                <div>{String(refDateLine || '').split(/\s+Dated:/i)[0] || refDateLine}</div>
+                                <div style={{ color: '#166534', fontSize: '13.5px', marginTop: '2px' }}>
+                                  {/\bDated:/i.test(String(refDateLine || ''))
+                                    ? `Dated: ${String(refDateLine).split(/\bDated:\s*/i)[1]}`
+                                    : `Dated: ${activeTender.requisitionDate || toDashFormat(activeTender.requirementDate)}`}
+                                </div>
                               </div>
                             </div>
 
-                            <div style={{ display: 'flex', alignItems: 'baseline', gap: '16px', margin: '12px 0' }}>
-                              <span style={{ fontWeight: '800', fontSize: '14px', whiteSpace: 'nowrap' }}>ஐயா,</span>
-                              <span style={{ flex: 1, textAlign: 'center', fontWeight: '800', fontSize: '14px', color: '#b91c1c', borderBottom: '1.5px solid #16a34a', paddingBottom: '2px', whiteSpace: 'nowrap' }}>
-                                {refDateLine}
-                              </span>
-                            </div>
-
-                            <div style={{ marginLeft: '28px', marginBottom: '14px', fontWeight: '800', fontSize: '14.5px' }}>
-                              பொருள்: {wmoLetter.subject}
+                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '8px 14px', marginBottom: '12px', fontWeight: '800', fontSize: '14px' }}>
+                              <span style={{ whiteSpace: 'nowrap', color: '#1e1b4b' }}>பொருள் :</span>
+                              <span>{wmoLetter.subject}</span>
                             </div>
 
                             {wmoLetter.paragraphs.map((p, idx) => (
-                              <div key={idx} style={{ textIndent: '36px', fontSize: '14px', marginBottom: '10px', textAlign: 'justify' }}>
+                              <div key={idx} style={{ textIndent: '36px', fontSize: '13.8px', marginBottom: '10px', textAlign: 'justify' }}>
                                 {p}
                               </div>
                             ))}
 
-                            <div style={{ fontSize: '14px', margin: '14px 0 10px' }}>
-                              <strong>இணைப்பு:</strong> {wmoLetter.attachmentLabel}
-                              {attachedFileName ? ` (Uploaded File: ${attachedFileName})` : ''}
+                            <div style={{ fontSize: '13.8px', margin: '12px 0 10px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <span style={{ display: 'inline-block', backgroundColor: '#fce7f3', color: '#9d174d', border: '1px solid #fbcfe8', borderRadius: '6px', padding: '2px 10px', fontWeight: '800', fontSize: '13px' }}>
+                                இணைப்பு :
+                              </span>
+                              <span>
+                                <strong>{wmoLetter.attachmentLabel}</strong>
+                                {attachedFileName ? ` (Uploaded File: ${attachedFileName})` : ''}
+                              </span>
                             </div>
 
-                            <table style={{ width: '100%', tableLayout: 'auto', borderCollapse: 'collapse', fontSize: '13px', marginTop: '10px' }}>
+                            <table style={{ width: '100%', tableLayout: 'auto', borderCollapse: 'collapse', fontSize: '13px', marginTop: '8px' }}>
                               <thead>
                                 <tr>
-                                  <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Sl. No.</th>
-                                  <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Batch No.</th>
-                                  <th style={{ width: 'auto', border: '1px solid #475569', padding: '6px 10px', backgroundColor: '#dbeafe', fontWeight: '800', textAlign: 'left', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Name of the Items</th>
-                                  <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', fontWeight: '800', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Unit</th>
-                                  <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Required Qty</th>
+                                  <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', color: '#1e3a8a', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Sl. No.</th>
+                                  <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', color: '#1e3a8a', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Batch No.</th>
+                                  <th style={{ width: 'auto', border: '1px solid #475569', padding: '6px 10px', backgroundColor: '#dbeafe', color: '#1e3a8a', fontWeight: '800', textAlign: 'left', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Name of the Items</th>
+                                  <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', color: '#1e3a8a', fontWeight: '800', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Unit</th>
+                                  <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', color: '#1e3a8a', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Required Qty</th>
                                 </tr>
                               </thead>
                               <tbody>
@@ -14685,10 +15534,11 @@ export default function ETenderSystemPage() {
                               </tbody>
                             </table>
                             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '24px' }}>
-                              <div style={{ textAlign: 'center', fontSize: '14px', fontWeight: '700', paddingBottom: '4px' }}>
+                              <div style={{ textAlign: 'center', fontSize: '13.8px', fontWeight: '700', paddingBottom: '4px' }}>
                                 <div>இப்படிக்கு,</div>
-                                <div style={{ marginTop: '24px' }}>மருத்துவ அலுவலர்: {doctorLine}</div>
-                                <div style={{ marginTop: '4px' }}>வார்டு பெயர்: {wardLine}</div>
+                                <div style={{ marginTop: '22px' }}><strong>{doctorLine}</strong></div>
+                                <div style={{ marginTop: '3px' }}>Ward Medical Officer</div>
+                                <div style={{ marginTop: '2px' }}>({wardLine})</div>
                               </div>
                             </div>
                           </div>

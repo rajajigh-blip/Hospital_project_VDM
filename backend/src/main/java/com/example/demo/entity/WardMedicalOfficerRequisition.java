@@ -24,8 +24,26 @@ public class WardMedicalOfficerRequisition {
     @Column(name = "doctor_name")
     private String doctorName;
 
+    @Column(name = "category")
+    private String category;
+
     @Column(name = "items_json", columnDefinition = "TEXT")
     private String itemsJson;
+
+    @Column(name = "uploaded_file_name", length = 500)
+    private String uploadedFileName;
+
+    @Column(name = "uploaded_file_data", columnDefinition = "TEXT")
+    private String uploadedFileData;
+
+    @Column(name = "requirement_date")
+    private String requirementDate;
+
+    @Column(name = "is_locked")
+    private Boolean isLocked = false;
+
+    @Column(name = "full_payload_json", columnDefinition = "TEXT")
+    private String fullPayloadJson;
 
     @Column(name = "remarks", columnDefinition = "TEXT")
     private String remarks;
@@ -70,8 +88,26 @@ public class WardMedicalOfficerRequisition {
     public String getDoctorName() { return doctorName; }
     public void setDoctorName(String doctorName) { this.doctorName = doctorName; }
 
+    public String getCategory() { return category; }
+    public void setCategory(String category) { this.category = category; }
+
     public String getItemsJson() { return itemsJson; }
     public void setItemsJson(String itemsJson) { this.itemsJson = itemsJson; }
+
+    public String getUploadedFileName() { return uploadedFileName; }
+    public void setUploadedFileName(String uploadedFileName) { this.uploadedFileName = uploadedFileName; }
+
+    public String getUploadedFileData() { return uploadedFileData; }
+    public void setUploadedFileData(String uploadedFileData) { this.uploadedFileData = uploadedFileData; }
+
+    public String getRequirementDate() { return requirementDate; }
+    public void setRequirementDate(String requirementDate) { this.requirementDate = requirementDate; }
+
+    public Boolean getIsLocked() { return isLocked; }
+    public void setIsLocked(Boolean isLocked) { this.isLocked = isLocked; }
+
+    public String getFullPayloadJson() { return fullPayloadJson; }
+    public void setFullPayloadJson(String fullPayloadJson) { this.fullPayloadJson = fullPayloadJson; }
 
     public String getRemarks() { return remarks; }
     public void setRemarks(String remarks) { this.remarks = remarks; }
