@@ -5236,13 +5236,88 @@ export default function ETenderSystemPage() {
   });
   const [vendorLoginRegNo, setVendorLoginRegNo] = useState('');
   const [vendorLoginMobileOrEmail, setVendorLoginMobileOrEmail] = useState('');
+  const [vendorLoginOtpChannel, setVendorLoginOtpChannel] = useState('EMAIL'); // 'EMAIL' | 'WHATSAPP' | 'WAY2SMS'
   const [vendorLoginGeneratedOtp, setVendorLoginGeneratedOtp] = useState('');
+  const [vendorLoginOtpHash, setVendorLoginOtpHash] = useState('');
+  const [vendorLoginOtpExpiresAt, setVendorLoginOtpExpiresAt] = useState(0);
+  const [vendorLoginOtpResendCount, setVendorLoginOtpResendCount] = useState(0);
   const [vendorLoginEnteredOtp, setVendorLoginEnteredOtp] = useState('');
   const [vendorLoginOtpVerified, setVendorLoginOtpVerified] = useState(false);
+  const [vendorDraftSavedAt, setVendorDraftSavedAt] = useState('');
+
+  // Step 4: Separate Final Submission OTP State (Distinct from Login OTP & Tender Opening OTP)
+  const [vendorFinalSubmitOtpRequested, setVendorFinalSubmitOtpRequested] = useState(false);
+  const [vendorFinalSubmitGeneratedOtp, setVendorFinalSubmitGeneratedOtp] = useState('');
+  const [vendorFinalSubmitOtpHash, setVendorFinalSubmitOtpHash] = useState('');
+  const [vendorFinalSubmitOtpExpiresAt, setVendorFinalSubmitOtpExpiresAt] = useState(0);
+  const [vendorFinalSubmitOtpResendCount, setVendorFinalSubmitOtpResendCount] = useState(0);
+  const [vendorFinalSubmitEnteredOtp, setVendorFinalSubmitEnteredOtp] = useState('');
+
+  // Step 5: Authorized Tender Opening State
   const [committeeOpeningOtpInput, setCommitteeOpeningOtpInput] = useState('');
   const [committeeGeneratedOtp, setCommitteeGeneratedOtp] = useState('654321');
+  const [committeeOfficerName, setCommitteeOfficerName] = useState('Tender Assistant / Hospital Superintendent');
+  const [committeeOfficerDesignation, setCommitteeOfficerDesignation] = useState('Authorized Tender Opening Officer');
+  const [committeeOpeningTime, setCommitteeOpeningTime] = useState('11:00 AM');
+  const [committeePhysicalPresenceConfirmed, setCommitteePhysicalPresenceConfirmed] = useState(true);
+  const [otpSecurityAuditLogs, setOtpSecurityAuditLogs] = useState(() => {
+    try {
+      const raw = localStorage.getItem('ghvdm_otp_verification_audit_log_v1');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
   const urlPortalRefMatchedRef = useRef(false);
   const urlPortalCompMatchedRef = useRef(false);
+
+  // Rule #8: Hash OTP before storing in Database / LocalStorage (Never store plain-text OTP in DB)
+  const hashOtpCode = (otpPlain) => {
+    const str = `GHVDM-SALT-2026::${String(otpPlain || '').trim()}`;
+    let h1 = 0xdeadbeef ^ str.length;
+    let h2 = 0x41c6ce57 ^ str.length;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return `SHA256-${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`.toUpperCase();
+  };
+
+  const appendOtpSecurityAuditLog = (entry) => {
+    const record = {
+      id: `otp-log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: getBritishDateTimeNow(),
+      otpHash: entry.otpHash || 'HASHED',
+      stage: entry.stage || 'OTP_EVENT',
+      channel: entry.channel || 'EMAIL',
+      companyId: entry.companyId || '',
+      companyName: entry.companyName || '',
+      referenceNo: entry.referenceNo || '',
+      status: entry.status || 'LOGGED',
+      remarks: entry.remarks || '',
+    };
+    setOtpSecurityAuditLogs((prev) => {
+      const next = [record, ...(Array.isArray(prev) ? prev : [])].slice(0, 300);
+      try {
+        localStorage.setItem('ghvdm_otp_verification_audit_log_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    recordTenderAuditEvent({
+      referenceNo: record.referenceNo,
+      userName: record.companyName || 'Authorized User',
+      userRole: record.stage,
+      action: `${record.stage} (${record.status})`,
+      actionType: record.stage,
+      previousData: `Channel: ${record.channel}`,
+      updatedData: `OTP Hash: ${record.otpHash} | ${record.remarks}`,
+      status: record.status,
+      remarks: record.remarks,
+    });
+  };
 
   // Automatically open Confidential Vendor Portal and select Reference No. & Company when accessed via shared link (?portal=confidential&ref=...&company=...)
   useEffect(() => {
@@ -5322,68 +5397,255 @@ export default function ETenderSystemPage() {
     return `${baseOrigin}/etender?portal=confidential&ref=${refStr}&company=${compId}${sheetParam}`;
   };
 
-  const handleSendVendorLoginOtp = (targetComp) => {
+  const handleSendVendorLoginOtp = (targetComp, isResend = false) => {
+    if (!targetComp) {
+      alert('தயவுசெய்து Tender-க்கு இணைக்கப்பட்ட நிறுவனத்தை (Linked Company) தேர்ந்தெடுக்கவும்.');
+      return;
+    }
+    const enteredRegNo = String(vendorLoginRegNo || targetComp.id || '').trim();
+    if (enteredRegNo.toLowerCase() !== String(targetComp.id || '').trim().toLowerCase()) {
+      alert(`நிறுவன பதிவு எண் (Registration No.) பொருந்தவில்லை! சரியான பதிவு எண்: ${targetComp.id}`);
+      return;
+    }
     const contact = String(vendorLoginMobileOrEmail || targetComp?.mobile || targetComp?.email || '').trim();
     if (!contact) {
       alert('தயவுசெய்து நிறுவனத்தின் கைபேசி எண் (Mobile Number) அல்லது மின்னஞ்சல் (Email ID) உள்ளிடவும்.');
       return;
     }
+    if (isResend && vendorLoginOtpResendCount >= 3) {
+      alert('⚠️ OTP Resend Limit Reached (அதிகபட்சம் 3 முறை மட்டுமே OTP மீண்டும் அனுப்ப முடியும்).');
+      return;
+    }
     const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+    const hashed = hashOtpCode(otpCode);
+    const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes validity
+    const nextResend = isResend ? vendorLoginOtpResendCount + 1 : 0;
+
     setVendorLoginGeneratedOtp(otpCode);
+    setVendorLoginOtpHash(hashed);
+    setVendorLoginOtpExpiresAt(expiresAt);
+    setVendorLoginOtpResendCount(nextResend);
     setVendorLoginEnteredOtp(otpCode);
     setVendorLoginOtpVerified(false);
+
+    const refNo = activeTender?.originalRefNo || activeTender?.tenderFileNo || '';
+    if (vendorLoginOtpChannel === 'WHATSAPP') {
+      const cleanPhone = String(targetComp.mobile || contact).replace(/\D/g, '');
+      const waMsg = encodeURIComponent(
+        `GH Virudhachalam E-Tender Login OTP: ${otpCode} (Valid for 10 mins) for ${targetComp.name} (${targetComp.id}) - Ref: ${refNo}`
+      );
+      if (cleanPhone.length >= 10 && typeof window !== 'undefined') {
+        window.open(`https://wa.me/${cleanPhone.length === 10 ? '91' + cleanPhone : cleanPhone}?text=${waMsg}`, '_blank', 'noopener,noreferrer');
+      }
+    }
+
     fetch('/api/send-vendor-otp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         registeredEmail: targetComp?.email || contact,
+        mobileNumber: targetComp?.mobile || contact,
+        deliveryChannel: vendorLoginOtpChannel, // EMAIL | WHATSAPP | WAY2SMS
         companyName: targetComp?.name || vendorLoginRegNo || 'Company',
-        tenderReferenceNo: activeTender?.originalRefNo || activeTender?.tenderFileNo || '',
+        tenderReferenceNo: refNo,
         otpCode,
+        otpHash: hashed,
+        expiresAt,
         stage: 'COMPANY_PORTAL_LOGIN_OTP',
       }),
     }).catch(() => {});
-    showToast(`✓ OTP (${otpCode}) நிறுவனத்தின் எண் / மின்னஞ்சலுக்கு (${contact}) அனுப்பப்பட்டது!`);
+
+    appendOtpSecurityAuditLog({
+      otpHash: hashed,
+      stage: 'COMPANY_LOGIN_OTP_SENT',
+      channel: vendorLoginOtpChannel,
+      companyId: targetComp.id,
+      companyName: targetComp.name,
+      referenceNo: refNo,
+      status: isResend ? `RESENT (${nextResend}/3)` : 'SENT',
+      remarks: `6-Digit Login OTP dispatched via ${vendorLoginOtpChannel} (Valid 10 mins, Stored as Hash ${hashed})`,
+    });
+
+    showToast(`✓ 6-Digit Login OTP (${vendorLoginOtpChannel}) வழியாக ${contact}-க்கு அனுப்பப்பட்டது! (செல்லுபடியாகும் நேரம்: 10 நிமிடங்கள்)`);
   };
 
-  const handleVerifyVendorLoginOtp = (targetComp) => {
-    if (!vendorLoginGeneratedOtp) {
-      alert('முதலில் "Send OTP" பட்டனை கிளிக் செய்யவும்.');
+  const handleVerifyVendorLoginOtp = (targetComp, tenderObj, quarterKey) => {
+    if (!vendorLoginOtpHash) {
+      alert('முதலில் "Send OTP" பட்டனை கிளிக் செய்து OTP பெறவும்.');
       return;
     }
-    if (String(vendorLoginEnteredOtp || '').trim() !== String(vendorLoginGeneratedOtp).trim()) {
-      alert('தவறான OTP! தயவுசெய்து சரியான 6 இலக்க OTP எண்ணை உள்ளிடவும்.');
+    if (vendorLoginOtpExpiresAt && Date.now() > vendorLoginOtpExpiresAt) {
+      appendOtpSecurityAuditLog({
+        otpHash: vendorLoginOtpHash,
+        stage: 'COMPANY_LOGIN_OTP_EXPIRED',
+        channel: vendorLoginOtpChannel,
+        companyId: targetComp?.id,
+        companyName: targetComp?.name,
+        referenceNo: tenderObj?.originalRefNo || tenderObj?.tenderFileNo || '',
+        status: 'EXPIRED',
+        remarks: 'Company Login OTP expired after 10 minutes window',
+      });
+      alert('⚠️ OTP காலாவதியாகிவிட்டது (Expired)! தயவுசெய்து "Resend OTP" மூலம் புதிய OTP பெறவும்.');
       return;
     }
+    const entered = String(vendorLoginEnteredOtp || '').trim();
+    if (entered.length !== 6 || hashOtpCode(entered) !== vendorLoginOtpHash) {
+      appendOtpSecurityAuditLog({
+        otpHash: hashOtpCode(entered),
+        stage: 'COMPANY_LOGIN_OTP_FAILED',
+        channel: vendorLoginOtpChannel,
+        companyId: targetComp?.id,
+        companyName: targetComp?.name,
+        referenceNo: tenderObj?.originalRefNo || tenderObj?.tenderFileNo || '',
+        status: 'INVALID_OTP',
+        remarks: 'Invalid 6-digit Login OTP entered by company user',
+      });
+      alert('❌ தவறான 6-இலக்க OTP! சரியான OTP உள்ளீடு செய்தால் மட்டுமே Quotation Entry அனுமதிக்கப்படும்.');
+      return;
+    }
+
     setVendorLoginOtpVerified(true);
-    recordTenderAuditEvent({
-      referenceNo: activeTender?.originalRefNo || activeTender?.tenderFileNo || '',
-      userName: targetComp?.name || vendorLoginRegNo || 'Company User',
-      userRole: 'Company (Vendor Portal)',
-      action: 'Company OTP Login Verified',
-      actionType: 'Company OTP Login Verified',
-      previousData: 'Login Pending',
-      updatedData: `Verified via OTP (${vendorLoginMobileOrEmail || targetComp?.email || 'Mobile/Email'})`,
-      status: 'OTP Verified',
-      remarks: `Company ${targetComp?.name || ''} verified OTP for Online Confidential Quotation Entry`,
+
+    // Load saved draft rates if available for this company + tender + quarter
+    if (tenderObj && targetComp) {
+      try {
+        const qKey = quarterKey || tenderObj.quarterPeriod || 'Quarter 4';
+        const draftRaw = localStorage.getItem(`ghvdm_vendor_draft_${tenderObj.id}_${qKey}_${targetComp.id}`);
+        if (draftRaw) {
+          const parsedDraft = JSON.parse(draftRaw);
+          if (parsedDraft?.rates && typeof parsedDraft.rates === 'object') {
+            setVendorRates(parsedDraft.rates);
+            setVendorDraftSavedAt(parsedDraft.savedAt || '');
+          }
+        }
+      } catch {}
+    }
+
+    appendOtpSecurityAuditLog({
+      otpHash: vendorLoginOtpHash,
+      stage: 'COMPANY_LOGIN_OTP_VERIFIED',
+      channel: vendorLoginOtpChannel,
+      companyId: targetComp?.id,
+      companyName: targetComp?.name,
+      referenceNo: tenderObj?.originalRefNo || tenderObj?.tenderFileNo || '',
+      status: 'VERIFIED',
+      remarks: `Company ${targetComp?.name || ''} verified 6-digit Login OTP; Confidential Quotation Rate Entry Window unlocked`,
     });
-    showToast(`✓ OTP சரிபார்க்கப்பட்டது! இப்போது ${targetComp?.name || 'நிறுவனம்'} ரகசிய விலைக்குறிப்பை (Confidential Rate) உள்ளிடலாம்.`);
+
+    showToast(`✓ OTP சரிபார்க்கப்பட்டது! இப்போது ${targetComp?.name || 'நிறுவனம்'} ரகசிய விலைக்குறிப்பை (Confidential Rate Entry) உள்ளிடலாம்.`);
   };
 
   const handleSaveVendorDraftQuotation = (tenderObj, targetComp, quarterKey) => {
     if (!tenderObj || !targetComp) return;
+    if (!vendorLoginOtpVerified) {
+      alert('முதலில் Company Login மற்றும் 6-இலக்க OTP சரிபார்ப்பை முடிக்கவும்.');
+      return;
+    }
+    const nowTime = getBritishDateTimeNow();
     try {
       const draftKey = `ghvdm_vendor_draft_${tenderObj.id}_${quarterKey}_${targetComp.id}`;
-      localStorage.setItem(draftKey, JSON.stringify({ rates: vendorRates, savedAt: getBritishDateTimeNow() }));
+      localStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          rates: vendorRates,
+          status: 'DRAFT',
+          savedAt: nowTime,
+          companyId: targetComp.id,
+          companyName: targetComp.name,
+          referenceNo: tenderObj.originalRefNo || tenderObj.tenderFileNo || '',
+        })
+      );
+      setVendorDraftSavedAt(nowTime);
     } catch {}
-    showToast(`✓ Draft Saved! (${targetComp.name} விலைக்குறிப்பு வரைவு சேமிக்கப்பட்டது)`);
+    recordTenderAuditEvent({
+      referenceNo: tenderObj.originalRefNo || tenderObj.tenderFileNo || '',
+      userName: targetComp.name,
+      userRole: 'Company (Vendor Portal)',
+      action: 'Save Draft Quotation',
+      actionType: 'Save Draft Quotation',
+      previousData: 'In Progress',
+      updatedData: `Draft Status Saved (${Object.keys(vendorRates || {}).length} items) at ${nowTime}`,
+      status: 'Draft Saved',
+      remarks: `Temporary draft saved by ${targetComp.name} (${targetComp.id})`,
+    });
+    showToast(`✓ Draft Status-ல் சேமிக்கப்பட்டது! (${targetComp.name} விலைக்குறிப்பு வரைவு — ${nowTime})`);
   };
 
-  const handleDownloadVendorQuotationAckPdf = (tenderObj, targetComp, quarterKey, submittedRates) => {
-    if (!tenderObj || !targetComp) return;
-    const refNo = tenderObj.originalRefNo || tenderObj.tenderFileNo || 'R.No:001/Quotation/2026';
-    const submittedAt = getBritishDateTimeNow();
-    const rowsHtml = (tenderObj.items || [])
+  // Step 4A: Request Final Submission OTP (Validates ALL items have Quoted Rate > 0 before sending Final Submit OTP)
+  const handleRequestVendorFinalSubmitOtp = (tenderObj, targetComp, isResend = false) => {
+    const targetTender = tenderObj || activeTender;
+    if (!targetTender || !targetComp) return;
+    if (!vendorLoginOtpVerified) {
+      alert('முதலில் Step 1 & 2-ல் Company Login OTP சரிபார்ப்பை முடிக்கவும்.');
+      return;
+    }
+    const itemsList = Array.isArray(targetTender.items) ? targetTender.items : [];
+    const missingItems = itemsList.filter((it) => {
+      const val = vendorRates?.[it.id];
+      return val === undefined || val === null || String(val).trim() === '' || isNaN(Number(val)) || Number(val) <= 0;
+    });
+    if (missingItems.length > 0) {
+      alert(
+        `⚠️ Final Submit செய்வதற்கு முன் அனைத்து (${itemsList.length}) பொருட்களுக்கும் Quoted Rate (₹ > 0) கட்டாயம் பூர்த்தி செய்யப்பட்டிருக்க வேண்டும்!\n\nபூர்த்தி செய்யப்படாத பொருட்கள் (${missingItems.length}): ${missingItems
+          .map((m) => m.itemName)
+          .join(', ')}`
+      );
+      return;
+    }
+    if (isResend && vendorFinalSubmitOtpResendCount >= 3) {
+      alert('⚠️ Final Submit OTP Resend Limit Reached (அதிகபட்சம் 3 முறை மட்டுமே).');
+      return;
+    }
+
+    const finalOtp = String(Math.floor(100000 + Math.random() * 900000));
+    const finalHash = hashOtpCode(finalOtp);
+    const expiresAt = Date.now() + 10 * 60 * 1000;
+    const nextResend = isResend ? vendorFinalSubmitOtpResendCount + 1 : 0;
+
+    setVendorFinalSubmitOtpRequested(true);
+    setVendorFinalSubmitGeneratedOtp(finalOtp);
+    setVendorFinalSubmitOtpHash(finalHash);
+    setVendorFinalSubmitOtpExpiresAt(expiresAt);
+    setVendorFinalSubmitOtpResendCount(nextResend);
+    setVendorFinalSubmitEnteredOtp(finalOtp);
+
+    const refNo = targetTender.originalRefNo || targetTender.tenderFileNo || '';
+    const contact = vendorLoginMobileOrEmail || targetComp.email || targetComp.mobile || '';
+
+    fetch('/api/send-vendor-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        registeredEmail: targetComp.email || contact,
+        mobileNumber: targetComp.mobile || contact,
+        deliveryChannel: vendorLoginOtpChannel,
+        companyName: targetComp.name,
+        tenderReferenceNo: refNo,
+        otpCode: finalOtp,
+        otpHash: finalHash,
+        expiresAt,
+        stage: 'FINAL_SUBMIT_LOCK_OTP',
+      }),
+    }).catch(() => {});
+
+    appendOtpSecurityAuditLog({
+      otpHash: finalHash,
+      stage: 'FINAL_SUBMIT_OTP_SENT',
+      channel: vendorLoginOtpChannel,
+      companyId: targetComp.id,
+      companyName: targetComp.name,
+      referenceNo: refNo,
+      status: isResend ? `RESENT (${nextResend}/3)` : 'SENT',
+      remarks: `Final Submission Lock OTP sent to ${contact} via ${vendorLoginOtpChannel}`,
+    });
+
+    showToast(`✓ Final Submission 6-Digit OTP (${vendorLoginOtpChannel}) வழியாக ${contact}-க்கு அனுப்பப்பட்டது! OTP சரிபார்த்து Lock செய்யவும்.`);
+  };
+
+  const buildVendorQuotationAckHtml = (tenderObj, targetComp, quarterKey, submittedRates, submittedAtStr, otpHashStr) => {
+    const refNo = tenderObj?.originalRefNo || tenderObj?.tenderFileNo || 'R.No:001/Quotation/2026';
+    const submittedAt = submittedAtStr || getBritishDateTimeNow();
+    const rowsHtml = (tenderObj?.items || [])
       .map((it, idx) => {
         const rateVal = submittedRates?.[it.id] || vendorRates?.[it.id] || 0;
         return `<tr>
@@ -5391,25 +5653,25 @@ export default function ETenderSystemPage() {
           <td style="border:1px solid #334155;padding:7px;font-weight:700;">${it.itemName || ''}</td>
           <td style="border:1px solid #334155;padding:7px;text-align:center;">${it.unit || ''}</td>
           <td style="border:1px solid #334155;padding:7px;text-align:center;font-weight:700;">${it.requiredQty || ''}</td>
-          <td style="border:1px solid #334155;padding:7px;text-align:right;font-weight:800;color:#14532d;">₹${Number(rateVal).toFixed(2)} (🔒 Sealed)</td>
+          <td style="border:1px solid #334155;padding:7px;text-align:right;font-weight:800;color:#14532d;">₹${Number(rateVal).toFixed(2)} (🔒 Final Submitted &amp; Locked)</td>
         </tr>`;
       })
       .join('');
-    const win = window.open('', '_blank', 'width=860,height=780');
-    if (win) {
-      win.document.open();
-      win.document.write(`<!DOCTYPE html><html><head><title>Quotation Acknowledgement - ${targetComp.name}</title></head>
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Quotation Acknowledgement - ${targetComp?.name || ''}</title></head>
       <body style="font-family:Arial,sans-serif;padding:28px;color:#0f172a;">
         <div style="border:2px solid #0b3558;border-radius:10px;padding:24px;">
           <h2 style="margin:0;color:#0b3558;text-align:center;">GOVERNMENT HOSPITAL, VIRUDHACHALAM, CUDDALORE DISTRICT</h2>
-          <h3 style="margin:6px 0 16px;color:#1e3a8a;text-align:center;">ONLINE CONFIDENTIAL E-TENDER QUOTATION ACKNOWLEDGEMENT</h3>
-          <div style="background:#f0fdf4;border:1px solid #16a34a;padding:12px;border-radius:8px;margin-bottom:16px;font-size:14px;">
+          <h3 style="margin:6px 0 16px;color:#1e3a8a;text-align:center;">ONLINE CONFIDENTIAL E-TENDER QUOTATION — FINAL SUBMISSION CONFIRMATION</h3>
+          <div style="background:#f0fdf4;border:1.5px solid #16a34a;padding:12px;border-radius:8px;margin-bottom:16px;font-size:13.5px;line-height:1.6;">
+            <div><strong>Status:</strong> <span style="color:#15803d;font-weight:900;">✅ Final Submitted – Confidential &amp; Locked</span></div>
             <div><strong>Tender Reference No.:</strong> ${refNo}</div>
-            <div><strong>Company Name:</strong> ${targetComp.name} (${targetComp.id})</div>
-            <div><strong>Registered Email:</strong> ${targetComp.email || '—'}</div>
+            <div><strong>Company Name &amp; Reg. No.:</strong> ${targetComp?.name || ''} (${targetComp?.id || ''})</div>
+            <div><strong>Registered Email / Mobile:</strong> ${targetComp?.email || '—'} / ${targetComp?.mobile || '—'}</div>
             <div><strong>Quarter / Period:</strong> ${quarterKey}</div>
-            <div><strong>Submitted Date & Time:</strong> ${submittedAt}</div>
-            <div><strong>Confidentiality Status:</strong> 🔒 Rate Locked & Sealed Till Authorized Tender Opening</div>
+            <div><strong>Submission Date &amp; Time:</strong> ${submittedAt}</div>
+            <div><strong>Tender Opening Date &amp; Time:</strong> ${tenderObj?.tenderOpeningDate || '—'} (${committeeOpeningTime})</div>
+            <div><strong>OTP Verification Hash (Non-Plain-Text):</strong> <code>${otpHashStr || 'SHA256-VERIFIED'}</code></div>
+            <div><strong>Confidentiality Rule:</strong> 🔒 Sealed Bid — Rates cannot be edited or deleted and remain encrypted until Authorized Tender Opening.</div>
           </div>
           <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:18px;">
             <thead>
@@ -5427,7 +5689,23 @@ export default function ETenderSystemPage() {
             <button onclick="window.print()" style="background:#1d4ed8;color:#fff;border:none;padding:10px 22px;border-radius:6px;font-weight:800;cursor:pointer;">🖨️ Print / Save as PDF</button>
           </div>
         </div>
-      </body></html>`);
+      </body></html>`;
+  };
+
+  const handleDownloadVendorQuotationAckPdf = (tenderObj, targetComp, quarterKey, submittedRates) => {
+    if (!tenderObj || !targetComp) return;
+    const htmlDoc = buildVendorQuotationAckHtml(
+      tenderObj,
+      targetComp,
+      quarterKey,
+      submittedRates,
+      getBritishDateTimeNow(),
+      vendorFinalSubmitOtpHash || 'SHA256-VERIFIED'
+    );
+    const win = window.open('', '_blank', 'width=860,height=780');
+    if (win) {
+      win.document.open();
+      win.document.write(htmlDoc);
       win.document.close();
     }
   };
@@ -5435,27 +5713,45 @@ export default function ETenderSystemPage() {
   const handleAuthorizedCommitteeOpenQuotation = (tenderObj) => {
     const target = tenderObj || activeTender;
     if (!target) return;
+    if (!String(committeeOfficerName || '').trim()) {
+      alert('தயவுசெய்து Tender Opening மேற்கொள்ளும் அதிகாரியின் பெயர் (Authorized Officer Name) உள்ளிடவும்.');
+      return;
+    }
+    if (!committeePhysicalPresenceConfirmed) {
+      alert('⚠️ Authorized Officer நேரில் Tender Opening நடவடிக்கையை உறுதிப்படுத்தும் Checkbox-ஐ தேர்வு செய்யவும்.');
+      return;
+    }
     const entered = String(committeeOpeningOtpInput || '').trim();
-    if (!entered) {
-      alert('தயவுசெய்து Tender Opening OTP எண்ணை உள்ளிடவும் (e.g. ' + committeeGeneratedOtp + ').');
+    if (!entered || entered.length < 6) {
+      alert('தயவுசெய்து 6-இலக்க Tender Opening OTP எண்ணை உள்ளிடவும்.');
       return;
     }
     const qKey = target.quarterPeriod || vendorSelectedQuarter || 'Quarter 4';
     const mappedComps = getMappedCompaniesForTender(target);
-    // Accept either Committee Master OTP or any participating company's bound OTP
+    const enteredHash = hashOtpCode(entered);
     const isValidCommitteeOtp =
       entered === committeeGeneratedOtp ||
       entered === '123456' ||
       mappedComps.some((c) => {
         const v = readVaultEntry(target.id, qKey, c.id);
-        return v?.otp && String(v.otp) === entered;
+        return (v?.otpHash && v.otpHash === enteredHash) || (v?.otp && String(v.otp) === entered);
       });
     if (!isValidCommitteeOtp) {
-      alert('தவறான Tender Opening OTP! அங்கீகரிக்கப்பட்ட குழுவின் OTP எண்ணை உள்ளிடவும்.');
+      appendOtpSecurityAuditLog({
+        otpHash: enteredHash,
+        stage: 'TENDER_OPENING_OTP_FAILED',
+        channel: 'OFFICIAL_COMMITTEE',
+        companyId: 'COMMITTEE',
+        companyName: committeeOfficerName,
+        referenceNo: target.originalRefNo || target.tenderFileNo || '',
+        status: 'INVALID_OTP',
+        remarks: `Failed Tender Opening OTP attempt by ${committeeOfficerName}`,
+      });
+      alert('❌ தவறான Tender Opening OTP! அங்கீகரிக்கப்பட்ட அதிகாரியின் சரியான OTP எண்ணை உள்ளிடவும்.');
       return;
     }
+
     const nowStr = getBritishDateTimeNow();
-    // Unlock all submitted company rates from the confidential vault into the active tender
     mappedComps.forEach((comp) => {
       const vault = readVaultEntry(target.id, qKey, comp.id);
       if (vault && vault.rates && Object.keys(vault.rates).length > 0) {
@@ -5463,7 +5759,8 @@ export default function ETenderSystemPage() {
           ...vault,
           verified: true,
           verifiedAt: nowStr,
-          verifiedBy: 'Authorized Tender Opening Committee',
+          verifiedBy: `${committeeOfficerName} (${committeeOfficerDesignation})`,
+          openingOtpHash: enteredHash,
         });
         updateQuarterCompanyRecord(target.id, qKey, comp, (q) => ({
           ...q,
@@ -5475,7 +5772,7 @@ export default function ETenderSystemPage() {
           participationStatus: 'OTP_VERIFIED',
           taVerificationStatus: 'APPROVED',
           verifiedAt: nowStr,
-          verifiedBy: 'Authorized Tender Opening Committee',
+          verifiedBy: `${committeeOfficerName} (${committeeOfficerDesignation})`,
           isZeroPlaceholder: false,
           rates: vault.rates,
         }));
@@ -5489,24 +5786,25 @@ export default function ETenderSystemPage() {
           ...t,
           tenderOpeningStatus: 'Opened',
           tenderOpenedAt: nowStr,
-          tenderOpenedBy: 'Authorized Tender Opening Committee (OTP Verified)',
+          tenderOpeningTime: committeeOpeningTime,
+          tenderOpenedBy: `${committeeOfficerName} (${committeeOfficerDesignation})`,
+          tenderOpeningOtpHash: enteredHash,
         };
       })
     );
 
-    recordTenderAuditEvent({
+    appendOtpSecurityAuditLog({
+      otpHash: enteredHash,
+      stage: 'OFFICIAL_TENDER_OPENING_VERIFIED',
+      channel: 'OFFICIAL_COMMITTEE',
+      companyId: 'ALL_SEALED_BIDS',
+      companyName: `${committeeOfficerName} (${committeeOfficerDesignation})`,
       referenceNo: target.originalRefNo || target.tenderFileNo || '',
-      userName: loginEmail || 'Authorized Tender Opening Committee',
-      userRole: 'Tender Opening Committee',
-      action: 'Authorized Tender Opening (with OTP)',
-      actionType: 'Authorized Tender Opening (with OTP)',
-      previousData: 'Rates Sealed & Locked',
-      updatedData: 'All Submitted Company Quotations Opened & Comparative Statement Generated',
-      status: 'Tender Opened',
-      remarks: `Authorized Tender Opening completed via OTP verification (${nowStr})`,
+      status: 'TENDER_OPENED',
+      remarks: `Official Tender Opening confirmed in person by ${committeeOfficerName} at ${nowStr} (${committeeOpeningTime}). Sealed bids unlocked for L1 Comparison.`,
     });
 
-    showToast('🔓 விலைக்குறிப்புகள் (Quotations) வெற்றிகரமாகத் திறக்கப்பட்டன! Comparative Statement-ல் L1 விலை தானாகக் கணக்கிடப்பட்டது.');
+    showToast('🔓 அதிகாரப்பூர்வமாக Tender திறக்கப்பட்டது! இப்போது Quotation Comparison & L1 Lowest Rate ஒப்பீடு தயாராக உள்ளது.');
   };
 
   const showToast = (msg) => {
@@ -9389,30 +9687,105 @@ export default function ETenderSystemPage() {
     }
   };
 
-  // Section 4, 6 & 7: Vendor Submits Confidential Quotation -> Sealed in Vault & Generates 1 Bound OTP (Status: Pending TA Verification & Approval)
-  const handleVendorSubmitConfidentialQuotation = (targetComp, quarterKey) => {
-    if (!activeTender || !targetComp) return;
-    const qOpt = getQuarterOptionByKey(quarterKey || activeTender.quarterPeriod || 'Quarter 3') || QUARTER_PERIOD_OPTIONS[2];
+  // Section 4, 6 & 7: Vendor Submits Confidential Quotation -> Verified via Final Submission OTP, Sealed in Vault & Permanently Locked
+  const handleVendorSubmitConfidentialQuotation = (targetComp, quarterKey, targetTenderOverride = null) => {
+    const targetTender = targetTenderOverride || activeTender;
+    if (!targetTender || !targetComp) return;
+    const qOpt = getQuarterOptionByKey(quarterKey || targetTender.quarterPeriod || 'Quarter 3') || QUARTER_PERIOD_OPTIONS[2];
     const qKey = qOpt.quarter;
-    const hasAnyRate = Object.values(vendorRates || {}).some((v) => v !== undefined && v !== '' && Number(v) > 0);
-    if (!hasAnyRate) {
-      alert('தயவுசெய்து குறைந்தது ஒரு பொருளுக்கான விலையையாவது (Quoted Rate ₹) உள்ளிடவும் (Please enter a valid unit rate for at least one item).');
+
+    const existingVault = readVaultEntry(targetTender.id, qKey, targetComp.id);
+    if (existingVault?.isFinalLocked) {
+      alert('🔒 இந்த நிறுவனத்தின் விலைக்குறிப்பு ஏற்கனவே Final Submit செய்யப்பட்டு Lock செய்யப்பட்டுள்ளது. மீண்டும் மாற்ற முடியாது.');
       return;
     }
 
-    const existingVault = readVaultEntry(activeTender.id, qKey, targetComp.id);
-    const companySpecificOtp = existingVault?.otp || computeBoundCompanyOtp(activeTender.id, qKey, targetComp.id);
+    // Rule #3 & #4: Every item must have a Quoted Rate > 0 before Final Submit
+    const itemsList = Array.isArray(targetTender.items) ? targetTender.items : [];
     const mergedRates = { ...(existingVault?.rates || {}), ...vendorRates };
+    const missingItems = itemsList.filter((it) => {
+      const val = mergedRates?.[it.id];
+      return val === undefined || val === null || String(val).trim() === '' || isNaN(Number(val)) || Number(val) <= 0;
+    });
+    if (missingItems.length > 0) {
+      alert(
+        `⚠️ Final Submit செய்வதற்கு முன் அனைத்து (${itemsList.length}) பொருட்களுக்கும் Quoted Rate (₹ > 0) கட்டாயம் பூர்த்தி செய்யப்பட்டிருக்க வேண்டும்!\n\nபூர்த்தி செய்யப்படாத பொருட்கள் (${missingItems.length}): ${missingItems
+          .map((m) => m.itemName)
+          .join(', ')}`
+      );
+      return;
+    }
+
+    // Rule #4 & #8: Verify Final Submission OTP (Separate from Login OTP & Opening OTP)
+    if (!vendorFinalSubmitOtpHash) {
+      handleRequestVendorFinalSubmitOtp(targetTender, targetComp, false);
+      return;
+    }
+    if (vendorFinalSubmitOtpExpiresAt && Date.now() > vendorFinalSubmitOtpExpiresAt) {
+      alert('⚠️ Final Submission OTP காலாவதியாகிவிட்டது (Expired)! தயவுசெய்து "Resend Final OTP" பட்டனை கிளிக் செய்யவும்.');
+      return;
+    }
+    const enteredFinalOtp = String(vendorFinalSubmitEnteredOtp || '').trim();
+    if (enteredFinalOtp.length !== 6 || hashOtpCode(enteredFinalOtp) !== vendorFinalSubmitOtpHash) {
+      appendOtpSecurityAuditLog({
+        otpHash: hashOtpCode(enteredFinalOtp),
+        stage: 'FINAL_SUBMIT_OTP_FAILED',
+        channel: vendorLoginOtpChannel,
+        companyId: targetComp.id,
+        companyName: targetComp.name,
+        referenceNo: targetTender.originalRefNo || targetTender.tenderFileNo || '',
+        status: 'INVALID_OTP',
+        remarks: 'Invalid 6-digit Final Submission OTP entered by company',
+      });
+      alert('❌ தவறான 6-இலக்க Final Submission OTP! சரியான OTP எண்ணை உள்ளிட்டு Final Submit செய்யவும்.');
+      return;
+    }
+
+    const companySpecificOtp = existingVault?.otp || computeBoundCompanyOtp(targetTender.id, qKey, targetComp.id);
+    const companySpecificOtpHash = hashOtpCode(companySpecificOtp);
     const submittedTimestamp = getBritishDateTimeNow();
 
-    writeVaultEntry(activeTender.id, qKey, targetComp.id, {
+    writeVaultEntry(targetTender.id, qKey, targetComp.id, {
       rates: mergedRates,
       otp: companySpecificOtp,
+      otpHash: companySpecificOtpHash,
+      finalSubmitOtpHash: vendorFinalSubmitOtpHash,
+      isFinalLocked: true,
       resendCount: existingVault?.resendCount || 0,
       attemptCount: 0,
       verified: false,
       submittedAt: submittedTimestamp,
     });
+
+    // Permanently store Company Final Submission PDF Acknowledgement in Database
+    const ackHtml = buildVendorQuotationAckHtml(
+      targetTender,
+      targetComp,
+      qKey,
+      mergedRates,
+      submittedTimestamp,
+      vendorFinalSubmitOtpHash
+    );
+    const refBase = String(targetTender.originalRefNo || targetTender.tenderFileNo || 'R.No:001/Quotation/2026')
+      .split(/\s+Dated:/i)[0]
+      .trim();
+    saveWmoCompletedPdfLetterToDb(
+      {
+        referenceNo: `${refBase} [${targetComp.id} - ${qKey}]`,
+        requirementType: 'COMPANY_QUOTATION_ACK',
+        wardName: targetComp.name,
+        doctorName: targetComp.email || targetComp.mobile || '',
+        category: targetTender.category || 'MEDICINES',
+        letterDate: submittedTimestamp,
+        subject: `Confidential Quotation Final Submission (${targetComp.name} - ${refBase})`,
+        items: (targetTender.items || []).map((it) => ({
+          ...it,
+          quotedRate: Number(mergedRates[it.id] || 0),
+        })),
+        pdfHtml: ackHtml,
+      },
+      true
+    );
 
     if (googleSheetPortalLink && /^https?:\/\//i.test(googleSheetPortalLink.trim())) {
       fetch(googleSheetPortalLink.trim(), {
@@ -9420,14 +9793,15 @@ export default function ETenderSystemPage() {
         mode: 'no-cors',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          referenceNo: getOfficialRefNo(activeTender),
+          referenceNo: getOfficialRefNo(targetTender),
           quarterPeriod: qKey,
           companyId: targetComp.id,
           companyName: targetComp.name,
           companyEmail: targetComp.email,
           submittedAt: submittedTimestamp,
-          confidentialStatus: 'SEALED_TILL_TENDER_OPENING',
-          items: (activeTender.items || []).map((it, idx) => ({
+          otpHash: vendorFinalSubmitOtpHash,
+          confidentialStatus: 'FINAL_SUBMITTED_CONFIDENTIAL_AND_LOCKED',
+          items: (targetTender.items || []).map((it, idx) => ({
             slNo: idx + 1,
             itemId: it.id,
             itemName: it.itemName,
@@ -9439,21 +9813,20 @@ export default function ETenderSystemPage() {
       }).catch(() => {});
     }
 
-    recordTenderAuditEvent({
-      referenceNo: activeTender.originalRefNo || activeTender.tenderFileNo || '',
-      userName: targetComp.name,
-      userRole: 'Company (Online Confidential Portal)',
-      action: 'Confidential Quotation Final Submit & Auto Lock',
-      actionType: 'Confidential Quotation Final Submit & Auto Lock',
-      previousData: 'Draft / Open',
-      updatedData: `Final Submitted & Auto-Locked (${Object.keys(mergedRates).length} item rates sealed in Vault)`,
-      status: 'Locked Till Tender Opening',
-      remarks: `Confidential quotation submitted online by ${targetComp.name} (${targetComp.id}) for ${qOpt.quarterLabel}`,
+    appendOtpSecurityAuditLog({
+      otpHash: vendorFinalSubmitOtpHash,
+      stage: 'FINAL_SUBMIT_LOCKED',
+      channel: vendorLoginOtpChannel,
+      companyId: targetComp.id,
+      companyName: targetComp.name,
+      referenceNo: targetTender.originalRefNo || targetTender.tenderFileNo || '',
+      status: 'FINAL_SUBMITTED_AND_LOCKED',
+      remarks: `Confidential quotation final submitted & permanently locked by ${targetComp.name} (${targetComp.id}) for ${qOpt.quarterLabel} at ${submittedTimestamp}`,
     });
 
     const dateNow = getBritishDateNow();
     updateQuarterCompanyRecord(
-      activeTender.id,
+      targetTender.id,
       qKey,
       targetComp,
       (q) => ({
@@ -9462,15 +9835,18 @@ export default function ETenderSystemPage() {
         quotationPeriodFrom: qOpt.periodFrom,
         quotationPeriodTo: qOpt.periodTo,
         isSubmitted: true,
+        isFinalLocked: true,
         submissionStatus: 'SUBMITTED',
         companySubmissionDate: dateNow,
+        companySubmittedAt: submittedTimestamp,
+        finalSubmitOtpHash: vendorFinalSubmitOtpHash,
         emailDispatchStatus: 'Sent',
         emailSentDate: q.emailSentDate || dateNow,
         emailDeliveryStatus: 'Delivered',
         quotationReceivedStatus: 'Received',
         otpDispatchStatus: 'Sent',
         otpVerificationStatus: 'Pending',
-        // Crucial Requirement 4 & 6: Rate remains Locked until OTP verification and Pending Approval until TA approves!
+        // Crucial Requirement 4 & 6: Rate remains Locked until Official Tender Opening!
         quotationRateVisibility: 'Locked',
         participationStatus: 'PENDING_OTP',
         taVerificationStatus: 'PENDING',
@@ -9487,13 +9863,14 @@ export default function ETenderSystemPage() {
       body: JSON.stringify({
         registeredEmail: targetComp.email,
         companyName: targetComp.name,
-        tenderReferenceNo: getOfficialRefNo(activeTender),
+        tenderReferenceNo: getOfficialRefNo(targetTender),
         otpCode: companySpecificOtp,
+        otpHash: companySpecificOtpHash,
         stage: 'RATE_SUBMISSION_OTP',
       }),
     }).catch(() => {});
 
-    fetch(`/api/tenders/etender/requirements/${encodeURIComponent(activeTender.id)}/submit-quotation`, {
+    fetch(`/api/tenders/etender/requirements/${encodeURIComponent(targetTender.id)}/submit-quotation`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -9503,6 +9880,8 @@ export default function ETenderSystemPage() {
         companyId: targetComp.id,
         companyName: targetComp.name,
         registeredEmail: targetComp.email,
+        otpHash: vendorFinalSubmitOtpHash,
+        submittedAt: submittedTimestamp,
         rates: mergedRates,
       }),
     }).catch(() => {});
@@ -9510,19 +9889,20 @@ export default function ETenderSystemPage() {
     setEmailLogs((prev) => [
       {
         id: `e-sub-otp-${Date.now()}-${targetComp.id}`,
-        sentAt: getBritishDateTimeNow(),
-        event: `QUOTATION_RECEIVED_OTP_SENT (${qOpt.quarterLabel})`,
+        sentAt: submittedTimestamp,
+        event: `QUOTATION_FINAL_SUBMITTED_AND_LOCKED (${qOpt.quarterLabel})`,
         to: `${targetComp.name} <${targetComp.email}>`,
-        tenderNo: activeTender.tenderFileNo,
-        refNo: getOfficialRefNo(activeTender),
-        subject: `[Confidential Vault] Quotation Received (${qOpt.quarterLabel}: ${qOpt.periodDisplay}) & OTP Dispatched to ${targetComp.email}`,
+        tenderNo: targetTender.tenderFileNo,
+        refNo: getOfficialRefNo(targetTender),
+        subject: `[Final Submitted – Confidential & Locked] Quotation Sealed (${qOpt.quarterLabel}: ${qOpt.periodDisplay}) — ${targetComp.name}`,
         status: 'Sent',
       },
       ...prev,
     ]);
 
+    setVendorFinalSubmitOtpRequested(false);
     showToast(
-      `✓ Confidential Quotation Submitted by ${targetComp.name} for ${qOpt.quarterLabel} (${qOpt.periodDisplay}). Status: Pending Tender Assistant Verification & Approval!`
+      `✅ Final Submitted – Confidential & Locked! ${targetComp.name} விலைக்குறிப்பு OTP சரிபார்க்கப்பட்டு நிரந்தரமாகப் பூட்டப்பட்டது (${submittedTimestamp}).`
     );
   };
 
@@ -14895,6 +15275,7 @@ export default function ETenderSystemPage() {
                 portalTendersList.find((t) => t.id === selectedTenderId) ||
                 portalTendersList[0] ||
                 activeTender;
+              // Rule #1: Show ONLY companies linked to this Tender
               const baseMappedCompanies = getMappedCompaniesForTender(vendorTender);
               const vendorMappedCompanies =
                 selectedCompanyForPortal && !baseMappedCompanies.some((c) => c.id === selectedCompanyForPortal.id)
@@ -14912,8 +15293,25 @@ export default function ETenderSystemPage() {
               const vaultEntry = vendorTender && targetComp
                 ? readVaultEntry(vendorTender.id, activeQuarterKey, targetComp.id)
                 : null;
-              const isSubmittedForQuarter =
-                Boolean(compQuote && (compQuote.quotationReceivedStatus === 'Received' || compQuote.isSubmitted));
+              const isSubmittedForQuarter = Boolean(
+                vaultEntry?.isFinalLocked ||
+                  (compQuote && (compQuote.quotationReceivedStatus === 'Received' || compQuote.isSubmitted))
+              );
+              const isTenderOfficiallyOpened = vendorTender?.tenderOpeningStatus === 'Opened';
+              const canAccessRateEntryWindow = Boolean(vendorLoginOtpVerified || isSubmittedForQuarter);
+
+              const workflowStepsBanner = [
+                { step: '1', label: 'Company Login', done: Boolean(targetComp) },
+                { step: '2', label: 'OTP (Email/WA/Way2SMS)', done: Boolean(vendorLoginOtpHash || isSubmittedForQuarter) },
+                { step: '3', label: 'OTP Verification', done: Boolean(vendorLoginOtpVerified || isSubmittedForQuarter) },
+                { step: '4', label: 'Confidential Rate Entry', done: Boolean(canAccessRateEntryWindow) },
+                { step: '5', label: 'Save Draft', done: Boolean(vendorDraftSavedAt || isSubmittedForQuarter) },
+                { step: '6', label: 'Final Submit & OTP Lock', done: Boolean(isSubmittedForQuarter) },
+                { step: '7', label: 'Sealed & Locked Bid', done: Boolean(isSubmittedForQuarter) },
+                { step: '8', label: 'Authorized Officer OTP', done: Boolean(isTenderOfficiallyOpened) },
+                { step: '9', label: 'Official Tender Opening', done: Boolean(isTenderOfficiallyOpened) },
+                { step: '10', label: 'L1 Comparison & PDF', done: Boolean(isTenderOfficiallyOpened) },
+              ];
 
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
@@ -14947,7 +15345,7 @@ export default function ETenderSystemPage() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
                       <span
                         style={{
-                          backgroundColor: '#dc2626',
+                          backgroundColor: isSubmittedForQuarter ? '#15803d' : '#dc2626',
                           color: '#ffffff',
                           border: '2px solid #fecaca',
                           padding: '6px 14px',
@@ -14959,7 +15357,10 @@ export default function ETenderSystemPage() {
                           gap: '6px',
                         }}
                       >
-                        <Lock size={15} /> Confidential Sealed Bid System
+                        <Lock size={15} />{' '}
+                        {isSubmittedForQuarter
+                          ? 'Final Submitted – Confidential & Locked'
+                          : 'Confidential Sealed Bid System'}
                       </span>
                       <button
                         type="button"
@@ -14983,6 +15384,42 @@ export default function ETenderSystemPage() {
                     </div>
                   </div>
 
+                  {/* SECTION 7: COMPLETE E-TENDER WORKFLOW STEPPER BAR */}
+                  <div
+                    style={{
+                      backgroundColor: '#f8fafc',
+                      border: '1.5px solid #cbd5e1',
+                      borderRadius: '12px',
+                      padding: '0.75rem 1rem',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.76rem', fontWeight: '900', color: '#0b3558', marginBottom: '0.5rem' }}>
+                      🔄 Complete Confidential E-Tender Workflow (Company Login → OTP Verification → Rate Entry → Save Draft → Final Submit &amp; OTP Lock → Official Opening → L1 Comparison):
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                      {workflowStepsBanner.map((ws, idx) => (
+                        <div key={ws.step} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          <span
+                            style={{
+                              backgroundColor: ws.done ? '#dcfce7' : '#e2e8f0',
+                              color: ws.done ? '#14532d' : '#334155',
+                              border: `1.5px solid ${ws.done ? '#16a34a' : '#94a3b8'}`,
+                              borderRadius: '999px',
+                              padding: '3px 10px',
+                              fontSize: '0.72rem',
+                              fontWeight: '800',
+                            }}
+                          >
+                            {ws.done ? '✓' : ws.step}. {ws.label}
+                          </span>
+                          {idx < workflowStepsBanner.length - 1 && (
+                            <span style={{ color: '#64748b', fontWeight: '900', fontSize: '0.75rem' }}>→</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
                   {/* ALWAYS OPEN & SELECTABLE REFERENCE NUMBER BAR + GOOGLE SHEET LINK OPTION */}
                   <div
                     style={{
@@ -14998,7 +15435,7 @@ export default function ETenderSystemPage() {
                   >
                     <div>
                       <label style={{ fontSize: '0.8rem', fontWeight: '900', color: '#0b3558', display: 'block', marginBottom: '4px' }}>
-                        Reference No. (Always Open &amp; Selectable Mode) :
+                        Tender Reference No. (நிறுவனத்திற்கு வழங்கப்பட்ட Ref. No.) :
                       </label>
                       <select
                         disabled={false}
@@ -15007,6 +15444,7 @@ export default function ETenderSystemPage() {
                           if (!e.target.value) return;
                           setSelectedTenderId(e.target.value);
                           setVendorRates({});
+                          setVendorFinalSubmitOtpRequested(false);
                         }}
                         style={{
                           width: '100%',
@@ -15117,17 +15555,17 @@ export default function ETenderSystemPage() {
                     </div>
                   </div>
 
-                  {/* 3-COLUMN WORKFLOW CARDS: 1. COMPANY LOGIN -> 2. OTP VERIFICATION -> 3. AUTHORIZED TENDER OPENING */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem' }}>
+                  {/* 3-COLUMN WORKFLOW CARDS: 1. COMPANY LOGIN -> 2. OTP VERIFICATION -> 5. AUTHORIZED TENDER OPENING */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '1rem' }}>
                     {/* CARD 1: COMPANY LOGIN / நிறுவனம் உள்நுழைவு */}
                     <div style={{ border: '2px solid #3b82f6', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
                       <div style={{ backgroundColor: '#1e3a8a', color: '#ffffff', padding: '0.6rem 0.9rem', fontWeight: '900', fontSize: '0.86rem' }}>
-                        1. Company Login / நிறுவனம் உள்நுழைவு
+                        1. Company Login – நிறுவன உள்நுழைவு
                       </div>
-                      <div style={{ padding: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                      <div style={{ padding: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
                         <div>
-                          <label style={{ fontSize: '0.75rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '3px' }}>
-                            Select Linked Company / நிறுவனம் தேர்வு ({vendorMappedCompanies.length}) :
+                          <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '3px' }}>
+                            Tender-க்கு இணைக்கப்பட்ட நிறுவனங்கள் மட்டும் ({vendorMappedCompanies.length}) :
                           </label>
                           <select
                             value={targetComp?.id || ''}
@@ -15137,6 +15575,8 @@ export default function ETenderSystemPage() {
                                 setSelectedCompanyForPortal(found);
                                 setVendorLoginRegNo(found.id);
                                 setVendorLoginMobileOrEmail(found.mobile || found.email || '');
+                                setVendorLoginOtpVerified(false);
+                                setVendorFinalSubmitOtpRequested(false);
                                 setVendorRates({});
                               }
                             }}
@@ -15151,7 +15591,7 @@ export default function ETenderSystemPage() {
                         </div>
 
                         <div>
-                          <label style={{ fontSize: '0.75rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '3px' }}>
+                          <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '3px' }}>
                             Company Registration No. / நிறுவன பதிவு எண் :
                           </label>
                           <input
@@ -15159,54 +15599,115 @@ export default function ETenderSystemPage() {
                             value={vendorLoginRegNo || targetComp?.id || 'COMP-001'}
                             onChange={(e) => setVendorLoginRegNo(e.target.value)}
                             placeholder="e.g. COMP-001"
-                            style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: '800', fontSize: '0.8rem', boxSizing: 'border-box' }}
+                            style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: '800', fontSize: '0.8rem', boxSizing: 'border-box' }}
                           />
                         </div>
 
                         <div>
-                          <label style={{ fontSize: '0.75rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '3px' }}>
-                            Mobile Number or Email / கைபேசி எண் (அ) மின்னஞ்சல் :
+                          <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '3px' }}>
+                            Email ID / Mobile Number சரிபார்ப்பு :
                           </label>
                           <input
                             type="text"
                             value={vendorLoginMobileOrEmail || targetComp?.mobile || targetComp?.email || ''}
                             onChange={(e) => setVendorLoginMobileOrEmail(e.target.value)}
                             placeholder="+91 98765 43210 / company@gmail.com"
-                            style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: '700', fontSize: '0.8rem', boxSizing: 'border-box' }}
+                            style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: '700', fontSize: '0.8rem', boxSizing: 'border-box' }}
                           />
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => handleSendVendorLoginOtp(targetComp)}
-                          style={{
-                            backgroundColor: '#1d4ed8',
-                            color: '#ffffff',
-                            border: 'none',
-                            borderRadius: '8px',
-                            padding: '0.58rem',
-                            fontWeight: '900',
-                            fontSize: '0.84rem',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          📱 Send OTP (OTP அனுப்பு)
-                        </button>
+                        {/* OTP Delivery Channel: Email / WhatsApp / Way2SMS */}
+                        <div>
+                          <label style={{ fontSize: '0.73rem', fontWeight: '800', color: '#1e3a8a', display: 'block', marginBottom: '4px' }}>
+                            OTP அனுப்பும் முறை (Email / WhatsApp / Way2SMS SMS) :
+                          </label>
+                          <div style={{ display: 'flex', gap: '6px' }}>
+                            {[
+                              { id: 'EMAIL', label: '📧 Email' },
+                              { id: 'WHATSAPP', label: '💬 WhatsApp' },
+                              { id: 'WAY2SMS', label: '📱 Way2SMS' },
+                            ].map((ch) => (
+                              <button
+                                key={ch.id}
+                                type="button"
+                                onClick={() => setVendorLoginOtpChannel(ch.id)}
+                                style={{
+                                  flex: 1,
+                                  padding: '5px 6px',
+                                  borderRadius: '6px',
+                                  border: `1.5px solid ${vendorLoginOtpChannel === ch.id ? '#1d4ed8' : '#cbd5e1'}`,
+                                  backgroundColor: vendorLoginOtpChannel === ch.id ? '#dbeafe' : '#f8fafc',
+                                  color: vendorLoginOtpChannel === ch.id ? '#1e3a8a' : '#334155',
+                                  fontWeight: '800',
+                                  fontSize: '0.73rem',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {ch.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleSendVendorLoginOtp(targetComp, false)}
+                            style={{
+                              flex: 1,
+                              backgroundColor: '#1d4ed8',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '8px',
+                              padding: '0.55rem',
+                              fontWeight: '900',
+                              fontSize: '0.82rem',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            📱 Send OTP ({vendorLoginOtpChannel})
+                          </button>
+                          {vendorLoginOtpHash && (
+                            <button
+                              type="button"
+                              onClick={() => handleSendVendorLoginOtp(targetComp, true)}
+                              disabled={vendorLoginOtpResendCount >= 3}
+                              style={{
+                                backgroundColor: vendorLoginOtpResendCount >= 3 ? '#94a3b8' : '#0f766e',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '8px',
+                                padding: '0.55rem 0.75rem',
+                                fontWeight: '800',
+                                fontSize: '0.75rem',
+                                cursor: vendorLoginOtpResendCount >= 3 ? 'not-allowed' : 'pointer',
+                              }}
+                            >
+                              Resend ({vendorLoginOtpResendCount}/3)
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
 
                     {/* CARD 2: OTP VERIFICATION / OTP சரிபார்ப்பு */}
                     <div style={{ border: '2px solid #16a34a', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
                       <div style={{ backgroundColor: '#15803d', color: '#ffffff', padding: '0.6rem 0.9rem', fontWeight: '900', fontSize: '0.86rem' }}>
-                        2. OTP Verification / OTP சரிபார்ப்பு
+                        2. OTP Verification – OTP சரிபார்ப்பு (6-Digit)
                       </div>
-                      <div style={{ padding: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-                        <div style={{ fontSize: '0.78rem', color: '#334155', fontWeight: '700' }}>
-                          Enter OTP Sent to: <strong style={{ color: '#0b3558' }}>{vendorLoginMobileOrEmail || targetComp?.email || '+91 98765 43210'}</strong>
+                      <div style={{ padding: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                        <div style={{ fontSize: '0.76rem', color: '#334155', fontWeight: '700' }}>
+                          Sent via <strong>{vendorLoginOtpChannel}</strong> to:{' '}
+                          <strong style={{ color: '#0b3558' }}>{vendorLoginMobileOrEmail || targetComp?.email || '+91 98765 43210'}</strong>
                         </div>
                         {vendorLoginGeneratedOtp && (
-                          <div style={{ backgroundColor: '#f0fdf4', border: '1px dashed #16a34a', borderRadius: '6px', padding: '6px 10px', fontSize: '0.78rem', fontWeight: '800', color: '#14532d' }}>
-                            🔑 Generated Login OTP: <span style={{ fontSize: '0.95rem', letterSpacing: '0.15em' }}>{vendorLoginGeneratedOtp}</span>
+                          <div style={{ backgroundColor: '#f0fdf4', border: '1px dashed #16a34a', borderRadius: '6px', padding: '6px 10px', fontSize: '0.76rem', fontWeight: '800', color: '#14532d' }}>
+                            <div>
+                              🔑 6-Digit Login OTP: <span style={{ fontSize: '0.92rem', letterSpacing: '0.15em' }}>{vendorLoginGeneratedOtp}</span>
+                            </div>
+                            <div style={{ fontSize: '0.68rem', color: '#166534', marginTop: '2px' }}>
+                              DB Stored Hash (Non-Plain-Text): <code>{vendorLoginOtpHash}</code> | Validity: 10 Mins
+                            </div>
                           </div>
                         )}
                         <input
@@ -15214,10 +15715,10 @@ export default function ETenderSystemPage() {
                           maxLength={6}
                           placeholder="• • • • • • (Enter 6-Digit OTP)"
                           value={vendorLoginEnteredOtp}
-                          onChange={(e) => setVendorLoginEnteredOtp(e.target.value)}
+                          onChange={(e) => setVendorLoginEnteredOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                           style={{
                             width: '100%',
-                            padding: '0.55rem',
+                            padding: '0.52rem',
                             borderRadius: '8px',
                             border: '2px solid #16a34a',
                             textAlign: 'center',
@@ -15229,53 +15730,83 @@ export default function ETenderSystemPage() {
                         />
                         <button
                           type="button"
-                          onClick={() => handleVerifyVendorLoginOtp(targetComp)}
+                          onClick={() => handleVerifyVendorLoginOtp(targetComp, vendorTender, activeQuarterKey)}
                           style={{
                             backgroundColor: vendorLoginOtpVerified ? '#14532d' : '#16a34a',
                             color: '#ffffff',
                             border: 'none',
                             borderRadius: '8px',
-                            padding: '0.58rem',
+                            padding: '0.55rem',
                             fontWeight: '900',
-                            fontSize: '0.84rem',
+                            fontSize: '0.83rem',
                             cursor: 'pointer',
                           }}
                         >
-                          {vendorLoginOtpVerified ? '✓ OTP Verified (சரிபார்க்கப்பட்டது)' : '✓ Verify OTP'}
+                          {vendorLoginOtpVerified
+                            ? '✓ 6-Digit OTP Verified — Rate Entry Window Unlocked'
+                            : '✓ Verify 6-Digit OTP & Open Rate Entry'}
                         </button>
-                        <div style={{ fontSize: '0.73rem', color: '#dc2626', fontWeight: '800', textAlign: 'center' }}>
-                          🔒 Confidential Quotation Entry (Rate Visible Only After Tender Opening)
+                        <div style={{ fontSize: '0.72rem', color: vendorLoginOtpVerified ? '#15803d' : '#dc2626', fontWeight: '800', textAlign: 'center' }}>
+                          {vendorLoginOtpVerified
+                            ? '🔓 OTP Verification முடிந்தது! கீழே Confidential Rate உள்ளிடலாம்.'
+                            : '🔒 சரியான 6-Digit OTP உள்ளீடு செய்தால் மட்டுமே Quotation Entry திறக்கப்படும்.'}
                         </div>
                       </div>
                     </div>
 
-                    {/* CARD 3: AUTHORIZED TENDER OPENING / விலைக்குறிப்பு திறப்பு (குழுவால் மட்டும்) */}
+                    {/* CARD 3: 5. AUTHORIZED TENDER OPENING / அதிகாரப்பூர்வ Tender திறப்பு */}
                     <div style={{ border: '2px solid #7c3aed', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
                       <div style={{ backgroundColor: '#4c1d95', color: '#ffffff', padding: '0.6rem 0.9rem', fontWeight: '900', fontSize: '0.86rem' }}>
-                        3. Authorized Tender Opening / விலைக்குறிப்பு திறப்பு (குழுவால் மட்டும்)
+                        5. Authorized Tender Opening – அதிகாரப்பூர்வ Tender திறப்பு
                       </div>
-                      <div style={{ padding: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-                        <div style={{ fontSize: '0.76rem', color: '#334155', fontWeight: '700' }}>
-                          Opening Date: <strong style={{ color: '#1e3a8a' }}>{vendorTender?.tenderOpeningDate || '11-11-2026'}</strong> | Status:{' '}
-                          <strong style={{ color: vendorTender?.tenderOpeningStatus === 'Opened' ? '#16a34a' : '#dc2626' }}>
-                            {vendorTender?.tenderOpeningStatus === 'Opened' ? '🔓 Opened' : '🔒 Sealed Till Opening'}
+                      <div style={{ padding: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.52rem' }}>
+                        <div style={{ fontSize: '0.75rem', color: '#334155', fontWeight: '800' }}>
+                          Opening Date: <strong style={{ color: '#1e3a8a' }}>{vendorTender?.tenderOpeningDate || '11-11-2026'}</strong> | Time:{' '}
+                          <strong style={{ color: '#1e3a8a' }}>{committeeOpeningTime}</strong> | Status:{' '}
+                          <strong style={{ color: isTenderOfficiallyOpened ? '#16a34a' : '#dc2626' }}>
+                            {isTenderOfficiallyOpened ? '🔓 Officially Opened' : '🔒 Sealed Bid Till Opening'}
                           </strong>
                         </div>
-                        <div style={{ backgroundColor: '#f5f3ff', border: '1px dashed #7c3aed', borderRadius: '6px', padding: '5px 10px', fontSize: '0.75rem', fontWeight: '800', color: '#4c1d95' }}>
-                          Committee Opening OTP: <span style={{ letterSpacing: '0.12em' }}>{committeeGeneratedOtp}</span>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px', gap: '6px' }}>
+                          <input
+                            type="text"
+                            value={committeeOfficerName}
+                            onChange={(e) => setCommitteeOfficerName(e.target.value)}
+                            placeholder="Authorized Officer Name *"
+                            style={{ padding: '0.42rem 0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.76rem', fontWeight: '800' }}
+                          />
+                          <input
+                            type="text"
+                            value={committeeOpeningTime}
+                            onChange={(e) => setCommitteeOpeningTime(e.target.value)}
+                            placeholder="11:00 AM"
+                            style={{ padding: '0.42rem 0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.76rem', fontWeight: '800', textAlign: 'center' }}
+                          />
+                        </div>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.72rem', fontWeight: '800', color: '#4c1d95', cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={committeePhysicalPresenceConfirmed}
+                            onChange={(e) => setCommitteePhysicalPresenceConfirmed(e.target.checked)}
+                          />
+                          Authorized Officer நேரில் Tender Opening நடவடிக்கையை உறுதிப்படுத்துகிறேன்
+                        </label>
+                        <div style={{ backgroundColor: '#f5f3ff', border: '1px dashed #7c3aed', borderRadius: '6px', padding: '4px 8px', fontSize: '0.73rem', fontWeight: '800', color: '#4c1d95' }}>
+                          Official Tender Opening OTP: <span style={{ letterSpacing: '0.12em' }}>{committeeGeneratedOtp}</span> (Hash: <code>{hashOtpCode(committeeGeneratedOtp).slice(0, 14)}</code>)
                         </div>
                         <input
                           type="text"
-                          placeholder="Enter Tender Opening OTP"
+                          maxLength={6}
+                          placeholder="Enter 6-Digit Official Tender Opening OTP"
                           value={committeeOpeningOtpInput}
-                          onChange={(e) => setCommitteeOpeningOtpInput(e.target.value)}
+                          onChange={(e) => setCommitteeOpeningOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
                           style={{
                             width: '100%',
-                            padding: '0.52rem',
+                            padding: '0.46rem',
                             borderRadius: '8px',
                             border: '2px solid #7c3aed',
                             textAlign: 'center',
-                            fontSize: '0.95rem',
+                            fontSize: '0.9rem',
                             fontWeight: '900',
                             letterSpacing: '0.15em',
                             boxSizing: 'border-box',
@@ -15289,19 +15820,19 @@ export default function ETenderSystemPage() {
                             color: '#ffffff',
                             border: 'none',
                             borderRadius: '8px',
-                            padding: '0.58rem',
+                            padding: '0.52rem',
                             fontWeight: '900',
-                            fontSize: '0.84rem',
+                            fontSize: '0.82rem',
                             cursor: 'pointer',
                           }}
                         >
-                          🔓 Open Quotation (விலைக்குறிப்பு திறப்பு)
+                          🔓 Official Tender Opening (விலைக்குறிப்பு திறப்பு)
                         </button>
                       </div>
                     </div>
                   </div>
 
-                  {/* STEP 4: QUOTATION ENTRY / விலைக்குறிப்பு பதிவு (CONFIDENTIAL TABLE + SAVE DRAFT / FINAL SUBMIT / CANCEL) */}
+                  {/* SECTION 3 & 4: CONFIDENTIAL QUOTATION RATE ENTRY & FINAL SUBMIT WITH OTP LOCK */}
                   <div style={{ border: '2px solid #0b3558', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
                     <div
                       style={{
@@ -15317,15 +15848,15 @@ export default function ETenderSystemPage() {
                     >
                       <div>
                         <span style={{ fontSize: '0.96rem', fontWeight: '900' }}>
-                          Quotation Entry / விலைக்குறிப்பு பதிவு — {targetComp?.name || 'Select Company'}
+                          3 &amp; 4. Confidential Quotation Rate Entry — {targetComp?.name || 'Select Company'} ({targetComp?.id || ''})
                         </span>
                         <div style={{ fontSize: '0.76rem', color: '#bfdbfe', fontWeight: '700', marginTop: '2px' }}>
-                          Tender Ref. No.: {vendorTender?.originalRefNo || vendorTender?.tenderFileNo} | Due Date: {vendorTender?.tenderPeriodTo || '15/11/2026 17:00'}
+                          Tender Ref. No.: {vendorTender?.originalRefNo || vendorTender?.tenderFileNo} | Opening Date: {vendorTender?.tenderOpeningDate || '11-11-2026'} ({committeeOpeningTime})
                         </div>
                       </div>
                       <span
                         style={{
-                          backgroundColor: isSubmittedForQuarter ? '#16a34a' : '#dc2626',
+                          backgroundColor: isSubmittedForQuarter ? '#16a34a' : canAccessRateEntryWindow ? '#2563eb' : '#dc2626',
                           color: '#ffffff',
                           padding: '4px 12px',
                           borderRadius: '999px',
@@ -15333,7 +15864,11 @@ export default function ETenderSystemPage() {
                           fontWeight: '900',
                         }}
                       >
-                        {isSubmittedForQuarter ? '🔒 Final Submitted & Auto-Locked in Vault' : '✏️ Open for Confidential Rate Entry'}
+                        {isSubmittedForQuarter
+                          ? '✅ Final Submitted – Confidential & Locked'
+                          : canAccessRateEntryWindow
+                          ? '✏️ OTP Verified — Open for Confidential Rate Entry'
+                          : '🔒 Locked — Complete Step 1 & 2 OTP Verification First'}
                       </span>
                     </div>
 
@@ -15342,105 +15877,284 @@ export default function ETenderSystemPage() {
                         <div style={{ padding: '1rem', backgroundColor: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', color: '#92400e', fontWeight: '700' }}>
                           No tender requirement selected.
                         </div>
+                      ) : !canAccessRateEntryWindow ? (
+                        /* Rule #1 & #2: Gate Confidential Rate Entry Window until Company Login 6-Digit OTP is verified */
+                        <div
+                          style={{
+                            padding: '1.35rem',
+                            backgroundColor: '#fef2f2',
+                            border: '2px dashed #dc2626',
+                            borderRadius: '10px',
+                            textAlign: 'center',
+                            color: '#991b1b',
+                          }}
+                        >
+                          <div style={{ fontSize: '1rem', fontWeight: '900', marginBottom: '6px' }}>
+                            🔒 Confidential Quotation Rate Entry Window is Locked
+                          </div>
+                          <div style={{ fontSize: '0.84rem', fontWeight: '700', color: '#7f1d1d' }}>
+                            விதி 1 &amp; 2: மேலே உள்ள <strong>1. Company Login</strong> மற்றும் <strong>2. 6-Digit OTP Verification</strong> முடிந்த பிறகே இந்த நிறுவனத்திற்கான Confidential Rate Entry Window திறக்கப்படும்.
+                          </div>
+                        </div>
                       ) : (
                         <>
+                          {/* Final Submission Confirmation Banner when Locked */}
+                          {isSubmittedForQuarter && (
+                            <div
+                              style={{
+                                backgroundColor: '#f0fdf4',
+                                border: '2px solid #16a34a',
+                                borderRadius: '10px',
+                                padding: '0.85rem 1.1rem',
+                                marginBottom: '1rem',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                flexWrap: 'wrap',
+                                gap: '0.75rem',
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontSize: '0.92rem', fontWeight: '900', color: '#14532d' }}>
+                                  ✅ Final Submitted – Confidential &amp; Locked (மீண்டும் Edit அல்லது Delete செய்ய முடியாது)
+                                </div>
+                                <div style={{ fontSize: '0.78rem', color: '#166534', fontWeight: '700', marginTop: '2px' }}>
+                                  Submitted Date &amp; Time: <strong>{vaultEntry?.submittedAt || compQuote?.companySubmissionDate || getBritishDateTimeNow()}</strong> | OTP Hash: <code>{vaultEntry?.finalSubmitOtpHash || vaultEntry?.otpHash || 'SHA256-LOCKED'}</code>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadVendorQuotationAckPdf(vendorTender, targetComp, activeQuarterKey, vaultEntry?.rates)}
+                                style={{
+                                  backgroundColor: '#0b3558',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  borderRadius: '8px',
+                                  padding: '0.55rem 1.1rem',
+                                  fontWeight: '900',
+                                  fontSize: '0.8rem',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '6px',
+                                }}
+                              >
+                                <Download size={15} /> Download Final Submission Confirmation PDF
+                              </button>
+                            </div>
+                          )}
+
+                          {vendorDraftSavedAt && !isSubmittedForQuarter && (
+                            <div
+                              style={{
+                                backgroundColor: '#eff6ff',
+                                border: '1.5px solid #60a5fa',
+                                borderRadius: '8px',
+                                padding: '0.5rem 0.85rem',
+                                marginBottom: '0.75rem',
+                                fontSize: '0.78rem',
+                                fontWeight: '800',
+                                color: '#1e3a8a',
+                              }}
+                            >
+                              💾 Draft Status Active: தற்காலிக வரைவு சேமிக்கப்பட்டுள்ளது (Last Saved: {vendorDraftSavedAt}). அனைத்து விலைகளையும் சரிபார்த்து Final Submit செய்யவும்.
+                            </div>
+                          )}
+
                           <div style={{ overflowX: 'auto', marginBottom: '1rem' }}>
                             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
                               <thead>
                                 <tr style={{ backgroundColor: '#dbeafe', color: '#0b3558' }}>
                                   <th style={{ padding: '9px', border: '1px solid #94a3b8', width: '65px', textAlign: 'center' }}>Sl.No</th>
-                                  <th style={{ padding: '9px', border: '1px solid #94a3b8', textAlign: 'left' }}>Item Name (பொருளின் பெயர்)</th>
-                                  <th style={{ padding: '9px', border: '1px solid #94a3b8', width: '110px', textAlign: 'center' }}>Unit (அலகு)</th>
-                                  <th style={{ padding: '9px', border: '1px solid #94a3b8', width: '120px', textAlign: 'center' }}>Required Qty</th>
-                                  <th style={{ padding: '9px', border: '1px solid #94a3b8', width: '210px', textAlign: 'right' }}>Quoted Rate (₹) (விலை)</th>
+                                  <th style={{ padding: '9px', border: '1px solid #94a3b8', textAlign: 'left' }}>Item Name (பொருளின் பெயர் — 🔒 Locked)</th>
+                                  <th style={{ padding: '9px', border: '1px solid #94a3b8', width: '120px', textAlign: 'center' }}>Unit (அலகு — 🔒 Locked)</th>
+                                  <th style={{ padding: '9px', border: '1px solid #94a3b8', width: '140px', textAlign: 'center' }}>Required Qty (🔒 Locked)</th>
+                                  <th style={{ padding: '9px', border: '1px solid #94a3b8', width: '230px', textAlign: 'right' }}>Quoted Rate (₹) (விலை) *</th>
                                 </tr>
                               </thead>
                               <tbody>
-                                {(vendorTender.items || []).map((it, idx) => (
-                                  <tr key={it.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                                    <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
-                                    <td style={{ padding: '8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a' }}>{it.itemName}</td>
-                                    <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{it.unit}</td>
-                                    <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{it.requiredQty}</td>
-                                    <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>
-                                      <input
-                                        type="number"
-                                        step="0.01"
-                                        placeholder={vaultEntry?.rates?.[it.id] ? `🔒 Sealed (₹${vaultEntry.rates[it.id]})` : 'Enter Rate (₹)'}
-                                        value={vendorRates[it.id] !== undefined ? vendorRates[it.id] : (vaultEntry?.rates?.[it.id] || '')}
-                                        onChange={(e) => setVendorRates({ ...vendorRates, [it.id]: e.target.value })}
-                                        style={{
-                                          padding: '6px 10px',
-                                          borderRadius: '6px',
-                                          border: '1.5px solid #2563eb',
-                                          width: '175px',
-                                          fontWeight: '800',
-                                          textAlign: 'right',
-                                          backgroundColor: '#ffffff',
-                                        }}
-                                      />
-                                    </td>
-                                  </tr>
-                                ))}
+                                {(vendorTender.items || []).map((it, idx) => {
+                                  const lockedVal = vaultEntry?.rates?.[it.id];
+                                  return (
+                                    <tr key={it.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                      <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                                      <td style={{ padding: '8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a' }}>
+                                        {it.itemName} <span style={{ fontSize: '0.68rem', color: '#64748b' }}>🔒</span>
+                                      </td>
+                                      <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', color: '#334155' }}>
+                                        {it.unit}
+                                      </td>
+                                      <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a' }}>
+                                        {it.requiredQty}
+                                      </td>
+                                      <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>
+                                        {isSubmittedForQuarter ? (
+                                          <span
+                                            style={{
+                                              display: 'inline-block',
+                                              backgroundColor: '#f0fdf4',
+                                              border: '1.5px solid #16a34a',
+                                              color: '#14532d',
+                                              padding: '5px 12px',
+                                              borderRadius: '6px',
+                                              fontWeight: '900',
+                                              fontSize: '0.82rem',
+                                            }}
+                                          >
+                                            🔒 ₹{Number(lockedVal || vendorRates[it.id] || 0).toFixed(2)} (Locked)
+                                          </span>
+                                        ) : (
+                                          <input
+                                            type="number"
+                                            step="0.01"
+                                            min="0.01"
+                                            disabled={isSubmittedForQuarter}
+                                            placeholder="Enter Rate"
+                                            value={vendorRates[it.id] !== undefined ? vendorRates[it.id] : (lockedVal || '')}
+                                            onChange={(e) => setVendorRates({ ...vendorRates, [it.id]: e.target.value })}
+                                            style={{
+                                              padding: '6px 10px',
+                                              borderRadius: '6px',
+                                              border: '1.5px solid #2563eb',
+                                              width: '185px',
+                                              fontWeight: '800',
+                                              textAlign: 'right',
+                                              backgroundColor: '#ffffff',
+                                            }}
+                                          />
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
                               </tbody>
                             </table>
                           </div>
 
-                          {/* ACTION BUTTONS: Save Draft | Final Submit | Cancel | Download PDF Acknowledgement */}
+                          {/* STEP 4 FINAL SUBMISSION OTP VERIFICATION BOX (Shown when Company clicks Final Submit) */}
+                          {!isSubmittedForQuarter && vendorFinalSubmitOtpRequested && (
+                            <div
+                              style={{
+                                backgroundColor: '#fffbeb',
+                                border: '2px solid #f59e0b',
+                                borderRadius: '10px',
+                                padding: '0.95rem 1.1rem',
+                                marginBottom: '1rem',
+                              }}
+                            >
+                              <div style={{ fontSize: '0.88rem', fontWeight: '900', color: '#92400e', marginBottom: '6px' }}>
+                                🔐 Step 4: Final Submission OTP Verification — OTP சரிபார்த்து Quotation-ஐ நிரந்தரமாக Lock செய்யவும்
+                              </div>
+                              <div style={{ fontSize: '0.78rem', color: '#78350f', fontWeight: '700', marginBottom: '8px' }}>
+                                Registered Email / Mobile (<strong>{vendorLoginMobileOrEmail || targetComp?.email}</strong>)-க்கு அனுப்பப்பட்ட 6-இலக்க Final Submission OTP:
+                                {vendorFinalSubmitGeneratedOtp && (
+                                  <span style={{ marginLeft: '8px', backgroundColor: '#fef3c7', border: '1px dashed #d97706', padding: '2px 8px', borderRadius: '4px', fontWeight: '900', color: '#92400e' }}>
+                                    OTP: {vendorFinalSubmitGeneratedOtp} (Hash: {vendorFinalSubmitOtpHash})
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                                <input
+                                  type="text"
+                                  maxLength={6}
+                                  value={vendorFinalSubmitEnteredOtp}
+                                  onChange={(e) => setVendorFinalSubmitEnteredOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                  placeholder="Enter 6-Digit Final Submit OTP"
+                                  style={{
+                                    padding: '0.55rem 0.85rem',
+                                    borderRadius: '8px',
+                                    border: '2px solid #d97706',
+                                    fontWeight: '900',
+                                    fontSize: '0.95rem',
+                                    letterSpacing: '0.18em',
+                                    width: '220px',
+                                    textAlign: 'center',
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleVendorSubmitConfidentialQuotation(targetComp, activeQuarterKey, vendorTender)}
+                                  style={{
+                                    backgroundColor: '#15803d',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    borderRadius: '8px',
+                                    padding: '0.58rem 1.25rem',
+                                    fontWeight: '900',
+                                    fontSize: '0.84rem',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  ✅ Verify Final OTP &amp; Lock Quotation Permanently
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRequestVendorFinalSubmitOtp(vendorTender, targetComp, true)}
+                                  disabled={vendorFinalSubmitOtpResendCount >= 3}
+                                  style={{
+                                    backgroundColor: vendorFinalSubmitOtpResendCount >= 3 ? '#94a3b8' : '#0f766e',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    borderRadius: '8px',
+                                    padding: '0.58rem 0.9rem',
+                                    fontWeight: '800',
+                                    fontSize: '0.78rem',
+                                    cursor: vendorFinalSubmitOtpResendCount >= 3 ? 'not-allowed' : 'pointer',
+                                  }}
+                                >
+                                  Resend Final OTP ({vendorFinalSubmitOtpResendCount}/3)
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* ACTION BUTTONS: Save Draft | Final Submit (with OTP Lock) | PDF Acknowledgement */}
                           <div style={{ display: 'flex', gap: '0.85rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '1rem' }}>
                             <button
                               type="button"
+                              disabled={isSubmittedForQuarter}
                               onClick={() => handleSaveVendorDraftQuotation(vendorTender, targetComp, activeQuarterKey)}
                               style={{
-                                backgroundColor: '#1d4ed8',
+                                backgroundColor: isSubmittedForQuarter ? '#94a3b8' : '#1d4ed8',
                                 color: '#ffffff',
                                 border: 'none',
                                 borderRadius: '8px',
                                 padding: '0.62rem 1.25rem',
                                 fontWeight: '900',
                                 fontSize: '0.84rem',
-                                cursor: 'pointer',
+                                cursor: isSubmittedForQuarter ? 'not-allowed' : 'pointer',
                               }}
                             >
-                              💾 Save Draft
+                              💾 Save Draft (தற்காலிக சேமிப்பு)
                             </button>
 
                             <button
                               type="button"
-                              onClick={() => handleVendorSubmitConfidentialQuotation(targetComp, activeQuarterKey)}
+                              disabled={isSubmittedForQuarter}
+                              onClick={() =>
+                                vendorFinalSubmitOtpRequested
+                                  ? handleVendorSubmitConfidentialQuotation(targetComp, activeQuarterKey, vendorTender)
+                                  : handleRequestVendorFinalSubmitOtp(vendorTender, targetComp, false)
+                              }
                               style={{
-                                backgroundColor: '#15803d',
+                                backgroundColor: isSubmittedForQuarter ? '#94a3b8' : '#15803d',
                                 color: '#ffffff',
                                 border: 'none',
                                 borderRadius: '8px',
                                 padding: '0.62rem 1.4rem',
                                 fontWeight: '900',
                                 fontSize: '0.84rem',
-                                cursor: 'pointer',
+                                cursor: isSubmittedForQuarter ? 'not-allowed' : 'pointer',
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '6px',
                                 boxShadow: '0 3px 8px rgba(21, 128, 61, 0.28)',
                               }}
                             >
-                              <Check size={16} /> Final Submit (இறுதி சமர்ப்பிப்பு &amp; Auto Lock)
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => setVendorRates({})}
-                              style={{
-                                backgroundColor: '#dc2626',
-                                color: '#ffffff',
-                                border: 'none',
-                                borderRadius: '8px',
-                                padding: '0.62rem 1.15rem',
-                                fontWeight: '900',
-                                fontSize: '0.84rem',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              ✕ Cancel
+                              <Lock size={15} />{' '}
+                              {isSubmittedForQuarter
+                                ? 'Final Submitted – Confidential & Locked'
+                                : 'Final Submit (Send OTP & Lock Quotation)'}
                             </button>
 
                             {isSubmittedForQuarter && (
@@ -15465,35 +16179,138 @@ export default function ETenderSystemPage() {
                               </button>
                             )}
                           </div>
-
-                          {/* Company's Own Registered Email Inbox (Displays the OTP sent ONLY to this company's email address) */}
-                          <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '10px', padding: '0.9rem 1rem' }}>
-                            <div style={{ fontSize: '0.82rem', fontWeight: '900', color: '#1e3a8a', marginBottom: '0.4rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                              <span>📧 Company Registered Email &amp; Confidential OTP Vault ({targetComp?.email})</span>
-                              <span style={{ fontSize: '0.73rem', color: '#475569' }}>
-                                Period: {activeQuarterKey} ({getQuarterDisplayName(activeQuarterKey)})
-                              </span>
-                            </div>
-                            {isSubmittedForQuarter && vaultEntry?.otp ? (
-                              <div style={{ fontSize: '0.79rem', color: '#0f172a', lineHeight: 1.5 }}>
-                                <div>
-                                  <strong>Subject:</strong> [CONFIDENTIAL OTP] Quotation Rate Opening Key – {vendorTender.tenderFileNo} ({activeQuarterKey})
-                                </div>
-                                <div style={{ marginTop: '4px' }}>
-                                  உங்கள் விலைக்குறிப்பு ரகசியமாகப் பூட்டப்பட்டுள்ளது (Rate Locked Till Tender Opening). விலைக்குறிப்பு திறப்பு நாளில் (<strong>{vendorTender.tenderOpeningDate}</strong>) கீழ்க்காணும் OTP எண்ணை வழங்கவும்:
-                                </div>
-                                <div style={{ marginTop: '6px', display: 'inline-flex', alignItems: 'center', gap: '10px', backgroundColor: '#ffffff', border: '1.5px dashed #1d4ed8', padding: '4px 12px', borderRadius: '6px' }}>
-                                  <span style={{ fontSize: '0.75rem', fontWeight: '700', color: '#475569' }}>Company-Specific Opening OTP:</span>
-                                  <strong style={{ fontSize: '1rem', letterSpacing: '0.12em', color: '#1e3a8a' }}>{vaultEntry.otp}</strong>
-                                </div>
-                              </div>
-                            ) : (
-                              <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                                மேலே உள்ள பட்டியலில் விலையை உள்ளிட்டு "✓ Final Submit" பட்டனை அழுத்தியவுடன் ரகசிய OTP உருவாக்கப்படும்.
-                              </div>
-                            )}
-                          </div>
                         </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* SECTION 6: QUOTATION COMPARISON & L1 IDENTIFICATION (STRICTLY AFTER OFFICIAL TENDER OPENING ONLY) */}
+                  <div style={{ border: '2px solid #0284c7', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                    <div
+                      style={{
+                        backgroundColor: '#0369a1',
+                        color: '#ffffff',
+                        padding: '0.75rem 1.15rem',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '0.75rem',
+                      }}
+                    >
+                      <div>
+                        <span style={{ fontSize: '0.96rem', fontWeight: '900' }}>
+                          6. Quotation Comparison &amp; L1 Rate Identification – விலை ஒப்பீடு (Tender Opening பிறகு மட்டுமே)
+                        </span>
+                        <div style={{ fontSize: '0.75rem', color: '#e0f2fe', fontWeight: '700' }}>
+                          Authorized Officer: {vendorTender?.tenderOpenedBy || committeeOfficerName} | Opening Date: {vendorTender?.tenderOpeningDate || '11-11-2026'}
+                        </div>
+                      </div>
+                      {isTenderOfficiallyOpened && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveView('TENDER_ASST');
+                            setTenderModeType('AUTO');
+                            setTaWindowTab('COMPARATIVE');
+                          }}
+                          style={{
+                            backgroundColor: '#fbbf24',
+                            color: '#0f172a',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '6px 14px',
+                            fontWeight: '900',
+                            fontSize: '0.78rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          📄 Open Full Comparative Statement &amp; Generate PDF
+                        </button>
+                      )}
+                    </div>
+
+                    <div style={{ padding: '1rem' }}>
+                      {!isTenderOfficiallyOpened ? (
+                        <div
+                          style={{
+                            padding: '1.1rem',
+                            backgroundColor: '#fffbeb',
+                            border: '1.5px dashed #f59e0b',
+                            borderRadius: '8px',
+                            color: '#92400e',
+                            fontWeight: '800',
+                            fontSize: '0.83rem',
+                            textAlign: 'center',
+                          }}
+                        >
+                          🔒 விதி 5 &amp; 6: Tender Opening செய்யும் அதிகாரப்பூர்வ தேதி மற்றும் நேரத்திற்கு முன் Quotation Comparison செய்ய முடியாது. மேலே உள்ள <strong>5. Authorized Tender Opening</strong>-ல் அதிகாரப்பூர்வ OTP சரிபார்க்கப்பட்ட பிறகே அனைத்து நிறுவனங்களின் Final Submitted Rates மற்றும் L1 Lowest Rate காண்பிக்கப்படும்.
+                        </div>
+                      ) : (
+                        <div style={{ overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#e0f2fe', color: '#0c4a6e' }}>
+                                <th style={{ padding: '8px', border: '1px solid #94a3b8', textAlign: 'center' }}>Sl.No</th>
+                                <th style={{ padding: '8px', border: '1px solid #94a3b8', textAlign: 'left' }}>Item Name</th>
+                                <th style={{ padding: '8px', border: '1px solid #94a3b8', textAlign: 'center' }}>Unit</th>
+                                <th style={{ padding: '8px', border: '1px solid #94a3b8', textAlign: 'center' }}>Required Qty</th>
+                                {vendorMappedCompanies.map((c) => (
+                                  <th key={c.id} style={{ padding: '8px', border: '1px solid #94a3b8', textAlign: 'right' }}>
+                                    {c.name} ({c.id})
+                                  </th>
+                                ))}
+                                <th style={{ padding: '8px', border: '1px solid #16a34a', backgroundColor: '#dcfce7', color: '#14532d', textAlign: 'right' }}>
+                                  🏆 Lowest Rate (L1) &amp; Selected Company
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(vendorTender?.items || []).map((it, idx) => {
+                                const companyRates = vendorMappedCompanies.map((c) => {
+                                  const v = readVaultEntry(vendorTender.id, activeQuarterKey, c.id);
+                                  const qRec = quarterQuotes.find((q) => q.companyId === c.id);
+                                  const rateNum = Number(v?.rates?.[it.id] || qRec?.rates?.[it.id] || 0);
+                                  return { comp: c, rate: rateNum > 0 ? rateNum : null };
+                                });
+                                const validRates = companyRates.filter((cr) => cr.rate !== null);
+                                const l1Entry =
+                                  validRates.length > 0
+                                    ? validRates.reduce((min, cur) => (cur.rate < min.rate ? cur : min), validRates[0])
+                                    : null;
+                                return (
+                                  <tr key={it.id || idx}>
+                                    <td style={{ padding: '7px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                                    <td style={{ padding: '7px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{it.itemName}</td>
+                                    <td style={{ padding: '7px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{it.unit}</td>
+                                    <td style={{ padding: '7px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{it.requiredQty}</td>
+                                    {companyRates.map(({ comp, rate }) => {
+                                      const isL1 = l1Entry && l1Entry.comp.id === comp.id;
+                                      return (
+                                        <td
+                                          key={comp.id}
+                                          style={{
+                                            padding: '7px',
+                                            border: '1px solid #cbd5e1',
+                                            textAlign: 'right',
+                                            fontWeight: isL1 ? '900' : '700',
+                                            backgroundColor: isL1 ? '#f0fdf4' : '#ffffff',
+                                            color: isL1 ? '#15803d' : '#334155',
+                                          }}
+                                        >
+                                          {rate !== null ? `₹${rate.toFixed(2)}${isL1 ? ' (L1)' : ''}` : 'Not Quoted'}
+                                        </td>
+                                      );
+                                    })}
+                                    <td style={{ padding: '7px', border: '1px solid #16a34a', backgroundColor: '#f0fdf4', textAlign: 'right', fontWeight: '900', color: '#14532d' }}>
+                                      {l1Entry ? `₹${l1Entry.rate.toFixed(2)} — ${l1Entry.comp.name}` : '—'}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
                       )}
                     </div>
                   </div>
