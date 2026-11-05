@@ -10680,8 +10680,8 @@ export default function ETenderSystemPage() {
         ) : (
           /* ── SUB-VIEWS WHEN ANY CARD BUTTON IS CLICKED ── */
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', border: '1px solid #cbd5e1', padding: '1.5rem', boxShadow: '0 4px 16px rgba(0,0,0,0.06)' }}>
-            {/* Top Sub-navigation Bar (Tabs removed as requested; keeping only Back button & Dashboard Title) */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', borderBottom: '2px solid #e2e8f0', paddingBottom: '1rem', marginBottom: '1.25rem' }}>
+            {/* Top Sub-navigation Bar (Tabs removed as requested; keeping only Back button & Dashboard Title on Left) */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: activeView === 'TENDER_ASST' ? 'flex-start' : 'space-between', gap: '0.75rem', borderBottom: '2px solid #e2e8f0', paddingBottom: '1rem', marginBottom: '1.25rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <button
                   onClick={() => setActiveView('HUB')}
@@ -21737,16 +21737,18 @@ export default function ETenderSystemPage() {
           </div>
         )}
 
-        {/* ── MANDATORY APPEND-ONLY AUDIT HISTORY PANEL (ALL 6 E-TENDER DASHBOARDS) ── */}
-        <div style={{ marginTop: '1.5rem' }}>
-          <TenderAuditHistoryPanel
-            defaultReferenceNo={
-              activeTender && !activeTender.isPlaceholderTender
-                ? String(activeTender.originalRefNo || activeTender.tenderFileNo || '').split(/\s+Dated:/i)[0].trim()
-                : ''
-            }
-          />
-        </div>
+        {/* ── MANDATORY APPEND-ONLY AUDIT HISTORY PANEL (ALL E-TENDER DASHBOARDS EXCEPT MANUAL TENDER WHICH HAS ITS OWN WINDOW TAB) ── */}
+        {!(activeView === 'TENDER_ASST' && tenderModeType === 'MANUAL') && (
+          <div style={{ marginTop: '1.5rem' }}>
+            <TenderAuditHistoryPanel
+              defaultReferenceNo={
+                activeTender && !activeTender.isPlaceholderTender
+                  ? String(activeTender.originalRefNo || activeTender.tenderFileNo || '').split(/\s+Dated:/i)[0].trim()
+                  : ''
+              }
+            />
+          </div>
+        )}
       </div>
     </div>
   );

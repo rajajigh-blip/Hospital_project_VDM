@@ -376,6 +376,9 @@ export default function ManualTenderDashboard({
     return eligibleRequirements[0]?.id || CLEARED_REF_ID;
   });
 
+  // Active Particular Window state (Top-Left Corner Window Selector Buttons)
+  const [activeManualWindow, setActiveManualWindow] = useState('ADD_COMPANY');
+
   // Synchronised Reference Number selection handler across Add Company, Comparative Statement & Parent Mode
   const handleSelectReferenceNo = (nextId) => {
     const resolvedId = nextId || CLEARED_REF_ID;
@@ -2331,7 +2334,7 @@ export default function ManualTenderDashboard({
         boxShadow: '0 4px 18px rgba(5, 46, 92, 0.1)',
       }}
     >
-      {/* Top Dark Navy Banner matching Screenshot 1 */}
+      {/* Top Dark Navy Banner – Title on Top-Left Corner Only */}
       <div
         style={{
           backgroundColor: '#052e5c',
@@ -2340,7 +2343,7 @@ export default function ManualTenderDashboard({
           padding: '0.85rem 1.35rem',
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-start',
           gap: '1rem',
           position: 'relative',
         }}
@@ -2373,11 +2376,11 @@ export default function ManualTenderDashboard({
           </div>
         </div>
 
-        {/* Center Title & Comparative Statement Pill */}
-        <div style={{ textAlign: 'center', flex: 1 }}>
+        {/* Top-Left Title & Comparative Statement Pill */}
+        <div style={{ textAlign: 'left' }}>
           <div
             style={{
-              fontSize: '1.45rem',
+              fontSize: '1.35rem',
               fontWeight: '900',
               letterSpacing: '0.03em',
               fontFamily: 'Georgia, serif',
@@ -2385,54 +2388,25 @@ export default function ManualTenderDashboard({
               color: '#ffffff',
             }}
           >
-            GOVERNMENT HOSPITAL, VIRUDHACHALAM
+            GOVERNMENT HOSPITAL, VIRUDHACHALAM – CUDDALORE DISTRICT
           </div>
-          <div
-            style={{
-              fontSize: '0.95rem',
-              fontWeight: '800',
-              letterSpacing: '0.05em',
-              color: '#e2e8f0',
-              marginTop: '2px',
-            }}
-          >
-            CUDDALORE DISTRICT
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'center', marginTop: '6px' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-start', marginTop: '6px' }}>
             <div
               style={{
                 backgroundColor: '#fce7f3',
                 color: '#be185d',
-                padding: '5px 28px',
+                padding: '4px 22px',
                 borderRadius: '16px',
                 fontWeight: '900',
-                fontSize: '1.05rem',
+                fontSize: '1rem',
                 letterSpacing: '0.04em',
                 border: '2px solid #f9a8d4',
-                textAlign: 'center',
+                textAlign: 'left',
               }}
             >
               COMPARATIVE STATEMENT
             </div>
           </div>
-        </div>
-
-        {/* Right Badge: Manual Tender */}
-        <div style={{ flexShrink: 0 }}>
-          <span
-            style={{
-              backgroundColor: '#f3e8ff',
-              color: '#3b0764',
-              padding: '7px 18px',
-              borderRadius: '10px',
-              fontWeight: '900',
-              fontSize: '0.98rem',
-              border: '1.5px solid #d8b4fe',
-              boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
-            }}
-          >
-            Manual Tender
-          </span>
         </div>
       </div>
 
@@ -2819,6 +2793,35 @@ export default function ManualTenderDashboard({
                 >
                   <Trash2 size={14} /> Reject / Delete
                 </button>
+
+                {/* Show / Hide Comparative Statement Button – Left Side Only */}
+                <button
+                  type="button"
+                  disabled={currentManualRecord.isClearedState}
+                  onClick={handleToggleHideQuotationDates}
+                  title={
+                    currentManualRecord.isComparativeHidden
+                      ? 'Show Comparative Statement section (All saved data is preserved)'
+                      : 'Hide the Comparative Statement section without deleting any data'
+                  }
+                  style={{
+                    backgroundColor: currentManualRecord.isComparativeHidden ? '#0284c7' : '#dc2626',
+                    color: '#ffffff',
+                    border: currentManualRecord.isComparativeHidden ? '2px solid #0369a1' : '2px solid #991b1b',
+                    borderRadius: '6px',
+                    padding: '5px 14px',
+                    fontWeight: '900',
+                    fontSize: '0.8rem',
+                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    boxShadow: '0 2px 5px rgba(220, 38, 38, 0.25)',
+                  }}
+                >
+                  {currentManualRecord.isComparativeHidden ? <Eye size={14} /> : <EyeOff size={14} />}
+                  <span>Show / Hide Comparative Statement</span>
+                </button>
               </div>
 
               {topHalfSaveBannerMsg && (
@@ -3039,39 +3042,6 @@ export default function ManualTenderDashboard({
               />
             )}
           </div>
-
-          {/* 1. Show / Hide Comparative Statement Button positioned at the right of the date section */}
-          {!refProp && (
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '2px' }}>
-              <button
-                type="button"
-                disabled={currentManualRecord.isClearedState}
-                onClick={handleToggleHideQuotationDates}
-                title={
-                  currentManualRecord.isComparativeHidden
-                    ? 'Show Comparative Statement section (All saved data is preserved)'
-                    : 'Hide the Comparative Statement section (item table, quoted rates, lowest rate, selected company, remarks, approval buttons, and Save and Proceed button) without deleting any data'
-                }
-                style={{
-                  backgroundColor: currentManualRecord.isComparativeHidden ? '#0284c7' : '#dc2626',
-                  color: '#ffffff',
-                  border: currentManualRecord.isComparativeHidden ? '2px solid #0369a1' : '2px solid #991b1b',
-                  borderRadius: '6px',
-                  padding: '5px 14px',
-                  fontWeight: '900',
-                  fontSize: '0.8rem',
-                  cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  boxShadow: '0 2px 5px rgba(220, 38, 38, 0.25)',
-                }}
-              >
-                {currentManualRecord.isComparativeHidden ? <Eye size={14} /> : <EyeOff size={14} />}
-                <span>Show / Hide Comparative Statement</span>
-              </button>
-            </div>
-          )}
         </div>
       </div>
 
@@ -4414,7 +4384,58 @@ export default function ManualTenderDashboard({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      {/* ── STEP 3: ADD COMPANY BAR ABOVE THE TABLE (Max 10 Characters for Company Name) ── */}
+      {/* ── TOP-LEFT CORNER WINDOW NAVIGATION BUTTONS (Left Side Only – Opens Only the Clicked Particular Window) ── */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'flex-start',
+          flexWrap: 'wrap',
+          gap: '0.5rem',
+          backgroundColor: '#f8fafc',
+          border: '1.5px solid #cbd5e1',
+          borderRadius: '10px',
+          padding: '0.55rem 0.85rem',
+        }}
+      >
+        {[
+          { id: 'ADD_COMPANY', label: '1. Add Company', color: '#1d4ed8', bg: '#eff6ff', border: '#93c5fd' },
+          { id: 'COMPARATIVE_STATEMENT', label: '2. Comparative Statement', color: '#052e5c', bg: '#e0f2fe', border: '#7dd3fc' },
+          { id: 'LETTERS', label: '3. Letters (Quotation / CS / Supply Order)', color: '#9d174d', bg: '#fdf2f8', border: '#f9a8d4' },
+          { id: 'APPROVED_RATE_LIST', label: '4. Approved Rate List', color: '#4c1d95', bg: '#f5f3ff', border: '#c4b5fd' },
+          { id: 'DATE_SETTINGS', label: '5. Quotation Date Settings', color: '#16365c', bg: '#f1f5f9', border: '#94a3b8' },
+          { id: 'AUDIT_HISTORY', label: '6. Audit History', color: '#0f766e', bg: '#f0fdfa', border: '#5eead4' },
+        ].map((winBtn) => {
+          const isActive = activeManualWindow === winBtn.id;
+          return (
+            <button
+              key={winBtn.id}
+              type="button"
+              onClick={() => setActiveManualWindow(winBtn.id)}
+              style={{
+                backgroundColor: isActive ? winBtn.color : winBtn.bg,
+                color: isActive ? '#ffffff' : winBtn.color,
+                border: `2px solid ${ isActive ? winBtn.color : winBtn.border }`,
+                borderRadius: '8px',
+                padding: '0.45rem 0.9rem',
+                fontWeight: '900',
+                fontSize: '0.82rem',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                boxShadow: isActive ? '0 3px 8px rgba(15, 23, 42, 0.2)' : 'none',
+                transition: 'all 0.15s ease',
+              }}
+            >
+              {winBtn.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ── WINDOW 1: STEP 3 – ADD COMPANY BAR (Opens Only When 1. Add Company is Clicked) ── */}
+      {activeManualWindow === 'ADD_COMPANY' && (
       <div
         style={{
           backgroundColor: '#eff6ff',
@@ -4429,13 +4450,13 @@ export default function ManualTenderDashboard({
         <div
           style={{
             display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            justifyContent: 'flex-start',
             gap: '0.5rem',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: '0.5rem', flexWrap: 'wrap' }}>
             <Building2 size={18} color="#1e3a8a" />
             <span style={{ fontWeight: '900', fontSize: '0.95rem', color: '#0b3558' }}>
               3. Add Company (Manual Tender – நேரடியாக நிறுவனங்களைச் சேர்த்தல் &amp; நீக்குதல்)
@@ -4454,8 +4475,8 @@ export default function ManualTenderDashboard({
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-            {/* Reference No. Selector in 3. Add Company Section – Always Open, Enabled & Synchronised */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {/* Reference No. Selector in 3. Add Company Section – Top-Left Corner, Always Open, Enabled & Selectable */}
             <div
               style={{
                 display: 'inline-flex',
@@ -4943,355 +4964,422 @@ export default function ManualTenderDashboard({
           )}
         </div>
       </div>
-
-      {/* ── GREEN SUCCESS NOTIFICATION BANNER AFTER APPROVAL ── */}
-      {approvalSuccessBanner && (
-        <div
-          style={{
-            backgroundColor: '#dcfce7',
-            border: '2.5px solid #16a34a',
-            borderRadius: '12px',
-            padding: '1rem 1.35rem',
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '1rem',
-            boxShadow: '0 6px 18px rgba(22, 163, 74, 0.18)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.85rem' }}>
-            <div
-              style={{
-                width: '42px',
-                height: '42px',
-                borderRadius: '21px',
-                backgroundColor: '#16a34a',
-                color: '#ffffff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontWeight: '900',
-                fontSize: '1.3rem',
-                flexShrink: 0,
-              }}
-            >
-              ✓
-            </div>
-            <div style={{ lineHeight: 1.55 }}>
-              <div
-                style={{
-                  fontWeight: '900',
-                  fontSize: '1.08rem',
-                  color: '#14532d',
-                  letterSpacing: '0.02em',
-                }}
-              >
-                SUCCESSFULLY APPROVED!
-              </div>
-              <div style={{ fontWeight: '800', fontSize: '0.88rem', color: '#166534' }}>
-                Comparative Statement Successfully Approved ({approvalSuccessBanner.referenceNo}).
-              </div>
-              <div style={{ fontWeight: '800', fontSize: '0.88rem', color: '#166534' }}>
-                Items Successfully Added to Approved Rate List.
-              </div>
-              <div style={{ fontWeight: '900', fontSize: '0.88rem', color: '#15803d', marginTop: '2px' }}>
-                Approved Rate List Updated Successfully.
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
-            <button
-              type="button"
-              onClick={() => setSelectedRefId(approvalSuccessBanner.refId)}
-              style={{
-                backgroundColor: '#0284c7',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '8px',
-                padding: '0.55rem 1rem',
-                fontWeight: '800',
-                fontSize: '0.8rem',
-                cursor: 'pointer',
-              }}
-            >
-              📂 View Approved Comparative Statement ({approvalSuccessBanner.referenceNo})
-            </button>
-            <button
-              type="button"
-              onClick={() => setApprovedRateListModalOpen(true)}
-              style={{
-                backgroundColor: '#15803d',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '8px',
-                padding: '0.55rem 1rem',
-                fontWeight: '800',
-                fontSize: '0.8rem',
-                cursor: 'pointer',
-              }}
-            >
-              📋 Open Approved Rate List ({masterApprovedList.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setApprovalSuccessBanner(null)}
-              style={{
-                backgroundColor: '#ffffff',
-                color: '#166534',
-                border: '1.5px solid #16a34a',
-                borderRadius: '8px',
-                padding: '0.5rem 0.85rem',
-                fontWeight: '800',
-                fontSize: '0.78rem',
-                cursor: 'pointer',
-              }}
-            >
-              ✕ Dismiss
-            </button>
-          </div>
-        </div>
       )}
 
-      {/* ── STEP 2 & 5: MANUAL TENDER COMPARATIVE STATEMENT TABLE (EXACT SCREENSHOT 1 DESIGN) ── */}
-      {renderComparativeStatementTemplate(null)}
-
-      {/* ── ACTION BAR: SECOND SAVE (BOTTOM HALF) | SAVE AND PROCEED (AUTO L1 + LOCK) | AUTHORISED UNLOCK | FINAL APPROVAL TO MASTER (Hidden when Comparative Statement is hidden) ── */}
-      {!currentManualRecord.isComparativeHidden && (
-        <div
-          style={{
-            backgroundColor: '#f8fafc',
-            border: '2px solid #cbd5e1',
-            borderRadius: '12px',
-            padding: '0.9rem 1.25rem',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.65rem',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '0.85rem',
-            }}
-          >
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
-              {(() => {
-                const isSecondSaveDisabled =
-                  currentManualRecord.isLocked ||
-                  currentManualRecord.isClearedState ||
-                  isSavingBottomHalf ||
-                  isBottomHalfAlreadySaved;
-                return (
-                  <button
-                    type="button"
-                    disabled={isSecondSaveDisabled}
-                    onClick={handleSaveBottomSectionToSql}
-                    title={
-                      currentManualRecord.isLocked
-                        ? 'Bottom Section is Locked'
-                        : isBottomHalfAlreadySaved
-                        ? 'Already Saved in SQL Database (Duplicate Save Prevented — Modify any Bottom-Half field/rate to re-enable Save)'
-                        : 'Second Save – Save Bottom Section (Comparative Statement Rates, L1 & Remarks) to SQL Database'
-                    }
-                    style={{
-                      backgroundColor: isSecondSaveDisabled ? '#94a3b8' : '#16a34a',
-                      color: '#ffffff',
-                      border: isSecondSaveDisabled ? '2px solid #64748b' : '2px solid #15803d',
-                      borderRadius: '8px',
-                      padding: '0.6rem 1.35rem',
-                      fontWeight: '900',
-                      fontSize: '0.88rem',
-                      cursor: isSecondSaveDisabled ? 'not-allowed' : 'pointer',
-                      opacity: isSecondSaveDisabled ? 0.65 : 1,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '7px',
-                      boxShadow: isSecondSaveDisabled ? 'none' : '0 3px 8px rgba(22, 163, 74, 0.28)',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    <Save size={16} />
-                    {isSavingBottomHalf
-                      ? 'Saving...'
-                      : isBottomHalfAlreadySaved || currentManualRecord.isLocked
-                      ? '✓ Saved'
-                      : 'Save'}
-                  </button>
-                );
-              })()}
-
-              {(isBottomHalfAlreadySaved || currentManualRecord.isLocked) && (
-                <span
-                  style={{
-                    fontSize: '0.76rem',
-                    fontWeight: '900',
-                    color: '#15803d',
-                    backgroundColor: '#dcfce7',
-                    border: '1px solid #86efac',
-                    padding: '4px 10px',
-                    borderRadius: '999px',
-                  }}
-                >
-                  ✓ SQL Saved {currentManualRecord.isLocked ? '• 🔒 Locked' : ''}
-                </span>
-              )}
-
-              {!currentManualRecord.isLocked && isBottomHalfModifiedAfterSave && (
-                <span
-                  style={{
-                    fontSize: '0.75rem',
-                    fontWeight: '800',
-                    color: '#1d4ed8',
-                    backgroundColor: '#dbeafe',
-                    border: '1px solid #93c5fd',
-                    padding: '4px 10px',
-                    borderRadius: '999px',
-                  }}
-                >
-                  ✏️ Modified – Save Enabled
-                </span>
-              )}
-
-              <button
-                type="button"
-                disabled={currentManualRecord.isLocked || currentManualRecord.isClearedState}
-                onClick={handleSaveAndProceed}
-                style={{
-                  backgroundColor: currentManualRecord.isLocked ? '#94a3b8' : '#052e5c',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '8px',
-                  padding: '0.65rem 1.35rem',
-                  fontWeight: '900',
-                  fontSize: '0.88rem',
-                  cursor: currentManualRecord.isLocked || currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
-                  opacity: currentManualRecord.isLocked ? 0.65 : 1,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '7px',
-                  boxShadow: '0 3px 8px rgba(5, 46, 92, 0.28)',
-                }}
-              >
-                <Lock size={16} />
-                {currentManualRecord.isLocked ? '🔒 Saved & Locked' : 'Save and Proceed (Calculate L1 & Lock)'}
-              </button>
-
-              {currentManualRecord.isLocked && (
-                <button
-                  type="button"
-                  onClick={handleAuthorisedUnlock}
-                  style={{
-                    backgroundColor: '#4f46e5',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '8px',
-                    padding: '0.65rem 1.2rem',
-                    fontWeight: '900',
-                    fontSize: '0.84rem',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                  }}
-                >
-                  <Unlock size={15} /> Authorised Unlock (Gmail OTP)
-                </button>
-              )}
-            </div>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
-              <button
-                type="button"
-                onClick={handleFinalApproveAndSyncMaster}
-                style={{
-                  backgroundColor: currentManualRecord.isFinalApproved ? '#15803d' : '#7c3aed',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '8px',
-                  padding: '0.65rem 1.35rem',
-                  fontWeight: '900',
-                  fontSize: '0.86rem',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '7px',
-                  boxShadow: '0 3px 8px rgba(124, 58, 237, 0.28)',
-                }}
-              >
-                <Award size={16} />
-                {currentManualRecord.isFinalApproved
-                  ? '✓ Approved & Added to Approved Rate List (Master)'
-                  : '✓ Approve & Add to Approved Rate List (0001, 0002...)'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setApprovedRateListModalOpen(true)}
-                style={{
-                  backgroundColor: '#0b3558',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '8px',
-                  padding: '0.65rem 1.15rem',
-                  fontWeight: '800',
-                  fontSize: '0.82rem',
-                  cursor: 'pointer',
-                }}
-              >
-                📋 View Approved Rate List ({masterApprovedList.length})
-              </button>
-            </div>
-          </div>
-
-          {bottomHalfSaveBannerMsg && (
+      {/* ── WINDOW 2: COMPARATIVE STATEMENT (Opens Only When 2. Comparative Statement is Clicked) ── */}
+      {activeManualWindow === 'COMPARATIVE_STATEMENT' && (
+        <>
+          {/* ── GREEN SUCCESS NOTIFICATION BANNER AFTER APPROVAL ── */}
+          {approvalSuccessBanner && (
             <div
               style={{
                 backgroundColor: '#dcfce7',
-                color: '#14532d',
-                border: '1.5px solid #22c55e',
-                borderRadius: '8px',
-                padding: '6px 12px',
-                fontSize: '0.82rem',
-                fontWeight: '900',
+                border: '2.5px solid #16a34a',
+                borderRadius: '12px',
+                padding: '1rem 1.35rem',
                 display: 'flex',
+                flexWrap: 'wrap',
                 alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '8px',
+                justifyContent: 'flex-start',
+                gap: '1rem',
+                boxShadow: '0 6px 18px rgba(22, 163, 74, 0.18)',
               }}
             >
-              <span>{bottomHalfSaveBannerMsg}</span>
-              <button
-                type="button"
-                onClick={() => setBottomHalfSaveBannerMsg('')}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#14532d',
-                  fontWeight: '900',
-                  cursor: 'pointer',
-                  padding: '0 4px',
-                }}
-              >
-                ✕
-              </button>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.85rem' }}>
+                <div
+                  style={{
+                    width: '42px',
+                    height: '42px',
+                    borderRadius: '21px',
+                    backgroundColor: '#16a34a',
+                    color: '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontWeight: '900',
+                    fontSize: '1.3rem',
+                    flexShrink: 0,
+                  }}
+                >
+                  ✓
+                </div>
+                <div style={{ lineHeight: 1.55 }}>
+                  <div
+                    style={{
+                      fontWeight: '900',
+                      fontSize: '1.08rem',
+                      color: '#14532d',
+                      letterSpacing: '0.02em',
+                    }}
+                  >
+                    SUCCESSFULLY APPROVED!
+                  </div>
+                  <div style={{ fontWeight: '800', fontSize: '0.88rem', color: '#166534' }}>
+                    Comparative Statement Successfully Approved ({approvalSuccessBanner.referenceNo}).
+                  </div>
+                  <div style={{ fontWeight: '800', fontSize: '0.88rem', color: '#166534' }}>
+                    Items Successfully Added to Approved Rate List.
+                  </div>
+                  <div style={{ fontWeight: '900', fontSize: '0.88rem', color: '#15803d', marginTop: '2px' }}>
+                    Approved Rate List Updated Successfully.
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  onClick={() => handleSelectReferenceNo(approvalSuccessBanner.refId)}
+                  style={{
+                    backgroundColor: '#0284c7',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '0.55rem 1rem',
+                    fontWeight: '800',
+                    fontSize: '0.8rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  📂 View Approved Comparative Statement ({approvalSuccessBanner.referenceNo})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveManualWindow('APPROVED_RATE_LIST')}
+                  style={{
+                    backgroundColor: '#15803d',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '0.55rem 1rem',
+                    fontWeight: '800',
+                    fontSize: '0.8rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  📋 Open Approved Rate List ({masterApprovedList.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setApprovalSuccessBanner(null)}
+                  style={{
+                    backgroundColor: '#ffffff',
+                    color: '#166534',
+                    border: '1.5px solid #16a34a',
+                    borderRadius: '8px',
+                    padding: '0.5rem 0.85rem',
+                    fontWeight: '800',
+                    fontSize: '0.78rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  ✕ Dismiss
+                </button>
+              </div>
             </div>
           )}
-        </div>
+
+          {/* ── STEP 2 & 5: MANUAL TENDER COMPARATIVE STATEMENT TABLE ── */}
+          {renderComparativeStatementTemplate(null)}
+
+          {/* ── ACTION BAR: SECOND SAVE (BOTTOM HALF) | SAVE AND PROCEED (AUTO L1 + LOCK) | AUTHORISED UNLOCK | FINAL APPROVAL TO MASTER ── */}
+          {!currentManualRecord.isComparativeHidden && (
+            <div
+              style={{
+                backgroundColor: '#f8fafc',
+                border: '2px solid #cbd5e1',
+                borderRadius: '12px',
+                padding: '0.9rem 1.25rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.65rem',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'flex-start',
+                  gap: '0.85rem',
+                }}
+              >
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
+                  {(() => {
+                    const isSecondSaveDisabled =
+                      currentManualRecord.isLocked ||
+                      currentManualRecord.isClearedState ||
+                      isSavingBottomHalf ||
+                      isBottomHalfAlreadySaved;
+                    return (
+                      <button
+                        type="button"
+                        disabled={isSecondSaveDisabled}
+                        onClick={handleSaveBottomSectionToSql}
+                        title={
+                          currentManualRecord.isLocked
+                            ? 'Bottom Section is Locked'
+                            : isBottomHalfAlreadySaved
+                            ? 'Already Saved in SQL Database (Duplicate Save Prevented — Modify any Bottom-Half field/rate to re-enable Save)'
+                            : 'Second Save – Save Bottom Section (Comparative Statement Rates, L1 & Remarks) to SQL Database'
+                        }
+                        style={{
+                          backgroundColor: isSecondSaveDisabled ? '#94a3b8' : '#16a34a',
+                          color: '#ffffff',
+                          border: isSecondSaveDisabled ? '2px solid #64748b' : '2px solid #15803d',
+                          borderRadius: '8px',
+                          padding: '0.6rem 1.35rem',
+                          fontWeight: '900',
+                          fontSize: '0.88rem',
+                          cursor: isSecondSaveDisabled ? 'not-allowed' : 'pointer',
+                          opacity: isSecondSaveDisabled ? 0.65 : 1,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '7px',
+                          boxShadow: isSecondSaveDisabled ? 'none' : '0 3px 8px rgba(22, 163, 74, 0.28)',
+                          transition: 'all 0.15s ease',
+                        }}
+                      >
+                        <Save size={16} />
+                        {isSavingBottomHalf
+                          ? 'Saving...'
+                          : isBottomHalfAlreadySaved || currentManualRecord.isLocked
+                          ? '✓ Saved'
+                          : 'Save'}
+                      </button>
+                    );
+                  })()}
+
+                  {(isBottomHalfAlreadySaved || currentManualRecord.isLocked) && (
+                    <span
+                      style={{
+                        fontSize: '0.76rem',
+                        fontWeight: '900',
+                        color: '#15803d',
+                        backgroundColor: '#dcfce7',
+                        border: '1px solid #86efac',
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                      }}
+                    >
+                      ✓ SQL Saved {currentManualRecord.isLocked ? '• 🔒 Locked' : ''}
+                    </span>
+                  )}
+
+                  {!currentManualRecord.isLocked && isBottomHalfModifiedAfterSave && (
+                    <span
+                      style={{
+                        fontSize: '0.75rem',
+                        fontWeight: '800',
+                        color: '#1d4ed8',
+                        backgroundColor: '#dbeafe',
+                        border: '1px solid #93c5fd',
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                      }}
+                    >
+                      ✏️ Modified – Save Enabled
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={currentManualRecord.isLocked || currentManualRecord.isClearedState}
+                    onClick={handleSaveAndProceed}
+                    style={{
+                      backgroundColor: currentManualRecord.isLocked ? '#94a3b8' : '#052e5c',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '0.65rem 1.35rem',
+                      fontWeight: '900',
+                      fontSize: '0.88rem',
+                      cursor: currentManualRecord.isLocked || currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                      opacity: currentManualRecord.isLocked ? 0.65 : 1,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '7px',
+                      boxShadow: '0 3px 8px rgba(5, 46, 92, 0.28)',
+                    }}
+                  >
+                    <Lock size={16} />
+                    {currentManualRecord.isLocked ? '🔒 Saved & Locked' : 'Save and Proceed (Calculate L1 & Lock)'}
+                  </button>
+
+                  {currentManualRecord.isLocked && (
+                    <button
+                      type="button"
+                      onClick={handleAuthorisedUnlock}
+                      style={{
+                        backgroundColor: '#4f46e5',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '8px',
+                        padding: '0.65rem 1.2rem',
+                        fontWeight: '900',
+                        fontSize: '0.84rem',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                      }}
+                    >
+                      <Unlock size={15} /> Authorised Unlock (Gmail OTP)
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleFinalApproveAndSyncMaster}
+                    style={{
+                      backgroundColor: currentManualRecord.isFinalApproved ? '#15803d' : '#7c3aed',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '0.65rem 1.35rem',
+                      fontWeight: '900',
+                      fontSize: '0.86rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '7px',
+                      boxShadow: '0 3px 8px rgba(124, 58, 237, 0.28)',
+                    }}
+                  >
+                    <Award size={16} />
+                    {currentManualRecord.isFinalApproved
+                      ? '✓ Approved & Added to Approved Rate List (Master)'
+                      : '✓ Approve & Add to Approved Rate List (0001, 0002...)'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveManualWindow('APPROVED_RATE_LIST')}
+                    style={{
+                      backgroundColor: '#0b3558',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '0.65rem 1.15rem',
+                      fontWeight: '800',
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    📋 View Approved Rate List ({masterApprovedList.length})
+                  </button>
+                </div>
+              </div>
+
+              {bottomHalfSaveBannerMsg && (
+                <div
+                  style={{
+                    backgroundColor: '#dcfce7',
+                    color: '#14532d',
+                    border: '1.5px solid #22c55e',
+                    borderRadius: '8px',
+                    padding: '6px 12px',
+                    fontSize: '0.82rem',
+                    fontWeight: '900',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                  }}
+                >
+                  <span>{bottomHalfSaveBannerMsg}</span>
+                  <button
+                    type="button"
+                    onClick={() => setBottomHalfSaveBannerMsg('')}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: '#14532d',
+                      fontWeight: '900',
+                      cursor: 'pointer',
+                      padding: '0 4px',
+                    }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </>
       )}
 
-      {/* ── STEP 4, 6 & 7: THREE OFFICIAL LETTERS & STATEMENTS (QUOTATION REQUEST, COMPARATIVE STATEMENT, SUPPLY ORDER) ── */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))',
-          gap: '1rem',
-        }}
-      >
+      {/* ── WINDOW 3: STEP 4, 6 & 7 – THREE OFFICIAL LETTERS & STATEMENTS (Opens Only When 3. Letters is Clicked) ── */}
+      {activeManualWindow === 'LETTERS' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          {/* Top-Left Title & Open/Selectable Reference No. for Letters Window */}
+          <div
+            style={{
+              backgroundColor: '#fdf2f8',
+              border: '2px solid #9d174d',
+              borderRadius: '12px',
+              padding: '0.75rem 1.1rem',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-start',
+              justifyContent: 'flex-start',
+              gap: '0.5rem',
+            }}
+          >
+            <div style={{ fontWeight: '900', fontSize: '0.95rem', color: '#831843', textAlign: 'left' }}>
+              4, 6 &amp; 7. Official Letters &amp; Statements (Quotation Request Letter, Comparative Statement &amp; Supply Order Letter)
+            </div>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                backgroundColor: '#e0f2fe',
+                padding: '4px 10px',
+                borderRadius: '6px',
+                border: '1px solid #bae6fd',
+              }}
+            >
+              <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                Reference No.
+              </span>
+              <span style={{ fontWeight: '900', color: '#0f172a' }}>:</span>
+              <select
+                disabled={false}
+                value={selectedRefId}
+                onChange={(e) => handleSelectReferenceNo(e.target.value)}
+                style={{
+                  minWidth: '280px',
+                  maxWidth: '390px',
+                  padding: '4px 8px',
+                  borderRadius: '5px',
+                  border: '1.5px solid #0284c7',
+                  fontWeight: '800',
+                  fontSize: '0.82rem',
+                  backgroundColor: '#ffffff',
+                  color: '#0f172a',
+                  opacity: 1,
+                  cursor: 'pointer',
+                }}
+              >
+                <option value={CLEARED_REF_ID}>-- Select Reference No. (Table Cleared) --</option>
+                {allReferenceOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.referenceNo} — {opt.wardName}{' '}
+                    {opt.isApproved ? ' (✓ Approved)' : opt.isSaved ? ' (✓ Saved)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))',
+              gap: '1rem',
+            }}
+          >
         {/* CARD 1: 4. Quotation Request Letter (விலைப்புள்ளி கோரும் கடிதம்) */}
         <div
           style={{
@@ -5852,9 +5940,12 @@ export default function ManualTenderDashboard({
             </button>
           </div>
         </div>
-      </div>
+          </div>
+        </div>
+      )}
 
-      {/* ── STEP 8 & 9: APPROVED RATE LIST MASTER TABLE (PERMANENT 4-DIGIT DRUG CODE 0001, 0002...) ── */}
+      {/* ── WINDOW 4: STEP 8 & 9 – APPROVED RATE LIST MASTER TABLE (Opens Only When 4. Approved Rate List is Clicked) ── */}
+      {activeManualWindow === 'APPROVED_RATE_LIST' && (
       <div
         style={{
           backgroundColor: '#ffffff',
@@ -5869,33 +5960,75 @@ export default function ManualTenderDashboard({
             color: '#ffffff',
             padding: '0.75rem 1.15rem',
             display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            justifyContent: 'flex-start',
             gap: '0.5rem',
           }}
         >
-          <div>
-            <div style={{ fontWeight: '900', fontSize: '0.95rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: '0.65rem', flexWrap: 'wrap' }}>
+            <div style={{ fontWeight: '900', fontSize: '0.95rem', textAlign: 'left' }}>
               8 &amp; 9. Approved Rate List – Master Database (Permanent 4-Digit Drug Code: 0001, 0002, 0003...)
             </div>
-            <div style={{ fontSize: '0.75rem', color: '#ddd6fe' }}>
-              ஒரு பொருளுக்கு ஒரு முறை உருவாக்கப்பட்ட Drug Code எண் எப்போதும் மாறாது. புதிய விலை ஒப்புதல் பெறப்படும்போது
-              அதே Drug Code-ல் புதிய விலை புதுப்பிக்கப்படும்.
-            </div>
+            <span
+              style={{
+                backgroundColor: '#ffffff',
+                color: '#4c1d95',
+                padding: '3px 12px',
+                borderRadius: '999px',
+                fontWeight: '900',
+                fontSize: '0.76rem',
+              }}
+            >
+              Total Master Items: {masterApprovedList.length}
+            </span>
           </div>
-          <span
+          <div style={{ fontSize: '0.75rem', color: '#ddd6fe', textAlign: 'left' }}>
+            ஒரு பொருளுக்கு ஒரு முறை உருவாக்கப்பட்ட Drug Code எண் எப்போதும் மாறாது. புதிய விலை ஒப்புதல் பெறப்படும்போது
+            அதே Drug Code-ல் புதிய விலை புதுப்பிக்கப்படும்.
+          </div>
+          <div
             style={{
-              backgroundColor: '#ffffff',
-              color: '#4c1d95',
-              padding: '4px 12px',
-              borderRadius: '999px',
-              fontWeight: '900',
-              fontSize: '0.78rem',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              backgroundColor: '#e0f2fe',
+              padding: '4px 10px',
+              borderRadius: '6px',
+              border: '1px solid #bae6fd',
             }}
           >
-            Total Master Items: {masterApprovedList.length}
-          </span>
+            <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+              Reference No.
+            </span>
+            <span style={{ fontWeight: '900', color: '#0f172a' }}>:</span>
+            <select
+              disabled={false}
+              value={selectedRefId}
+              onChange={(e) => handleSelectReferenceNo(e.target.value)}
+              style={{
+                minWidth: '280px',
+                maxWidth: '390px',
+                padding: '4px 8px',
+                borderRadius: '5px',
+                border: '1.5px solid #0284c7',
+                fontWeight: '800',
+                fontSize: '0.82rem',
+                backgroundColor: '#ffffff',
+                color: '#0f172a',
+                opacity: 1,
+                cursor: 'pointer',
+              }}
+            >
+              <option value={CLEARED_REF_ID}>-- Select Reference No. (Table Cleared) --</option>
+              {allReferenceOptions.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.referenceNo} — {opt.wardName}{' '}
+                  {opt.isApproved ? ' (✓ Approved)' : opt.isSaved ? ' (✓ Saved)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <div style={{ overflowX: 'auto', padding: '0.85rem 1rem' }}>
@@ -6005,8 +6138,10 @@ export default function ManualTenderDashboard({
           </table>
         </div>
       </div>
+      )}
 
-      {/* ── 6. GOVERNMENT HOSPITAL, VIRUDHACHALAM – QUOTATION DATE SETTINGS (16-Column SQL Storage & Backup Table) ── */}
+      {/* ── WINDOW 5: GOVERNMENT HOSPITAL, VIRUDHACHALAM – QUOTATION DATE SETTINGS (Opens Only When 5. Quotation Date Settings is Clicked) ── */}
+      {activeManualWindow === 'DATE_SETTINGS' && (
       <div
         style={{
           backgroundColor: '#ffffff',
@@ -6016,13 +6151,13 @@ export default function ManualTenderDashboard({
           boxShadow: '0 4px 16px rgba(22, 54, 92, 0.12)',
         }}
       >
-        {/* Top Dark Navy Banner matching reference image */}
+        {/* Top Dark Navy Banner – Title on Top-Left Corner Only */}
         <div
           style={{
             backgroundColor: '#16365c',
             color: '#ffffff',
             padding: '0.75rem 1.2rem',
-            textAlign: 'center',
+            textAlign: 'left',
             fontWeight: '900',
             fontSize: '1.15rem',
             letterSpacing: '0.03em',
@@ -6032,25 +6167,67 @@ export default function ManualTenderDashboard({
           GOVERNMENT HOSPITAL, VIRUDHACHALAM – QUOTATION DATE SETTINGS
         </div>
 
-        {/* Subtitle Bar matching reference image */}
+        {/* Subtitle Bar – Left Side Only */}
         <div
           style={{
             backgroundColor: '#d9d9d9',
             color: '#0f172a',
             padding: '0.5rem 1.15rem',
             display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '0.6rem',
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            justifyContent: 'flex-start',
+            gap: '0.5rem',
             borderBottom: '2px solid #64748b',
           }}
         >
-          <div style={{ fontWeight: '900', fontSize: '0.92rem', color: '#0f172a' }}>
+          <div style={{ fontWeight: '900', fontSize: '0.92rem', color: '#0f172a', textAlign: 'left' }}>
             Financial Year-wise Quotation Period and Date Entry / Storage Format (SQL Table: <code>quotation_date_settings</code>)
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                backgroundColor: '#e0f2fe',
+                padding: '4px 10px',
+                borderRadius: '6px',
+                border: '1px solid #bae6fd',
+              }}
+            >
+              <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                Reference No.
+              </span>
+              <span style={{ fontWeight: '900', color: '#0f172a' }}>:</span>
+              <select
+                disabled={false}
+                value={selectedRefId}
+                onChange={(e) => handleSelectReferenceNo(e.target.value)}
+                style={{
+                  minWidth: '280px',
+                  maxWidth: '390px',
+                  padding: '4px 8px',
+                  borderRadius: '5px',
+                  border: '1.5px solid #0284c7',
+                  fontWeight: '800',
+                  fontSize: '0.82rem',
+                  backgroundColor: '#ffffff',
+                  color: '#0f172a',
+                  opacity: 1,
+                  cursor: 'pointer',
+                }}
+              >
+                <option value={CLEARED_REF_ID}>-- Select Reference No. (Table Cleared) --</option>
+                {allReferenceOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.referenceNo} — {opt.wardName}{' '}
+                    {opt.isApproved ? ' (✓ Approved)' : opt.isSaved ? ' (✓ Saved)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
             <button
               type="button"
               onClick={handleSaveQuotationDatesToSql}
@@ -6299,16 +6476,19 @@ export default function ManualTenderDashboard({
           </table>
         </div>
       </div>
+      )}
 
-      {/* ── MANDATORY APPEND-ONLY AUDIT HISTORY PANEL ── */}
-      <TenderAuditHistoryPanel
-        defaultReferenceNo={
-          currentManualRecord.referenceNo && currentManualRecord.referenceNo !== '-- Select Reference No. --'
-            ? currentManualRecord.referenceNo
-            : ''
-        }
-        title="MANDATORY AUDIT HISTORY – COMPARATIVE STATEMENT & QUOTATION DATE SETTINGS"
-      />
+      {/* ── WINDOW 6: MANDATORY APPEND-ONLY AUDIT HISTORY PANEL (Opens Only When 6. Audit History is Clicked) ── */}
+      {activeManualWindow === 'AUDIT_HISTORY' && (
+        <TenderAuditHistoryPanel
+          defaultReferenceNo={
+            currentManualRecord.referenceNo && currentManualRecord.referenceNo !== '-- Select Reference No. --'
+              ? currentManualRecord.referenceNo
+              : ''
+          }
+          title="MANDATORY AUDIT HISTORY – COMPARATIVE STATEMENT & QUOTATION DATE SETTINGS"
+        />
+      )}
 
       {/* ── MODAL: SQL BACKUP HISTORY & AUTHORISED RESTORE (`quotation_date_settings_backup`) ── */}
       {showDateBackupsModal && (
