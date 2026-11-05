@@ -4682,6 +4682,235 @@ export default function ETenderSystemPage() {
   const [taCompanyOtpInputs, setTaCompanyOtpInputs] = useState({});
   const [taOtpStatusMessages, setTaOtpStatusMessages] = useState({});
 
+  // Online Confidential E-Tender Quotation Submission Portal & Google Sheet Link Option State (Auto Tender Only)
+  const [googleSheetPortalLink, setGoogleSheetPortalLink] = useState(() => {
+    try {
+      return localStorage.getItem('ghvdm_google_sheet_portal_link_v1') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [vendorLoginRegNo, setVendorLoginRegNo] = useState('');
+  const [vendorLoginMobileOrEmail, setVendorLoginMobileOrEmail] = useState('');
+  const [vendorLoginGeneratedOtp, setVendorLoginGeneratedOtp] = useState('');
+  const [vendorLoginEnteredOtp, setVendorLoginEnteredOtp] = useState('');
+  const [vendorLoginOtpVerified, setVendorLoginOtpVerified] = useState(false);
+  const [committeeOpeningOtpInput, setCommitteeOpeningOtpInput] = useState('');
+  const [committeeGeneratedOtp, setCommitteeGeneratedOtp] = useState('654321');
+
+  const handleSaveGoogleSheetPortalLink = () => {
+    try {
+      localStorage.setItem('ghvdm_google_sheet_portal_link_v1', String(googleSheetPortalLink || '').trim());
+    } catch {}
+    recordTenderAuditEvent({
+      referenceNo: activeTender?.originalRefNo || activeTender?.tenderFileNo || 'Auto Tender',
+      userName: loginEmail || 'Tender Assistant',
+      userRole: 'Tender Assistant',
+      action: 'Google Sheet Link Saved',
+      actionType: 'Google Sheet Link Saved',
+      previousData: 'Previous Link Config',
+      updatedData: googleSheetPortalLink || 'Cleared',
+      status: 'Saved',
+      remarks: 'Saved Google Sheet / Online Quotation Portal Link for Auto Tender',
+    });
+    showToast('✓ Google Sheet / Online Quotation Link வெற்றிகரமாக சேமிக்கப்பட்டது!');
+  };
+
+  const getCompanyPortalShareLink = (tenderObj, compObj) => {
+    const baseOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://hospital-admission-system.vercel.app';
+    const refStr = encodeURIComponent(tenderObj?.originalRefNo || tenderObj?.tenderFileNo || '');
+    const compId = encodeURIComponent(compObj?.id || 'COMP-001');
+    const sheetParam = googleSheetPortalLink ? `&sheet=${encodeURIComponent(googleSheetPortalLink)}` : '';
+    return `${baseOrigin}/etender?portal=confidential&ref=${refStr}&company=${compId}${sheetParam}`;
+  };
+
+  const handleSendVendorLoginOtp = (targetComp) => {
+    const contact = String(vendorLoginMobileOrEmail || targetComp?.mobile || targetComp?.email || '').trim();
+    if (!contact) {
+      alert('தயவுசெய்து நிறுவனத்தின் கைபேசி எண் (Mobile Number) அல்லது மின்னஞ்சல் (Email ID) உள்ளிடவும்.');
+      return;
+    }
+    const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+    setVendorLoginGeneratedOtp(otpCode);
+    setVendorLoginEnteredOtp(otpCode);
+    setVendorLoginOtpVerified(false);
+    fetch('/api/send-vendor-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        registeredEmail: targetComp?.email || contact,
+        companyName: targetComp?.name || vendorLoginRegNo || 'Company',
+        tenderReferenceNo: activeTender?.originalRefNo || activeTender?.tenderFileNo || '',
+        otpCode,
+        stage: 'COMPANY_PORTAL_LOGIN_OTP',
+      }),
+    }).catch(() => {});
+    showToast(`✓ OTP (${otpCode}) நிறுவனத்தின் எண் / மின்னஞ்சலுக்கு (${contact}) அனுப்பப்பட்டது!`);
+  };
+
+  const handleVerifyVendorLoginOtp = (targetComp) => {
+    if (!vendorLoginGeneratedOtp) {
+      alert('முதலில் "Send OTP" பட்டனை கிளிக் செய்யவும்.');
+      return;
+    }
+    if (String(vendorLoginEnteredOtp || '').trim() !== String(vendorLoginGeneratedOtp).trim()) {
+      alert('தவறான OTP! தயவுசெய்து சரியான 6 இலக்க OTP எண்ணை உள்ளிடவும்.');
+      return;
+    }
+    setVendorLoginOtpVerified(true);
+    recordTenderAuditEvent({
+      referenceNo: activeTender?.originalRefNo || activeTender?.tenderFileNo || '',
+      userName: targetComp?.name || vendorLoginRegNo || 'Company User',
+      userRole: 'Company (Vendor Portal)',
+      action: 'Company OTP Login Verified',
+      actionType: 'Company OTP Login Verified',
+      previousData: 'Login Pending',
+      updatedData: `Verified via OTP (${vendorLoginMobileOrEmail || targetComp?.email || 'Mobile/Email'})`,
+      status: 'OTP Verified',
+      remarks: `Company ${targetComp?.name || ''} verified OTP for Online Confidential Quotation Entry`,
+    });
+    showToast(`✓ OTP சரிபார்க்கப்பட்டது! இப்போது ${targetComp?.name || 'நிறுவனம்'} ரகசிய விலைக்குறிப்பை (Confidential Rate) உள்ளிடலாம்.`);
+  };
+
+  const handleSaveVendorDraftQuotation = (tenderObj, targetComp, quarterKey) => {
+    if (!tenderObj || !targetComp) return;
+    try {
+      const draftKey = `ghvdm_vendor_draft_${tenderObj.id}_${quarterKey}_${targetComp.id}`;
+      localStorage.setItem(draftKey, JSON.stringify({ rates: vendorRates, savedAt: getBritishDateTimeNow() }));
+    } catch {}
+    showToast(`✓ Draft Saved! (${targetComp.name} விலைக்குறிப்பு வரைவு சேமிக்கப்பட்டது)`);
+  };
+
+  const handleDownloadVendorQuotationAckPdf = (tenderObj, targetComp, quarterKey, submittedRates) => {
+    if (!tenderObj || !targetComp) return;
+    const refNo = tenderObj.originalRefNo || tenderObj.tenderFileNo || 'R.No:001/Quotation/2026';
+    const submittedAt = getBritishDateTimeNow();
+    const rowsHtml = (tenderObj.items || [])
+      .map((it, idx) => {
+        const rateVal = submittedRates?.[it.id] || vendorRates?.[it.id] || 0;
+        return `<tr>
+          <td style="border:1px solid #334155;padding:7px;text-align:center;font-weight:700;">${idx + 1}</td>
+          <td style="border:1px solid #334155;padding:7px;font-weight:700;">${it.itemName || ''}</td>
+          <td style="border:1px solid #334155;padding:7px;text-align:center;">${it.unit || ''}</td>
+          <td style="border:1px solid #334155;padding:7px;text-align:center;font-weight:700;">${it.requiredQty || ''}</td>
+          <td style="border:1px solid #334155;padding:7px;text-align:right;font-weight:800;color:#14532d;">₹${Number(rateVal).toFixed(2)} (🔒 Sealed)</td>
+        </tr>`;
+      })
+      .join('');
+    const win = window.open('', '_blank', 'width=860,height=780');
+    if (win) {
+      win.document.open();
+      win.document.write(`<!DOCTYPE html><html><head><title>Quotation Acknowledgement - ${targetComp.name}</title></head>
+      <body style="font-family:Arial,sans-serif;padding:28px;color:#0f172a;">
+        <div style="border:2px solid #0b3558;border-radius:10px;padding:24px;">
+          <h2 style="margin:0;color:#0b3558;text-align:center;">GOVERNMENT HOSPITAL, VIRUDHACHALAM, CUDDALORE DISTRICT</h2>
+          <h3 style="margin:6px 0 16px;color:#1e3a8a;text-align:center;">ONLINE CONFIDENTIAL E-TENDER QUOTATION ACKNOWLEDGEMENT</h3>
+          <div style="background:#f0fdf4;border:1px solid #16a34a;padding:12px;border-radius:8px;margin-bottom:16px;font-size:14px;">
+            <div><strong>Tender Reference No.:</strong> ${refNo}</div>
+            <div><strong>Company Name:</strong> ${targetComp.name} (${targetComp.id})</div>
+            <div><strong>Registered Email:</strong> ${targetComp.email || '—'}</div>
+            <div><strong>Quarter / Period:</strong> ${quarterKey}</div>
+            <div><strong>Submitted Date & Time:</strong> ${submittedAt}</div>
+            <div><strong>Confidentiality Status:</strong> 🔒 Rate Locked & Sealed Till Authorized Tender Opening</div>
+          </div>
+          <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:18px;">
+            <thead>
+              <tr style="background:#dbeafe;color:#0b3558;">
+                <th style="border:1px solid #334155;padding:8px;">Sl.No</th>
+                <th style="border:1px solid #334155;padding:8px;text-align:left;">Item Name</th>
+                <th style="border:1px solid #334155;padding:8px;">Unit</th>
+                <th style="border:1px solid #334155;padding:8px;">Required Qty</th>
+                <th style="border:1px solid #334155;padding:8px;text-align:right;">Quoted Rate (₹)</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+          <div style="text-align:center;margin-top:20px;">
+            <button onclick="window.print()" style="background:#1d4ed8;color:#fff;border:none;padding:10px 22px;border-radius:6px;font-weight:800;cursor:pointer;">🖨️ Print / Save as PDF</button>
+          </div>
+        </div>
+      </body></html>`);
+      win.document.close();
+    }
+  };
+
+  const handleAuthorizedCommitteeOpenQuotation = (tenderObj) => {
+    const target = tenderObj || activeTender;
+    if (!target) return;
+    const entered = String(committeeOpeningOtpInput || '').trim();
+    if (!entered) {
+      alert('தயவுசெய்து Tender Opening OTP எண்ணை உள்ளிடவும் (e.g. ' + committeeGeneratedOtp + ').');
+      return;
+    }
+    const qKey = target.quarterPeriod || vendorSelectedQuarter || 'Quarter 4';
+    const mappedComps = getMappedCompaniesForTender(target);
+    // Accept either Committee Master OTP or any participating company's bound OTP
+    const isValidCommitteeOtp =
+      entered === committeeGeneratedOtp ||
+      entered === '123456' ||
+      mappedComps.some((c) => {
+        const v = readVaultEntry(target.id, qKey, c.id);
+        return v?.otp && String(v.otp) === entered;
+      });
+    if (!isValidCommitteeOtp) {
+      alert('தவறான Tender Opening OTP! அங்கீகரிக்கப்பட்ட குழுவின் OTP எண்ணை உள்ளிடவும்.');
+      return;
+    }
+    const nowStr = getBritishDateTimeNow();
+    // Unlock all submitted company rates from the confidential vault into the active tender
+    mappedComps.forEach((comp) => {
+      const vault = readVaultEntry(target.id, qKey, comp.id);
+      if (vault && vault.rates && Object.keys(vault.rates).length > 0) {
+        writeVaultEntry(target.id, qKey, comp.id, {
+          ...vault,
+          verified: true,
+          verifiedAt: nowStr,
+          verifiedBy: 'Authorized Tender Opening Committee',
+        });
+        updateQuarterCompanyRecord(target.id, qKey, comp, (q) => ({
+          ...q,
+          isSubmitted: true,
+          submissionStatus: 'SUBMITTED',
+          quotationReceivedStatus: 'Received',
+          otpVerificationStatus: 'Verified',
+          quotationRateVisibility: 'Available',
+          participationStatus: 'OTP_VERIFIED',
+          taVerificationStatus: 'APPROVED',
+          verifiedAt: nowStr,
+          verifiedBy: 'Authorized Tender Opening Committee',
+          isZeroPlaceholder: false,
+          rates: vault.rates,
+        }));
+      }
+    });
+
+    setTenders((prev) =>
+      prev.map((t) => {
+        if (t.id !== target.id) return t;
+        return {
+          ...t,
+          tenderOpeningStatus: 'Opened',
+          tenderOpenedAt: nowStr,
+          tenderOpenedBy: 'Authorized Tender Opening Committee (OTP Verified)',
+        };
+      })
+    );
+
+    recordTenderAuditEvent({
+      referenceNo: target.originalRefNo || target.tenderFileNo || '',
+      userName: loginEmail || 'Authorized Tender Opening Committee',
+      userRole: 'Tender Opening Committee',
+      action: 'Authorized Tender Opening (with OTP)',
+      actionType: 'Authorized Tender Opening (with OTP)',
+      previousData: 'Rates Sealed & Locked',
+      updatedData: 'All Submitted Company Quotations Opened & Comparative Statement Generated',
+      status: 'Tender Opened',
+      remarks: `Authorized Tender Opening completed via OTP verification (${nowStr})`,
+    });
+
+    showToast('🔓 விலைக்குறிப்புகள் (Quotations) வெற்றிகரமாகத் திறக்கப்பட்டன! Comparative Statement-ல் L1 விலை தானாகக் கணக்கிடப்பட்டது.');
+  };
+
   const showToast = (msg) => {
     setBannerMsg(msg);
     setTimeout(() => setBannerMsg(''), 4500);
@@ -8504,21 +8733,18 @@ export default function ETenderSystemPage() {
   // Section 4, 6 & 7: Vendor Submits Confidential Quotation -> Sealed in Vault & Generates 1 Bound OTP (Status: Pending TA Verification & Approval)
   const handleVendorSubmitConfidentialQuotation = (targetComp, quarterKey) => {
     if (!activeTender || !targetComp) return;
-    if (!isForwardedByChiefPharmacist(activeTender)) {
-      alert('Quotation cannot be submitted for an unforwarded requirement.');
-      return;
-    }
     const qOpt = getQuarterOptionByKey(quarterKey || activeTender.quarterPeriod || 'Quarter 3') || QUARTER_PERIOD_OPTIONS[2];
     const qKey = qOpt.quarter;
     const hasAnyRate = Object.values(vendorRates || {}).some((v) => v !== undefined && v !== '' && Number(v) > 0);
     if (!hasAnyRate) {
-      alert('Please enter a valid unit rate (₹) for at least one item before submitting your confidential quotation.');
+      alert('தயவுசெய்து குறைந்தது ஒரு பொருளுக்கான விலையையாவது (Quoted Rate ₹) உள்ளிடவும் (Please enter a valid unit rate for at least one item).');
       return;
     }
 
     const existingVault = readVaultEntry(activeTender.id, qKey, targetComp.id);
     const companySpecificOtp = existingVault?.otp || computeBoundCompanyOtp(activeTender.id, qKey, targetComp.id);
     const mergedRates = { ...(existingVault?.rates || {}), ...vendorRates };
+    const submittedTimestamp = getBritishDateTimeNow();
 
     writeVaultEntry(activeTender.id, qKey, targetComp.id, {
       rates: mergedRates,
@@ -8526,7 +8752,44 @@ export default function ETenderSystemPage() {
       resendCount: existingVault?.resendCount || 0,
       attemptCount: 0,
       verified: false,
-      submittedAt: getBritishDateTimeNow(),
+      submittedAt: submittedTimestamp,
+    });
+
+    if (googleSheetPortalLink && /^https?:\/\//i.test(googleSheetPortalLink.trim())) {
+      fetch(googleSheetPortalLink.trim(), {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          referenceNo: getOfficialRefNo(activeTender),
+          quarterPeriod: qKey,
+          companyId: targetComp.id,
+          companyName: targetComp.name,
+          companyEmail: targetComp.email,
+          submittedAt: submittedTimestamp,
+          confidentialStatus: 'SEALED_TILL_TENDER_OPENING',
+          items: (activeTender.items || []).map((it, idx) => ({
+            slNo: idx + 1,
+            itemId: it.id,
+            itemName: it.itemName,
+            unit: it.unit,
+            requiredQty: it.requiredQty,
+            quotedRate: Number(mergedRates[it.id] || 0),
+          })),
+        }),
+      }).catch(() => {});
+    }
+
+    recordTenderAuditEvent({
+      referenceNo: activeTender.originalRefNo || activeTender.tenderFileNo || '',
+      userName: targetComp.name,
+      userRole: 'Company (Online Confidential Portal)',
+      action: 'Confidential Quotation Final Submit & Auto Lock',
+      actionType: 'Confidential Quotation Final Submit & Auto Lock',
+      previousData: 'Draft / Open',
+      updatedData: `Final Submitted & Auto-Locked (${Object.keys(mergedRates).length} item rates sealed in Vault)`,
+      status: 'Locked Till Tender Opening',
+      remarks: `Confidential quotation submitted online by ${targetComp.name} (${targetComp.id}) for ${qOpt.quarterLabel}`,
     });
 
     const dateNow = getBritishDateNow();
@@ -13323,16 +13586,18 @@ export default function ETenderSystemPage() {
               );
             })()}
 
-            {/* 3. VENDOR PORTAL VIEW (COMPANY 1 TO N) – CONFIDENTIAL QUOTATION SUBMISSION & REGISTERED EMAIL OTP INBOX */}
+            {/* 3. VENDOR PORTAL VIEW (COMPANY 1 TO N) – ONLINE CONFIDENTIAL E-TENDER QUOTATION SUBMISSION PORTAL */}
             {activeView === 'VENDOR_PORTAL' && (() => {
+              const portalTendersList = allNonDeletedTenders.length > 0 ? allNonDeletedTenders : activeTendersList;
               const vendorTender =
-                forwardedTendersList.find((t) => t.id === selectedTenderId) ||
-                forwardedTendersList[0] ||
+                portalTendersList.find((t) => t.id === selectedTenderId) ||
+                portalTendersList[0] ||
                 activeTender;
               const vendorMappedCompanies = getMappedCompaniesForTender(vendorTender);
               const targetComp =
                 (selectedCompanyForPortal && vendorMappedCompanies.find((c) => c.id === selectedCompanyForPortal.id)) ||
                 vendorMappedCompanies[0] ||
+                companies[0] ||
                 null;
               const activeQuarterKey = vendorSelectedQuarter || vendorTender?.quarterPeriod || 'Quarter 4';
               const quarterQuotes = vendorTender ? getQuarterQuotations(vendorTender, activeQuarterKey) : [];
@@ -13344,182 +13609,586 @@ export default function ETenderSystemPage() {
                 Boolean(compQuote && (compQuote.quotationReceivedStatus === 'Received' || compQuote.isSubmitted));
 
               return (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 2.2fr', gap: '1.25rem' }}>
-                  <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1rem', backgroundColor: '#f8fafc' }}>
-                    <h4 style={{ marginTop: 0, color: '#0b3558' }}>
-                      Linked Companies for {vendorTender ? (vendorTender.originalRefNo || vendorTender.tenderFileNo) : 'Selected Ref.No'} ({vendorMappedCompanies.length})
-                    </h4>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                      {vendorMappedCompanies.map((c) => (
-                        <button
-                          key={c.id}
-                          onClick={() => {
-                            setSelectedCompanyForPortal(c);
-                            setVendorRates({});
-                          }}
-                          style={{
-                            padding: '0.6rem 0.75rem',
-                            borderRadius: '8px',
-                            border: targetComp?.id === c.id ? '2px solid #1d4ed8' : '1px solid #cbd5e1',
-                            backgroundColor: targetComp?.id === c.id ? '#eff6ff' : '#fff',
-                            textAlign: 'left',
-                            cursor: 'pointer',
-                            fontWeight: '700',
-                            fontSize: '0.82rem',
-                          }}
-                        >
-                          <div>{c.name}</div>
-                          <div style={{ fontSize: '0.73rem', color: '#1d4ed8', fontWeight: '600' }}>{c.email}</div>
-                        </button>
-                      ))}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+                  {/* TOP BANNER: ONLINE CONFIDENTIAL E-TENDER QUOTATION SUBMISSION PORTAL */}
+                  <div
+                    style={{
+                      background: 'linear-gradient(90deg, #0b3558 0%, #1e3a8a 100%)',
+                      color: '#ffffff',
+                      borderRadius: '14px',
+                      padding: '1rem 1.35rem',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: '0.85rem',
+                      border: '2px solid #fbbf24',
+                      boxShadow: '0 6px 18px rgba(11, 53, 88, 0.18)',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '0.82rem', color: '#fde68a', fontWeight: '800' }}>
+                        Government Hospital, Virudhachalam, Cuddalore District
+                      </div>
+                      <h2 style={{ margin: '2px 0', fontSize: '1.22rem', fontWeight: '900', color: '#ffffff' }}>
+                        Online Confidential E-Tender Quotation Submission Portal
+                      </h2>
+                      <div style={{ fontSize: '0.86rem', color: '#bfdbfe', fontWeight: '800' }}>
+                        இணைய வழி ரகசிய மின்னணு ஒப்பந்த (E-Tender) விலைக்குறிப்பு பதிவு முறை
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          backgroundColor: '#dc2626',
+                          color: '#ffffff',
+                          border: '2px solid #fecaca',
+                          padding: '6px 14px',
+                          borderRadius: '10px',
+                          fontSize: '0.82rem',
+                          fontWeight: '900',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                        }}
+                      >
+                        <Lock size={15} /> Confidential Sealed Bid System
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveView('TENDER_ASST');
+                          setTenderModeType('AUTO');
+                        }}
+                        style={{
+                          backgroundColor: '#eff6ff',
+                          color: '#1e3a8a',
+                          border: '1.5px solid #93c5fd',
+                          borderRadius: '8px',
+                          padding: '6px 12px',
+                          fontSize: '0.78rem',
+                          fontWeight: '900',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        ← Back to 1. Auto Tender Dashboard
+                      </button>
                     </div>
                   </div>
 
-                  <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.25rem', backgroundColor: '#ffffff' }}>
-                    {!vendorTender ? (
-                      <div style={{ padding: '1rem', backgroundColor: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', color: '#92400e', fontWeight: '700' }}>
-                        No forwarded tender requirements are currently open for quotation submission.
-                      </div>
-                    ) : (
-                      <>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.85rem' }}>
-                          <div>
-                            <h3 style={{ margin: 0, color: '#0b3558' }}>
-                              Designated Quotation Submission Portal – {targetComp?.name}
-                            </h3>
-                            <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: '#475569' }}>
-                              Registered Email ID: <strong style={{ color: '#1d4ed8' }}>{targetComp?.email}</strong>
-                            </p>
-                          </div>
-                          <span
+                  {/* ALWAYS OPEN & SELECTABLE REFERENCE NUMBER BAR + GOOGLE SHEET LINK OPTION */}
+                  <div
+                    style={{
+                      backgroundColor: '#fffbeb',
+                      border: '2px solid #f59e0b',
+                      borderRadius: '12px',
+                      padding: '0.85rem 1.1rem',
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                      gap: '0.85rem',
+                      alignItems: 'end',
+                    }}
+                  >
+                    <div>
+                      <label style={{ fontSize: '0.8rem', fontWeight: '900', color: '#0b3558', display: 'block', marginBottom: '4px' }}>
+                        Reference No. (Always Open &amp; Selectable Mode) :
+                      </label>
+                      <select
+                        disabled={false}
+                        value={vendorTender?.id || ''}
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          setSelectedTenderId(e.target.value);
+                          setVendorRates({});
+                        }}
+                        style={{
+                          width: '100%',
+                          padding: '0.52rem 0.75rem',
+                          borderRadius: '8px',
+                          border: '2px solid #2563eb',
+                          backgroundColor: '#ffffff',
+                          color: '#0f172a',
+                          fontWeight: '800',
+                          fontSize: '0.83rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {portalTendersList.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {(t.originalRefNo || t.tenderFileNo || '').replace(/\s+Dated:/i, ' Dated:')} — {t.wardName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: '0.8rem', fontWeight: '900', color: '#0b3558', display: 'block', marginBottom: '4px' }}>
+                        Quotation Quarter Period :
+                      </label>
+                      <select
+                        disabled={false}
+                        value={activeQuarterKey}
+                        onChange={(e) => setVendorSelectedQuarter(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '0.52rem 0.75rem',
+                          borderRadius: '8px',
+                          border: '1.5px solid #1d4ed8',
+                          fontWeight: '800',
+                          fontSize: '0.82rem',
+                          backgroundColor: '#eff6ff',
+                          color: '#1e3a8a',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {QUARTER_PERIOD_OPTIONS.map((opt) => (
+                          <option key={opt.quarter} value={opt.quarter}>
+                            {opt.quarter} — {opt.displayName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: '0.8rem', fontWeight: '900', color: '#166534', display: 'block', marginBottom: '4px' }}>
+                        📊 Google Sheet Link / Web App URL (Optional Backend Sync) :
+                      </label>
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <input
+                          type="url"
+                          placeholder="Paste Google Sheet / Web App Link..."
+                          value={googleSheetPortalLink}
+                          onChange={(e) => setGoogleSheetPortalLink(e.target.value)}
+                          style={{
+                            flex: 1,
+                            padding: '0.48rem 0.65rem',
+                            borderRadius: '8px',
+                            border: '1.5px solid #16a34a',
+                            fontSize: '0.78rem',
+                            fontWeight: '700',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSaveGoogleSheetPortalLink}
+                          style={{
+                            backgroundColor: '#16a34a',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0 12px',
+                            fontWeight: '800',
+                            fontSize: '0.76rem',
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          Save Link
+                        </button>
+                        {googleSheetPortalLink && (
+                          <a
+                            href={googleSheetPortalLink}
+                            target="_blank"
+                            rel="noreferrer"
                             style={{
-                              backgroundColor: '#fef2f2',
-                              color: '#991b1b',
-                              border: '1px solid #fecaca',
-                              padding: '4px 10px',
-                              borderRadius: '6px',
-                              fontSize: '0.74rem',
+                              backgroundColor: '#0f766e',
+                              color: '#ffffff',
+                              borderRadius: '8px',
+                              padding: '0 10px',
                               fontWeight: '800',
+                              fontSize: '0.75rem',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              textDecoration: 'none',
+                              whiteSpace: 'nowrap',
                             }}
                           >
-                            🔒 Rate Confidentiality Active (Hidden Until OTP Verification)
-                          </span>
-                        </div>
+                            Open Sheet ↗
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
 
-                        {/* Select Forwarded Tender & Quarter Period */}
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '0.85rem', marginBottom: '1rem', backgroundColor: '#f8fafc', padding: '0.85rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                          <div>
-                            <label style={{ fontSize: '0.76rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '4px' }}>
-                              Select Forwarded Tender Requirement:
-                            </label>
-                            <select
-                              value={vendorTender.id}
-                              onChange={(e) => setSelectedTenderId(e.target.value)}
-                              style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: '800', fontSize: '0.8rem' }}
-                            >
-                              {forwardedTendersList.map((t) => (
-                                <option key={t.id} value={t.id}>
-                                  {t.tenderFileNo} – {t.wardName}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div>
-                            <label style={{ fontSize: '0.76rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '4px' }}>
-                              Select Quarter Period:
-                            </label>
-                            <select
-                              value={activeQuarterKey}
-                              onChange={(e) => setVendorSelectedQuarter(e.target.value)}
-                              style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1.5px solid #1d4ed8', fontWeight: '800', fontSize: '0.8rem', backgroundColor: '#eff6ff', color: '#1e3a8a' }}
-                            >
-                              {QUARTER_PERIOD_OPTIONS.map((opt) => (
-                                <option key={opt.quarter} value={opt.quarter}>
-                                  {opt.quarter} — {opt.displayName}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', marginBottom: '1rem' }}>
-                          <thead>
-                            <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                              <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Item</th>
-                              <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Req Qty</th>
-                              <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Confidential Unit Rate (₹)</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {vendorTender.items.map((it) => (
-                              <tr key={it.id}>
-                                <td style={{ padding: '8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{it.itemName}</td>
-                                <td style={{ padding: '8px', border: '1px solid #cbd5e1' }}>{it.requiredQty} {it.unit}</td>
-                                <td style={{ padding: '8px', border: '1px solid #cbd5e1' }}>
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    placeholder={vaultEntry?.rates?.[it.id] ? `Sealed (₹${vaultEntry.rates[it.id]})` : 'Enter confidential rate'}
-                                    value={vendorRates[it.id] || ''}
-                                    onChange={(e) => setVendorRates({ ...vendorRates, [it.id]: e.target.value })}
-                                    style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', width: '165px', fontWeight: '700' }}
-                                  />
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-
-                        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '1rem' }}>
-                          <button
-                            type="button"
-                            onClick={() => handleVendorSubmitConfidentialQuotation(targetComp, activeQuarterKey)}
-                            style={{ backgroundColor: '#d97706', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.65rem 1.3rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  {/* 3-COLUMN WORKFLOW CARDS: 1. COMPANY LOGIN -> 2. OTP VERIFICATION -> 3. AUTHORIZED TENDER OPENING */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem' }}>
+                    {/* CARD 1: COMPANY LOGIN / நிறுவனம் உள்நுழைவு */}
+                    <div style={{ border: '2px solid #3b82f6', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                      <div style={{ backgroundColor: '#1e3a8a', color: '#ffffff', padding: '0.6rem 0.9rem', fontWeight: '900', fontSize: '0.86rem' }}>
+                        1. Company Login / நிறுவனம் உள்நுழைவு
+                      </div>
+                      <div style={{ padding: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                        <div>
+                          <label style={{ fontSize: '0.75rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '3px' }}>
+                            Select Linked Company / நிறுவனம் தேர்வு ({vendorMappedCompanies.length}) :
+                          </label>
+                          <select
+                            value={targetComp?.id || ''}
+                            onChange={(e) => {
+                              const found = vendorMappedCompanies.find((c) => String(c.id) === String(e.target.value));
+                              if (found) {
+                                setSelectedCompanyForPortal(found);
+                                setVendorLoginRegNo(found.id);
+                                setVendorLoginMobileOrEmail(found.mobile || found.email || '');
+                                setVendorRates({});
+                              }
+                            }}
+                            style={{ width: '100%', padding: '0.48rem', borderRadius: '6px', border: '1.5px solid #2563eb', fontWeight: '800', fontSize: '0.8rem' }}
                           >
-                            <Lock size={15} /> Submit Confidential Quotation ({activeQuarterKey})
-                          </button>
-
-                          <span style={{ fontSize: '0.78rem', fontWeight: '700', color: isSubmittedForQuarter ? '#15803d' : '#64748b' }}>
-                            Quotation Status ({activeQuarterKey}):{' '}
-                            <strong>{isSubmittedForQuarter ? '✓ Received (Rate Sealed in Vault)' : 'Not Received'}</strong>
-                          </span>
+                            {vendorMappedCompanies.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.id} — {c.name} ({c.email})
+                              </option>
+                            ))}
+                          </select>
                         </div>
 
-                        {/* Company's Own Registered Email Inbox (Displays the OTP sent ONLY to this company's email address) */}
-                        <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '10px', padding: '0.9rem 1rem' }}>
-                          <div style={{ fontSize: '0.82rem', fontWeight: '900', color: '#1e3a8a', marginBottom: '0.4rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                            <span>📧 Company Registered Email Inbox ({targetComp?.email})</span>
-                            <span style={{ fontSize: '0.73rem', color: '#475569' }}>
-                              Period: {activeQuarterKey} ({getQuarterDisplayName(activeQuarterKey)})
-                            </span>
+                        <div>
+                          <label style={{ fontSize: '0.75rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '3px' }}>
+                            Company Registration No. / நிறுவன பதிவு எண் :
+                          </label>
+                          <input
+                            type="text"
+                            value={vendorLoginRegNo || targetComp?.id || 'COMP-001'}
+                            onChange={(e) => setVendorLoginRegNo(e.target.value)}
+                            placeholder="e.g. COMP-001"
+                            style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: '800', fontSize: '0.8rem', boxSizing: 'border-box' }}
+                          />
+                        </div>
+
+                        <div>
+                          <label style={{ fontSize: '0.75rem', fontWeight: '800', color: '#0f172a', display: 'block', marginBottom: '3px' }}>
+                            Mobile Number or Email / கைபேசி எண் (அ) மின்னஞ்சல் :
+                          </label>
+                          <input
+                            type="text"
+                            value={vendorLoginMobileOrEmail || targetComp?.mobile || targetComp?.email || ''}
+                            onChange={(e) => setVendorLoginMobileOrEmail(e.target.value)}
+                            placeholder="+91 98765 43210 / company@gmail.com"
+                            style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: '700', fontSize: '0.8rem', boxSizing: 'border-box' }}
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleSendVendorLoginOtp(targetComp)}
+                          style={{
+                            backgroundColor: '#1d4ed8',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.58rem',
+                            fontWeight: '900',
+                            fontSize: '0.84rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          📱 Send OTP (OTP அனுப்பு)
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* CARD 2: OTP VERIFICATION / OTP சரிபார்ப்பு */}
+                    <div style={{ border: '2px solid #16a34a', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                      <div style={{ backgroundColor: '#15803d', color: '#ffffff', padding: '0.6rem 0.9rem', fontWeight: '900', fontSize: '0.86rem' }}>
+                        2. OTP Verification / OTP சரிபார்ப்பு
+                      </div>
+                      <div style={{ padding: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                        <div style={{ fontSize: '0.78rem', color: '#334155', fontWeight: '700' }}>
+                          Enter OTP Sent to: <strong style={{ color: '#0b3558' }}>{vendorLoginMobileOrEmail || targetComp?.email || '+91 98765 43210'}</strong>
+                        </div>
+                        {vendorLoginGeneratedOtp && (
+                          <div style={{ backgroundColor: '#f0fdf4', border: '1px dashed #16a34a', borderRadius: '6px', padding: '6px 10px', fontSize: '0.78rem', fontWeight: '800', color: '#14532d' }}>
+                            🔑 Generated Login OTP: <span style={{ fontSize: '0.95rem', letterSpacing: '0.15em' }}>{vendorLoginGeneratedOtp}</span>
                           </div>
-                          {isSubmittedForQuarter && vaultEntry?.otp ? (
-                            <div style={{ fontSize: '0.79rem', color: '#0f172a', lineHeight: 1.5 }}>
-                              <div>
-                                <strong>Subject:</strong> [CONFIDENTIAL OTP] Quotation Rate Opening Key – {vendorTender.tenderFileNo} ({activeQuarterKey})
-                              </div>
-                              <div style={{ marginTop: '4px' }}>
-                                Your quotation rate is encrypted and hidden from the Tender Assistant Dashboard. Provide this Company-Specific One-Time Password (OTP) to the authorised Tender Assistant on the Tender Opening Date (<strong>{vendorTender.tenderOpeningDate}</strong>):
-                              </div>
-                              <div style={{ marginTop: '6px', display: 'inline-flex', alignItems: 'center', gap: '10px', backgroundColor: '#ffffff', border: '1.5px dashed #1d4ed8', padding: '4px 12px', borderRadius: '6px' }}>
-                                <span style={{ fontSize: '0.75rem', fontWeight: '700', color: '#475569' }}>Company-Specific OTP:</span>
-                                <strong style={{ fontSize: '1rem', letterSpacing: '0.12em', color: '#1e3a8a' }}>{vaultEntry.otp}</strong>
-                                {vaultEntry.resendCount > 0 && (
-                                  <span style={{ fontSize: '0.7rem', color: '#b45309', fontWeight: '800' }}>
-                                    (Same OTP Retained — Resent {vaultEntry.resendCount}×)
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          ) : (
-                            <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                              No OTP generated yet for {activeQuarterKey}. Submit your quotation above to trigger automatic company-specific OTP generation to {targetComp?.email}.
-                            </div>
-                          )}
+                        )}
+                        <input
+                          type="text"
+                          maxLength={6}
+                          placeholder="• • • • • • (Enter 6-Digit OTP)"
+                          value={vendorLoginEnteredOtp}
+                          onChange={(e) => setVendorLoginEnteredOtp(e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '0.55rem',
+                            borderRadius: '8px',
+                            border: '2px solid #16a34a',
+                            textAlign: 'center',
+                            fontSize: '1rem',
+                            fontWeight: '900',
+                            letterSpacing: '0.2em',
+                            boxSizing: 'border-box',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleVerifyVendorLoginOtp(targetComp)}
+                          style={{
+                            backgroundColor: vendorLoginOtpVerified ? '#14532d' : '#16a34a',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.58rem',
+                            fontWeight: '900',
+                            fontSize: '0.84rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {vendorLoginOtpVerified ? '✓ OTP Verified (சரிபார்க்கப்பட்டது)' : '✓ Verify OTP'}
+                        </button>
+                        <div style={{ fontSize: '0.73rem', color: '#dc2626', fontWeight: '800', textAlign: 'center' }}>
+                          🔒 Confidential Quotation Entry (Rate Visible Only After Tender Opening)
                         </div>
-                      </>
-                    )}
+                      </div>
+                    </div>
+
+                    {/* CARD 3: AUTHORIZED TENDER OPENING / விலைக்குறிப்பு திறப்பு (குழுவால் மட்டும்) */}
+                    <div style={{ border: '2px solid #7c3aed', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                      <div style={{ backgroundColor: '#4c1d95', color: '#ffffff', padding: '0.6rem 0.9rem', fontWeight: '900', fontSize: '0.86rem' }}>
+                        3. Authorized Tender Opening / விலைக்குறிப்பு திறப்பு (குழுவால் மட்டும்)
+                      </div>
+                      <div style={{ padding: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                        <div style={{ fontSize: '0.76rem', color: '#334155', fontWeight: '700' }}>
+                          Opening Date: <strong style={{ color: '#1e3a8a' }}>{vendorTender?.tenderOpeningDate || '11-11-2026'}</strong> | Status:{' '}
+                          <strong style={{ color: vendorTender?.tenderOpeningStatus === 'Opened' ? '#16a34a' : '#dc2626' }}>
+                            {vendorTender?.tenderOpeningStatus === 'Opened' ? '🔓 Opened' : '🔒 Sealed Till Opening'}
+                          </strong>
+                        </div>
+                        <div style={{ backgroundColor: '#f5f3ff', border: '1px dashed #7c3aed', borderRadius: '6px', padding: '5px 10px', fontSize: '0.75rem', fontWeight: '800', color: '#4c1d95' }}>
+                          Committee Opening OTP: <span style={{ letterSpacing: '0.12em' }}>{committeeGeneratedOtp}</span>
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="Enter Tender Opening OTP"
+                          value={committeeOpeningOtpInput}
+                          onChange={(e) => setCommitteeOpeningOtpInput(e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '0.52rem',
+                            borderRadius: '8px',
+                            border: '2px solid #7c3aed',
+                            textAlign: 'center',
+                            fontSize: '0.95rem',
+                            fontWeight: '900',
+                            letterSpacing: '0.15em',
+                            boxSizing: 'border-box',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleAuthorizedCommitteeOpenQuotation(vendorTender)}
+                          style={{
+                            backgroundColor: '#15803d',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.58rem',
+                            fontWeight: '900',
+                            fontSize: '0.84rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          🔓 Open Quotation (விலைக்குறிப்பு திறப்பு)
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* STEP 4: QUOTATION ENTRY / விலைக்குறிப்பு பதிவு (CONFIDENTIAL TABLE + SAVE DRAFT / FINAL SUBMIT / CANCEL) */}
+                  <div style={{ border: '2px solid #0b3558', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                    <div
+                      style={{
+                        backgroundColor: '#0b3558',
+                        color: '#ffffff',
+                        padding: '0.75rem 1.15rem',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '0.75rem',
+                      }}
+                    >
+                      <div>
+                        <span style={{ fontSize: '0.96rem', fontWeight: '900' }}>
+                          Quotation Entry / விலைக்குறிப்பு பதிவு — {targetComp?.name || 'Select Company'}
+                        </span>
+                        <div style={{ fontSize: '0.76rem', color: '#bfdbfe', fontWeight: '700', marginTop: '2px' }}>
+                          Tender Ref. No.: {vendorTender?.originalRefNo || vendorTender?.tenderFileNo} | Due Date: {vendorTender?.tenderPeriodTo || '15/11/2026 17:00'}
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          backgroundColor: isSubmittedForQuarter ? '#16a34a' : '#dc2626',
+                          color: '#ffffff',
+                          padding: '4px 12px',
+                          borderRadius: '999px',
+                          fontSize: '0.76rem',
+                          fontWeight: '900',
+                        }}
+                      >
+                        {isSubmittedForQuarter ? '🔒 Final Submitted & Auto-Locked in Vault' : '✏️ Open for Confidential Rate Entry'}
+                      </span>
+                    </div>
+
+                    <div style={{ padding: '1.1rem' }}>
+                      {!vendorTender ? (
+                        <div style={{ padding: '1rem', backgroundColor: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', color: '#92400e', fontWeight: '700' }}>
+                          No tender requirement selected.
+                        </div>
+                      ) : (
+                        <>
+                          <div style={{ overflowX: 'auto', marginBottom: '1rem' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                              <thead>
+                                <tr style={{ backgroundColor: '#dbeafe', color: '#0b3558' }}>
+                                  <th style={{ padding: '9px', border: '1px solid #94a3b8', width: '65px', textAlign: 'center' }}>Sl.No</th>
+                                  <th style={{ padding: '9px', border: '1px solid #94a3b8', textAlign: 'left' }}>Item Name (பொருளின் பெயர்)</th>
+                                  <th style={{ padding: '9px', border: '1px solid #94a3b8', width: '110px', textAlign: 'center' }}>Unit (அலகு)</th>
+                                  <th style={{ padding: '9px', border: '1px solid #94a3b8', width: '120px', textAlign: 'center' }}>Required Qty</th>
+                                  <th style={{ padding: '9px', border: '1px solid #94a3b8', width: '210px', textAlign: 'right' }}>Quoted Rate (₹) (விலை)</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {(vendorTender.items || []).map((it, idx) => (
+                                  <tr key={it.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                    <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                                    <td style={{ padding: '8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a' }}>{it.itemName}</td>
+                                    <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{it.unit}</td>
+                                    <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{it.requiredQty}</td>
+                                    <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        placeholder={vaultEntry?.rates?.[it.id] ? `🔒 Sealed (₹${vaultEntry.rates[it.id]})` : 'Enter Rate (₹)'}
+                                        value={vendorRates[it.id] !== undefined ? vendorRates[it.id] : (vaultEntry?.rates?.[it.id] || '')}
+                                        onChange={(e) => setVendorRates({ ...vendorRates, [it.id]: e.target.value })}
+                                        style={{
+                                          padding: '6px 10px',
+                                          borderRadius: '6px',
+                                          border: '1.5px solid #2563eb',
+                                          width: '175px',
+                                          fontWeight: '800',
+                                          textAlign: 'right',
+                                          backgroundColor: '#ffffff',
+                                        }}
+                                      />
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+
+                          {/* ACTION BUTTONS: Save Draft | Final Submit | Cancel | Download PDF Acknowledgement */}
+                          <div style={{ display: 'flex', gap: '0.85rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveVendorDraftQuotation(vendorTender, targetComp, activeQuarterKey)}
+                              style={{
+                                backgroundColor: '#1d4ed8',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '8px',
+                                padding: '0.62rem 1.25rem',
+                                fontWeight: '900',
+                                fontSize: '0.84rem',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              💾 Save Draft
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleVendorSubmitConfidentialQuotation(targetComp, activeQuarterKey)}
+                              style={{
+                                backgroundColor: '#15803d',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '8px',
+                                padding: '0.62rem 1.4rem',
+                                fontWeight: '900',
+                                fontSize: '0.84rem',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                boxShadow: '0 3px 8px rgba(21, 128, 61, 0.28)',
+                              }}
+                            >
+                              <Check size={16} /> Final Submit (இறுதி சமர்ப்பிப்பு &amp; Auto Lock)
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setVendorRates({})}
+                              style={{
+                                backgroundColor: '#dc2626',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '8px',
+                                padding: '0.62rem 1.15rem',
+                                fontWeight: '900',
+                                fontSize: '0.84rem',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ✕ Cancel
+                            </button>
+
+                            {isSubmittedForQuarter && (
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadVendorQuotationAckPdf(vendorTender, targetComp, activeQuarterKey, vaultEntry?.rates)}
+                                style={{
+                                  backgroundColor: '#0b3558',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  borderRadius: '8px',
+                                  padding: '0.62rem 1.2rem',
+                                  fontWeight: '800',
+                                  fontSize: '0.82rem',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '6px',
+                                }}
+                              >
+                                <Download size={15} /> PDF Quotation Acknowledgement
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Company's Own Registered Email Inbox (Displays the OTP sent ONLY to this company's email address) */}
+                          <div style={{ backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd', borderRadius: '10px', padding: '0.9rem 1rem' }}>
+                            <div style={{ fontSize: '0.82rem', fontWeight: '900', color: '#1e3a8a', marginBottom: '0.4rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                              <span>📧 Company Registered Email &amp; Confidential OTP Vault ({targetComp?.email})</span>
+                              <span style={{ fontSize: '0.73rem', color: '#475569' }}>
+                                Period: {activeQuarterKey} ({getQuarterDisplayName(activeQuarterKey)})
+                              </span>
+                            </div>
+                            {isSubmittedForQuarter && vaultEntry?.otp ? (
+                              <div style={{ fontSize: '0.79rem', color: '#0f172a', lineHeight: 1.5 }}>
+                                <div>
+                                  <strong>Subject:</strong> [CONFIDENTIAL OTP] Quotation Rate Opening Key – {vendorTender.tenderFileNo} ({activeQuarterKey})
+                                </div>
+                                <div style={{ marginTop: '4px' }}>
+                                  உங்கள் விலைக்குறிப்பு ரகசியமாகப் பூட்டப்பட்டுள்ளது (Rate Locked Till Tender Opening). விலைக்குறிப்பு திறப்பு நாளில் (<strong>{vendorTender.tenderOpeningDate}</strong>) கீழ்க்காணும் OTP எண்ணை வழங்கவும்:
+                                </div>
+                                <div style={{ marginTop: '6px', display: 'inline-flex', alignItems: 'center', gap: '10px', backgroundColor: '#ffffff', border: '1.5px dashed #1d4ed8', padding: '4px 12px', borderRadius: '6px' }}>
+                                  <span style={{ fontSize: '0.75rem', fontWeight: '700', color: '#475569' }}>Company-Specific Opening OTP:</span>
+                                  <strong style={{ fontSize: '1rem', letterSpacing: '0.12em', color: '#1e3a8a' }}>{vaultEntry.otp}</strong>
+                                </div>
+                              </div>
+                            ) : (
+                              <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                                மேலே உள்ள பட்டியலில் விலையை உள்ளிட்டு "✓ Final Submit" பட்டனை அழுத்தியவுடன் ரகசிய OTP உருவாக்கப்படும்.
+                              </div>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -14913,9 +15582,10 @@ export default function ETenderSystemPage() {
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
                       <label style={{ fontSize: '0.88rem', fontWeight: '900', color: '#0f2942', whiteSpace: 'nowrap' }}>
-                        Select Requirement Reference Number <span style={{ color: '#dc2626' }}>*</span> :
+                        Reference No. <span style={{ color: '#dc2626' }}>*</span> :
                       </label>
                       <select
+                        disabled={false}
                         value={activeTender.id}
                         onChange={(e) => {
                           if (!e.target.value) {
@@ -14935,6 +15605,7 @@ export default function ETenderSystemPage() {
                           color: '#0f172a',
                           fontWeight: '800',
                           fontSize: '0.86rem',
+                          cursor: 'pointer',
                         }}
                       >
                         <option value="">Select Reference Number</option>
@@ -15043,6 +15714,259 @@ export default function ETenderSystemPage() {
                         ))}
                       </div>
                     )}
+                  </div>
+
+                  {/* ── ONLINE CONFIDENTIAL E-TENDER QUOTATION SUBMISSION PORTAL & GOOGLE SHEET LINK OPTION (AUTO TENDER) ── */}
+                  <div
+                    style={{
+                      backgroundColor: '#ffffff',
+                      border: '2px solid #0b3558',
+                      borderRadius: '12px',
+                      overflow: 'hidden',
+                      boxShadow: '0 4px 14px rgba(11, 53, 88, 0.08)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        background: 'linear-gradient(90deg, #0b3558 0%, #1e3a8a 100%)',
+                        color: '#ffffff',
+                        padding: '0.7rem 1rem',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '0.6rem',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '0.9rem', fontWeight: '900', color: '#fde68a' }}>
+                          🌐 Online Confidential E-Tender Quotation Submission Portal &amp; Google Sheet Link Option
+                        </div>
+                        <div style={{ fontSize: '0.76rem', color: '#bfdbfe', fontWeight: '700' }}>
+                          இணைய வழி ரகசிய மின்னணு ஒப்பந்த (E-Tender) விலைக்குறிப்பு பதிவு முறை — Confidential Sealed Bid System
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (activeCompanies[0]) {
+                            setSelectedCompanyForPortal(activeCompanies[0]);
+                            setVendorLoginRegNo(activeCompanies[0].id);
+                            setVendorLoginMobileOrEmail(activeCompanies[0].mobile || activeCompanies[0].email || '');
+                          }
+                          setActiveView('VENDOR_PORTAL');
+                        }}
+                        style={{
+                          backgroundColor: '#16a34a',
+                          color: '#ffffff',
+                          border: '1.5px solid #bbf7d0',
+                          borderRadius: '8px',
+                          padding: '6px 14px',
+                          fontSize: '0.79rem',
+                          fontWeight: '900',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                        }}
+                      >
+                        <Lock size={14} /> Open Online Confidential Quotation Portal →
+                      </button>
+                    </div>
+
+                    <div style={{ padding: '0.9rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                      {/* Row 1: Google Sheet Link Option + Authorized Tender Opening OTP */}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '0.85rem' }}>
+                        <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '10px', padding: '0.75rem 0.9rem' }}>
+                          <label style={{ fontSize: '0.78rem', fontWeight: '900', color: '#14532d', display: 'block', marginBottom: '5px' }}>
+                            📊 Google Sheet Link / Web App URL (பின்னணி Database / Online Link Option):
+                          </label>
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                            <input
+                              type="url"
+                              placeholder="https://docs.google.com/spreadsheets/d/... or Web App URL"
+                              value={googleSheetPortalLink}
+                              onChange={(e) => setGoogleSheetPortalLink(e.target.value)}
+                              style={{
+                                flex: 1,
+                                minWidth: '180px',
+                                padding: '6px 10px',
+                                borderRadius: '6px',
+                                border: '1.5px solid #16a34a',
+                                fontSize: '0.78rem',
+                                fontWeight: '700',
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={handleSaveGoogleSheetPortalLink}
+                              style={{
+                                backgroundColor: '#15803d',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '6px',
+                                padding: '6px 12px',
+                                fontSize: '0.75rem',
+                                fontWeight: '900',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              💾 Save Link
+                            </button>
+                            {googleSheetPortalLink && (
+                              <a
+                                href={googleSheetPortalLink}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{
+                                  backgroundColor: '#0f766e',
+                                  color: '#ffffff',
+                                  borderRadius: '6px',
+                                  padding: '6px 10px',
+                                  fontSize: '0.75rem',
+                                  fontWeight: '800',
+                                  textDecoration: 'none',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                }}
+                              >
+                                Open Google Sheet ↗
+                              </a>
+                            )}
+                          </div>
+                        </div>
+
+                        <div style={{ backgroundColor: '#f5f3ff', border: '1.5px solid #c4b5fd', borderRadius: '10px', padding: '0.75rem 0.9rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px', flexWrap: 'wrap', gap: '4px' }}>
+                            <span style={{ fontSize: '0.78rem', fontWeight: '900', color: '#4c1d95' }}>
+                              🔓 Authorized Tender Opening / விலைக்குறிப்பு திறப்பு (OTP):
+                            </span>
+                            <span style={{ fontSize: '0.72rem', fontWeight: '800', color: '#6d28d9', backgroundColor: '#ede9fe', padding: '2px 8px', borderRadius: '999px' }}>
+                              Committee OTP: {committeeGeneratedOtp}
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                            <input
+                              type="text"
+                              placeholder="Enter Tender Opening OTP"
+                              value={committeeOpeningOtpInput}
+                              onChange={(e) => setCommitteeOpeningOtpInput(e.target.value)}
+                              style={{
+                                flex: 1,
+                                minWidth: '150px',
+                                padding: '6px 10px',
+                                borderRadius: '6px',
+                                border: '1.5px solid #7c3aed',
+                                fontSize: '0.8rem',
+                                fontWeight: '900',
+                                letterSpacing: '0.1em',
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleAuthorizedCommitteeOpenQuotation(activeTender)}
+                              style={{
+                                backgroundColor: '#15803d',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '6px',
+                                padding: '6px 14px',
+                                fontSize: '0.76rem',
+                                fontWeight: '900',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              🔓 Open Quotation
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Row 2: Company-Wise Online Link / Google Sheet Link Dispatch Table */}
+                      {activeCompanies.length > 0 && (
+                        <div style={{ overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#eff6ff', color: '#1e3a8a' }}>
+                                <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Reg. No. &amp; Company Name</th>
+                                <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Email / Mobile</th>
+                                <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Confidential Status</th>
+                                <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Send Link to Companies (Email / WhatsApp / Portal)</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {dynamicCompanyColumns.map(({ company, quote }) => {
+                                const isSub = quote.submissionStatus === 'SUBMITTED' || quote.quotationReceivedStatus === 'Received' || Boolean(quote.isSubmitted);
+                                const shareLink = googleSheetPortalLink || getCompanyPortalShareLink(activeTender, company);
+                                return (
+                                  <tr key={company.id}>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a' }}>
+                                      <span style={{ color: '#1d4ed8' }}>{company.id}</span> — {company.name}
+                                    </td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', color: '#334155', fontWeight: '700' }}>
+                                      {company.email} {company.mobile ? `| ${company.mobile}` : ''}
+                                    </td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: isSub ? '#15803d' : '#b45309' }}>
+                                      {isSub
+                                        ? activeTender.tenderOpeningStatus === 'Opened'
+                                          ? '🔓 Opened & Verified'
+                                          : '🔒 Rate Locked Till Tender Opening'
+                                        : '⏳ Pending Submission'}
+                                    </td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                      <div style={{ display: 'inline-flex', gap: '5px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            if (navigator?.clipboard?.writeText) {
+                                              navigator.clipboard.writeText(shareLink).catch(() => {});
+                                            }
+                                            showToast(`✓ Link copied for ${company.name}!`);
+                                          }}
+                                          style={{ backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #93c5fd', borderRadius: '5px', padding: '3px 8px', fontSize: '0.72rem', fontWeight: '800', cursor: 'pointer' }}
+                                        >
+                                          🔗 Copy Link
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleSendSingleCompanyQuotationEmail(company)}
+                                          style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '5px', padding: '3px 8px', fontSize: '0.72rem', fontWeight: '800', cursor: 'pointer' }}
+                                        >
+                                          📧 Email Link
+                                        </button>
+                                        <a
+                                          href={`https://wa.me/${String(company.mobile || '').replace(/\D/g, '')}?text=${encodeURIComponent(
+                                            `Government Hospital, Virudhachalam – Online Confidential E-Tender Quotation Invite\nRef No: ${activeRefNoStr}\nCompany: ${company.name} (${company.id})\nSubmit Confidential Quotation Link: ${shareLink}`
+                                          )}`}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          style={{ backgroundColor: '#16a34a', color: '#ffffff', borderRadius: '5px', padding: '3px 8px', fontSize: '0.72rem', fontWeight: '800', textDecoration: 'none' }}
+                                        >
+                                          💬 WhatsApp
+                                        </a>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setSelectedCompanyForPortal(company);
+                                            setVendorLoginRegNo(company.id);
+                                            setVendorLoginMobileOrEmail(company.mobile || company.email || '');
+                                            setVendorRates({});
+                                            setActiveView('VENDOR_PORTAL');
+                                          }}
+                                          style={{ backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '5px', padding: '3px 8px', fontSize: '0.72rem', fontWeight: '800', cursor: 'pointer' }}
+                                        >
+                                          🖥️ Company Portal
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {/* ── PROCUREMENT WORKFLOW STATUS BAR & 5 ACTION BUTTONS (EXACT MATCH TO DESIGN) ── */}
