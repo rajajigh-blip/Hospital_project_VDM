@@ -3,6 +3,22 @@ const API_BASE =
   (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL) ||
   '';
 
+async function fetchTenderApi(path, options = {}) {
+  // Try relative path first (hits Vercel serverless SQL endpoint /api/tenders-sql directly on same origin)
+  try {
+    const relResp = await fetch(path, options);
+    const contentType = relResp.headers.get('content-type') || '';
+    if (relResp.ok && (contentType.includes('application/json') || path.includes('pg-dump'))) {
+      return relResp;
+    }
+  } catch {}
+  // Fallback to configured API_BASE if different from empty string
+  if (API_BASE) {
+    return fetch(`${API_BASE}${path}`, options);
+  }
+  throw new Error(`Failed to fetch ${path}`);
+}
+
 export const QUOTATION_DATE_SETTINGS_STORAGE_KEY = 'ghvdm_quotation_date_settings_sql_v1';
 export const QUOTATION_DATE_BACKUP_STORAGE_KEY = 'ghvdm_quotation_date_settings_backup_sql_v1';
 export const TENDER_AUDIT_HISTORY_STORAGE_KEY = 'ghvdm_tender_audit_history_append_only_v1';
@@ -248,7 +264,7 @@ export function appendLocalQuotationDateBackup(existingRecord, backupUser, backu
 
 export async function fetchQuotationDateSettingsFromSql() {
   try {
-    const resp = await fetch(`${API_BASE}/api/tenders/quotation-date-settings`, {
+    const resp = await fetchTenderApi(`/api/tenders/quotation-date-settings`, {
       headers: { Accept: 'application/json' },
     });
     if (resp.ok) {
@@ -354,7 +370,7 @@ export async function saveQuotationDateSettingToSql(payload) {
   });
 
   try {
-    const resp = await fetch(`${API_BASE}/api/tenders/quotation-date-settings/save`, {
+    const resp = await fetchTenderApi(`/api/tenders/quotation-date-settings/save`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -409,7 +425,7 @@ export async function updateQuotationDateLockInSql({ referenceNo, financialYear,
   });
 
   try {
-    await fetch(`${API_BASE}/api/tenders/quotation-date-settings/lock`, {
+    await fetchTenderApi(`/api/tenders/quotation-date-settings/lock`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ referenceNo, lockStatus, savedBy, userRole, remarks }),
@@ -451,7 +467,7 @@ export async function updateQuotationDateHiddenInSql({ referenceNo, financialYea
   });
 
   try {
-    await fetch(`${API_BASE}/api/tenders/quotation-date-settings/hide`, {
+    await fetchTenderApi(`/api/tenders/quotation-date-settings/hide`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ referenceNo, hiddenStatus, savedBy, userRole, remarks }),
@@ -504,7 +520,7 @@ export async function restoreQuotationDateSettingFromBackupId(backupRecord, rest
 
   if (backupRecord.backupId) {
     try {
-      await fetch(`${API_BASE}/api/tenders/quotation-date-settings/restore/${backupRecord.backupId}`, {
+      await fetchTenderApi(`/api/tenders/quotation-date-settings/restore/${backupRecord.backupId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ restoredBy }),
@@ -516,7 +532,7 @@ export async function restoreQuotationDateSettingFromBackupId(backupRecord, rest
 
 export async function downloadPostgreSqlPgDumpBackup(userName = 'Authorised Administrator') {
   try {
-    const resp = await fetch(`${API_BASE}/api/tenders/quotation-date-settings/pg-dump`, {
+    const resp = await fetchTenderApi(`/api/tenders/quotation-date-settings/pg-dump`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userName, userRole: 'Administrator' }),
@@ -682,7 +698,7 @@ export function recordTenderAuditEvent({
 
   // Persist asynchronously to SQL backend table `tender_audit_history`
   try {
-    fetch(`${API_BASE}/api/tenders/audit-history`, {
+    fetchTenderApi(`/api/tenders/audit-history`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(entry),
@@ -719,7 +735,7 @@ export async function syncAuditHistoryWithServer() {
     const unsynced = localList.filter((item) => item && item.syncedToSql === false);
     for (const item of unsynced.slice(0, 25)) {
       try {
-        const postResp = await fetch(`${API_BASE}/api/tenders/audit-history`, {
+        const postResp = await fetchTenderApi(`/api/tenders/audit-history`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(item),
@@ -730,7 +746,7 @@ export async function syncAuditHistoryWithServer() {
       } catch {}
     }
 
-    const resp = await fetch(`${API_BASE}/api/tenders/audit-history`, {
+    const resp = await fetchTenderApi(`/api/tenders/audit-history`, {
       headers: { Accept: 'application/json' },
     });
     if (resp.ok) {
@@ -777,7 +793,7 @@ export async function syncAuditHistoryWithServer() {
 
 export async function syncWmoRequisitionToSql(payload) {
   try {
-    const resp = await fetch(`${API_BASE}/api/tenders/workflow/wmo-requisition`, {
+    const resp = await fetchTenderApi(`/api/tenders/workflow/wmo-requisition`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -792,7 +808,7 @@ export async function syncWmoRequisitionToSql(payload) {
 export async function fetchWmoRequisitionsFromSql(referenceNo = '') {
   try {
     const qs = referenceNo ? `?referenceNo=${encodeURIComponent(referenceNo)}` : '';
-    const resp = await fetch(`${API_BASE}/api/tenders/workflow/wmo-requisition${qs}`, {
+    const resp = await fetchTenderApi(`/api/tenders/workflow/wmo-requisition${qs}`, {
       headers: { Accept: 'application/json' },
     });
     if (resp.ok) {
@@ -805,7 +821,7 @@ export async function fetchWmoRequisitionsFromSql(referenceNo = '') {
 
 export function syncCpVerificationToSql(payload) {
   try {
-    fetch(`${API_BASE}/api/tenders/workflow/cp-verification`, {
+    fetchTenderApi(`/api/tenders/workflow/cp-verification`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -815,7 +831,7 @@ export function syncCpVerificationToSql(payload) {
 
 export function syncTaFileToSql(payload) {
   try {
-    fetch(`${API_BASE}/api/tenders/workflow/ta-file`, {
+    fetchTenderApi(`/api/tenders/workflow/ta-file`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -855,7 +871,7 @@ export async function fetchQuotationCompaniesFromSql(referenceNo = '') {
   const cleanRef = String(referenceNo || '').split(/\s+Dated:/i)[0].trim();
   try {
     const qs = cleanRef ? `?referenceNo=${encodeURIComponent(cleanRef)}` : '';
-    const resp = await fetch(`${API_BASE}/api/tenders/quotation-companies${qs}`, {
+    const resp = await fetchTenderApi(`/api/tenders/quotation-companies${qs}`, {
       headers: { Accept: 'application/json' },
     });
     if (resp.ok) {
@@ -929,7 +945,7 @@ export async function syncQuotationCompaniesToSql({
   saveLocalQuotationCompanySqlMap(localMap);
 
   try {
-    const resp = await fetch(`${API_BASE}/api/tenders/quotation-companies/save`, {
+    const resp = await fetchTenderApi(`/api/tenders/quotation-companies/save`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1204,7 +1220,7 @@ export async function rejectOrDeleteQuotationReferenceInSql({
   let sqlSynced = false;
   let serverResponse = null;
   try {
-    const resp = await fetch(`${API_BASE}/api/tenders/reference/reject-delete`, {
+    const resp = await fetchTenderApi(`/api/tenders/reference/reject-delete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1261,7 +1277,7 @@ export async function rejectOrDeleteQuotationReferenceInSql({
 
 export async function fetchWmoMetadataFromSql() {
   try {
-    const resp = await fetch(`${API_BASE}/api/tenders/workflow/wmo-metadata`);
+    const resp = await fetchTenderApi(`/api/tenders/workflow/wmo-metadata`);
     if (resp.ok) {
       return await resp.json();
     }
@@ -1295,7 +1311,7 @@ export async function saveWmoMetadataToSql({
     });
   }
   try {
-    const resp = await fetch(`${API_BASE}/api/tenders/workflow/wmo-metadata`, {
+    const resp = await fetchTenderApi(`/api/tenders/workflow/wmo-metadata`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1318,5 +1334,59 @@ export async function saveWmoMetadataToSql({
   } catch {}
   return null;
 }
+
+// ─── 9. APPROVED RATE MASTER & TENDER ASSISTANT FILES SQL SYNC ───
+
+export async function fetchTaFilesFromSql(referenceNo = '') {
+  try {
+    const qs = referenceNo ? `?referenceNo=${encodeURIComponent(referenceNo)}` : '';
+    const resp = await fetchTenderApi(`/api/tenders/workflow/ta-file${qs}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (Array.isArray(data)) return data;
+    }
+  } catch {}
+  return [];
+}
+
+export async function fetchApprovedRateMasterFromSql(referenceNo = '') {
+  try {
+    const qs = referenceNo ? `?referenceNo=${encodeURIComponent(referenceNo)}` : '';
+    const resp = await fetchTenderApi(`/api/tenders/approved-rates${qs}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (Array.isArray(data)) {
+        return data.filter((r) => r && !isReferenceRejectedOrDeleted(r.referenceNo));
+      }
+    }
+  } catch {}
+  return [];
+}
+
+export async function syncApprovedRateMasterToSql(items = [], referenceNo = '') {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  try {
+    const resp = await fetchTenderApi(`/api/tenders/approved-rates`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        referenceNo: String(referenceNo || '').split(/\s+Dated:/i)[0].trim(),
+        items,
+      }),
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && Array.isArray(data.items)) {
+        return data.items;
+      }
+    }
+  } catch {}
+  return items;
+}
+
 
 

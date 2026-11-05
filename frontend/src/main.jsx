@@ -43,15 +43,17 @@ function restoreGhvdmPreResetSnapshotInStorage() {
         const curArr = curRaw ? JSON.parse(curRaw) : [];
         const map = new Map();
         const getKey = (item, idx) =>
-          String(
-            item?.id ||
-              item?.originalRefNo ||
-              item?.tenderFileNo ||
-              item?.drugCode ||
-              item?.companyCode ||
-              item?.name ||
-              `idx-${idx}`
-          );
+          k === 'ghvdm_approved_rate_master_v1'
+            ? `${String(item?.referenceNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase()}::${String(item?.itemName || item?.drugCode || item?.id || idx).trim().toLowerCase()}`
+            : String(
+                item?.id ||
+                  item?.originalRefNo ||
+                  item?.tenderFileNo ||
+                  item?.drugCode ||
+                  item?.companyCode ||
+                  item?.name ||
+                  `idx-${idx}`
+              );
         snapArr.forEach((it, idx) => {
           if (it) map.set(getKey(it, idx), it);
         });

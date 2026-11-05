@@ -27,6 +27,9 @@ import {
   loadApprovedRateMasterList,
   upsertItemsToApprovedRateMaster,
   removeApprovedRateItemsByReferenceNo,
+  synchronizeAllApprovedRatesAndReferences,
+  normalizeRefKey,
+  cleanReferenceNo,
 } from '../utils/approvedRateMasterHelper';
 import {
   FINANCIAL_YEAR_OPTIONS,
@@ -42,8 +45,12 @@ import {
   updateQuotationDateHiddenInSql,
   restoreQuotationDateSettingFromBackupId,
   downloadPostgreSqlPgDumpBackup,
+  loadTenderAuditHistory,
   recordTenderAuditEvent,
   syncTaFileToSql,
+  fetchTaFilesFromSql,
+  fetchApprovedRateMasterFromSql,
+  syncApprovedRateMasterToSql,
   loadLocalQuotationCompanySqlMap,
   getSavedQuotationCompaniesForRef,
   fetchQuotationCompaniesFromSql,
@@ -99,12 +106,14 @@ try {
           const byId = new Map();
           snapArr.forEach((it, idx) => {
             if (it && !isReferenceRejectedOrDeleted(it.referenceNo)) {
-              byId.set(String(it.id || it.drugCode || it.itemName || idx), it);
+              const compositeKey = `${normalizeRefKey(it.referenceNo)}::${String(it.itemName || it.drugCode || it.id || idx).trim().toLowerCase()}`;
+              byId.set(compositeKey, it);
             }
           });
           (Array.isArray(curArr) ? curArr : []).forEach((it, idx) => {
             if (it && !isReferenceRejectedOrDeleted(it.referenceNo)) {
-              byId.set(String(it.id || it.drugCode || it.itemName || `cur-${idx}`), it);
+              const compositeKey = `${normalizeRefKey(it.referenceNo)}::${String(it.itemName || it.drugCode || it.id || `cur-${idx}`).trim().toLowerCase()}`;
+              byId.set(compositeKey, it);
             }
           });
           localStorage.setItem('ghvdm_approved_rate_master_v1', JSON.stringify(Array.from(byId.values())));
@@ -258,37 +267,159 @@ export default function ManualTenderDashboard({
     };
   }, []);
 
-  // Combine all available Reference Numbers (forwarded + newly generated + saved in manualTendersMap + SQL Date Settings + Company SQL Map)
+  // SQL Approved Rate Master & Tender Assistant Files fetched directly from PostgreSQL database
+  const [sqlApprovedRates, setSqlApprovedRates] = useState([]);
+  const [sqlTaFiles, setSqlTaFiles] = useState([]);
+  const [userExplicitlyClearedRef, setUserExplicitlyClearedRef] = useState(false);
+
+  useEffect(() => {
+    let isMounted = true;
+    fetchApprovedRateMasterFromSql().then((rows) => {
+      if (isMounted && Array.isArray(rows) && rows.length > 0) {
+        setSqlApprovedRates(rows);
+      }
+    });
+    fetchTaFilesFromSql().then((rows) => {
+      if (isMounted && Array.isArray(rows) && rows.length > 0) {
+        setSqlTaFiles(rows);
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [liveStorageTick]);
+
+  // Synchronize all Approved Rate items & Reference Numbers across Local + SQL Database sources
+  const syncedApprovedState = useMemo(() => {
+    return synchronizeAllApprovedRatesAndReferences({
+      manualTendersMap,
+      eligibleRequirements,
+      quotationDateSettingsList: loadLocalQuotationDateSettings(),
+      quotationCompanySqlMap: loadLocalQuotationCompanySqlMap(),
+      auditHistoryList: loadTenderAuditHistory(),
+      sqlTaFiles,
+      sqlApprovedRates,
+    });
+  }, [manualTendersMap, eligibleRequirements, sqlTaFiles, sqlApprovedRates, liveStorageTick]);
+
+  // Combine all available Reference Numbers (forwarded + newly generated + saved in manualTendersMap + SQL Date Settings + Company SQL Map + Approved Rate Master + SQL TA Files)
   const allReferenceOptions = useMemo(() => {
     const map = new Map();
     const seenRefNos = new Set();
 
+    // Group approved rate items by normalized Reference No.
+    const approvedItemsByRef = new Map();
+    (syncedApprovedState.allApprovedItems || []).forEach((item) => {
+      if (!item || !item.referenceNo || isReferenceRejectedOrDeleted(item.referenceNo)) return;
+      const nr = normalizeRefKey(item.referenceNo);
+      if (!nr) return;
+      if (!approvedItemsByRef.has(nr)) {
+        approvedItemsByRef.set(nr, []);
+      }
+      approvedItemsByRef.get(nr).push(item);
+    });
+
+    // Determine fallback template items so recovered Reference Numbers always have their item rows
+    const defaultFallbackItems = (() => {
+      const reqWithItems = eligibleRequirements.find((r) => Array.isArray(r?.items) && r.items.length > 0);
+      if (reqWithItems) return reqWithItems.items;
+      const manualWithItems = Object.values(manualTendersMap || {}).find(
+        (m) => m && Array.isArray(m.items) && m.items.length > 0
+      );
+      if (manualWithItems) return manualWithItems.items;
+      if ((syncedApprovedState.allApprovedItems || []).length > 0) {
+        const uniqueByDrug = new Map();
+        syncedApprovedState.allApprovedItems.forEach((it, idx) => {
+          const k = String(it.itemName || it.drugCode || idx).trim().toLowerCase();
+          if (!uniqueByDrug.has(k)) {
+            uniqueByDrug.set(k, {
+              id: `m-row-${uniqueByDrug.size + 1}`,
+              slNo: uniqueByDrug.size + 1,
+              itemName: it.itemName,
+              unit: it.unit || 'Nos',
+              requiredQty: 100,
+              tnmscRate: Number(it.approvedRate || 0),
+              oldRate: Number(it.approvedRate || 0),
+            });
+          }
+        });
+        return Array.from(uniqueByDrug.values());
+      }
+      return [];
+    })();
+
     const findSavedInMap = (idKey, cleanRefNo) => {
       if (manualTendersMap?.[idKey]) return manualTendersMap[idKey];
-      const lower = String(cleanRefNo || '').trim().toLowerCase();
+      const lower = normalizeRefKey(cleanRefNo);
       if (!lower) return null;
       return (
         Object.values(manualTendersMap || {}).find(
-          (rec) => rec && String(rec.referenceNo || '').trim().toLowerCase() === lower
+          (rec) => rec && normalizeRefKey(rec.referenceNo) === lower
         ) || null
       );
     };
 
+    const hasPositiveSavedRates = (rec) => {
+      if (!rec || typeof rec !== 'object') return false;
+      if (rec.isFinalApproved || rec.bottomSaveStatus === 'Saved') return true;
+      const rMap = rec.ratesMap;
+      if (rMap && typeof rMap === 'object') {
+        for (const inner of Object.values(rMap)) {
+          if (inner && typeof inner === 'object') {
+            for (const v of Object.values(inner)) {
+              if (parseFloat(v) > 0) return true;
+            }
+          }
+        }
+      }
+      return false;
+    };
+
+    const buildItemsFromApprovedRows = (approvedRows) => {
+      if (!Array.isArray(approvedRows) || approvedRows.length === 0) return defaultFallbackItems;
+      return approvedRows.map((ar, idx) => ({
+        id: `m-row-${idx + 1}`,
+        slNo: idx + 1,
+        itemName: ar.itemName,
+        unit: ar.unit || 'Nos',
+        requiredQty: Number(ar.requiredQty ?? 100),
+        tnmscRate: Number(ar.approvedRate || 0),
+        oldRate: Number(ar.approvedRate || 0),
+        approvedRate: Number(ar.approvedRate || 0),
+        companyName: ar.companyName || '',
+      }));
+    };
+
+    // 1. Eligible Requirements from E-Tender / WMO / CP
     eligibleRequirements.forEach((req) => {
-      const cleanRef = extractCleanRefNo(req.originalRefNo || req.tenderFileNo);
-      if (!cleanRef || isReferenceRejectedOrDeleted(req.id, cleanRef)) return;
-      const normRef = cleanRef.toLowerCase();
-      if (seenRefNos.has(normRef)) return;
+      const cleanRef = extractCleanRefNo(req.originalRefNo || req.tenderFileNo || req.referenceNo);
+      if (!cleanRef || cleanRef.startsWith('--') || isReferenceRejectedOrDeleted(req.id, cleanRef)) return;
+      const normRef = normalizeRefKey(cleanRef);
+      if (!normRef || seenRefNos.has(normRef)) return;
       seenRefNos.add(normRef);
       const savedMatch = findSavedInMap(req.id, cleanRef);
+      const approvedRows = approvedItemsByRef.get(normRef) || [];
+      const isReqApproved =
+        Boolean(savedMatch?.isFinalApproved) ||
+        approvedRows.length > 0 ||
+        hasPositiveSavedRates(savedMatch) ||
+        Boolean(req.isFinalApproved || req.comparativeStatementApproved || req.jaoApproved);
+
       map.set(req.id, {
         id: req.id,
         referenceNo: cleanRef,
         wardName: savedMatch?.wardName || req.fullWardName || req.wardName || 'Male Ward – 1 (M1)',
         category: req.category || savedMatch?.category || 'MEDICINES',
-        items: Array.isArray(req.items) && req.items.length > 0 ? req.items : savedMatch?.items || [],
-        isApproved: Boolean(savedMatch?.isFinalApproved),
+        items:
+          Array.isArray(req.items) && req.items.length > 0
+            ? req.items
+            : Array.isArray(savedMatch?.items) && savedMatch.items.length > 0
+            ? savedMatch.items
+            : buildItemsFromApprovedRows(approvedRows),
+        isApproved: isReqApproved,
+        approvedItemsCount: approvedRows.length,
         isSaved:
+          isReqApproved ||
           savedMatch?.dateSaveStatus === 'Saved' ||
           Boolean(savedMatch?.isLocked) ||
           Boolean(savedMatch?.isDateLocked) ||
@@ -296,29 +427,48 @@ export default function ManualTenderDashboard({
       });
     });
 
+    // 2. Manual Tenders Map (including DEFAULT_MANUAL_REF if it has a valid Reference No.)
     Object.entries(manualTendersMap || {}).forEach(([refId, savedRec]) => {
-      if (!savedRec || typeof savedRec !== 'object' || refId === 'DEFAULT_MANUAL_REF') return;
-      const cleanRef = savedRec.referenceNo || extractCleanRefNo(refId);
+      if (!savedRec || typeof savedRec !== 'object') return;
+      const rawRefCandidate =
+        savedRec.referenceNo && !String(savedRec.referenceNo).startsWith('--')
+          ? savedRec.referenceNo
+          : refId !== 'DEFAULT_MANUAL_REF'
+          ? refId
+          : '';
+      const cleanRef = extractCleanRefNo(rawRefCandidate);
       if (!cleanRef || cleanRef.startsWith('--') || isReferenceRejectedOrDeleted(refId, cleanRef)) return;
-      const normRef = cleanRef.toLowerCase();
-      if (!map.has(refId) && !seenRefNos.has(normRef)) {
-        seenRefNos.add(normRef);
-        map.set(refId, {
-          id: refId,
-          referenceNo: cleanRef,
-          wardName: savedRec.wardName || 'Male Ward – 1 (M1)',
-          category: savedRec.category || 'MEDICINES',
-          items: Array.isArray(savedRec.items) ? savedRec.items : [],
-          isApproved: Boolean(savedRec.isFinalApproved),
-          isSaved:
-            savedRec.dateSaveStatus === 'Saved' ||
-            Boolean(savedRec.isLocked) ||
-            Boolean(savedRec.isDateLocked) ||
-            Boolean(savedRec.isTopHalfLocked),
-        });
-      }
+      const normRef = normalizeRefKey(cleanRef);
+      if (!normRef || seenRefNos.has(normRef)) return;
+      seenRefNos.add(normRef);
+      const approvedRows = approvedItemsByRef.get(normRef) || [];
+      const isRecApproved =
+        Boolean(savedRec.isFinalApproved) ||
+        approvedRows.length > 0 ||
+        hasPositiveSavedRates(savedRec);
+      const resolvedId = refId === 'DEFAULT_MANUAL_REF' ? cleanRef : refId;
+
+      map.set(resolvedId, {
+        id: resolvedId,
+        referenceNo: cleanRef,
+        wardName: savedRec.wardName || 'Male Ward – 1 (M1)',
+        category: savedRec.category || 'MEDICINES',
+        items:
+          Array.isArray(savedRec.items) && savedRec.items.length > 0
+            ? savedRec.items
+            : buildItemsFromApprovedRows(approvedRows),
+        isApproved: isRecApproved,
+        approvedItemsCount: approvedRows.length,
+        isSaved:
+          isRecApproved ||
+          savedRec.dateSaveStatus === 'Saved' ||
+          Boolean(savedRec.isLocked) ||
+          Boolean(savedRec.isDateLocked) ||
+          Boolean(savedRec.isTopHalfLocked),
+      });
     });
 
+    // 3. Quotation Date Settings (SQL & Local)
     try {
       const localDateRows = loadLocalQuotationDateSettings();
       if (Array.isArray(localDateRows)) {
@@ -326,48 +476,163 @@ export default function ManualTenderDashboard({
           if (!row || !row.referenceNo) return;
           const cleanRef = extractCleanRefNo(row.referenceNo);
           if (!cleanRef || cleanRef.startsWith('--') || isReferenceRejectedOrDeleted(cleanRef, cleanRef)) return;
-          const normRef = cleanRef.toLowerCase();
+          const normRef = normalizeRefKey(cleanRef);
+          if (!normRef) return;
+          const approvedRows = approvedItemsByRef.get(normRef) || [];
+          const savedMatch = findSavedInMap(cleanRef, cleanRef);
+          const isRowApproved =
+            approvedRows.length > 0 ||
+            Boolean(savedMatch?.isFinalApproved) ||
+            hasPositiveSavedRates(savedMatch);
+
           if (!seenRefNos.has(normRef)) {
             seenRefNos.add(normRef);
             map.set(cleanRef, {
               id: cleanRef,
               referenceNo: cleanRef,
-              wardName: row.wardName || 'Male Ward – 1 (M1)',
-              category: 'MEDICINES',
-              items: [],
-              isApproved: false,
-              isSaved: row.saveStatus === 'Saved' || Boolean(row.lockStatus),
+              wardName: row.wardName || savedMatch?.wardName || 'Male Ward – 1 (M1)',
+              category: savedMatch?.category || 'MEDICINES',
+              items:
+                Array.isArray(savedMatch?.items) && savedMatch.items.length > 0
+                  ? savedMatch.items
+                  : buildItemsFromApprovedRows(approvedRows),
+              isApproved: isRowApproved,
+              approvedItemsCount: approvedRows.length,
+              isSaved: isRowApproved || row.saveStatus === 'Saved' || Boolean(row.lockStatus),
             });
+          } else {
+            // Enrich existing option with wardName / approval status if needed
+            for (const [k, existingOpt] of map.entries()) {
+              if (normalizeRefKey(existingOpt.referenceNo) === normRef) {
+                map.set(k, {
+                  ...existingOpt,
+                  wardName:
+                    existingOpt.wardName && existingOpt.wardName !== '—'
+                      ? existingOpt.wardName
+                      : row.wardName || 'Male Ward – 1 (M1)',
+                  isApproved: existingOpt.isApproved || isRowApproved,
+                  approvedItemsCount: Math.max(existingOpt.approvedItemsCount || 0, approvedRows.length),
+                  isSaved: existingOpt.isSaved || row.saveStatus === 'Saved' || Boolean(row.lockStatus),
+                });
+              }
+            }
           }
         });
       }
     } catch {}
 
+    // 4. Quotation Company SQL Map (Note: compMap[refKey] is an Array of company objects)
     try {
       const compMap = loadLocalQuotationCompanySqlMap();
-      Object.values(compMap || {}).forEach((entry) => {
-        if (!entry || !entry.referenceNo) return;
-        const cleanRef = extractCleanRefNo(entry.referenceNo);
+      Object.entries(compMap || {}).forEach(([refKey, entryVal]) => {
+        const compList = Array.isArray(entryVal)
+          ? entryVal
+          : entryVal && Array.isArray(entryVal.companies)
+          ? entryVal.companies
+          : [];
+        const rawRef = (compList[0] && compList[0].referenceNo) || entryVal?.referenceNo || refKey;
+        if (!rawRef) return;
+        const cleanRef = extractCleanRefNo(rawRef);
         if (!cleanRef || cleanRef.startsWith('--') || isReferenceRejectedOrDeleted(cleanRef, cleanRef)) return;
-        const normRef = cleanRef.toLowerCase();
+        const normRef = normalizeRefKey(cleanRef);
+        if (!normRef) return;
+        const approvedRows = approvedItemsByRef.get(normRef) || [];
+        const savedMatch = findSavedInMap(cleanRef, cleanRef);
+        const isCompRefApproved =
+          approvedRows.length > 0 ||
+          Boolean(savedMatch?.isFinalApproved) ||
+          hasPositiveSavedRates(savedMatch);
+        const wardFromComp = (compList[0] && compList[0].wardName) || entryVal?.wardName || 'Male Ward – 1 (M1)';
+
         if (!seenRefNos.has(normRef)) {
           seenRefNos.add(normRef);
           map.set(cleanRef, {
             id: cleanRef,
             referenceNo: cleanRef,
-            wardName: entry.wardName || 'Male Ward – 1 (M1)',
+            wardName: wardFromComp,
             category: 'MEDICINES',
-            items: [],
-            isApproved: false,
+            items:
+              Array.isArray(savedMatch?.items) && savedMatch.items.length > 0
+                ? savedMatch.items
+                : buildItemsFromApprovedRows(approvedRows),
+            isApproved: isCompRefApproved,
+            approvedItemsCount: approvedRows.length,
             isSaved: true,
           });
         }
       });
     } catch {}
 
+    // 5. Approved Rate Master List & SQL Approved Rates (Ensure every Reference No. in Approved Rate List appears in dropdown!)
+    approvedItemsByRef.forEach((approvedRows, normRef) => {
+      if (!approvedRows || approvedRows.length === 0) return;
+      const cleanRef = cleanReferenceNo(approvedRows[0].referenceNo);
+      if (!cleanRef || cleanRef.startsWith('--') || isReferenceRejectedOrDeleted(cleanRef, cleanRef)) return;
+      if (!seenRefNos.has(normRef)) {
+        seenRefNos.add(normRef);
+        map.set(cleanRef, {
+          id: cleanRef,
+          referenceNo: cleanRef,
+          wardName: approvedRows[0].wardName || 'Male Ward – 1 (M1)',
+          category: approvedRows[0].category || 'MEDICINES',
+          items: buildItemsFromApprovedRows(approvedRows),
+          isApproved: true,
+          approvedItemsCount: approvedRows.length,
+          isSaved: true,
+        });
+      } else {
+        for (const [k, existingOpt] of map.entries()) {
+          if (normalizeRefKey(existingOpt.referenceNo) === normRef) {
+            map.set(k, {
+              ...existingOpt,
+              isApproved: true,
+              approvedItemsCount: approvedRows.length,
+              isSaved: true,
+              items:
+                Array.isArray(existingOpt.items) && existingOpt.items.length > 0
+                  ? existingOpt.items
+                  : buildItemsFromApprovedRows(approvedRows),
+            });
+          }
+        }
+      }
+    });
+
+    // 6. SQL Tender Assistant Files (`tender_assistant_files`)
+    (sqlTaFiles || []).forEach((taRow) => {
+      const cleanRef = extractCleanRefNo(taRow?.reference_no || taRow?.referenceNo);
+      if (!cleanRef || cleanRef.startsWith('--') || isReferenceRejectedOrDeleted(cleanRef, cleanRef)) return;
+      const normRef = normalizeRefKey(cleanRef);
+      if (!normRef || seenRefNos.has(normRef)) return;
+      seenRefNos.add(normRef);
+      const approvedRows = approvedItemsByRef.get(normRef) || [];
+      map.set(cleanRef, {
+        id: cleanRef,
+        referenceNo: cleanRef,
+        wardName: taRow?.ward_name || taRow?.wardName || 'Male Ward – 1 (M1)',
+        category: 'MEDICINES',
+        items: buildItemsFromApprovedRows(approvedRows),
+        isApproved: approvedRows.length > 0 || String(taRow?.workflow_status || '').includes('APPROVED') || String(taRow?.workflow_status || '').includes('SAVED') || String(taRow?.workflow_status || '').includes('LOCKED'),
+        approvedItemsCount: approvedRows.length,
+        isSaved: true,
+      });
+    });
+
     return Array.from(map.values());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [eligibleRequirements, manualTendersMap, liveStorageTick]);
+  }, [eligibleRequirements, manualTendersMap, syncedApprovedState, sqlTaFiles, liveStorageTick]);
+
+  // Dynamically computed Approved Reference Options & Total Approved Reference Count
+  const approvedReferenceOptions = useMemo(() => {
+    return allReferenceOptions.filter((opt) => opt && opt.isApproved);
+  }, [allReferenceOptions]);
+
+  const totalApprovedReferenceCount = useMemo(() => {
+    return Math.max(
+      approvedReferenceOptions.length,
+      (syncedApprovedState.approvedReferenceNumbers || []).length
+    );
+  }, [approvedReferenceOptions, syncedApprovedState]);
 
   const [selectedRefId, setSelectedRefId] = useState(() => {
     if (selectedTenderId && eligibleRequirements.some((r) => r.id === selectedTenderId)) {
@@ -376,13 +641,25 @@ export default function ManualTenderDashboard({
     return eligibleRequirements[0]?.id || CLEARED_REF_ID;
   });
 
+  // Dedicated Reference No. filter for Window 4 (4. Approved Rate List) so selecting a Reference No. loads its Approved Rate List automatically, while "ALL" displays all approved records without hiding previous ones
+  const [selectedApprovedRateRefFilter, setSelectedApprovedRateRefFilter] = useState('ALL');
+
   // Active Particular Window state (Top-Left Corner Window Selector Buttons)
   const [activeManualWindow, setActiveManualWindow] = useState('ADD_COMPANY');
 
-  // Synchronised Reference Number selection handler across Add Company, Comparative Statement & Parent Mode
+  // Synchronised Reference Number selection handler across Add Company, Comparative Statement, Approved Rate List & Parent Mode
   const handleSelectReferenceNo = (nextId) => {
     const resolvedId = nextId || CLEARED_REF_ID;
+    setUserExplicitlyClearedRef(resolvedId === CLEARED_REF_ID);
     setSelectedRefId(resolvedId);
+    if (resolvedId === CLEARED_REF_ID) {
+      setSelectedApprovedRateRefFilter('ALL');
+    } else {
+      const foundOpt = allReferenceOptions.find(
+        (r) => r.id === resolvedId || normalizeRefKey(r.referenceNo) === normalizeRefKey(resolvedId)
+      );
+      setSelectedApprovedRateRefFilter(foundOpt ? foundOpt.referenceNo : resolvedId);
+    }
     if (typeof onSelectTenderId === 'function' && resolvedId !== CLEARED_REF_ID) {
       onSelectTenderId(resolvedId);
     }
@@ -400,10 +677,10 @@ export default function ManualTenderDashboard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTenderId]);
 
-  // Ensure selectedRefId stays valid when allReferenceOptions changes
+  // Ensure selectedRefId automatically selects the first available Reference No. on load if not explicitly cleared
   useEffect(() => {
     if (selectedRefId === CLEARED_REF_ID) {
-      if (allReferenceOptions.length > 0 && Object.keys(manualTendersMap || {}).length === 0) {
+      if (allReferenceOptions.length > 0 && !userExplicitlyClearedRef) {
         setSelectedRefId(allReferenceOptions[0].id);
       }
       return;
@@ -411,11 +688,11 @@ export default function ManualTenderDashboard({
     const isValid = allReferenceOptions.some((r) => r.id === selectedRefId);
     if (!isValid) {
       const matchByRef = allReferenceOptions.find(
-        (r) => String(r.referenceNo || '').toLowerCase() === String(selectedRefId || '').toLowerCase()
+        (r) => normalizeRefKey(r.referenceNo) === normalizeRefKey(selectedRefId)
       );
       setSelectedRefId(matchByRef?.id || allReferenceOptions[0]?.id || CLEARED_REF_ID);
     }
-  }, [allReferenceOptions, manualTendersMap, selectedRefId]);
+  }, [allReferenceOptions, selectedRefId, userExplicitlyClearedRef]);
 
   const activeSourceTender = useMemo(() => {
     if (selectedRefId === CLEARED_REF_ID) {
@@ -433,7 +710,9 @@ export default function ManualTenderDashboard({
     const foundEligible = eligibleRequirements.find((t) => t.id === selectedRefId);
     if (foundEligible) return foundEligible;
 
-    const foundOption = allReferenceOptions.find((t) => t.id === selectedRefId);
+    const foundOption = allReferenceOptions.find(
+      (t) => t.id === selectedRefId || normalizeRefKey(t.referenceNo) === normalizeRefKey(selectedRefId)
+    );
     if (foundOption) {
       return {
         id: foundOption.id,
@@ -495,11 +774,12 @@ export default function ManualTenderDashboard({
     const cleanRef = extractCleanRefNo(activeSourceTender.originalRefNo || activeSourceTender.tenderFileNo);
     const saved =
       manualTendersMap[key] ||
+      (cleanRef && manualTendersMap[cleanRef]) ||
       Object.values(manualTendersMap || {}).find(
         (rec) =>
           rec &&
           cleanRef &&
-          String(rec.referenceNo || '').trim().toLowerCase() === cleanRef.toLowerCase()
+          normalizeRefKey(rec.referenceNo) === normalizeRefKey(cleanRef)
       ) ||
       null;
     const sqlDateRow = (() => {
@@ -508,7 +788,7 @@ export default function ManualTenderDashboard({
         if (Array.isArray(rows) && cleanRef) {
           return (
             rows.find(
-              (r) => r && String(r.referenceNo || '').trim().toLowerCase() === cleanRef.toLowerCase()
+              (r) => r && normalizeRefKey(r.referenceNo) === normalizeRefKey(cleanRef)
             ) || null
           );
         }
@@ -575,6 +855,33 @@ export default function ManualTenderDashboard({
       };
     });
 
+    // If this Reference No. already has approved rate records in master database, reconstruct ratesMap if saved.ratesMap is empty
+    const resolvedRatesMap = (() => {
+      if (saved?.ratesMap && typeof saved.ratesMap === 'object' && Object.keys(saved.ratesMap).length > 0) {
+        return saved.ratesMap;
+      }
+      const normRef = normalizeRefKey(resolvedRefNo);
+      const refApprovedItems = (syncedApprovedState.allApprovedItems || []).filter(
+        (ar) => normalizeRefKey(ar.referenceNo) === normRef
+      );
+      if (refApprovedItems.length === 0) return {};
+      const reconstructed = {};
+      refApprovedItems.forEach((ar) => {
+        const matchItem = mergedItems.find(
+          (mi) => String(mi.itemName || '').trim().toLowerCase() === String(ar.itemName || '').trim().toLowerCase()
+        );
+        if (!matchItem) return;
+        const matchComp =
+          normalizedCompanies.find(
+            (nc) => String(nc.name || '').trim().toLowerCase() === String(ar.companyName || '').trim().toLowerCase()
+          ) || normalizedCompanies[0];
+        const compId = matchComp?.id || 'COMP-001';
+        if (!reconstructed[compId]) reconstructed[compId] = {};
+        reconstructed[compId][matchItem.id] = String(ar.approvedRate);
+      });
+      return reconstructed;
+    })();
+
     const isSectionHidden =
       saved?.isComparativeHidden !== undefined
         ? Boolean(saved.isComparativeHidden)
@@ -612,7 +919,7 @@ export default function ManualTenderDashboard({
       signatoryDesignation: saved?.signatoryDesignation || 'CCSMO', // 'CCSMO' | 'WMO'
       companies: normalizedCompanies,
       // ratesMap: { [companyId]: { [itemId]: numberOrString } }
-      ratesMap: saved?.ratesMap && typeof saved.ratesMap === 'object' ? saved.ratesMap : {},
+      ratesMap: resolvedRatesMap,
       isLocked: Boolean(saved?.isLocked),
       isDateLocked: resolvedTopHalfLocked,
       isTopHalfLocked: resolvedTopHalfLocked,
@@ -631,7 +938,7 @@ export default function ManualTenderDashboard({
       unlockHistory: Array.isArray(saved?.unlockHistory) ? saved.unlockHistory : [],
       items: mergedItems,
     };
-  }, [activeSourceTender, manualTendersMap, selectedRefId]);
+  }, [activeSourceTender, manualTendersMap, selectedRefId, syncedApprovedState]);
 
   const updateCurrentManualRecord = (updater) => {
     if (selectedRefId === CLEARED_REF_ID) return;
@@ -645,6 +952,11 @@ export default function ManualTenderDashboard({
         updatedAt: new Date().toISOString(),
       };
       const nextMap = { ...prev, [activeSourceTender.id]: updatedRecord };
+      // Also store under its clean Reference No. key so updating multiple Reference Numbers never overwrites previous records
+      const cleanRefKey = extractCleanRefNo(updatedRecord.referenceNo);
+      if (cleanRefKey && !cleanRefKey.startsWith('--')) {
+        nextMap[cleanRefKey] = updatedRecord;
+      }
       try {
         localStorage.setItem(MANUAL_TENDER_STORAGE_KEY, JSON.stringify(nextMap));
       } catch {}
@@ -1730,6 +2042,50 @@ export default function ManualTenderDashboard({
     showToast('✓ Quotation Date Settings exported to Excel!');
   };
 
+  // Helper to sync valid L1 computedRows into Approved Rate Master (localStorage + SQL database) without clearing previous Reference Numbers
+  const syncValidComputedRowsToApprovedMaster = (targetRefNo) => {
+    const validRows = computedRows.filter(
+      (r) => r.lowestRate !== null && r.lowestRate > 0 && r.selectedCompanyName && r.selectedCompanyName !== '—'
+    );
+    if (validRows.length === 0) return loadApprovedRateMasterList();
+    const cleanRef = extractCleanRefNo(targetRefNo || currentManualRecord.referenceNo);
+    const itemsPayload = validRows.map((r) => ({
+      itemName: r.itemName,
+      unit: r.unit,
+      approvedRate: r.lowestRate,
+      companyName: r.selectedCompanyName,
+      quotePeriod: currentManualRecord.quotationPeriod,
+      referenceNo: cleanRef,
+      category: activeSourceTender.category || 'MEDICINES',
+      tenderMode: 'Manual Tender',
+      qRates: {
+        Q1: { rate: r.lowestRate, company: r.selectedCompanyName },
+        Q2: { rate: r.lowestRate, company: r.selectedCompanyName },
+        Q3: { rate: r.lowestRate, company: r.selectedCompanyName },
+        Q4: { rate: r.lowestRate, company: r.selectedCompanyName },
+      },
+    }));
+
+    const masterList = upsertItemsToApprovedRateMaster(itemsPayload, {
+      quotePeriod: currentManualRecord.quotationPeriod,
+      referenceNo: cleanRef,
+      category: activeSourceTender.category || 'MEDICINES',
+      tenderMode: 'Manual Tender',
+    });
+
+    syncApprovedRateMasterToSql(
+      masterList.filter((m) => normalizeRefKey(m.referenceNo) === normalizeRefKey(cleanRef)),
+      cleanRef
+    );
+
+    setMasterRefreshTick((t) => t + 1);
+    setLiveStorageTick((t) => t + 1);
+    if (typeof onSyncApprovedMaster === 'function') {
+      onSyncApprovedMaster(masterList);
+    }
+    return masterList;
+  };
+
   // Second Save – Bottom Half of the Page (Saves ONLY Comparative Statement Item Table, Quoted Rates, L1, Remarks & Supply Order Settings to SQL without re-saving Top-Half Date Settings)
   const handleSaveBottomSectionToSql = () => {
     if (selectedRefId === CLEARED_REF_ID || currentManualRecord.isClearedState) {
@@ -1748,12 +2104,18 @@ export default function ManualTenderDashboard({
     const nextBottomSig = computeBottomHalfSig(currentManualRecord);
     const nowTimeStr = new Date().toLocaleString('en-IN');
     setIsSavingBottomHalf(true);
+    const hasValidL1Rates = computedRows.some((r) => r.lowestRate !== null && r.lowestRate > 0);
 
     updateCurrentManualRecord({
       bottomSaveStatus: 'Saved',
       bottomSavedAt: nowTimeStr,
       bottomHalfSavedSig: nextBottomSig,
+      isFinalApproved: hasValidL1Rates || Boolean(currentManualRecord.isFinalApproved),
     });
+
+    if (hasValidL1Rates) {
+      syncValidComputedRowsToApprovedMaster(currentManualRecord.referenceNo);
+    }
 
     // Persist ONLY the Bottom Half Comparative Statement items, rates, L1 & remarks to SQL (`tender_assistant_comparative_files`)
     syncTaFileToSql({
@@ -1790,7 +2152,7 @@ export default function ManualTenderDashboard({
     });
 
     setIsSavingBottomHalf(false);
-    const msgText = `✓ Saved! இரண்டாவது பகுதி தரவுகள் (Bottom Section – Comparative Statement Rates & L1: ₹${totalLowestQuotedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) SQL Database-ல் வெற்றிகரமாக Save செய்யப்பட்டது!`;
+    const msgText = `✓ Saved! இரண்டாவது பகுதி தரவுகள் (Bottom Section – Comparative Statement Rates & L1: ₹${totalLowestQuotedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) SQL Database மற்றும் Approved Rate List-ல் வெற்றிகரமாக Save செய்யப்பட்டது!`;
     setBottomHalfSaveBannerMsg(msgText);
     showToast(msgText);
   };
@@ -1810,11 +2172,13 @@ export default function ManualTenderDashboard({
     updateCurrentManualRecord({
       isLocked: true,
       isDateLocked: true,
+      isFinalApproved: true,
       bottomSaveStatus: 'Saved',
       bottomSavedAt: nowTimeStr,
       bottomHalfSavedSig: nextBottomSig,
       savedAt: new Date().toISOString(),
     });
+    syncValidComputedRowsToApprovedMaster(currentManualRecord.referenceNo);
     syncTaFileToSql({
       referenceNo: currentManualRecord.referenceNo,
       wardName: currentManualRecord.wardName,
@@ -1849,7 +2213,7 @@ export default function ManualTenderDashboard({
     const msgText = `✓ Saved & Locked! இரண்டாவது பகுதி தரவுகள் (Bottom Section – Lowest Rate L1: ₹${totalLowestQuotedAmount.toLocaleString('en-IN', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
-    })}) SQL Database-ல் Save செய்யப்பட்டு Lock செய்யப்பட்டது!`;
+    })}) SQL Database மற்றும் Approved Rate List-ல் Save செய்யப்பட்டு Lock செய்யப்பட்டது!`;
     setBottomHalfSaveBannerMsg(msgText);
     showToast(msgText);
   };
@@ -1953,7 +2317,7 @@ export default function ManualTenderDashboard({
     showToast(`🔓 Authorised Unlock சரிபார்க்கப்பட்டது! Quotation Dates & Comparative Statement Unlock செய்யப்பட்டது.`);
   };
 
-  // 2. Approved & Added to Approved Rate List -> Green Success Notification + Auto Clear Table
+  // 2. Approved & Added to Approved Rate List -> Green Success Notification (Preserves all previously approved records)
   const handleFinalApproveAndSyncMaster = () => {
     if (selectedRefId === CLEARED_REF_ID) {
       showToast('⚠️ முதலில் Reference No. தேர்வு செய்து Company Rate பதிவு செய்யவும்.');
@@ -1967,31 +2331,9 @@ export default function ManualTenderDashboard({
     const approvedRefNo = currentManualRecord.referenceNo;
     const approvedRefId = activeSourceTender.id;
 
-    const itemsPayload = validApprovedRows.map((r) => ({
-      itemName: r.itemName,
-      unit: r.unit,
-      approvedRate: r.lowestRate,
-      companyName: r.selectedCompanyName,
-      quotePeriod: currentManualRecord.quotationPeriod,
-      referenceNo: approvedRefNo,
-      category: activeSourceTender.category || 'MEDICINES',
-      tenderMode: 'Manual Tender',
-      qRates: {
-        Q1: { rate: r.lowestRate, company: r.selectedCompanyName },
-        Q2: { rate: r.lowestRate, company: r.selectedCompanyName },
-        Q3: { rate: r.lowestRate, company: r.selectedCompanyName },
-        Q4: { rate: r.lowestRate, company: r.selectedCompanyName },
-      },
-    }));
+    const masterList = syncValidComputedRowsToApprovedMaster(approvedRefNo);
 
-    const masterList = upsertItemsToApprovedRateMaster(itemsPayload, {
-      quotePeriod: currentManualRecord.quotationPeriod,
-      referenceNo: approvedRefNo,
-      category: activeSourceTender.category || 'MEDICINES',
-      tenderMode: 'Manual Tender',
-    });
-
-    // Save the full Comparative Statement permanently under its Reference No. before clearing the current table view
+    // Save the full Comparative Statement permanently under its Reference No. without clearing or hiding previously approved records
     updateCurrentManualRecord({
       referenceNo: approvedRefNo,
       wardName: currentManualRecord.wardName,
@@ -2004,6 +2346,27 @@ export default function ManualTenderDashboard({
       approvedAt: new Date().toISOString(),
     });
 
+    syncTaFileToSql({
+      referenceNo: approvedRefNo,
+      wardName: currentManualRecord.wardName,
+      financialYear: currentManualRecord.financialYear,
+      quotationPeriod: currentManualRecord.quotationPeriod,
+      periodFromDate: currentManualRecord.periodFromDate,
+      periodToDate: currentManualRecord.periodToDate,
+      quotationCallDate: currentManualRecord.quotationDate,
+      lastDateForReceipt: currentManualRecord.lastDateForReceipt,
+      comparativeStatementDate: currentManualRecord.comparativeDate,
+      tenderOpenDate: currentManualRecord.tenderOpenDate,
+      companies: currentManualRecord.companies,
+      items: computedRows,
+      lockStatus: true,
+      hiddenStatus: Boolean(currentManualRecord.isDateHidden),
+      workflowStatus: 'APPROVED_COMPARATIVE_STATEMENT',
+      savedBy: 'Chief Civil Surgeon / JAO',
+      action: 'Approved & Added to Approved Rate Master',
+      remarks: `${validApprovedRows.length} Items Approved & Added to Approved Rate Master (${currentManualRecord.quotationPeriod}) | Recommended: ${recommendedCompanyLabel}`,
+    });
+
     recordTenderAuditEvent({
       referenceNo: approvedRefNo,
       userName: 'Chief Civil Surgeon / JAO',
@@ -2013,8 +2376,6 @@ export default function ManualTenderDashboard({
       updatedData: `${validApprovedRows.length} Items Approved & Added to Approved Rate Master (${currentManualRecord.quotationPeriod})`,
       remarks: `Recommended Company: ${recommendedCompanyLabel}`,
     });
-
-    setMasterRefreshTick((t) => t + 1);
 
     if (typeof onSyncApprovedMaster === 'function') {
       onSyncApprovedMaster(masterList);
@@ -2028,8 +2389,8 @@ export default function ManualTenderDashboard({
       approvedAt: new Date().toLocaleTimeString('en-IN'),
     });
 
-    // Automatically Clear the current Comparative Statement Table (while keeping it saved in Reference No. history)
-    setSelectedRefId(CLEARED_REF_ID);
+    // Keep the approved Reference No. active so approved records are never cleared or hidden
+    setSelectedApprovedRateRefFilter(approvedRefNo);
 
     showToast(
       `✓ SUCCESSFULLY APPROVED! Comparative Statement (${approvedRefNo}) Approved & Added to Approved Rate List.`
@@ -2146,8 +2507,39 @@ export default function ManualTenderDashboard({
   };
 
   const masterApprovedList = useMemo(() => {
-    return loadApprovedRateMasterList();
-  }, [currentManualRecord.isFinalApproved, manualTendersMap, masterRefreshTick]);
+    const list = syncedApprovedState.allApprovedItems || loadApprovedRateMasterList();
+    return list.filter((rec) => rec && !isReferenceRejectedOrDeleted(rec.referenceNo));
+  }, [syncedApprovedState, currentManualRecord.isFinalApproved, manualTendersMap, masterRefreshTick]);
+
+  // Filtered Approved Rate List for Window 4 based on Reference No. selection
+  // - When "ALL" or CLEARED_REF_ID is selected, displays all approved items across all Approved Reference Numbers (never clears/hides previously approved records)
+  // - When a specific Reference No. is selected, automatically loads its corresponding Approved Rate List
+  const displayedApprovedRateList = useMemo(() => {
+    const filterVal = String(selectedApprovedRateRefFilter || 'ALL').trim();
+    if (!filterVal || filterVal === 'ALL' || filterVal === CLEARED_REF_ID) {
+      return masterApprovedList.map((item, idx) => ({
+        ...item,
+        slNo: idx + 1,
+      }));
+    }
+    const matchedOpt = allReferenceOptions.find(
+      (opt) => opt.id === filterVal || normalizeRefKey(opt.referenceNo) === normalizeRefKey(filterVal)
+    );
+    const targetRefNorm = normalizeRefKey(matchedOpt ? matchedOpt.referenceNo : filterVal);
+    if (!targetRefNorm) {
+      return masterApprovedList.map((item, idx) => ({
+        ...item,
+        slNo: idx + 1,
+      }));
+    }
+    const filtered = masterApprovedList.filter(
+      (rec) => normalizeRefKey(rec.referenceNo) === targetRefNorm
+    );
+    return filtered.map((item, idx) => ({
+      ...item,
+      slNo: idx + 1,
+    }));
+  }, [masterApprovedList, selectedApprovedRateRefFilter, allReferenceOptions]);
 
   // Signatory text for Quotation Request Letter (Strictly ONLY ONE officer as selected)
   const quotationSignatoryTamil =
@@ -4402,7 +4794,13 @@ export default function ManualTenderDashboard({
           { id: 'ADD_COMPANY', label: '1. Add Company', color: '#1d4ed8', bg: '#eff6ff', border: '#93c5fd' },
           { id: 'COMPARATIVE_STATEMENT', label: '2. Comparative Statement', color: '#052e5c', bg: '#e0f2fe', border: '#7dd3fc' },
           { id: 'LETTERS', label: '3. Letters (Quotation / CS / Supply Order)', color: '#9d174d', bg: '#fdf2f8', border: '#f9a8d4' },
-          { id: 'APPROVED_RATE_LIST', label: '4. Approved Rate List', color: '#4c1d95', bg: '#f5f3ff', border: '#c4b5fd' },
+          {
+            id: 'APPROVED_RATE_LIST',
+            label: `4. Approved Rate List (${totalApprovedReferenceCount} Refs • ${masterApprovedList.length} Items)`,
+            color: '#4c1d95',
+            bg: '#f5f3ff',
+            border: '#c4b5fd',
+          },
           { id: 'DATE_SETTINGS', label: '5. Quotation Date Settings', color: '#16365c', bg: '#f1f5f9', border: '#94a3b8' },
           { id: 'AUDIT_HISTORY', label: '6. Audit History', color: '#0f766e', bg: '#f0fdfa', border: '#5eead4' },
         ].map((winBtn) => {
@@ -5972,6 +6370,19 @@ export default function ManualTenderDashboard({
             </div>
             <span
               style={{
+                backgroundColor: '#dcfce7',
+                color: '#166534',
+                border: '1.5px solid #86efac',
+                padding: '3px 12px',
+                borderRadius: '999px',
+                fontWeight: '900',
+                fontSize: '0.78rem',
+              }}
+            >
+              Total Approved Reference Count: {totalApprovedReferenceCount}
+            </span>
+            <span
+              style={{
                 backgroundColor: '#ffffff',
                 color: '#4c1d95',
                 padding: '3px 12px',
@@ -5982,52 +6393,126 @@ export default function ManualTenderDashboard({
             >
               Total Master Items: {masterApprovedList.length}
             </span>
+            {selectedApprovedRateRefFilter && selectedApprovedRateRefFilter !== 'ALL' && (
+              <span
+                style={{
+                  backgroundColor: '#fef9c3',
+                  color: '#854d0e',
+                  padding: '3px 12px',
+                  borderRadius: '999px',
+                  fontWeight: '900',
+                  fontSize: '0.76rem',
+                }}
+              >
+                Showing Items for {selectedApprovedRateRefFilter}: {displayedApprovedRateList.length}
+              </span>
+            )}
           </div>
           <div style={{ fontSize: '0.75rem', color: '#ddd6fe', textAlign: 'left' }}>
             ஒரு பொருளுக்கு ஒரு முறை உருவாக்கப்பட்ட Drug Code எண் எப்போதும் மாறாது. புதிய விலை ஒப்புதல் பெறப்படும்போது
-            அதே Drug Code-ல் புதிய விலை புதுப்பிக்கப்படும்.
+            அதே Drug Code-ல் புதிய விலை புதுப்பிக்கப்படும். முந்தைய ஒப்புதல் பெற்ற Reference No. பதிவுகள் அனைத்தும் பாதுகாப்பாகப் பராமரிக்கப்படுகின்றன.
           </div>
           <div
             style={{
-              display: 'inline-flex',
+              display: 'flex',
               alignItems: 'center',
-              gap: '8px',
-              backgroundColor: '#e0f2fe',
-              padding: '4px 10px',
-              borderRadius: '6px',
-              border: '1px solid #bae6fd',
+              flexWrap: 'wrap',
+              gap: '10px',
+              width: '100%',
             }}
           >
-            <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
-              Reference No.
-            </span>
-            <span style={{ fontWeight: '900', color: '#0f172a' }}>:</span>
-            <select
-              disabled={false}
-              value={selectedRefId}
-              onChange={(e) => handleSelectReferenceNo(e.target.value)}
+            <div
               style={{
-                minWidth: '280px',
-                maxWidth: '390px',
-                padding: '4px 8px',
-                borderRadius: '5px',
-                border: '1.5px solid #0284c7',
-                fontWeight: '800',
-                fontSize: '0.82rem',
-                backgroundColor: '#ffffff',
-                color: '#0f172a',
-                opacity: 1,
-                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                backgroundColor: '#e0f2fe',
+                padding: '4px 10px',
+                borderRadius: '6px',
+                border: '1px solid #bae6fd',
               }}
             >
-              <option value={CLEARED_REF_ID}>-- Select Reference No. (Table Cleared) --</option>
-              {allReferenceOptions.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.referenceNo} — {opt.wardName}{' '}
-                  {opt.isApproved ? ' (✓ Approved)' : opt.isSaved ? ' (✓ Saved)' : ''}
+              <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                Reference No.
+              </span>
+              <span style={{ fontWeight: '900', color: '#0f172a' }}>:</span>
+              <select
+                disabled={false}
+                value={
+                  selectedApprovedRateRefFilter && selectedApprovedRateRefFilter !== 'ALL'
+                    ? (() => {
+                        const matchOpt = allReferenceOptions.find(
+                          (o) =>
+                            o.id === selectedApprovedRateRefFilter ||
+                            normalizeRefKey(o.referenceNo) === normalizeRefKey(selectedApprovedRateRefFilter)
+                        );
+                        return matchOpt ? matchOpt.id : selectedApprovedRateRefFilter;
+                      })()
+                    : 'ALL'
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === 'ALL' || val === CLEARED_REF_ID) {
+                    setSelectedApprovedRateRefFilter('ALL');
+                  } else {
+                    const foundOpt = allReferenceOptions.find(
+                      (o) => o.id === val || normalizeRefKey(o.referenceNo) === normalizeRefKey(val)
+                    );
+                    setSelectedApprovedRateRefFilter(foundOpt ? foundOpt.referenceNo : val);
+                    setSelectedRefId(foundOpt ? foundOpt.id : val);
+                    if (typeof onSelectTenderId === 'function') {
+                      onSelectTenderId(foundOpt ? foundOpt.id : val);
+                    }
+                  }
+                }}
+                style={{
+                  minWidth: '300px',
+                  maxWidth: '430px',
+                  padding: '4px 8px',
+                  borderRadius: '5px',
+                  border: '1.5px solid #0284c7',
+                  fontWeight: '800',
+                  fontSize: '0.82rem',
+                  backgroundColor: '#ffffff',
+                  color: '#0f172a',
+                  opacity: 1,
+                  cursor: 'pointer',
+                }}
+              >
+                <option value="ALL">
+                  -- All Approved Reference Nos. ({totalApprovedReferenceCount} References • {masterApprovedList.length} Items) --
                 </option>
-              ))}
-            </select>
+                {allReferenceOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.referenceNo} — {opt.wardName}{' '}
+                    {opt.isApproved
+                      ? ` (✓ Approved${opt.approvedItemsCount ? ` • ${opt.approvedItemsCount} Items` : ''})`
+                      : opt.isSaved
+                      ? ' (✓ Saved)'
+                      : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {selectedApprovedRateRefFilter && selectedApprovedRateRefFilter !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setSelectedApprovedRateRefFilter('ALL')}
+                style={{
+                  backgroundColor: '#ffffff',
+                  color: '#4c1d95',
+                  border: '1.5px solid #c4b5fd',
+                  borderRadius: '6px',
+                  padding: '5px 12px',
+                  fontWeight: '900',
+                  fontSize: '0.78rem',
+                  cursor: 'pointer',
+                }}
+              >
+                Show All {totalApprovedReferenceCount} Approved References
+              </button>
+            )}
           </div>
         </div>
 
@@ -6062,7 +6547,7 @@ export default function ManualTenderDashboard({
               </tr>
             </thead>
             <tbody>
-              {masterApprovedList.length === 0 ? (
+              {displayedApprovedRateList.length === 0 ? (
                 <tr>
                   <td
                     colSpan={8}
@@ -6078,8 +6563,11 @@ export default function ManualTenderDashboard({
                   </td>
                 </tr>
               ) : (
-                masterApprovedList.map((rec, idx) => (
-                  <tr key={rec.drugCode || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                displayedApprovedRateList.map((rec, idx) => (
+                  <tr
+                    key={`${rec.referenceNo || 'ref'}-${rec.drugCode || idx}-${idx}`}
+                    style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}
+                  >
                     <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>
                       {idx + 1}
                     </td>
@@ -7084,7 +7572,7 @@ export default function ManualTenderDashboard({
             >
               <div>
                 <div style={{ fontWeight: '900', fontSize: '1.08rem' }}>
-                  📋 APPROVED RATE LIST – MASTER DATABASE (Total Items: {masterApprovedList.length})
+                  📋 APPROVED RATE LIST – MASTER DATABASE (Total Approved Reference Count: {totalApprovedReferenceCount} • Total Items: {masterApprovedList.length})
                 </div>
                 <div style={{ fontSize: '0.76rem', color: '#bae6fd', marginTop: '2px' }}>
                   Permanent 4-Digit Drug Code (0001, 0002, 0003...) • Government Hospital, Virudhachalam
@@ -7133,7 +7621,7 @@ export default function ManualTenderDashboard({
                       Sl.No
                     </th>
                     <th style={{ padding: '9px 10px', border: '1px solid #475569', width: '120px', textAlign: 'center' }}>
-                      Drug Code
+                      Drug Code No.
                     </th>
                     <th style={{ padding: '9px 12px', border: '1px solid #475569', textAlign: 'left' }}>
                       Item Name
@@ -7145,7 +7633,7 @@ export default function ManualTenderDashboard({
                       Approved Rate
                     </th>
                     <th style={{ padding: '9px 12px', border: '1px solid #475569', width: '175px', textAlign: 'center' }}>
-                      Company
+                      Company Name
                     </th>
                     <th style={{ padding: '9px 10px', border: '1px solid #475569', width: '150px', textAlign: 'center' }}>
                       Quote Period

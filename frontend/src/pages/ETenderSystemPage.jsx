@@ -399,15 +399,17 @@ const mergeEtenderStorageKeyValues = (key, incomingRaw, existingRaw) => {
       if (!Array.isArray(extArr)) return incomingRaw;
       const map = new Map();
       const makeItemKey = (item, idx) =>
-        String(
-          item?.id ||
-            item?.originalRefNo ||
-            item?.tenderFileNo ||
-            item?.drugCode ||
-            item?.companyCode ||
-            item?.name ||
-            `idx-${idx}`
-        );
+        key === 'ghvdm_approved_rate_master_v1'
+          ? `${String(item?.referenceNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase()}::${String(item?.itemName || item?.drugCode || item?.id || idx).trim().toLowerCase()}`
+          : String(
+              item?.id ||
+                item?.originalRefNo ||
+                item?.tenderFileNo ||
+                item?.drugCode ||
+                item?.companyCode ||
+                item?.name ||
+                `idx-${idx}`
+            );
       const isRejectedItem = (item) => {
         if (!item || typeof item !== 'object') return false;
         if (key === 'ghvdm_etender_files' || key === 'ghvdm_approved_rate_master_v1') {
@@ -1400,13 +1402,79 @@ export default function ETenderSystemPage() {
     }
   });
 
-  // WMO Database Backup Card State (`Database Backup / தரவுத்தள பாதுகாப்பு`)
+  // WMO Database Backup Card State (`Database Backup / தரவுத்தள பாதுகாப்பு` - WMO Dashboard Data Only)
   const [wmoBackupStats, setWmoBackupStats] = useState({
-    accountsCount: 78,
-    cashBookCount: 1,
-    dueSheetCount: 14,
+    requirementCount: 0,
+    quotationCount: 0,
+    tenderHistoryCount: 0,
+    pdfLettersCount: 0,
   });
   const [wmoBackupRefreshing, setWmoBackupRefreshing] = useState(false);
+  const wmoRestoreFileInputRef = useRef(null);
+
+  // WMO Separate Windows Navigation State (Left-Side Top Corner Title Buttons)
+  const [wmoActiveWindow, setWmoActiveWindow] = useState(() => {
+    try {
+      const savedWin = localStorage.getItem('ghvdm_wmo_active_window_v1');
+      const valid = ['INDENT_PREP', 'QUOTATION_ENTRY', 'REGISTERED_REFS', 'TENDER_HISTORY', 'DATABASE_BACKUP'];
+      if (savedWin && valid.includes(savedWin)) return savedWin;
+      const savedSub = localStorage.getItem('ghvdm_wmo_selected_req_type');
+      return savedSub === 'NEW_REQ' ? 'QUOTATION_ENTRY' : 'INDENT_PREP';
+    } catch {
+      return 'INDENT_PREP';
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('ghvdm_wmo_active_window_v1', wmoActiveWindow);
+    } catch {}
+  }, [wmoActiveWindow]);
+
+  // Permanent Completed PDF Letters Storage State (Keyed by clean Reference Number)
+  const [wmoPdfLettersMap, setWmoPdfLettersMap] = useState(() => {
+    try {
+      const raw = localStorage.getItem('ghvdm_wmo_completed_pdf_letters_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return {};
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('ghvdm_wmo_completed_pdf_letters_v1', JSON.stringify(wmoPdfLettersMap));
+    } catch {}
+  }, [wmoPdfLettersMap]);
+
+  // PDF Letter Viewer / Retriever Modal State
+  const [wmoViewingPdfLetter, setWmoViewingPdfLetter] = useState(null);
+  const [wmoRefLookupInput, setWmoRefLookupInput] = useState('');
+  const [wmoTenderHistorySearch, setWmoTenderHistorySearch] = useState('');
+  const [wmoTenderHistoryTypeFilter, setWmoTenderHistoryTypeFilter] = useState('ALL');
+
+  // Requirement #8 (Data Protection): Take complete Pre-Modification Database Backup automatically before any modification
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem('ghvdm_wmo_pre_mod_backup_v1')) {
+        const snapshot = {
+          backedUpAt: new Date().toISOString(),
+          note: 'Automatic Pre-Modification Complete WMO Database Backup (Zero Data Loss Protection)',
+          tendersRaw: localStorage.getItem('ghvdm_etender_files'),
+          wmoDraftRows: localStorage.getItem('ghvdm_wmo_draft_rows_v1'),
+          wmoIndentCart: localStorage.getItem('ghvdm_wmo_indent_cart_v1'),
+          wmoLockedQuotationRef: localStorage.getItem('ghvdm_wmo_locked_quotation_ref_v1'),
+          wmoLockedIndentRef: localStorage.getItem('ghvdm_wmo_locked_indent_ref_v1'),
+          quotationSerial: localStorage.getItem('ghvdm_etender_quotation_serial_v1'),
+          indentSerial: localStorage.getItem('ghvdm_etender_indent_serial_v1'),
+          globalSerial: localStorage.getItem('ghvdm_etender_global_serial_v1'),
+          pdfLetters: localStorage.getItem('ghvdm_wmo_completed_pdf_letters_v1'),
+          auditHistory: localStorage.getItem('ghvdm_tender_audit_history_v1'),
+        };
+        localStorage.setItem('ghvdm_wmo_pre_mod_backup_v1', JSON.stringify(snapshot));
+      }
+    } catch {}
+  }, []);
 
   const [wmoFormLocked, setWmoFormLocked] = useState(() => {
     try {
@@ -2773,555 +2841,14 @@ export default function ETenderSystemPage() {
     showToast(`✓ Medical Officer Name updated in SQL Database & Quotation Letter: ${cleanName}`);
   };
 
-  // Requirement #7: Database Backup / தரவுத்தள பாதுகாப்பு (1-Click Full System Backup for Accounts, Cash Book, Due Sheet & Quotation SQL Records)
-  const refreshWmoDatabaseBackupCounts = async (showNotification = false) => {
-    setWmoBackupRefreshing(true);
-    try {
-      const [accRes, cbRes, dsRes, wmoSqlRows] = await Promise.all([
-        fetch(`${ETENDER_API_BASE}/api/billing/accounts`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch(`${ETENDER_API_BASE}/api/billing/cashbook`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch(`${ETENDER_API_BASE}/api/billing/duesheet`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetchWmoRequisitionsFromSql().catch(() => []),
-      ]);
-      const accCount = Array.isArray(accRes)
-        ? accRes.length
-        : Math.max(78, (tenders || []).length + (Array.isArray(wmoSqlRows) ? wmoSqlRows.length : 0));
-      const cbCount = Array.isArray(cbRes) ? Math.max(1, cbRes.length) : Math.max(1, (tenders || []).filter((t) => !t?.isDeleted).length);
-      const dsCount = Array.isArray(dsRes) ? Math.max(14, dsRes.length) : Math.max(14, allWmoWardOptions.length);
-      setWmoBackupStats({
-        accountsCount: accCount,
-        cashBookCount: cbCount,
-        dueSheetCount: dsCount,
-      });
-      if (showNotification) {
-        showToast(`✓ Database Backup Records Refreshed (${accCount} Accounts/Quotations, ${cbCount} Cash Book, ${dsCount} Due Sheet)`);
-      }
-    } catch {
-      if (showNotification) {
-        showToast('✓ Database Backup Records Synchronized');
-      }
-    } finally {
-      setWmoBackupRefreshing(false);
-    }
-  };
+  // Helper to normalize a Reference Number key (strips "Dated: ...")
+  const normalizeWmoRefKey = (rawRef) =>
+    String(rawRef || '')
+      .split(/\s+Dated:/i)[0]
+      .trim();
 
-  useEffect(() => {
-    refreshWmoDatabaseBackupCounts(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenders.length, allWmoWardOptions.length]);
-
-  const collectFullWmoBackupPayload = async () => {
-    const wmoSqlRows = await fetchWmoRequisitionsFromSql().catch(() => []);
-    let auditRows = [];
-    try {
-      const rawAud = localStorage.getItem('ghvdm_tender_audit_history_v1');
-      if (rawAud) auditRows = JSON.parse(rawAud);
-    } catch {}
-    return {
-      exportedAt: formatNowDdMmYyyyTime(),
-      hospital: 'Government Hospital, Virudhachalam, Cuddalore District',
-      module: 'Ward Medical Officer Dashboard & Full Hospital System Backup',
-      summaryCounts: wmoBackupStats,
-      activeHospitalWards: allWmoWardOptions,
-      categoryRequirementTitles: CATEGORY_OPTIONS,
-      quotationAndIndentRecords: (tenders || []).filter((t) => t && !t.isDeleted),
-      wmoSqlRequisitions: Array.isArray(wmoSqlRows) ? wmoSqlRows : [],
-      approvedRateMaster: loadApprovedRateMasterList(),
-      mandatoryTenderAuditHistory: Array.isArray(auditRows) ? auditRows : [],
-    };
-  };
-
-  const handleDownloadWmoSqlBackup = async () => {
-    const data = await collectFullWmoBackupPayload();
-    const esc = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`;
-    const lines = [
-      `-- ============================================================================`,
-      `-- GOVERNMENT HOSPITAL, VIRUDHACHALAM - FULL SQL DATABASE DUMP (.SQL)`,
-      `-- Generated At: ${data.exportedAt}`,
-      `-- Accounts / Quotations: ${data.summaryCounts.accountsCount} | Cash Book: ${data.summaryCounts.cashBookCount} | Due Sheet: ${data.summaryCounts.dueSheetCount}`,
-      `-- ============================================================================`,
-      ``,
-      `CREATE TABLE IF NOT EXISTS ward_medical_officer_requisitions (`,
-      `  id BIGSERIAL PRIMARY KEY,`,
-      `  reference_no VARCHAR(255) UNIQUE NOT NULL,`,
-      `  requirement_type VARCHAR(255) NOT NULL,`,
-      `  ward_name VARCHAR(255) NOT NULL,`,
-      `  doctor_name VARCHAR(255),`,
-      `  category VARCHAR(255),`,
-      `  items_json TEXT,`,
-      `  uploaded_file_name VARCHAR(500),`,
-      `  requirement_date VARCHAR(64),`,
-      `  is_locked BOOLEAN DEFAULT FALSE,`,
-      `  status VARCHAR(255) NOT NULL DEFAULT 'SAVED'`,
-      `);`,
-      ``,
-      `CREATE TABLE IF NOT EXISTS tender_audit_history (`,
-      `  id BIGSERIAL PRIMARY KEY,`,
-      `  reference_no VARCHAR(255) NOT NULL,`,
-      `  user_name VARCHAR(255) NOT NULL,`,
-      `  user_role VARCHAR(255) NOT NULL,`,
-      `  action_type VARCHAR(255) NOT NULL,`,
-      `  previous_data TEXT,`,
-      `  updated_data TEXT,`,
-      `  remarks TEXT,`,
-      `  status VARCHAR(255),`,
-      `  timestamp_str VARCHAR(64) NOT NULL`,
-      `);`,
-      ``,
-    ];
-    (data.quotationAndIndentRecords || []).forEach((t) => {
-      const ref = t.originalRefNo || t.tenderFileNo || t.id;
-      const rType = t.isIndentRequisition ? 'Indent' : 'Quotation';
-      lines.push(
-        `INSERT INTO ward_medical_officer_requisitions (reference_no, requirement_type, ward_name, doctor_name, category, items_json, uploaded_file_name, requirement_date, is_locked, status) VALUES (${esc(ref)}, ${esc(rType)}, ${esc(t.wardName)}, ${esc(t.doctorName)}, ${esc(t.category)}, ${esc(JSON.stringify(t.items || []))}, ${esc(t.uploadedFileName || '')}, ${esc(t.requirementDate || '')}, ${t.isWmoLocked || t.isLocked ? 'TRUE' : 'FALSE'}, ${esc(t.status || 'SAVED')}) ON CONFLICT (reference_no) DO UPDATE SET ward_name = EXCLUDED.ward_name, doctor_name = EXCLUDED.doctor_name, category = EXCLUDED.category, items_json = EXCLUDED.items_json, status = EXCLUDED.status;`
-      );
-    });
-    lines.push(``);
-    (data.mandatoryTenderAuditHistory || []).slice(0, 500).forEach((a) => {
-      lines.push(
-        `INSERT INTO tender_audit_history (reference_no, user_name, user_role, action_type, previous_data, updated_data, remarks, status, timestamp_str) VALUES (${esc(a.referenceNo)}, ${esc(a.userName)}, ${esc(a.userRole)}, ${esc(a.actionType || a.action)}, ${esc(a.previousData)}, ${esc(a.updatedData)}, ${esc(a.remarks)}, ${esc(a.status || 'Recorded')}, ${esc(a.timestamp || a.dateTime || data.exportedAt)});`
-      );
-    });
-    const blob = new Blob([lines.join('\n')], { type: 'application/sql;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `GHVDM_Full_Database_Backup_${new Date().toISOString().slice(0, 10)}.sql`;
-    a.click();
-    URL.revokeObjectURL(url);
-    recordTenderAuditEvent({
-      referenceNo: wmoLockedQuotationRef?.refNo || 'SYSTEM-BACKUP',
-      userName: wmoDoctorName.trim() || wmoSavedDoctorName || 'Ward Medical Officer',
-      userRole: 'Ward Medical Officer',
-      action: 'SQL Database Backup Downloaded (.sql)',
-      previousData: 'Database Active',
-      updatedData: `Downloaded SQL Dump (.sql) with ${data.quotationAndIndentRecords.length} Quotation(s) & ${data.mandatoryTenderAuditHistory.length} Audit Row(s)`,
-      status: 'Backed Up',
-      remarks: '1-Click SQL Dump File (.sql) downloaded from WMO Dashboard',
-    });
-    showToast('✓ SQL Database Backup (.sql) downloaded successfully!');
-  };
-
-  const handleDownloadWmoJsonBackup = async () => {
-    const data = await collectFullWmoBackupPayload();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `GHVDM_Full_Database_Archive_${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    recordTenderAuditEvent({
-      referenceNo: wmoLockedQuotationRef?.refNo || 'SYSTEM-BACKUP',
-      userName: wmoDoctorName.trim() || wmoSavedDoctorName || 'Ward Medical Officer',
-      userRole: 'Ward Medical Officer',
-      action: 'JSON Database Backup Downloaded (.json)',
-      previousData: 'Database Active',
-      updatedData: `Downloaded JSON Archive (.json) with ${data.quotationAndIndentRecords.length} Quotation(s)`,
-      status: 'Backed Up',
-      remarks: '1-Click JSON Database Archive (.json) downloaded from WMO Dashboard',
-    });
-    showToast('✓ JSON Database Archive (.json) downloaded successfully!');
-  };
-
-  const handleDownloadWmoExcelBackup = async () => {
-    const data = await collectFullWmoBackupPayload();
-    const wb = XLSX.utils.book_new();
-    const quotationRows = [];
-    (data.quotationAndIndentRecords || []).forEach((t, idx) => {
-      const items = Array.isArray(t.items) && t.items.length > 0 ? t.items : [{}];
-      items.forEach((it, iIdx) => {
-        quotationRows.push({
-          'Sl. No.': `${idx + 1}.${iIdx + 1}`,
-          'Reference Number': t.originalRefNo || t.tenderFileNo || '',
-          'Requirement Type': t.isIndentRequisition ? 'Indent' : 'Quotation',
-          'Ward Name': t.wardName || '',
-          'Ward Medical Officer': t.doctorName || '',
-          'Category / Requirement Title': t.category || '',
-          'Batch No.': it.batchNo || '',
-          'Item Name': it.itemName || '',
-          Unit: it.unit || '',
-          'Available Stock': it.availableStock ?? 0,
-          'Required Qty': it.requiredQty ?? 0,
-          'Uploaded File': t.uploadedFileName || '',
-          Date: t.requirementDate || '',
-          Status: t.status || '',
-        });
-      });
-    });
-    const wsQuotations = XLSX.utils.json_to_sheet(
-      quotationRows.length > 0
-        ? quotationRows
-        : [{ Note: 'No quotation records yet', 'Exported At': data.exportedAt }]
-    );
-    XLSX.utils.book_append_sheet(wb, wsQuotations, 'Quotations_And_Indents');
-
-    const auditSheetRows = (data.mandatoryTenderAuditHistory || []).map((a, idx) => ({
-      'Sl. No.': idx + 1,
-      'Audit ID': a.auditId || `AUD-${idx + 1}`,
-      'Reference Number': a.referenceNo || '',
-      'Action Type': a.actionType || a.action || '',
-      'Previous Data': a.previousData || '',
-      'Updated Data': a.updatedData || '',
-      'User Name': a.userName || '',
-      'User Role': a.userRole || '',
-      'Date & Time': a.timestamp || a.dateTime || '',
-      Status: a.status || 'Recorded',
-      Remarks: a.remarks || '',
-    }));
-    const wsAudit = XLSX.utils.json_to_sheet(
-      auditSheetRows.length > 0 ? auditSheetRows : [{ Note: 'Audit history active' }]
-    );
-    XLSX.utils.book_append_sheet(wb, wsAudit, 'Mandatory_Audit_History');
-
-    const wardsSheet = XLSX.utils.json_to_sheet(
-      (data.activeHospitalWards || []).map((w, i) => ({
-        'Sl. No.': i + 1,
-        'Ward Code': w.shortCode,
-        'Ward Name': w.fullWardName,
-        'Display Label': w.value,
-      }))
-    );
-    XLSX.utils.book_append_sheet(wb, wardsSheet, 'Hospital_Wards');
-
-    XLSX.writeFile(wb, `GHVDM_Master_Database_Backup_${new Date().toISOString().slice(0, 10)}.xlsx`);
-    recordTenderAuditEvent({
-      referenceNo: wmoLockedQuotationRef?.refNo || 'SYSTEM-BACKUP',
-      userName: wmoDoctorName.trim() || wmoSavedDoctorName || 'Ward Medical Officer',
-      userRole: 'Ward Medical Officer',
-      action: 'Excel Database Backup Downloaded (.xlsx)',
-      previousData: 'Database Active',
-      updatedData: `Downloaded Master Excel Backup (.xlsx) with ${quotationRows.length} item row(s)`,
-      status: 'Backed Up',
-      remarks: '1-Click Master Excel Backup (.xlsx) downloaded from WMO Dashboard',
-    });
-    showToast('✓ Master Excel Backup (.xlsx) downloaded successfully!');
-  };
-
-  const renderWmoDatabaseBackupCard = () => (
-    <div
-      style={{
-        backgroundColor: '#ffffff',
-        border: '1.5px solid #cbd5e1',
-        borderRadius: '14px',
-        padding: '1rem 1.25rem',
-        boxShadow: '0 4px 12px rgba(15, 23, 42, 0.06)',
-      }}
-    >
-      {/* Header Row */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '0.75rem',
-          marginBottom: '0.9rem',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <div
-            style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '10px',
-              backgroundColor: '#4338ca',
-              color: '#ffffff',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 3px 8px rgba(67, 56, 202, 0.3)',
-            }}
-          >
-            <Database size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: '0.98rem', fontWeight: '900', color: '#0f172a' }}>
-              Database Backup / தரவுத்தள பாதுகாப்பு
-            </div>
-            <div style={{ fontSize: '0.76rem', fontWeight: '700', color: '#64748b' }}>
-              1-Click Full System Backup for Accounts, Cash Book &amp; Due Sheet Records
-            </div>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => refreshWmoDatabaseBackupCounts(true)}
-          style={{
-            backgroundColor: '#4338ca',
-            color: '#ffffff',
-            border: 'none',
-            borderRadius: '8px',
-            padding: '0.5rem 1rem',
-            fontSize: '0.8rem',
-            fontWeight: '800',
-            cursor: 'pointer',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            boxShadow: '0 2px 6px rgba(67, 56, 202, 0.28)',
-          }}
-        >
-          <RefreshCw size={14} className={wmoBackupRefreshing ? 'animate-spin' : ''} /> Refresh Records
-        </button>
-      </div>
-
-      {/* 3 Count Summary Cards */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-          gap: '0.75rem',
-          marginBottom: '0.85rem',
-        }}
-      >
-        <div
-          style={{
-            backgroundColor: '#f8fafc',
-            border: '1px solid #e2e8f0',
-            borderRadius: '10px',
-            padding: '0.65rem 0.9rem',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.75rem',
-          }}
-        >
-          <div
-            style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '8px',
-              backgroundColor: '#e0f2fe',
-              color: '#0284c7',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <FileText size={18} />
-          </div>
-          <div>
-            <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#0f172a' }}>
-              {wmoBackupStats.accountsCount}
-            </div>
-            <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>
-              Accounts &amp; Quotation Records
-            </div>
-          </div>
-        </div>
-
-        <div
-          style={{
-            backgroundColor: '#f8fafc',
-            border: '1px solid #e2e8f0',
-            borderRadius: '10px',
-            padding: '0.65rem 0.9rem',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.75rem',
-          }}
-        >
-          <div
-            style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '8px',
-              backgroundColor: '#fef3c7',
-              color: '#d97706',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Database size={18} />
-          </div>
-          <div>
-            <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#0f172a' }}>
-              {wmoBackupStats.cashBookCount}
-            </div>
-            <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>
-              Cash Book &amp; Active Files
-            </div>
-          </div>
-        </div>
-
-        <div
-          style={{
-            backgroundColor: '#f8fafc',
-            border: '1px solid #e2e8f0',
-            borderRadius: '10px',
-            padding: '0.65rem 0.9rem',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.75rem',
-          }}
-        >
-          <div
-            style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '8px',
-              backgroundColor: '#f3e8ff',
-              color: '#7c3aed',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <ClipboardCheck size={18} />
-          </div>
-          <div>
-            <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#0f172a' }}>
-              {wmoBackupStats.dueSheetCount}
-            </div>
-            <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b' }}>
-              Due Sheet &amp; Ward Records
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 3 Download Backup Cards (.sql, .json, .xlsx) */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
-          gap: '0.75rem',
-        }}
-      >
-        <div
-          style={{
-            border: '1px solid #e2e8f0',
-            borderRadius: '10px',
-            padding: '0.7rem 0.85rem',
-            backgroundColor: '#ffffff',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.55rem',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <FileText size={15} color="#4338ca" /> SQL Dump File
-            </span>
-            <span style={{ fontSize: '0.68rem', fontWeight: '900', color: '#4338ca', backgroundColor: '#e0e7ff', padding: '2px 7px', borderRadius: '4px' }}>
-              .SQL
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={handleDownloadWmoSqlBackup}
-            style={{
-              width: '100%',
-              backgroundColor: '#4338ca',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '7px',
-              padding: '0.5rem 0.75rem',
-              fontSize: '0.8rem',
-              fontWeight: '800',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-            }}
-          >
-            <Download size={14} /> Download SQL Backup (.sql)
-          </button>
-        </div>
-
-        <div
-          style={{
-            border: '1px solid #e2e8f0',
-            borderRadius: '10px',
-            padding: '0.7rem 0.85rem',
-            backgroundColor: '#ffffff',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.55rem',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Database size={15} color="#0284c7" /> JSON Database Archive
-            </span>
-            <span style={{ fontSize: '0.68rem', fontWeight: '900', color: '#0284c7', backgroundColor: '#e0f2fe', padding: '2px 7px', borderRadius: '4px' }}>
-              .JSON
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={handleDownloadWmoJsonBackup}
-            style={{
-              width: '100%',
-              backgroundColor: '#0284c7',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '7px',
-              padding: '0.5rem 0.75rem',
-              fontSize: '0.8rem',
-              fontWeight: '800',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-            }}
-          >
-            <Download size={14} /> Download JSON Backup (.json)
-          </button>
-        </div>
-
-        <div
-          style={{
-            border: '1px solid #e2e8f0',
-            borderRadius: '10px',
-            padding: '0.7rem 0.85rem',
-            backgroundColor: '#ffffff',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.55rem',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <FileSpreadsheet size={15} color="#15803d" /> Master Excel Backup
-            </span>
-            <span style={{ fontSize: '0.68rem', fontWeight: '900', color: '#15803d', backgroundColor: '#dcfce7', padding: '2px 7px', borderRadius: '4px' }}>
-              .XLSX
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={handleDownloadWmoExcelBackup}
-            style={{
-              width: '100%',
-              backgroundColor: '#15803d',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '7px',
-              padding: '0.5rem 0.75rem',
-              fontSize: '0.8rem',
-              fontWeight: '800',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-            }}
-          >
-            <Download size={14} /> Download Excel Backup (.xlsx)
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-
-  // Trigger Printable / Downloadable Official Quotation / Requirement Letter Window
-  // Always uses the latest updated Medical Officer Name from state / localStorage and Full Ward Name
-  const handleDownloadLetter = (customTender = null) => {
+  // Build Official Quotation Letter HTML + Metadata from a tender/record object or current form state
+  const buildQuotationLetterHtmlAndMeta = (customTender = null) => {
     const isCustom = customTender && typeof customTender === 'object' && Array.isArray(customTender.items);
     const effectiveLiveCat = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
     const targetCategory = isCustom ? (customTender.category || effectiveLiveCat) : effectiveLiveCat;
@@ -3333,11 +2860,11 @@ export default function ETenderSystemPage() {
     const wardLine = resolveFullWardName(rawWard);
     const wardShort = extractWardCode(rawWard);
     const doctorLine =
-      wmoDoctorName.trim() ||
-      wmoSavedDoctorName.trim() ||
       (isCustom && customTender.doctorName && customTender.doctorName !== 'Dr. R. Karthikeyan, MBBS, MD'
         ? customTender.doctorName.trim()
         : '') ||
+      wmoDoctorName.trim() ||
+      wmoSavedDoctorName.trim() ||
       '________________________';
 
     const now = new Date();
@@ -3349,18 +2876,27 @@ export default function ETenderSystemPage() {
       : (wmoLockedQuotationRef?.seqNum || generatedSeqNo || getNextWardSerialNumber(wardShort, tenders));
     const paddedSeq = String(seqRaw || '001').padStart(3, '0');
     const quotationRefHeader =
-      (isCustom && customTender.originalRefNo ? String(customTender.originalRefNo).split(/\s+Dated:/i)[0] : '') ||
+      (isCustom && (customTender.originalRefNo || customTender.tenderFileNo)
+        ? String(customTender.originalRefNo || customTender.tenderFileNo).split(/\s+Dated:/i)[0]
+        : '') ||
       wmoLockedQuotationRef?.refNo ||
       `R.No:${paddedSeq}/Quotation/${wardShort}/${yyyy}`;
-    const quotationDateHeader = `Dated: ${wmoLockedQuotationRef?.dateStr || `${dd}-${mm}-${yyyy}`}`;
+    const rawDateStr = isCustom
+      ? (customTender.requisitionDate ||
+          /\bDated:\s*([0-9/-]+)/i.exec(String(customTender.originalRefNo || customTender.tenderFileNo || ''))?.[1] ||
+          String(customTender.requirementDate || '').replace(/\//g, '-') ||
+          `${dd}-${mm}-${yyyy}`)
+      : (wmoLockedQuotationRef?.dateStr || `${dd}-${mm}-${yyyy}`);
+    const quotationDateHeader = `Dated: ${rawDateStr}`;
     const attachedFileName = isCustom
       ? (customTender.uploadedFileName || '')
       : (wmoUploadedFile?.name || '');
+
     const htmlContent = `<!DOCTYPE html>
 <html lang="ta">
 <head>
   <meta charset="UTF-8" />
-  <title>${letter.badgeTitle} - GH Virudhachalam</title>
+  <title>${letter.badgeTitle} - ${quotationRefHeader}</title>
   <style>
     @page { size: A4; margin: 12mm; }
     body {
@@ -3428,14 +2964,8 @@ export default function ETenderSystemPage() {
       margin-bottom: 14px;
       font-size: 13.5px;
     }
-    .addr-box {
-      width: 48%;
-    }
-    .addr-divider {
-      width: 1.5px;
-      background: #94a3b8;
-      margin: 2px 0;
-    }
+    .addr-box { width: 48%; }
+    .addr-divider { width: 1.5px; background: #94a3b8; margin: 2px 0; }
     .addr-heading {
       display: inline-block;
       background: #e0f2fe;
@@ -3447,10 +2977,7 @@ export default function ETenderSystemPage() {
       font-size: 13px;
       margin-bottom: 6px;
     }
-    .ref-row-wrap {
-      margin: 12px auto 14px auto;
-      max-width: 92%;
-    }
+    .ref-row-wrap { margin: 12px auto 14px auto; max-width: 92%; }
     .ref-line {
       text-align: center;
       font-weight: 900;
@@ -3474,16 +3001,8 @@ export default function ETenderSystemPage() {
       font-weight: 800;
       font-size: 14px;
     }
-    .subject-label {
-      white-space: nowrap;
-      color: #1e1b4b;
-    }
-    .body-para {
-      text-indent: 36px;
-      font-size: 13.8px;
-      margin-bottom: 10px;
-      text-align: justify;
-    }
+    .subject-label { white-space: nowrap; color: #1e1b4b; }
+    .body-para { text-indent: 36px; font-size: 13.8px; margin-bottom: 10px; text-align: justify; }
     .attach-line {
       font-size: 13.8px;
       margin: 12px 0 10px 0;
@@ -3524,38 +3043,13 @@ export default function ETenderSystemPage() {
       font-weight: 800;
       text-align: center;
     }
-    .quotation-table .col-sl {
-      width: 1%;
-      text-align: center;
-    }
-    .quotation-table .col-batch {
-      width: 1%;
-      text-align: center;
-    }
-    .quotation-table .item-name {
-      white-space: nowrap !important;
-      width: auto;
-      text-align: left;
-    }
-    .quotation-table .col-unit {
-      width: 1%;
-      text-align: center;
-    }
-    .quotation-table .col-qty {
-      width: 1%;
-      text-align: center;
-    }
-    .sign-row {
-      display: flex;
-      justify-content: flex-end;
-      margin-top: 26px;
-    }
-    .sign-block {
-      text-align: center;
-      font-size: 13.8px;
-      font-weight: 700;
-      padding-bottom: 4px;
-    }
+    .quotation-table .col-sl { width: 1%; text-align: center; }
+    .quotation-table .col-batch { width: 1%; text-align: center; }
+    .quotation-table .item-name { white-space: nowrap !important; width: auto; text-align: left; }
+    .quotation-table .col-unit { width: 1%; text-align: center; }
+    .quotation-table .col-qty { width: 1%; text-align: center; }
+    .sign-row { display: flex; justify-content: flex-end; margin-top: 26px; }
+    .sign-block { text-align: center; font-size: 13.8px; font-weight: 700; padding-bottom: 4px; }
     .action-bar {
       max-width: 820px;
       margin: 0 auto 14px auto;
@@ -3563,14 +3057,7 @@ export default function ETenderSystemPage() {
       justify-content: flex-end;
       gap: 10px;
     }
-    .btn {
-      padding: 8px 16px;
-      border-radius: 6px;
-      border: none;
-      font-weight: 700;
-      cursor: pointer;
-      font-size: 13px;
-    }
+    .btn { padding: 8px 16px; border-radius: 6px; border: none; font-weight: 700; cursor: pointer; font-size: 13px; }
     .btn-print { background: #1d4ed8; color: #fff; }
     @media print {
       body { background: #fff; padding: 0; }
@@ -3695,29 +3182,33 @@ export default function ETenderSystemPage() {
 </body>
 </html>`;
 
-    const printWin = window.open('', '_blank', 'width=900,height=800');
-    if (printWin) {
-      printWin.document.open();
-      printWin.document.write(htmlContent);
-      printWin.document.close();
-    } else {
-      // Fallback direct HTML download if popup blocked
-      const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${targetCategory.replace(/\s+/g, '_')}_Letter.html`;
-      a.click();
-      URL.revokeObjectURL(url);
-    }
-    showToast(`Official Quotation Letter generated (${quotationRefHeader} | ${quotationDateHeader})!`);
+    return {
+      referenceNo: normalizeWmoRefKey(quotationRefHeader),
+      fullReferenceLine: `${quotationRefHeader} ${quotationDateHeader}`,
+      requirementType: 'Quotation Preparation',
+      wardName: wardLine,
+      doctorName: doctorLine,
+      category: targetCategory,
+      letterDate: rawDateStr,
+      subject: letter.subject,
+      items: Array.isArray(targetRows) ? targetRows : [],
+      pdfHtml: htmlContent,
+    };
   };
 
-  // Official Indent Letter – Local Purchase (உள்ளூர் கொள்முதல் கடிதம்) for Indent Preparation Side
-  // Format: R.No:001/Indent/<Ward Name>/2026 | Dated: DD-MM-YYYY (with Approved Rate & Estimated Amount)
-  const handleDownloadIndentLocalPurchaseLetter = (customItems = null, customTender = null) => {
-    const itemsList = Array.isArray(customItems) && customItems.length > 0 ? customItems : indentCartItems;
-    const rawWard = (customTender && (customTender.fullWardName || customTender.wardName || customTender.wardCode)) || indentSelectedWard || wmoWardName || 'Male Ward – 1';
+  // Build Official Indent Letter HTML + Metadata from items/tender object or current form state
+  const buildIndentLetterHtmlAndMeta = (customItems = null, customTender = null) => {
+    const itemsList =
+      Array.isArray(customItems) && customItems.length > 0
+        ? customItems
+        : customTender && Array.isArray(customTender.items)
+        ? customTender.items
+        : indentCartItems;
+    const rawWard =
+      (customTender && (customTender.fullWardName || customTender.wardName || customTender.wardCode)) ||
+      indentSelectedWard ||
+      wmoWardName ||
+      'Male Ward – 1';
     const wardLine = resolveFullWardName(rawWard);
     const wardShort = extractWardCode(rawWard);
     const latestStoredDoctor = (() => {
@@ -3727,19 +3218,40 @@ export default function ETenderSystemPage() {
         return '';
       }
     })();
-    const doctorLine = wmoDoctorName.trim() || latestStoredDoctor.trim() || 'Dr. R. Karthikeyan, MBBS, MD';
+    const doctorLine =
+      (customTender && customTender.doctorName ? customTender.doctorName.trim() : '') ||
+      wmoDoctorName.trim() ||
+      latestStoredDoctor.trim() ||
+      'Dr. R. Karthikeyan, MBBS, MD';
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yyyy = now.getFullYear();
-    const seqNum = wmoLockedIndentRef?.seqNum || generatedIndentSeqNo || getNextIndentSerialNumber(wardShort, tenders);
+    const seqNum =
+      (customTender && customTender.refCode) ||
+      wmoLockedIndentRef?.seqNum ||
+      generatedIndentSeqNo ||
+      getNextIndentSerialNumber(wardShort, tenders);
     const paddedSeq = String(seqNum || '001').padStart(3, '0');
-    const indentRefHeader = wmoLockedIndentRef?.refNo || `R.No:${paddedSeq}/Indent/${wardShort}/${yyyy}`;
-    const indentDateHeader = `Dated: ${wmoLockedIndentRef?.dateStr || `${dd}-${mm}-${yyyy}`}`;
+    const indentRefHeader =
+      (customTender && (customTender.originalRefNo || customTender.indentRefNo || customTender.tenderFileNo)
+        ? String(customTender.originalRefNo || customTender.indentRefNo || customTender.tenderFileNo).split(/\s+Dated:/i)[0]
+        : '') ||
+      wmoLockedIndentRef?.refNo ||
+      `R.No:${paddedSeq}/Indent/${wardShort}/${yyyy}`;
+    const rawDateStr = customTender
+      ? (customTender.requisitionDate ||
+          /\bDated:\s*([0-9/-]+)/i.exec(String(customTender.originalRefNo || customTender.tenderFileNo || ''))?.[1] ||
+          String(customTender.requirementDate || '').replace(/\//g, '-') ||
+          `${dd}-${mm}-${yyyy}`)
+      : (wmoLockedIndentRef?.dateStr || `${dd}-${mm}-${yyyy}`);
+    const indentDateHeader = `Dated: ${rawDateStr}`;
     const totalAmt = (itemsList || []).reduce(
       (s, it) => s + Number(it.approvedRate || 0) * Number(it.requiredQty || 1),
       0
     );
+    const subjectStr =
+      'அரசு மருத்துவமனை, விருத்தாசலம் – உள்ளூர் கொள்முதல் (Local Purchase) – மருந்துகள் மற்றும் தேவையான மருத்துவ உபகரணங்களை உள்ளூர் கொள்முதல் மூலம் வாங்குதல் – தொடர்பாக.';
 
     const htmlContent = `<!DOCTYPE html>
 <html lang="ta">
@@ -3820,52 +3332,14 @@ export default function ETenderSystemPage() {
       color: #1e3a8a;
       font-weight: 800;
     }
-    table.items-table th.col-sl,
-    table.items-table td.col-sl {
-      width: 1%;
-      text-align: center;
-    }
-    table.items-table th.col-item,
-    table.items-table td.col-item {
-      width: auto;
-      text-align: left;
-      white-space: nowrap !important;
-    }
-    table.items-table th.col-unit,
-    table.items-table td.col-unit {
-      width: 1%;
-      text-align: center;
-    }
-    table.items-table th.col-qty,
-    table.items-table td.col-qty {
-      width: 1%;
-      text-align: right;
-    }
-    table.items-table th.col-rate,
-    table.items-table td.col-rate {
-      width: 1%;
-      text-align: right;
-    }
-    table.items-table th.col-amt,
-    table.items-table td.col-amt {
-      width: 1%;
-      text-align: right;
-    }
-    .action-bar {
-      max-width: 840px;
-      margin: 0 auto 12px auto;
-      display: flex;
-      justify-content: flex-end;
-    }
-    .btn-print {
-      padding: 8px 18px;
-      border-radius: 6px;
-      border: none;
-      background: #1d4ed8;
-      color: #fff;
-      font-weight: 800;
-      cursor: pointer;
-    }
+    table.items-table th.col-sl, table.items-table td.col-sl { width: 1%; text-align: center; }
+    table.items-table th.col-item, table.items-table td.col-item { width: auto; text-align: left; white-space: nowrap !important; }
+    table.items-table th.col-unit, table.items-table td.col-unit { width: 1%; text-align: center; }
+    table.items-table th.col-qty, table.items-table td.col-qty { width: 1%; text-align: right; }
+    table.items-table th.col-rate, table.items-table td.col-rate { width: 1%; text-align: right; }
+    table.items-table th.col-amt, table.items-table td.col-amt { width: 1%; text-align: right; }
+    .action-bar { max-width: 840px; margin: 0 auto 12px auto; display: flex; justify-content: flex-end; }
+    .btn-print { padding: 8px 18px; border-radius: 6px; border: none; background: #1d4ed8; color: #fff; font-weight: 800; cursor: pointer; }
     @media print {
       body { background: #fff; padding: 0; }
       .action-bar { display: none !important; }
@@ -3899,7 +3373,7 @@ export default function ETenderSystemPage() {
       <span>${indentDateHeader}</span>
     </div>
     <div style="font-weight:800; font-size:14.5px; margin-bottom:12px;">
-      பொருள்: அரசு மருத்துவமனை, விருத்தாசலம் – உள்ளூர் கொள்முதல் (Local Purchase) – மருந்துகள் மற்றும் தேவையான மருத்துவ உபகரணங்களை உள்ளூர் கொள்முதல் மூலம் வாங்குதல் – தொடர்பாக.
+      பொருள்: ${subjectStr}
     </div>
     <div style="font-weight:800; font-size:14px; margin-bottom:8px;">மதிப்பிற்குரிய ஐயா,</div>
     <p style="text-indent:32px; font-size:14px; text-align:justify; margin:0 0 10px 0;">
@@ -3984,13 +3458,1076 @@ export default function ETenderSystemPage() {
 </body>
 </html>`;
 
+    return {
+      referenceNo: normalizeWmoRefKey(indentRefHeader),
+      fullReferenceLine: `${indentRefHeader} ${indentDateHeader}`,
+      requirementType: 'Indent Preparation',
+      wardName: wardLine,
+      doctorName: doctorLine,
+      category: (customTender && customTender.category) || 'Indent Preparation (Approved Items Local Purchase)',
+      letterDate: rawDateStr,
+      subject: subjectStr,
+      items: Array.isArray(itemsList) ? itemsList : [],
+      pdfHtml: htmlContent,
+    };
+  };
+
+  // Requirement #2: Automatically and permanently store every completed PDF Letter in the Database (localStorage + PostgreSQL)
+  const saveWmoCompletedPdfLetterToDb = (letterObj, syncRemote = true) => {
+    if (!letterObj || !letterObj.referenceNo || !letterObj.pdfHtml) return null;
+    const cleanRef = normalizeWmoRefKey(letterObj.referenceNo);
+    const nowStamp = formatNowDdMmYyyyTime();
+    const record = {
+      referenceNo: cleanRef,
+      fullReferenceLine: letterObj.fullReferenceLine || cleanRef,
+      requirementType:
+        letterObj.requirementType ||
+        (/\/indent\//i.test(cleanRef) ? 'Indent Preparation' : 'Quotation Preparation'),
+      wardName: letterObj.wardName || 'General Ward',
+      doctorName: letterObj.doctorName || 'Ward Medical Officer',
+      category: letterObj.category || 'Medicine Procurement',
+      letterDate: letterObj.letterDate || getBritishDateNow(),
+      subject: letterObj.subject || '',
+      items: Array.isArray(letterObj.items) ? letterObj.items : [],
+      pdfHtml: letterObj.pdfHtml,
+      savedAt: letterObj.savedAt || nowStamp,
+      updatedAt: nowStamp,
+    };
+    setWmoPdfLettersMap((prev) => {
+      const next = { ...prev, [cleanRef]: record };
+      try {
+        localStorage.setItem('ghvdm_wmo_completed_pdf_letters_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    if (syncRemote) {
+      fetch('/api/tenders/workflow/wmo-pdf-letters', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(record),
+      }).catch(() => {});
+    }
+    return record;
+  };
+
+  // Auto-ensure all existing Requirement (Indent) & Quotation records have their completed PDF Letter permanently stored in DB
+  useEffect(() => {
+    const activeRecords = (tenders || []).filter((t) => t && !t.isDeleted);
+    if (activeRecords.length === 0) return;
+    let addedCount = 0;
+    const batchForRemote = [];
+    setWmoPdfLettersMap((prev) => {
+      const next = { ...prev };
+      activeRecords.forEach((tItem) => {
+        const rawRef = tItem.originalRefNo || tItem.tenderFileNo || tItem.indentRefNo || tItem.quotationRefNo || '';
+        const cleanRef = normalizeWmoRefKey(rawRef);
+        if (!cleanRef) return;
+        const isInd = Boolean(tItem.isIndentRequisition || /\/indent\//i.test(cleanRef));
+        const built = isInd
+          ? buildIndentLetterHtmlAndMeta(tItem.items, tItem)
+          : buildQuotationLetterHtmlAndMeta(tItem);
+        if (built && built.pdfHtml && (!next[cleanRef] || !next[cleanRef].pdfHtml)) {
+          const rec = {
+            ...built,
+            referenceNo: cleanRef,
+            savedAt: formatNowDdMmYyyyTime(),
+            updatedAt: formatNowDdMmYyyyTime(),
+          };
+          next[cleanRef] = rec;
+          batchForRemote.push(rec);
+          addedCount += 1;
+        }
+      });
+      if (addedCount > 0) {
+        try {
+          localStorage.setItem('ghvdm_wmo_completed_pdf_letters_v1', JSON.stringify(next));
+        } catch {}
+      }
+      return addedCount > 0 ? next : prev;
+    });
+    if (batchForRemote.length > 0) {
+      fetch('/api/tenders/workflow/wmo-pdf-letters', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ letters: batchForRemote }),
+      }).catch(() => {});
+    }
+    // Also pull any letters stored in PostgreSQL that aren't in local state yet
+    fetch('/api/tenders/workflow/wmo-pdf-letters')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) => {
+        if (!Array.isArray(rows) || rows.length === 0) return;
+        setWmoPdfLettersMap((prev) => {
+          const next = { ...prev };
+          let changed = false;
+          rows.forEach((r) => {
+            const cRef = normalizeWmoRefKey(r.referenceNo);
+            if (cRef && r.pdfHtml && !next[cRef]) {
+              next[cRef] = {
+                referenceNo: cRef,
+                fullReferenceLine: `${cRef} Dated: ${r.letterDate || ''}`.trim(),
+                requirementType: r.requirementType || 'Quotation Preparation',
+                wardName: r.wardName || '',
+                doctorName: r.doctorName || '',
+                category: r.category || '',
+                letterDate: r.letterDate || '',
+                subject: r.subject || '',
+                items: Array.isArray(r.items) ? r.items : [],
+                pdfHtml: r.pdfHtml,
+                updatedAt: r.updatedAt || formatNowDdMmYyyyTime(),
+              };
+              changed = true;
+            }
+          });
+          if (changed) {
+            try {
+              localStorage.setItem('ghvdm_wmo_completed_pdf_letters_v1', JSON.stringify(next));
+            } catch {}
+          }
+          return changed ? next : prev;
+        });
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenders.length]);
+
+  // Retrieve or build PDF Letter record by Reference Number or tender item
+  const getOrBuildWmoPdfLetter = (refOrTender) => {
+    if (!refOrTender) return null;
+    if (typeof refOrTender === 'string') {
+      const cleanQ = normalizeWmoRefKey(refOrTender);
+      const exact =
+        wmoPdfLettersMap[cleanQ] ||
+        Object.values(wmoPdfLettersMap).find(
+          (l) => l && normalizeWmoRefKey(l.referenceNo).toLowerCase() === cleanQ.toLowerCase()
+        ) ||
+        Object.values(wmoPdfLettersMap).find(
+          (l) => l && normalizeWmoRefKey(l.referenceNo).toLowerCase().includes(cleanQ.toLowerCase())
+        );
+      if (exact && exact.pdfHtml) return exact;
+      const matchingTender = (tenders || []).find((t) => {
+        if (!t || t.isDeleted) return false;
+        const r = normalizeWmoRefKey(t.originalRefNo || t.tenderFileNo || t.indentRefNo || t.quotationRefNo || '');
+        return r.toLowerCase() === cleanQ.toLowerCase() || r.toLowerCase().includes(cleanQ.toLowerCase());
+      });
+      if (matchingTender) {
+        const isInd = Boolean(matchingTender.isIndentRequisition || /\/indent\//i.test(cleanQ));
+        const built = isInd
+          ? buildIndentLetterHtmlAndMeta(matchingTender.items, matchingTender)
+          : buildQuotationLetterHtmlAndMeta(matchingTender);
+        return saveWmoCompletedPdfLetterToDb(built, true);
+      }
+      return null;
+    }
+    const tItem = refOrTender;
+    const isInd = Boolean(
+      tItem.isIndentRequisition ||
+        /\/indent\//i.test(String(tItem.originalRefNo || tItem.tenderFileNo || tItem.requirementType || ''))
+    );
+    const built = isInd
+      ? buildIndentLetterHtmlAndMeta(tItem.items, tItem)
+      : buildQuotationLetterHtmlAndMeta(tItem);
+    return saveWmoCompletedPdfLetterToDb(built, true);
+  };
+
+  // View Stored PDF Letter in Modal (with option to Print / Download PDF)
+  const handleViewWmoPdfLetterByRef = (refOrTender) => {
+    const letterRec = getOrBuildWmoPdfLetter(refOrTender);
+    if (!letterRec) {
+      alert('No completed PDF Letter found for the specified Reference Number.');
+      return;
+    }
+    setWmoViewingPdfLetter(letterRec);
+  };
+
+  // Download Stored PDF Letter directly (opens print/PDF window AND stores permanently in DB)
+  const handleDownloadWmoPdfLetterByRef = (refOrTender) => {
+    const letterRec = getOrBuildWmoPdfLetter(refOrTender);
+    if (!letterRec || !letterRec.pdfHtml) {
+      alert('No completed PDF Letter found for the specified Reference Number.');
+      return;
+    }
+    const printWin = window.open('', '_blank', 'width=900,height=800');
+    if (printWin) {
+      printWin.document.open();
+      printWin.document.write(letterRec.pdfHtml);
+      printWin.document.close();
+    } else {
+      const blob = new Blob([letterRec.pdfHtml], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${letterRec.referenceNo.replace(/[^a-zA-Z0-9_-]/g, '_')}_PDF_Letter.html`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+    showToast(`✓ PDF Letter retrieved & opened for download: ${letterRec.referenceNo}`);
+  };
+
+  // Requirement #1: Database Backup – ONLY Ward Medical Officer Dashboard data (Exclude Accounts, Cash Book, Due Sheet)
+  // Includes: Requirement Records (Indent), Quotation Records, Tender History, and all completed PDF Letters
+  const refreshWmoDatabaseBackupCounts = async (showNotification = false) => {
+    setWmoBackupRefreshing(true);
+    try {
+      const wmoSqlRows = await fetchWmoRequisitionsFromSql().catch(() => []);
+      const activeLocal = (tenders || []).filter((t) => t && !t.isDeleted);
+      const mergedByRef = new Map();
+      activeLocal.forEach((t) => {
+        const ref = normalizeWmoRefKey(t.originalRefNo || t.tenderFileNo || t.id);
+        if (ref) mergedByRef.set(ref, t);
+      });
+      (Array.isArray(wmoSqlRows) ? wmoSqlRows : []).forEach((r) => {
+        const ref = normalizeWmoRefKey(r.referenceNo);
+        if (ref && !mergedByRef.has(ref)) {
+          mergedByRef.set(ref, {
+            ...r,
+            isIndentRequisition: /indent/i.test(String(r.requirementType || r.referenceNo || '')),
+          });
+        }
+      });
+      const allWmoList = Array.from(mergedByRef.values());
+      const reqIndentCount = allWmoList.filter((x) =>
+        Boolean(x.isIndentRequisition || /indent/i.test(String(x.originalRefNo || x.tenderFileNo || x.requirementType || '')))
+      ).length;
+      const quotationCount = allWmoList.length - reqIndentCount;
+      const tenderHistoryCount = allWmoList.length;
+      const pdfLettersCount = Math.max(allWmoList.length, Object.keys(wmoPdfLettersMap || {}).length);
+
+      setWmoBackupStats({
+        requirementCount: reqIndentCount,
+        quotationCount,
+        tenderHistoryCount,
+        pdfLettersCount,
+      });
+      if (showNotification) {
+        showToast(
+          `✓ WMO Database Backup Refreshed (${reqIndentCount} Indent Requirements, ${quotationCount} Quotations, ${tenderHistoryCount} Tender History, ${pdfLettersCount} PDF Letters)`
+        );
+      }
+    } catch {
+      if (showNotification) {
+        showToast('✓ WMO Database Backup Records Synchronized');
+      }
+    } finally {
+      setWmoBackupRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    refreshWmoDatabaseBackupCounts(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenders.length, Object.keys(wmoPdfLettersMap).length]);
+
+  const collectFullWmoBackupPayload = async () => {
+    const wmoSqlRows = await fetchWmoRequisitionsFromSql().catch(() => []);
+    const activeTenders = (tenders || []).filter((t) => t && !t.isDeleted);
+    const requirementRecords = activeTenders.filter((t) =>
+      Boolean(t.isIndentRequisition || /\/indent\//i.test(String(t.originalRefNo || t.tenderFileNo || '')))
+    );
+    const quotationRecords = activeTenders.filter(
+      (t) => !t.isIndentRequisition && !/\/indent\//i.test(String(t.originalRefNo || t.tenderFileNo || ''))
+    );
+
+    // Ensure every active record has its full completed PDF Letter included in the backup
+    const allCompletedPdfLetters = { ...wmoPdfLettersMap };
+    activeTenders.forEach((tItem) => {
+      const cleanRef = normalizeWmoRefKey(tItem.originalRefNo || tItem.tenderFileNo || tItem.id);
+      if (!cleanRef) return;
+      if (!allCompletedPdfLetters[cleanRef] || !allCompletedPdfLetters[cleanRef].pdfHtml) {
+        const isInd = Boolean(tItem.isIndentRequisition || /\/indent\//i.test(cleanRef));
+        const built = isInd
+          ? buildIndentLetterHtmlAndMeta(tItem.items, tItem)
+          : buildQuotationLetterHtmlAndMeta(tItem);
+        if (built && built.pdfHtml) {
+          allCompletedPdfLetters[cleanRef] = {
+            ...built,
+            referenceNo: cleanRef,
+            savedAt: formatNowDdMmYyyyTime(),
+          };
+        }
+      }
+    });
+
+    const tenderHistoryRecords = activeTenders.map((tItem) => {
+      const cleanRef = normalizeWmoRefKey(tItem.originalRefNo || tItem.tenderFileNo || tItem.id);
+      const isInd = Boolean(tItem.isIndentRequisition || /\/indent\//i.test(cleanRef));
+      return {
+        id: tItem.id,
+        referenceNo: cleanRef,
+        fullReferenceLine: tItem.originalRefNo || tItem.tenderFileNo || cleanRef,
+        requirementType: isInd ? 'Indent Preparation' : 'Quotation Preparation',
+        wardName: resolveFullWardName(tItem.fullWardName || tItem.wardName, tItem.wardCode),
+        wardCode: tItem.wardCode || extractWardCode(tItem.wardName),
+        doctorName: tItem.doctorName || 'Ward Medical Officer',
+        category: tItem.category || (isInd ? 'Indent Preparation' : 'Quotation Preparation'),
+        date: tItem.requisitionDate || tItem.requirementDate || '',
+        status: tItem.status || 'SAVED',
+        workflowStatus: tItem.workflowStatus || 'WARD_PENDING',
+        itemsCount: Array.isArray(tItem.items) ? tItem.items.length : 0,
+        items: Array.isArray(tItem.items) ? tItem.items : [],
+        quotationDetails: {
+          quarterPeriod: tItem.quarterPeriod || '',
+          tenderOpenDate: tItem.tenderOpenDate || '',
+          tenderLastDate: tItem.tenderLastDate || '',
+          uploadedFileName: tItem.uploadedFileName || '',
+        },
+        hasStoredPdfLetter: Boolean(allCompletedPdfLetters[cleanRef]?.pdfHtml),
+      };
+    });
+
+    let auditRows = [];
+    try {
+      const rawAud = localStorage.getItem('ghvdm_tender_audit_history_v1');
+      if (rawAud) auditRows = JSON.parse(rawAud);
+    } catch {}
+
+    return {
+      exportedAt: formatNowDdMmYyyyTime(),
+      hospital: 'Government Hospital, Virudhachalam, Cuddalore District',
+      module: 'Ward Medical Officer Dashboard Backup Only (Excludes Accounts, Cash Book & Due Sheet Records)',
+      excludedModules: ['Accounts', 'Cash Book', 'Due Sheet'],
+      referenceNumberSequenceState: {
+        quotationSerial: localStorage.getItem('ghvdm_etender_quotation_serial_v1') || '1',
+        indentSerial: localStorage.getItem('ghvdm_etender_indent_serial_v1') || '1',
+        globalSerial: localStorage.getItem('ghvdm_etender_global_serial_v1') || '1',
+        lockedQuotationRef: wmoLockedQuotationRef,
+        lockedIndentRef: wmoLockedIndentRef,
+      },
+      summaryCounts: {
+        requirementRecordsCount: requirementRecords.length,
+        quotationRecordsCount: quotationRecords.length,
+        tenderHistoryCount: tenderHistoryRecords.length,
+        completedPdfLettersCount: Object.keys(allCompletedPdfLetters).length,
+      },
+      requirementRecords,
+      quotationRecords,
+      tenderHistory: tenderHistoryRecords,
+      completedPdfLetters: Object.values(allCompletedPdfLetters),
+      quotationAndIndentRecords: activeTenders,
+      wmoSqlRequisitions: Array.isArray(wmoSqlRows) ? wmoSqlRows : [],
+      wmoAuditHistory: Array.isArray(auditRows) ? auditRows : [],
+    };
+  };
+
+  const handleDownloadWmoSqlBackup = async () => {
+    const data = await collectFullWmoBackupPayload();
+    const esc = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`;
+    const lines = [
+      `-- ============================================================================`,
+      `-- GOVERNMENT HOSPITAL, VIRUDHACHALAM - WARD MEDICAL OFFICER DASHBOARD SQL BACKUP`,
+      `-- Generated At: ${data.exportedAt}`,
+      `-- Scope: ONLY Ward Medical Officer Dashboard Data (Accounts, Cash Book & Due Sheet Excluded)`,
+      `-- Indent Requirements: ${data.summaryCounts.requirementRecordsCount} | Quotations: ${data.summaryCounts.quotationRecordsCount} | Tender History: ${data.summaryCounts.tenderHistoryCount} | Completed PDF Letters: ${data.summaryCounts.completedPdfLettersCount}`,
+      `-- ============================================================================`,
+      ``,
+      `CREATE TABLE IF NOT EXISTS ward_medical_officer_requisitions (`,
+      `  id BIGSERIAL PRIMARY KEY,`,
+      `  reference_no VARCHAR(255) UNIQUE NOT NULL,`,
+      `  requirement_type VARCHAR(255) NOT NULL,`,
+      `  ward_name VARCHAR(255) NOT NULL,`,
+      `  doctor_name VARCHAR(255),`,
+      `  category VARCHAR(255),`,
+      `  items_json TEXT,`,
+      `  uploaded_file_name VARCHAR(500),`,
+      `  requirement_date VARCHAR(64),`,
+      `  is_locked BOOLEAN DEFAULT FALSE,`,
+      `  full_payload_json TEXT,`,
+      `  workflow_status VARCHAR(255) NOT NULL DEFAULT 'SAVED'`,
+      `);`,
+      ``,
+      `CREATE TABLE IF NOT EXISTS wmo_pdf_letters (`,
+      `  id BIGSERIAL PRIMARY KEY,`,
+      `  reference_no VARCHAR(255) UNIQUE NOT NULL,`,
+      `  requirement_type VARCHAR(100) NOT NULL,`,
+      `  ward_name VARCHAR(255),`,
+      `  doctor_name VARCHAR(255),`,
+      `  category VARCHAR(255),`,
+      `  letter_date VARCHAR(64),`,
+      `  subject TEXT,`,
+      `  items_json TEXT,`,
+      `  pdf_html TEXT NOT NULL,`,
+      `  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,`,
+      `  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP`,
+      `);`,
+      ``,
+    ];
+    (data.quotationAndIndentRecords || []).forEach((t) => {
+      const ref = normalizeWmoRefKey(t.originalRefNo || t.tenderFileNo || t.id);
+      const rType = t.isIndentRequisition ? 'Indent Preparation' : 'Quotation Preparation';
+      lines.push(
+        `INSERT INTO ward_medical_officer_requisitions (reference_no, requirement_type, ward_name, doctor_name, category, items_json, uploaded_file_name, requirement_date, is_locked, full_payload_json, workflow_status) VALUES (${esc(ref)}, ${esc(rType)}, ${esc(t.wardName)}, ${esc(t.doctorName)}, ${esc(t.category)}, ${esc(JSON.stringify(t.items || []))}, ${esc(t.uploadedFileName || '')}, ${esc(t.requirementDate || '')}, ${t.isWmoLocked || t.isLocked ? 'TRUE' : 'FALSE'}, ${esc(JSON.stringify(t))}, ${esc(t.status || 'SAVED')}) ON CONFLICT (reference_no) DO UPDATE SET ward_name = EXCLUDED.ward_name, doctor_name = EXCLUDED.doctor_name, category = EXCLUDED.category, items_json = EXCLUDED.items_json, full_payload_json = EXCLUDED.full_payload_json, workflow_status = EXCLUDED.workflow_status;`
+      );
+    });
+    lines.push(``);
+    (data.completedPdfLetters || []).forEach((ltr) => {
+      lines.push(
+        `INSERT INTO wmo_pdf_letters (reference_no, requirement_type, ward_name, doctor_name, category, letter_date, subject, items_json, pdf_html) VALUES (${esc(ltr.referenceNo)}, ${esc(ltr.requirementType)}, ${esc(ltr.wardName)}, ${esc(ltr.doctorName)}, ${esc(ltr.category)}, ${esc(ltr.letterDate)}, ${esc(ltr.subject)}, ${esc(JSON.stringify(ltr.items || []))}, ${esc(ltr.pdfHtml)}) ON CONFLICT (reference_no) DO UPDATE SET pdf_html = EXCLUDED.pdf_html, items_json = EXCLUDED.items_json, updated_at = NOW();`
+      );
+    });
+    const blob = new Blob([lines.join('\n')], { type: 'application/sql;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `GHVDM_WMO_Dashboard_Backup_${new Date().toISOString().slice(0, 10)}.sql`;
+    a.click();
+    URL.revokeObjectURL(url);
+    recordTenderAuditEvent({
+      referenceNo: wmoLockedQuotationRef?.refNo || 'WMO-BACKUP',
+      userName: wmoDoctorName.trim() || wmoSavedDoctorName || 'Ward Medical Officer',
+      userRole: 'Ward Medical Officer',
+      action: 'WMO SQL Database Backup Downloaded (.sql)',
+      previousData: 'WMO Database Active',
+      updatedData: `Downloaded WMO SQL Backup (.sql): ${data.summaryCounts.requirementRecordsCount} Indent(s), ${data.summaryCounts.quotationRecordsCount} Quotation(s), ${data.summaryCounts.completedPdfLettersCount} PDF Letter(s)`,
+      status: 'Backed Up',
+      remarks: 'WMO-Only SQL Backup (Accounts, Cash Book & Due Sheet excluded)',
+    });
+    showToast('✓ WMO SQL Database Backup (.sql) with PDF Letters downloaded successfully!');
+  };
+
+  const handleDownloadWmoJsonBackup = async () => {
+    const data = await collectFullWmoBackupPayload();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `GHVDM_WMO_Dashboard_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    recordTenderAuditEvent({
+      referenceNo: wmoLockedQuotationRef?.refNo || 'WMO-BACKUP',
+      userName: wmoDoctorName.trim() || wmoSavedDoctorName || 'Ward Medical Officer',
+      userRole: 'Ward Medical Officer',
+      action: 'WMO JSON Database Backup Downloaded (.json)',
+      previousData: 'WMO Database Active',
+      updatedData: `Downloaded WMO JSON Archive (.json) with ${data.summaryCounts.tenderHistoryCount} Record(s) & ${data.summaryCounts.completedPdfLettersCount} PDF Letter(s)`,
+      status: 'Backed Up',
+      remarks: 'WMO-Only JSON Backup (Accounts, Cash Book & Due Sheet excluded)',
+    });
+    showToast('✓ WMO JSON Database Archive (.json) downloaded successfully!');
+  };
+
+  const handleDownloadWmoExcelBackup = async () => {
+    const data = await collectFullWmoBackupPayload();
+    const wb = XLSX.utils.book_new();
+
+    // Sheet 1: Requirement Records (Indent Preparation)
+    const indentRows = [];
+    (data.requirementRecords || []).forEach((t, idx) => {
+      const items = Array.isArray(t.items) && t.items.length > 0 ? t.items : [{}];
+      items.forEach((it, iIdx) => {
+        indentRows.push({
+          'Sl. No.': `${idx + 1}.${iIdx + 1}`,
+          'Reference Number': t.originalRefNo || t.tenderFileNo || '',
+          'Requirement Type': 'Indent Preparation',
+          'Ward Name': t.wardName || '',
+          'Ward Medical Officer': t.doctorName || '',
+          'Drug Code': it.drugCode || '',
+          'Item Name': it.itemName || '',
+          Unit: it.unit || '',
+          'Required Qty': it.requiredQty ?? 0,
+          'Approved Rate': it.approvedRate ?? 0,
+          Date: t.requirementDate || '',
+          Status: t.status || '',
+        });
+      });
+    });
+    const wsIndent = XLSX.utils.json_to_sheet(
+      indentRows.length > 0 ? indentRows : [{ Note: 'No Indent Requirement records yet', 'Exported At': data.exportedAt }]
+    );
+    XLSX.utils.book_append_sheet(wb, wsIndent, '1_Requirement_Records');
+
+    // Sheet 2: Quotation Records
+    const quotationRows = [];
+    (data.quotationRecords || []).forEach((t, idx) => {
+      const items = Array.isArray(t.items) && t.items.length > 0 ? t.items : [{}];
+      items.forEach((it, iIdx) => {
+        quotationRows.push({
+          'Sl. No.': `${idx + 1}.${iIdx + 1}`,
+          'Reference Number': t.originalRefNo || t.tenderFileNo || '',
+          'Requirement Type': 'Quotation Preparation',
+          'Ward Name': t.wardName || '',
+          'Ward Medical Officer': t.doctorName || '',
+          'Category / Requirement Title': t.category || '',
+          'Batch No.': it.batchNo || '',
+          'Item Name': it.itemName || '',
+          Unit: it.unit || '',
+          'Required Qty': it.requiredQty ?? 0,
+          'Uploaded File': t.uploadedFileName || '',
+          Date: t.requirementDate || '',
+          Status: t.status || '',
+        });
+      });
+    });
+    const wsQuotations = XLSX.utils.json_to_sheet(
+      quotationRows.length > 0 ? quotationRows : [{ Note: 'No Quotation records yet', 'Exported At': data.exportedAt }]
+    );
+    XLSX.utils.book_append_sheet(wb, wsQuotations, '2_Quotation_Records');
+
+    // Sheet 3: Tender History
+    const historySheetRows = (data.tenderHistory || []).map((h, idx) => ({
+      'Sl. No.': idx + 1,
+      'Reference Number': h.referenceNo || '',
+      'Requirement Type': h.requirementType || '',
+      'Ward Name': h.wardName || '',
+      'Ward Medical Officer': h.doctorName || '',
+      Category: h.category || '',
+      Date: h.date || '',
+      'No. of Items': h.itemsCount || 0,
+      'Items Summary': (h.items || []).map((i) => `${i.itemName} (${i.requiredQty} ${i.unit || ''})`).join('; '),
+      Status: h.status || '',
+      'PDF Letter Stored': h.hasStoredPdfLetter ? 'YES (Stored in DB)' : 'YES',
+    }));
+    const wsHistory = XLSX.utils.json_to_sheet(
+      historySheetRows.length > 0 ? historySheetRows : [{ Note: 'No Tender History records yet' }]
+    );
+    XLSX.utils.book_append_sheet(wb, wsHistory, '3_Tender_History');
+
+    // Sheet 4: Completed PDF Letters (Full Content Backup)
+    const pdfSheetRows = (data.completedPdfLetters || []).map((ltr, idx) => ({
+      'Sl. No.': idx + 1,
+      'Reference Number': ltr.referenceNo || '',
+      'Requirement Type': ltr.requirementType || '',
+      'Ward Name': ltr.wardName || '',
+      'Doctor Name': ltr.doctorName || '',
+      Category: ltr.category || '',
+      'Letter Date': ltr.letterDate || '',
+      Subject: ltr.subject || '',
+      'Items Count': Array.isArray(ltr.items) ? ltr.items.length : 0,
+      'Full PDF HTML Content': String(ltr.pdfHtml || '').slice(0, 32000),
+    }));
+    const wsPdf = XLSX.utils.json_to_sheet(
+      pdfSheetRows.length > 0 ? pdfSheetRows : [{ Note: 'No PDF Letters stored yet' }]
+    );
+    XLSX.utils.book_append_sheet(wb, wsPdf, '4_Completed_PDF_Letters');
+
+    XLSX.writeFile(wb, `GHVDM_WMO_Dashboard_Backup_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    recordTenderAuditEvent({
+      referenceNo: wmoLockedQuotationRef?.refNo || 'WMO-BACKUP',
+      userName: wmoDoctorName.trim() || wmoSavedDoctorName || 'Ward Medical Officer',
+      userRole: 'Ward Medical Officer',
+      action: 'WMO Excel Database Backup Downloaded (.xlsx)',
+      previousData: 'WMO Database Active',
+      updatedData: `Downloaded WMO Excel Backup (.xlsx) with ${data.summaryCounts.tenderHistoryCount} Record(s) & ${data.summaryCounts.completedPdfLettersCount} PDF Letter(s)`,
+      status: 'Backed Up',
+      remarks: 'WMO-Only Excel Backup (Accounts, Cash Book & Due Sheet excluded)',
+    });
+    showToast('✓ WMO Excel Backup (.xlsx) downloaded successfully!');
+  };
+
+  // Requirement #8: Restore WMO Database Backup without overwriting or deleting existing records
+  const handleRestoreWmoDatabaseBackup = (event) => {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const rawText = String(ev.target?.result || '');
+        const parsed = JSON.parse(rawText);
+        if (!parsed || typeof parsed !== 'object') {
+          alert('Invalid backup file format. Please select a valid WMO JSON Backup (.json) file.');
+          return;
+        }
+        const incomingTenders = [
+          ...(Array.isArray(parsed.quotationAndIndentRecords) ? parsed.quotationAndIndentRecords : []),
+          ...(Array.isArray(parsed.requirementRecords) ? parsed.requirementRecords : []),
+          ...(Array.isArray(parsed.quotationRecords) ? parsed.quotationRecords : []),
+        ];
+        const incomingPdfLetters = Array.isArray(parsed.completedPdfLetters) ? parsed.completedPdfLetters : [];
+
+        let restoredRecordCount = 0;
+        if (incomingTenders.length > 0) {
+          setTenders((prev) => {
+            const byRef = new Map();
+            prev.forEach((t) => {
+              if (!t) return;
+              const k = normalizeWmoRefKey(t.originalRefNo || t.tenderFileNo || t.id);
+              if (k) byRef.set(k, t);
+            });
+            const merged = [...prev];
+            incomingTenders.forEach((inc) => {
+              if (!inc) return;
+              const k = normalizeWmoRefKey(inc.originalRefNo || inc.tenderFileNo || inc.id);
+              if (k && !byRef.has(k)) {
+                merged.push(inc);
+                byRef.set(k, inc);
+                restoredRecordCount += 1;
+              }
+            });
+            try {
+              localStorage.setItem('ghvdm_etender_files', JSON.stringify(merged));
+            } catch {}
+            return merged;
+          });
+        }
+
+        let restoredPdfCount = 0;
+        if (incomingPdfLetters.length > 0) {
+          setWmoPdfLettersMap((prev) => {
+            const next = { ...prev };
+            incomingPdfLetters.forEach((ltr) => {
+              if (!ltr || !ltr.referenceNo || !ltr.pdfHtml) return;
+              const cRef = normalizeWmoRefKey(ltr.referenceNo);
+              if (cRef && !next[cRef]) {
+                next[cRef] = ltr;
+                restoredPdfCount += 1;
+              }
+            });
+            try {
+              localStorage.setItem('ghvdm_wmo_completed_pdf_letters_v1', JSON.stringify(next));
+            } catch {}
+            return next;
+          });
+          fetch('/api/tenders/workflow/wmo-pdf-letters', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ letters: incomingPdfLetters }),
+          }).catch(() => {});
+        }
+
+        // Preserve highest Reference Number sequence so sequences never regress
+        if (parsed.referenceNumberSequenceState) {
+          const seqState = parsed.referenceNumberSequenceState;
+          const curQ = parseInt(localStorage.getItem('ghvdm_etender_quotation_serial_v1') || '1', 10) || 1;
+          const incQ = parseInt(seqState.quotationSerial || '1', 10) || 1;
+          if (incQ > curQ) localStorage.setItem('ghvdm_etender_quotation_serial_v1', String(incQ));
+          const curI = parseInt(localStorage.getItem('ghvdm_etender_indent_serial_v1') || '1', 10) || 1;
+          const incI = parseInt(seqState.indentSerial || '1', 10) || 1;
+          if (incI > curI) localStorage.setItem('ghvdm_etender_indent_serial_v1', String(incI));
+        }
+
+        refreshWmoDatabaseBackupCounts(false);
+        showToast(
+          `✓ WMO Backup Restored Safely without Data Loss! (${restoredRecordCount} new record(s), ${restoredPdfCount} PDF letter(s) merged)`
+        );
+      } catch (err) {
+        alert(`Failed to restore backup file: ${err?.message || 'Invalid JSON file'}`);
+      } finally {
+        if (wmoRestoreFileInputRef.current) wmoRestoreFileInputRef.current.value = '';
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const renderWmoDatabaseBackupCard = () => (
+    <div
+      style={{
+        backgroundColor: '#ffffff',
+        border: '1.5px solid #cbd5e1',
+        borderRadius: '14px',
+        padding: '1rem 1.25rem',
+        boxShadow: '0 4px 12px rgba(15, 23, 42, 0.06)',
+      }}
+    >
+      {/* Header Row */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '0.75rem',
+          marginBottom: '0.9rem',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div
+            style={{
+              width: '40px',
+              height: '40px',
+              borderRadius: '10px',
+              backgroundColor: '#4338ca',
+              color: '#ffffff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: '0 3px 8px rgba(67, 56, 202, 0.3)',
+            }}
+          >
+            <Database size={20} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.98rem', fontWeight: '900', color: '#0f172a' }}>
+              Ward Medical Officer Database Backup &amp; Restore / தரவுத்தள பாதுகாப்பு
+            </div>
+            <div style={{ fontSize: '0.76rem', fontWeight: '700', color: '#166534' }}>
+              WMO Dashboard Data Only — Includes Requirement Records, Quotation Records, Tender History &amp; Completed PDF Letters (Accounts, Cash Book &amp; Due Sheet Excluded)
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <input
+            ref={wmoRestoreFileInputRef}
+            type="file"
+            accept=".json"
+            style={{ display: 'none' }}
+            onChange={handleRestoreWmoDatabaseBackup}
+          />
+          <button
+            type="button"
+            onClick={() => wmoRestoreFileInputRef.current?.click()}
+            style={{
+              backgroundColor: '#0f766e',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '8px',
+              padding: '0.5rem 0.95rem',
+              fontSize: '0.8rem',
+              fontWeight: '800',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+            }}
+          >
+            <RotateCcw size={14} /> Restore Backup (.json)
+          </button>
+          <button
+            type="button"
+            onClick={() => refreshWmoDatabaseBackupCounts(true)}
+            style={{
+              backgroundColor: '#4338ca',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '8px',
+              padding: '0.5rem 1rem',
+              fontSize: '0.8rem',
+              fontWeight: '800',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              boxShadow: '0 2px 6px rgba(67, 56, 202, 0.28)',
+            }}
+          >
+            <RefreshCw size={14} className={wmoBackupRefreshing ? 'animate-spin' : ''} /> Refresh Records
+          </button>
+        </div>
+      </div>
+
+      {/* 4 WMO-Only Count Summary Cards */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+          gap: '0.75rem',
+          marginBottom: '0.85rem',
+        }}
+      >
+        <div
+          style={{
+            backgroundColor: '#f0fdf4',
+            border: '1px solid #bbf7d0',
+            borderRadius: '10px',
+            padding: '0.65rem 0.9rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+          }}
+        >
+          <div
+            style={{
+              width: '34px',
+              height: '34px',
+              borderRadius: '8px',
+              backgroundColor: '#dcfce7',
+              color: '#15803d',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <ClipboardCheck size={18} />
+          </div>
+          <div>
+            <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#14532d' }}>
+              {wmoBackupStats.requirementCount}
+            </div>
+            <div style={{ fontSize: '0.72rem', fontWeight: '800', color: '#166534' }}>
+              Requirement Records (Indent)
+            </div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            backgroundColor: '#fffbeb',
+            border: '1px solid #fde68a',
+            borderRadius: '10px',
+            padding: '0.65rem 0.9rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+          }}
+        >
+          <div
+            style={{
+              width: '34px',
+              height: '34px',
+              borderRadius: '8px',
+              backgroundColor: '#fef3c7',
+              color: '#d97706',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <FileText size={18} />
+          </div>
+          <div>
+            <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#92400e' }}>
+              {wmoBackupStats.quotationCount}
+            </div>
+            <div style={{ fontSize: '0.72rem', fontWeight: '800', color: '#b45309' }}>
+              Quotation Records
+            </div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            backgroundColor: '#eff6ff',
+            border: '1px solid #bfdbfe',
+            borderRadius: '10px',
+            padding: '0.65rem 0.9rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+          }}
+        >
+          <div
+            style={{
+              width: '34px',
+              height: '34px',
+              borderRadius: '8px',
+              backgroundColor: '#dbeafe',
+              color: '#1d4ed8',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Database size={18} />
+          </div>
+          <div>
+            <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#1e3a8a' }}>
+              {wmoBackupStats.tenderHistoryCount}
+            </div>
+            <div style={{ fontSize: '0.72rem', fontWeight: '800', color: '#1d4ed8' }}>
+              Tender History Records
+            </div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            backgroundColor: '#faf5ff',
+            border: '1px solid #e9d5ff',
+            borderRadius: '10px',
+            padding: '0.65rem 0.9rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+          }}
+        >
+          <div
+            style={{
+              width: '34px',
+              height: '34px',
+              borderRadius: '8px',
+              backgroundColor: '#f3e8ff',
+              color: '#7c3aed',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Printer size={18} />
+          </div>
+          <div>
+            <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#581c87' }}>
+              {wmoBackupStats.pdfLettersCount}
+            </div>
+            <div style={{ fontSize: '0.72rem', fontWeight: '800', color: '#6b21a8' }}>
+              Completed PDF Letters (DB)
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 3 Download Backup Cards (.sql, .json, .xlsx) */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+          gap: '0.75rem',
+        }}
+      >
+        <div
+          style={{
+            border: '1px solid #e2e8f0',
+            borderRadius: '10px',
+            padding: '0.7rem 0.85rem',
+            backgroundColor: '#ffffff',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.55rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <FileText size={15} color="#4338ca" /> WMO SQL Dump (with PDFs)
+            </span>
+            <span style={{ fontSize: '0.68rem', fontWeight: '900', color: '#4338ca', backgroundColor: '#e0e7ff', padding: '2px 7px', borderRadius: '4px' }}>
+              .SQL
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleDownloadWmoSqlBackup}
+            style={{
+              width: '100%',
+              backgroundColor: '#4338ca',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '7px',
+              padding: '0.5rem 0.75rem',
+              fontSize: '0.8rem',
+              fontWeight: '800',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+            }}
+          >
+            <Download size={14} /> Download SQL Backup (.sql)
+          </button>
+        </div>
+
+        <div
+          style={{
+            border: '1px solid #e2e8f0',
+            borderRadius: '10px',
+            padding: '0.7rem 0.85rem',
+            backgroundColor: '#ffffff',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.55rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Database size={15} color="#0284c7" /> WMO JSON Archive (Full PDFs)
+            </span>
+            <span style={{ fontSize: '0.68rem', fontWeight: '900', color: '#0284c7', backgroundColor: '#e0f2fe', padding: '2px 7px', borderRadius: '4px' }}>
+              .JSON
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleDownloadWmoJsonBackup}
+            style={{
+              width: '100%',
+              backgroundColor: '#0284c7',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '7px',
+              padding: '0.5rem 0.75rem',
+              fontSize: '0.8rem',
+              fontWeight: '800',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+            }}
+          >
+            <Download size={14} /> Download JSON Backup (.json)
+          </button>
+        </div>
+
+        <div
+          style={{
+            border: '1px solid #e2e8f0',
+            borderRadius: '10px',
+            padding: '0.7rem 0.85rem',
+            backgroundColor: '#ffffff',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.55rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <FileSpreadsheet size={15} color="#15803d" /> WMO Excel Backup (.xlsx)
+            </span>
+            <span style={{ fontSize: '0.68rem', fontWeight: '900', color: '#15803d', backgroundColor: '#dcfce7', padding: '2px 7px', borderRadius: '4px' }}>
+              .XLSX
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleDownloadWmoExcelBackup}
+            style={{
+              width: '100%',
+              backgroundColor: '#15803d',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '7px',
+              padding: '0.5rem 0.75rem',
+              fontSize: '0.8rem',
+              fontWeight: '800',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+            }}
+          >
+            <Download size={14} /> Download Excel Backup (.xlsx)
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  // Trigger Printable / Downloadable Official Quotation / Requirement Letter Window
+  // Automatically stores the completed PDF Letter permanently in Database
+  const handleDownloadLetter = (customTender = null) => {
+    const built = buildQuotationLetterHtmlAndMeta(customTender);
+    saveWmoCompletedPdfLetterToDb(built, true);
+    const htmlContent = built.pdfHtml;
+    const printWin = window.open('', '_blank', 'width=900,height=800');
+    if (printWin) {
+      printWin.document.open();
+      printWin.document.write(htmlContent);
+      printWin.document.close();
+    } else {
+      const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${built.referenceNo.replace(/[^a-zA-Z0-9_-]/g, '_')}_Quotation_Letter.html`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+    showToast(`✓ Official Quotation Letter generated & stored permanently in Database (${built.referenceNo})!`);
+  };
+
+  // Official Indent Letter – Local Purchase (உள்ளூர் கொள்முதல் கடிதம்) for Indent Preparation Side
+  // Automatically stores the completed PDF Letter permanently in Database
+  const handleDownloadIndentLocalPurchaseLetter = (customItems = null, customTender = null) => {
+    const built = buildIndentLetterHtmlAndMeta(customItems, customTender);
+    saveWmoCompletedPdfLetterToDb(built, true);
+    const htmlContent = built.pdfHtml;
     const printWin = window.open('', '_blank', 'width=900,height=800');
     if (printWin) {
       printWin.document.open();
       printWin.document.write(htmlContent);
       printWin.document.close();
     }
-    showToast(`✓ Official Indent Letter (Local Purchase) generated: ${indentRefHeader} | ${indentDateHeader}`);
+    showToast(`✓ Official Indent Letter generated & stored permanently in Database (${built.referenceNo})!`);
   };
 
   // Resolve Company Full Details (Name, Address, Email ID, Verified Status) from Company Management by Company Name
@@ -4657,7 +5194,7 @@ export default function ETenderSystemPage() {
         to: allEmailsSummary,
         tenderNo: refNo,
         refNo,
-        subject: `[GH Vridhachalam] Indian Preparation Dispatched to ${companyGroups.length} Companies, Superintendent, WMO CC, CP CC & Additional Emails – ${refNo}`,
+        subject: `[GH Vridhachalam] Indent Preparation Dispatched to ${companyGroups.length} Companies, Superintendent, WMO CC, CP CC & Additional Emails – ${refNo}`,
         status: 'Sent',
       },
       ...prev,
@@ -6084,6 +6621,35 @@ export default function ETenderSystemPage() {
       localStorage.setItem('ghvdm_etender_files', JSON.stringify(nextTenders));
     } catch {}
 
+    // Also sync approved L1 items into Permanent Approved Rate Master List so Reference Count & Approved Rate records stay updated
+    try {
+      const updatedActive = nextTenders.find((nt) => nt && nt.id === activeTender.id);
+      if (updatedActive && Array.isArray(updatedActive.items)) {
+        const refNoClean = String(updatedActive.originalRefNo || updatedActive.tenderFileNo || '').split(/\s+Dated:/i)[0].trim();
+        const masterPayload = updatedActive.items
+          .filter((it) => !it.removedByPharmacist && Number(it.lowestRate) > 0 && it.lowestCompany)
+          .map((it) => ({
+            itemName: it.itemName,
+            unit: it.unit || 'Nos',
+            approvedRate: Number(it.lowestRate),
+            companyName: it.lowestCompany,
+            quotePeriod: updatedActive.quarterPeriod || canonicalQ || 'Q1 – April to June',
+            referenceNo: refNoClean,
+            category: updatedActive.category || 'MEDICINES',
+            tenderMode: 'Auto Tender',
+          }));
+        if (masterPayload.length > 0) {
+          const syncedMaster = upsertItemsToApprovedRateMaster(masterPayload, {
+            quotePeriod: updatedActive.quarterPeriod || canonicalQ || 'Q1 – April to June',
+            referenceNo: refNoClean,
+            category: updatedActive.category || 'MEDICINES',
+            tenderMode: 'Auto Tender',
+          });
+          setApprovedRateMasterList(syncedMaster);
+        }
+      }
+    } catch {}
+
     syncTaFileToSql({
       referenceNo: activeTender.originalRefNo || activeTender.tenderFileNo,
       wardName: activeTender.wardName,
@@ -7031,7 +7597,7 @@ export default function ETenderSystemPage() {
       wmoAutoSaveReadyRef.current = true;
       return;
     }
-    if (wmoSubTab !== 'NEW_REQ' || wmoFormLocked) return;
+    if ((wmoSubTab !== 'NEW_REQ' && wmoActiveWindow !== 'QUOTATION_ENTRY') || wmoFormLocked) return;
     setWmoDraftSaveState('UNSAVED');
     const timer = setTimeout(() => {
       const effectiveCat = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
@@ -7312,6 +7878,10 @@ export default function ETenderSystemPage() {
     setWmoDraftSaveState('SAVED');
     setWmoLastSavedDateTime(savedStamp);
 
+    // Requirement #2: Automatically and permanently store completed Quotation PDF Letter in Database
+    const builtSavedPdf = buildQuotationLetterHtmlAndMeta({ ...enrichedTenderObj, id: savedId });
+    saveWmoCompletedPdfLetterToDb(builtSavedPdf, true);
+
     Promise.allSettled([
       fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
         method: 'POST',
@@ -7452,6 +8022,10 @@ export default function ETenderSystemPage() {
     setSelectedTenderId(finalForwardId);
     // Requirement #6 & #9: Forward செய்த பிறகு அந்த Quotation தானாக Lock ஆக வேண்டும் (New Entry → Save → Forward to Chief Pharmacist → Lock)
     setWmoFormLocked(true);
+
+    // Requirement #2: Automatically and permanently store completed Quotation PDF Letter in Database
+    const builtForwardPdf = buildQuotationLetterHtmlAndMeta({ ...enrichedForwardObj, id: finalForwardId });
+    saveWmoCompletedPdfLetterToDb(builtForwardPdf, true);
 
     fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
       method: 'POST',
@@ -7636,6 +8210,30 @@ export default function ETenderSystemPage() {
             orderType: t.category?.includes('Repair') ? 'REPAIR_WORK_ORDER' : 'PURCHASE_ORDER',
             issuedAt: getBritishDateNow(),
           };
+          try {
+            const refNoClean = String(updated.originalRefNo || updated.tenderFileNo || '').split(/\s+Dated:/i)[0].trim();
+            const masterPayload = activeItems
+              .filter((it) => Number(it.approvedRate ?? it.lowestRate ?? 0) > 0 && (it.approvedCompany || it.lowestCompany))
+              .map((it) => ({
+                itemName: it.itemName,
+                unit: it.unit || 'Nos',
+                approvedRate: Number(it.approvedRate ?? it.lowestRate),
+                companyName: it.approvedCompany || it.lowestCompany,
+                quotePeriod: updated.quarterPeriod || 'Q1 – April to June',
+                referenceNo: refNoClean,
+                category: updated.category || 'MEDICINES',
+                tenderMode: 'Auto Tender',
+              }));
+            if (masterPayload.length > 0) {
+              const syncedMaster = upsertItemsToApprovedRateMaster(masterPayload, {
+                quotePeriod: updated.quarterPeriod || 'Q1 – April to June',
+                referenceNo: refNoClean,
+                category: updated.category || 'MEDICINES',
+                tenderMode: 'Auto Tender',
+              });
+              setTimeout(() => setApprovedRateMasterList(syncedMaster), 0);
+            }
+          } catch {}
         }
         return updated;
       })
@@ -11138,30 +11736,162 @@ export default function ETenderSystemPage() {
                 return matchCode && matchName && matchComp && matchUnit && matchCat;
               });
               const totalIndentAmount = indentCartItems.reduce((sum, it) => sum + Number(it.approvedRate || 0) * Number(it.requiredQty || 0), 0);
+              const isEntryWindowActive = wmoActiveWindow === 'INDENT_PREP' || wmoActiveWindow === 'QUOTATION_ENTRY';
 
               return (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '1.25rem' }}>
-                  {/* Requirement #7: 1-Click Full System Database Backup Card (SQL, JSON, Excel) */}
-                  {renderWmoDatabaseBackupCard()}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '1.15rem' }}>
+                  {/* Requirement #3: Left-Side Top Corner Title Buttons (Mobile & Desktop Responsive, Separate Windows) */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'flex-start',
+                      gap: '0.55rem',
+                      backgroundColor: '#f8fafc',
+                      border: '1.5px solid #cbd5e1',
+                      borderRadius: '12px',
+                      padding: '0.65rem 0.85rem',
+                      boxShadow: '0 2px 6px rgba(15, 23, 42, 0.05)',
+                    }}
+                  >
+                    {[
+                      {
+                        id: 'INDENT_PREP',
+                        label: '1. Indent Preparation',
+                        subLabel: 'Approved Items Supply',
+                        badge: allNonDeletedTenders.filter((t) => isIndentRecord(t)).length,
+                        activeBg: '#15803d',
+                        activeBorder: '#16a34a',
+                        icon: <ClipboardCheck size={15} />,
+                        onClick: () => {
+                          setWmoActiveWindow('INDENT_PREP');
+                          setWmoSubTab('INDENT_PREP');
+                          if (!wmoLockedIndentRef || !wmoLockedIndentRef.seqNum) {
+                            allocateLockedIndentRef(indentSelectedWard || wmoWardName || 'Male Ward – 1 (M1)', tenders);
+                          }
+                        },
+                      },
+                      {
+                        id: 'QUOTATION_ENTRY',
+                        label: '2. Quotation Entry',
+                        subLabel: 'New Medicine / Equipment',
+                        badge: allNonDeletedTenders.filter((t) => !isIndentRecord(t)).length,
+                        activeBg: '#b45309',
+                        activeBorder: '#f59e0b',
+                        icon: <Plus size={15} />,
+                        onClick: () => {
+                          setWmoActiveWindow('QUOTATION_ENTRY');
+                          setWmoSubTab('NEW_REQ');
+                          if (!wmoLockedQuotationRef || !wmoLockedQuotationRef.seqNum) {
+                            allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)', tenders);
+                          }
+                        },
+                      },
+                      {
+                        id: 'REGISTERED_REFS',
+                        label: '3. Registered Requirement Ref. No.',
+                        subLabel: 'View / Download PDF Letters',
+                        badge: allNonDeletedTenders.length,
+                        activeBg: '#1d4ed8',
+                        activeBorder: '#3b82f6',
+                        icon: <FileText size={15} />,
+                        onClick: () => {
+                          setWmoActiveWindow('REGISTERED_REFS');
+                        },
+                      },
+                      {
+                        id: 'TENDER_HISTORY',
+                        label: '4. Tender History',
+                        subLabel: 'Ward, Date, Items & PDFs',
+                        badge: allNonDeletedTenders.length,
+                        activeBg: '#6d28d9',
+                        activeBorder: '#8b5cf6',
+                        icon: <Award size={15} />,
+                        onClick: () => {
+                          setWmoActiveWindow('TENDER_HISTORY');
+                        },
+                      },
+                      {
+                        id: 'DATABASE_BACKUP',
+                        label: '5. Database Backup',
+                        subLabel: 'WMO Data & PDF Backup',
+                        badge: Object.keys(wmoPdfLettersMap || {}).length || allNonDeletedTenders.length,
+                        activeBg: '#4338ca',
+                        activeBorder: '#6366f1',
+                        icon: <Database size={15} />,
+                        onClick: () => {
+                          setWmoActiveWindow('DATABASE_BACKUP');
+                          refreshWmoDatabaseBackupCounts(false);
+                        },
+                      },
+                    ].map((btn) => {
+                      const isSelected = wmoActiveWindow === btn.id;
+                      return (
+                        <button
+                          key={btn.id}
+                          type="button"
+                          onClick={btn.onClick}
+                          style={{
+                            backgroundColor: isSelected ? btn.activeBg : '#ffffff',
+                            color: isSelected ? '#ffffff' : '#0f172a',
+                            border: `2px solid ${isSelected ? btn.activeBorder : '#cbd5e1'}`,
+                            borderRadius: '10px',
+                            padding: '0.5rem 0.9rem',
+                            fontSize: '0.82rem',
+                            fontWeight: '900',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.45rem',
+                            boxShadow: isSelected ? '0 4px 10px rgba(15, 23, 42, 0.16)' : '0 1px 2px rgba(15, 23, 42, 0.04)',
+                            transition: 'all 0.15s ease',
+                            flex: '0 1 auto',
+                          }}
+                        >
+                          {btn.icon}
+                          <span>{btn.label}</span>
+                          <span
+                            style={{
+                              backgroundColor: isSelected ? 'rgba(255,255,255,0.24)' : '#e2e8f0',
+                              color: isSelected ? '#ffffff' : '#1e293b',
+                              padding: '1px 7px',
+                              borderRadius: '999px',
+                              fontSize: '0.72rem',
+                              fontWeight: '900',
+                            }}
+                          >
+                            {btn.badge}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                  {/* Top Requirement Type Selection List Box (Dropdown Selection) + Active Option Reference Number ONLY */}
+                  {/* Separate Window #5: Database Backup & Restore (WMO Dashboard Data Only) */}
+                  {wmoActiveWindow === 'DATABASE_BACKUP' && renderWmoDatabaseBackupCard()}
+
+                  {/* Top Requirement Type Selection List Box (Two Options Only) + Ward & WMO Name — shown in Entry Windows */}
+                  {isEntryWindowActive && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', backgroundColor: '#0b3558', color: '#fff', padding: '1rem 1.25rem', borderRadius: '12px' }}>
                     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: '1rem' }}>
-                      {/* Single List Box (Dropdown Selection): Requirement Type Selection */}
-                      <div style={{ flex: '1 1 380px', maxWidth: '560px' }}>
+                      {/* Requirement #4: Requirement Type Selection – Two Options Only ("Indent Preparation" & "Quotation Preparation") */}
+                      <div style={{ flex: '1 1 380px', maxWidth: '640px' }}>
                         <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: '900', color: '#bae6fd', marginBottom: '5px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                          Requirement Type Selection *
+                          Requirement Type Selection (Two Options Only) *
                         </label>
                         <select
-                          value={wmoSubTab}
+                          value={wmoActiveWindow === 'QUOTATION_ENTRY' ? 'NEW_REQ' : 'INDENT_PREP'}
                           onChange={(e) => {
                             const selectedType = e.target.value;
                             setWmoSubTab(selectedType);
                             if (selectedType === 'INDENT_PREP') {
+                              setWmoActiveWindow('INDENT_PREP');
                               if (!wmoLockedIndentRef || !wmoLockedIndentRef.seqNum) {
                                 allocateLockedIndentRef(indentSelectedWard || wmoWardName || 'Cemonce Center', tenders);
                               }
                             } else if (selectedType === 'NEW_REQ') {
+                              setWmoActiveWindow('QUOTATION_ENTRY');
                               if (!wmoLockedQuotationRef || !wmoLockedQuotationRef.seqNum) {
                                 allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Cemonce Center', tenders);
                               }
@@ -11173,21 +11903,21 @@ export default function ETenderSystemPage() {
                             borderRadius: '8px',
                             border: '2px solid #60a5fa',
                             fontWeight: '900',
-                            fontSize: '0.92rem',
+                            fontSize: '0.9rem',
                             color: '#0b3558',
                             backgroundColor: '#ffffff',
                             cursor: 'pointer',
                             boxShadow: '0 2px 8px rgba(0,0,0,0.18)',
                           }}
                         >
-                          <option value="INDENT_PREP">📋 1. Indian Preparation (Indent – Approved Items Local Purchase)</option>
-                          <option value="NEW_REQ">➕ 2. Quotation Preparation – New Requirement Entry</option>
+                          <option value="INDENT_PREP">📋 1. Indent Preparation – Select required items from the existing approved / available item list for supply</option>
+                          <option value="NEW_REQ">➕ 2. Quotation Preparation – Procure new Medicine / Equipment items through competitive Quotation / Tender process</option>
                         </select>
                       </div>
 
                       {/* ONLY the Selected Option's Auto Reference Number is Generated & Displayed */}
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                        {wmoSubTab === 'INDENT_PREP' ? (
+                        {wmoActiveWindow === 'INDENT_PREP' ? (
                           <div
                             style={{
                               backgroundColor: '#dcfce7',
@@ -11260,7 +11990,7 @@ export default function ETenderSystemPage() {
                               setWmoOtherWardInput('');
                               setIndentSelectedWard(val);
                               setWmoWardName(val);
-                              if (!wmoFormLocked && wmoSubTab === 'NEW_REQ') {
+                              if (!wmoFormLocked && wmoActiveWindow === 'QUOTATION_ENTRY') {
                                 allocateLockedQuotationRef(val, tenders);
                               }
                             }
@@ -11334,8 +12064,10 @@ export default function ETenderSystemPage() {
                       </div>
                     </div>
                   </div>
+                  )}
 
-                  {wmoSubTab === 'INDENT_PREP' && (
+                  {/* Separate Window #1: Indent Preparation */}
+                  {wmoActiveWindow === 'INDENT_PREP' && (
                     <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.15rem', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
                       {/* Top Indent Banner: Auto Reference Number, Auto-Matched Quarter Rate & Official Local Purchase Letter */}
                       <div style={{ backgroundColor: '#f0fdf4', border: '2px solid #16a34a', borderRadius: '10px', padding: '0.85rem 1.1rem', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
@@ -11774,6 +12506,8 @@ export default function ETenderSystemPage() {
                               setSelectedTenderId(newTender.id);
                               setWmoExpandedRefId(newTender.id);
                               setWmoReqListFilter('ALL');
+                              const builtIndentDraftPdf = buildIndentLetterHtmlAndMeta(newTender.items, newTender);
+                              saveWmoCompletedPdfLetterToDb(builtIndentDraftPdf, true);
                               fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
@@ -11794,9 +12528,9 @@ export default function ETenderSystemPage() {
                                 'WMO_INDENT_DRAFT_SAVED',
                                 formattedRef,
                                 wmoDoctorName.trim() || 'Ward Medical Officer',
-                                `Saved Indian Preparation Draft for Ward "${fullWardName}" with ${indentCartItems.length} Approved Rate item(s).`
+                                `Saved Indent Preparation Draft for Ward "${fullWardName}" with ${indentCartItems.length} Approved Rate item(s).`
                               );
-                              showToast(`✓ Indent Draft Saved with Immutable Reference Number: ${formattedRef}`);
+                              showToast(`✓ Indent Draft & PDF Letter Saved Permanently with Reference Number: ${formattedRef}`);
                             }}
                             style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.25rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer' }}
                           >
@@ -11883,11 +12617,13 @@ export default function ETenderSystemPage() {
                             setSelectedTenderId(newTender.id);
                             setWmoExpandedRefId(newTender.id);
                             setWmoReqListFilter('INDENT');
+                            const builtIndentForwardPdf = buildIndentLetterHtmlAndMeta(newTender.items, newTender);
+                            saveWmoCompletedPdfLetterToDb(builtIndentForwardPdf, true);
                             appendIndentAuditLog(
                               'WMO_FORWARDED_TO_CP',
                               formattedRef,
                               wmoDoctorName.trim() || 'Ward Medical Officer',
-                              `Forwarded Indian Preparation Requirement (${indentCartItems.length} items) from Ward "${fullWardName}" to Chief Pharmacist Dashboard.`
+                              `Forwarded Indent Preparation Requirement (${indentCartItems.length} items) from Ward "${fullWardName}" to Chief Pharmacist Dashboard.`
                             );
                             // Clear Selected Items table to Blank Page and allocate next Indent Reference Number ONLY now for the next entry
                             setIndentCartItems([]);
@@ -11908,7 +12644,7 @@ export default function ETenderSystemPage() {
                                 chiefPharmacistForwarded: false,
                               }),
                             }).catch(() => {});
-                            showToast(`✓ Forwarded to Chief Pharmacist under ${formattedRef}! Next Indent Entry ready (${nextIndentObj.refNo}).`);
+                            showToast(`✓ Forwarded to Chief Pharmacist & PDF Letter Stored under ${formattedRef}! Next Indent Entry ready (${nextIndentObj.refNo}).`);
                           }}
                           style={{ backgroundColor: '#6d28d9', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.6rem 1.5rem', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.45rem', boxShadow: '0 4px 10px rgba(109,40,217,0.3)' }}
                         >
@@ -11918,7 +12654,8 @@ export default function ETenderSystemPage() {
                     </div>
                   )}
 
-                  {wmoSubTab === 'NEW_REQ' && (
+                  {/* Separate Window #2: Quotation Side – New Medicine / Equipment Requirement Entry */}
+                  {wmoActiveWindow === 'QUOTATION_ENTRY' && (
                   <form onSubmit={handleCreateRequirement} style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.25rem' }}>
                     {etenderSessionExpiredPrompt && (
                       <div
@@ -13214,8 +13951,8 @@ export default function ETenderSystemPage() {
                   </form>
                   )}
 
-                  {/* Section 3: Registered Requirement Reference Numbers Table with Filter (Quotation Default / Indent / All) */}
-                  {(() => {
+                  {/* Separate Window #3: Registered Requirement Reference Number List Window */}
+                  {wmoActiveWindow === 'REGISTERED_REFS' && (() => {
                     const filteredRegisteredRequisitions = allNonDeletedTenders.filter((tItem) => {
                       const isInd = isIndentRecord(tItem);
                       if (wmoReqListFilter === 'QUOTATION') return !isInd;
@@ -13226,17 +13963,118 @@ export default function ETenderSystemPage() {
                     const countIndent = allNonDeletedTenders.filter((t) => isIndentRecord(t)).length;
 
                     return (
-                      <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1rem 1.25rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
+                      <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #cbd5e1', borderRadius: '12px', padding: '1rem 1.25rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
+                        {/* Retrieve PDF Letter by Reference Number Bar */}
+                        <div
+                          style={{
+                            backgroundColor: '#eff6ff',
+                            border: '1.5px solid #93c5fd',
+                            borderRadius: '10px',
+                            padding: '0.75rem 1rem',
+                            marginBottom: '0.9rem',
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '0.75rem',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: '0.86rem', fontWeight: '900', color: '#1e3a8a' }}>
+                              🔍 Retrieve / View / Download Stored PDF Letter by Reference Number
+                            </div>
+                            <div style={{ fontSize: '0.74rem', fontWeight: '700', color: '#334155' }}>
+                              Every completed PDF Letter is permanently stored in the Database. Select or type a Reference Number below.
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', flex: '1 1 380px', justifyContent: 'flex-end' }}>
+                            <select
+                              value={wmoRefLookupInput}
+                              onChange={(e) => setWmoRefLookupInput(e.target.value)}
+                              style={{
+                                padding: '0.45rem 0.7rem',
+                                borderRadius: '7px',
+                                border: '1.5px solid #3b82f6',
+                                fontWeight: '800',
+                                fontSize: '0.8rem',
+                                color: '#0f172a',
+                                backgroundColor: '#ffffff',
+                                minWidth: '240px',
+                              }}
+                            >
+                              <option value="">-- Select Registered Reference No. --</option>
+                              {allNonDeletedTenders.map((tObj) => {
+                                const rClean = normalizeWmoRefKey(tObj.originalRefNo || tObj.tenderFileNo || tObj.id);
+                                return (
+                                  <option key={tObj.id} value={rClean}>
+                                    {rClean} ({isIndentRecord(tObj) ? 'Indent' : 'Quotation'} — {resolveFullWardName(tObj.fullWardName || tObj.wardName, tObj.wardCode)})
+                                  </option>
+                                );
+                              })}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!wmoRefLookupInput) {
+                                  alert('Please select a Reference Number first.');
+                                  return;
+                                }
+                                handleViewWmoPdfLetterByRef(wmoRefLookupInput);
+                              }}
+                              style={{
+                                backgroundColor: '#1d4ed8',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '7px',
+                                padding: '0.45rem 0.85rem',
+                                fontSize: '0.78rem',
+                                fontWeight: '800',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                              }}
+                            >
+                              <Eye size={14} /> View PDF Letter
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!wmoRefLookupInput) {
+                                  alert('Please select a Reference Number first.');
+                                  return;
+                                }
+                                handleDownloadWmoPdfLetterByRef(wmoRefLookupInput);
+                              }}
+                              style={{
+                                backgroundColor: '#15803d',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '7px',
+                                padding: '0.45rem 0.85rem',
+                                fontSize: '0.78rem',
+                                fontWeight: '800',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                              }}
+                            >
+                              <Download size={14} /> Download PDF
+                            </button>
+                          </div>
+                        </div>
+
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.85rem' }}>
                           <div>
-                            <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: '900', color: '#0f172a' }}>
-                              Registered Requirement Reference Numbers (Click Reference Number to Open Requirement List)
+                            <h4 style={{ margin: 0, fontSize: '0.98rem', fontWeight: '900', color: '#0f172a' }}>
+                              Registered Requirement List Window — All Reference Numbers (Click Reference Number to View or Download PDF Letter)
                             </h4>
                             <div style={{ fontSize: '0.76rem', fontWeight: '700', color: '#475569', marginTop: '2px' }}>
                               Showing:{' '}
                               <strong style={{ color: '#1d4ed8' }}>
                                 {wmoReqListFilter === 'QUOTATION'
-                                  ? 'Quotation Reference Numbers Only (Default)'
+                                  ? 'Quotation Reference Numbers Only'
                                   : wmoReqListFilter === 'INDENT'
                                   ? 'Indent Reference Numbers Only'
                                   : 'All Reference Numbers (Quotation + Indent)'}
@@ -13244,13 +14082,13 @@ export default function ETenderSystemPage() {
                             </div>
                           </div>
 
-                          {/* Filter Options: Quotation (Default), Indent, All */}
+                          {/* Filter Options: All, Quotation, Indent */}
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                             <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#334155' }}>Filter:</span>
                             {[
+                              { key: 'ALL', label: `All (${allNonDeletedTenders.length})` },
                               { key: 'QUOTATION', label: `Quotation (${countQuotation})` },
                               { key: 'INDENT', label: `Indent (${countIndent})` },
-                              { key: 'ALL', label: `All (${allNonDeletedTenders.length})` },
                             ].map((fOpt) => {
                               const active = wmoReqListFilter === fOpt.key;
                               return (
@@ -13280,14 +14118,14 @@ export default function ETenderSystemPage() {
                           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                             <thead>
                               <tr style={{ backgroundColor: '#0b3558', color: '#ffffff', textAlign: 'left' }}>
-                                <th style={{ padding: '8px 10px', border: '1px solid #334155', width: '60px', textAlign: 'center' }}>Sl. No.</th>
-                                <th style={{ padding: '8px 10px', border: '1px solid #334155' }}>Reference Number</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #334155', width: '55px', textAlign: 'center' }}>Sl. No.</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #334155' }}>Reference Number (Click for PDF)</th>
                                 <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Type</th>
                                 <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Ward Name</th>
                                 <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Date</th>
                                 <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>No. of Items</th>
                                 <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center' }}>Status</th>
-                                <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center', width: '210px' }}>Action</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #334155', textAlign: 'center', width: '310px' }}>PDF Letter &amp; Actions</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -13327,16 +14165,17 @@ export default function ETenderSystemPage() {
                                           cursor: 'pointer',
                                         }}
                                         onClick={() => {
-                                          const nextExp = isExpanded ? null : tItem.id;
-                                          setWmoExpandedRefId(nextExp);
-                                          if (!isExpanded) {
-                                            handleOpenSavedQuotationInForm(tItem);
-                                          }
+                                          handleViewWmoPdfLetterByRef(tItem);
                                         }}
                                       >
                                         <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
-                                        <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#166534', whiteSpace: 'nowrap' }}>
-                                          <span style={{ textDecoration: 'underline', cursor: 'pointer' }}>{refText}</span>
+                                        <td
+                                          style={{ padding: '8px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#166534', whiteSpace: 'nowrap' }}
+                                          title="Click Reference Number to View or Download PDF Letter"
+                                        >
+                                          <span style={{ textDecoration: 'underline', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                            <FileText size={14} color="#15803d" /> {refText}
+                                          </span>
                                         </td>
                                         <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>
                                           <span
@@ -13380,7 +14219,45 @@ export default function ETenderSystemPage() {
                                           </span>
                                         </td>
                                         <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-                                          <div style={{ display: 'flex', justifyContent: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                          <div style={{ display: 'flex', justifyContent: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleViewWmoPdfLetterByRef(tItem)}
+                                              style={{
+                                                backgroundColor: '#7c3aed',
+                                                color: '#fff',
+                                                border: 'none',
+                                                borderRadius: '6px',
+                                                padding: '5px 9px',
+                                                fontSize: '0.73rem',
+                                                fontWeight: '800',
+                                                cursor: 'pointer',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: '4px',
+                                              }}
+                                            >
+                                              <Eye size={13} /> View PDF
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDownloadWmoPdfLetterByRef(tItem)}
+                                              style={{
+                                                backgroundColor: '#15803d',
+                                                color: '#fff',
+                                                border: 'none',
+                                                borderRadius: '6px',
+                                                padding: '5px 9px',
+                                                fontSize: '0.73rem',
+                                                fontWeight: '800',
+                                                cursor: 'pointer',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: '4px',
+                                              }}
+                                            >
+                                              <Download size={13} /> Download PDF
+                                            </button>
                                             <button
                                               type="button"
                                               onClick={() => {
@@ -13395,13 +14272,13 @@ export default function ETenderSystemPage() {
                                                 color: '#fff',
                                                 border: 'none',
                                                 borderRadius: '6px',
-                                                padding: '5px 10px',
-                                                fontSize: '0.75rem',
+                                                padding: '5px 9px',
+                                                fontSize: '0.73rem',
                                                 fontWeight: '800',
                                                 cursor: 'pointer',
                                               }}
                                             >
-                                              {isExpanded ? '▲ Hide Details' : 'View Details'}
+                                              {isExpanded ? '▲ Hide Items' : 'Items'}
                                             </button>
                                             {!isWmoAutoLocked && (
                                               <button
@@ -13412,8 +14289,8 @@ export default function ETenderSystemPage() {
                                                   color: '#fff',
                                                   border: 'none',
                                                   borderRadius: '6px',
-                                                  padding: '5px 10px',
-                                                  fontSize: '0.74rem',
+                                                  padding: '5px 9px',
+                                                  fontSize: '0.73rem',
                                                   fontWeight: '800',
                                                   cursor: 'pointer',
                                                 }}
@@ -13432,19 +14309,22 @@ export default function ETenderSystemPage() {
                                               <div style={{ fontSize: '0.86rem', fontWeight: '900', color: '#0f172a' }}>
                                                 Requirement Item Details for <span style={{ color: '#166534' }}>{refText}</span> — Ward: <strong>{wardFullDisplay}</strong> — Doctor: <strong>{tItem.doctorName || 'Duty Medical Officer'}</strong>
                                               </div>
-                                              <button
-                                                type="button"
-                                                onClick={() => {
-                                                  if (isInd) {
-                                                    handleDownloadIndentLocalPurchaseLetter(tItem.items, tItem);
-                                                  } else {
-                                                    handleDownloadLetter(tItem);
-                                                  }
-                                                }}
-                                                style={{ backgroundColor: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '6px', padding: '6px 12px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                              >
-                                                <Download size={14} /> Download / Print Official {isInd ? 'Indent' : 'Quotation'} Letter
-                                              </button>
+                                              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleViewWmoPdfLetterByRef(tItem)}
+                                                  style={{ backgroundColor: '#7c3aed', color: '#fff', border: 'none', borderRadius: '6px', padding: '6px 12px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                                >
+                                                  <Eye size={14} /> View Stored PDF Letter
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleDownloadWmoPdfLetterByRef(tItem)}
+                                                  style={{ backgroundColor: '#1d4ed8', color: '#fff', border: 'none', borderRadius: '6px', padding: '6px 12px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                                >
+                                                  <Download size={14} /> Download / Print Official {isInd ? 'Indent' : 'Quotation'} Letter
+                                                </button>
+                                              </div>
                                             </div>
 
                                             {(() => {
@@ -13457,9 +14337,6 @@ export default function ETenderSystemPage() {
                                                 : tItem.category || 'Quotation Requirement';
 
                                               if (!isInd && !isQuotationRateApproved) {
-                                                // Ward Medical Officer Requirement Generation Stage:
-                                                // Display ONLY Requirement fields (Sl.No, Batch No, Full Item Name, Category / Requirement Title, Qty, Unit, Required Qty, Requirement Date, Status).
-                                                // Strictly DO NOT display or auto-populate Approved Rate, Quarter, or Company Name.
                                                 return (
                                                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', marginBottom: '0.65rem', backgroundColor: '#ffffff' }}>
                                                     <thead>
@@ -13582,6 +14459,370 @@ export default function ETenderSystemPage() {
                       </div>
                     );
                   })()}
+
+                  {/* Separate Window #4: Tender History Window (Reference Number, Ward Name, Date, Quotation Details, Items & PDF Letters) */}
+                  {wmoActiveWindow === 'TENDER_HISTORY' && (() => {
+                    const filteredHistoryList = allNonDeletedTenders.filter((tItem) => {
+                      const isInd = isIndentRecord(tItem);
+                      if (wmoTenderHistoryTypeFilter === 'QUOTATION' && isInd) return false;
+                      if (wmoTenderHistoryTypeFilter === 'INDENT' && !isInd) return false;
+                      const q = wmoTenderHistorySearch.trim().toLowerCase();
+                      if (!q) return true;
+                      const refStr = String(tItem.originalRefNo || tItem.tenderFileNo || '').toLowerCase();
+                      const wardStr = String(resolveFullWardName(tItem.fullWardName || tItem.wardName, tItem.wardCode) || '').toLowerCase();
+                      const catStr = String(tItem.category || '').toLowerCase();
+                      const docStr = String(tItem.doctorName || '').toLowerCase();
+                      const itemsMatch = (tItem.items || []).some((it) => String(it.itemName || '').toLowerCase().includes(q));
+                      return refStr.includes(q) || wardStr.includes(q) || catStr.includes(q) || docStr.includes(q) || itemsMatch;
+                    });
+
+                    return (
+                      <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #cbd5e1', borderRadius: '12px', padding: '1rem 1.25rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.9rem' }}>
+                          <div>
+                            <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: '900', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                              <Award size={18} color="#6d28d9" /> Tender History Window — Complete Requirement, Quotation, Item &amp; PDF Letter Archive
+                            </h4>
+                            <div style={{ fontSize: '0.76rem', fontWeight: '700', color: '#475569', marginTop: '2px' }}>
+                              Displays Reference Number, Ward Name, Date, Quotation Details, Items, and Permanently Stored PDF Letters.
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                            <input
+                              type="text"
+                              placeholder="🔍 Search Ref No., Ward, Item..."
+                              value={wmoTenderHistorySearch}
+                              onChange={(e) => setWmoTenderHistorySearch(e.target.value)}
+                              style={{
+                                padding: '0.45rem 0.75rem',
+                                borderRadius: '8px',
+                                border: '1.5px solid #cbd5e1',
+                                fontSize: '0.8rem',
+                                fontWeight: '700',
+                                minWidth: '220px',
+                              }}
+                            />
+                            {[
+                              { key: 'ALL', label: `All (${allNonDeletedTenders.length})` },
+                              { key: 'QUOTATION', label: `Quotations (${allNonDeletedTenders.filter((t) => !isIndentRecord(t)).length})` },
+                              { key: 'INDENT', label: `Indents (${allNonDeletedTenders.filter((t) => isIndentRecord(t)).length})` },
+                            ].map((opt) => {
+                              const active = wmoTenderHistoryTypeFilter === opt.key;
+                              return (
+                                <button
+                                  key={opt.key}
+                                  type="button"
+                                  onClick={() => setWmoTenderHistoryTypeFilter(opt.key)}
+                                  style={{
+                                    backgroundColor: active ? '#6d28d9' : '#f1f5f9',
+                                    color: active ? '#ffffff' : '#0f172a',
+                                    border: `1.5px solid ${active ? '#6d28d9' : '#cbd5e1'}`,
+                                    borderRadius: '8px',
+                                    padding: '5px 12px',
+                                    fontSize: '0.78rem',
+                                    fontWeight: '800',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div style={{ overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.81rem' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#3b0764', color: '#ffffff', textAlign: 'left' }}>
+                                <th style={{ padding: '8px 10px', border: '1px solid #4c1d95', width: '50px', textAlign: 'center' }}>Sl.No</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #4c1d95' }}>Reference Number</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #4c1d95', textAlign: 'center' }}>Ward Name</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #4c1d95', textAlign: 'center' }}>Date</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #4c1d95' }}>Quotation Details</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #4c1d95' }}>Items (Name, Unit &amp; Qty)</th>
+                                <th style={{ padding: '8px 10px', border: '1px solid #4c1d95', textAlign: 'center', width: '220px' }}>PDF Letters (Stored in DB)</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {filteredHistoryList.length === 0 ? (
+                                <tr>
+                                  <td colSpan={7} style={{ padding: '1.25rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
+                                    No matching Tender History records found.
+                                  </td>
+                                </tr>
+                              ) : (
+                                filteredHistoryList.map((tItem, idx) => {
+                                  const isInd = isIndentRecord(tItem);
+                                  const cleanRef = normalizeWmoRefKey(tItem.originalRefNo || tItem.tenderFileNo || tItem.id);
+                                  const wardFullDisplay = resolveFullWardName(tItem.fullWardName || tItem.wardName, tItem.wardCode);
+                                  const dateFormatted = tItem.requisitionDate || toDashFormat(tItem.requirementDate);
+                                  const stageRank = getCentralWorkflowStage(tItem);
+                                  const isCompleted = Boolean(tItem.itemsIssuedCompleted) || tItem.requisitionWorkflowStatus === 'COMPLETED' || tItem.status === 'COMPLETED';
+                                  const statusBadgeLabel = isCompleted
+                                    ? 'Completed'
+                                    : stageRank >= 6
+                                    ? 'JAO Approved'
+                                    : stageRank >= 2
+                                    ? 'Forwarded to Chief Pharmacist'
+                                    : 'Saved in DB';
+
+                                  return (
+                                    <tr key={tItem.id} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#faf5ff', verticalAlign: 'top' }}>
+                                      <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                                      <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#166534', whiteSpace: 'nowrap' }}>
+                                        <div
+                                          onClick={() => handleViewWmoPdfLetterByRef(tItem)}
+                                          style={{ textDecoration: 'underline', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                          title="Click to View Stored PDF Letter"
+                                        >
+                                          <FileText size={14} color="#15803d" /> {cleanRef}
+                                        </div>
+                                        <div style={{ marginTop: '4px' }}>
+                                          <span
+                                            style={{
+                                              display: 'inline-block',
+                                              padding: '2px 8px',
+                                              borderRadius: '999px',
+                                              fontSize: '0.68rem',
+                                              fontWeight: '900',
+                                              backgroundColor: isInd ? '#dcfce7' : '#fef3c7',
+                                              color: isInd ? '#14532d' : '#92400e',
+                                              border: isInd ? '1px solid #86efac' : '1px solid #fcd34d',
+                                            }}
+                                          >
+                                            {isInd ? 'Indent Preparation' : 'Quotation Preparation'}
+                                          </span>
+                                        </div>
+                                      </td>
+                                      <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                                        <div>{wardFullDisplay}</div>
+                                        <div style={{ fontSize: '0.72rem', color: '#475569', fontWeight: '700' }}>
+                                          MO: {tItem.doctorName || 'Ward Medical Officer'}
+                                        </div>
+                                      </td>
+                                      <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                                        {dateFormatted}
+                                      </td>
+                                      <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', fontSize: '0.77rem', color: '#1e293b' }}>
+                                        <div style={{ fontWeight: '800', color: '#1e3a8a' }}>
+                                          {tItem.category || (isInd ? 'Approved Rate Local Purchase' : 'Medicine / Equipment Quotation')}
+                                        </div>
+                                        <div style={{ marginTop: '3px', color: '#475569', fontWeight: '700' }}>
+                                          Status: <strong style={{ color: '#15803d' }}>{statusBadgeLabel}</strong>
+                                          {tItem.quarterPeriod ? ` | Period: ${tItem.quarterPeriod}` : ''}
+                                        </div>
+                                        {tItem.uploadedFileName && (
+                                          <div style={{ marginTop: '2px', fontSize: '0.72rem', color: '#9d174d', fontWeight: '800' }}>
+                                            📎 Attachment: {tItem.uploadedFileName}
+                                          </div>
+                                        )}
+                                      </td>
+                                      <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1' }}>
+                                        <div style={{ fontWeight: '800', fontSize: '0.75rem', color: '#334155', marginBottom: '4px' }}>
+                                          Total Items: {(tItem.items || []).length}
+                                        </div>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', maxHeight: '115px', overflowY: 'auto' }}>
+                                          {(tItem.items || []).map((it, iIdx) => (
+                                            <div
+                                              key={it.id || iIdx}
+                                              style={{
+                                                fontSize: '0.75rem',
+                                                backgroundColor: '#f8fafc',
+                                                border: '1px solid #e2e8f0',
+                                                borderRadius: '5px',
+                                                padding: '3px 7px',
+                                                display: 'flex',
+                                                justifyContent: 'space-between',
+                                                gap: '8px',
+                                              }}
+                                            >
+                                              <span style={{ fontWeight: '800', color: '#0f172a' }}>
+                                                {iIdx + 1}. {it.itemName}
+                                              </span>
+                                              <span style={{ fontWeight: '900', color: '#1d4ed8', whiteSpace: 'nowrap' }}>
+                                                Qty: {it.requiredQty} {it.unit || ''}
+                                              </span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </td>
+                                      <td style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', alignItems: 'center' }}>
+                                          <span
+                                            style={{
+                                              fontSize: '0.68rem',
+                                              fontWeight: '900',
+                                              color: '#15803d',
+                                              backgroundColor: '#dcfce7',
+                                              border: '1px solid #86efac',
+                                              padding: '2px 8px',
+                                              borderRadius: '999px',
+                                            }}
+                                          >
+                                            ✓ Stored Permanently in DB
+                                          </span>
+                                          <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleViewWmoPdfLetterByRef(tItem)}
+                                              style={{
+                                                backgroundColor: '#7c3aed',
+                                                color: '#ffffff',
+                                                border: 'none',
+                                                borderRadius: '6px',
+                                                padding: '5px 10px',
+                                                fontSize: '0.74rem',
+                                                fontWeight: '800',
+                                                cursor: 'pointer',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: '4px',
+                                              }}
+                                            >
+                                              <Eye size={13} /> View PDF
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDownloadWmoPdfLetterByRef(tItem)}
+                                              style={{
+                                                backgroundColor: '#1d4ed8',
+                                                color: '#ffffff',
+                                                border: 'none',
+                                                borderRadius: '6px',
+                                                padding: '5px 10px',
+                                                fontSize: '0.74rem',
+                                                fontWeight: '800',
+                                                cursor: 'pointer',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: '4px',
+                                              }}
+                                            >
+                                              <Download size={13} /> Download PDF
+                                            </button>
+                                          </div>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Modal Preview for Stored PDF Letter (View, Print & Download by Reference Number) */}
+                  {wmoViewingPdfLetter && (
+                    <div
+                      style={{
+                        position: 'fixed',
+                        inset: 0,
+                        backgroundColor: 'rgba(15, 23, 42, 0.72)',
+                        zIndex: 9999,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '1rem',
+                      }}
+                      onClick={() => setWmoViewingPdfLetter(null)}
+                    >
+                      <div
+                        style={{
+                          backgroundColor: '#ffffff',
+                          borderRadius: '14px',
+                          width: '100%',
+                          maxWidth: '940px',
+                          height: '90vh',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          overflow: 'hidden',
+                          boxShadow: '0 20px 50px rgba(0,0,0,0.35)',
+                          border: '2px solid #1e3a8a',
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div
+                          style={{
+                            backgroundColor: '#0b3558',
+                            color: '#ffffff',
+                            padding: '0.75rem 1.15rem',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            flexWrap: 'wrap',
+                            gap: '0.5rem',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: '0.92rem', fontWeight: '900' }}>
+                              📄 Stored PDF Letter — {wmoViewingPdfLetter.referenceNo} ({wmoViewingPdfLetter.requirementType})
+                            </div>
+                            <div style={{ fontSize: '0.74rem', color: '#bae6fd', fontWeight: '700' }}>
+                              Ward: {wmoViewingPdfLetter.wardName} | Date: {wmoViewingPdfLetter.letterDate} | Permanently Stored in Database
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadWmoPdfLetterByRef(wmoViewingPdfLetter.referenceNo)}
+                              style={{
+                                backgroundColor: '#16a34a',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '7px',
+                                padding: '6px 14px',
+                                fontSize: '0.78rem',
+                                fontWeight: '900',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                              }}
+                            >
+                              <Download size={14} /> Download / Print PDF Letter
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setWmoViewingPdfLetter(null)}
+                              style={{
+                                backgroundColor: '#ef4444',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '7px',
+                                padding: '6px 12px',
+                                fontSize: '0.78rem',
+                                fontWeight: '900',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                              }}
+                            >
+                              <X size={14} /> Close
+                            </button>
+                          </div>
+                        </div>
+                        <div style={{ flex: 1, backgroundColor: '#f1f5f9', padding: '0.5rem' }}>
+                          <iframe
+                            title={`PDF Letter ${wmoViewingPdfLetter.referenceNo}`}
+                            srcDoc={String(wmoViewingPdfLetter.pdfHtml || '').replace('window.print();', '')}
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              border: '1px solid #cbd5e1',
+                              borderRadius: '8px',
+                              backgroundColor: '#ffffff',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })()}
@@ -21474,7 +22715,7 @@ export default function ETenderSystemPage() {
                           </span>
                         </div>
                         <div style={{ fontSize: '0.82rem', color: '#7f1d1d', fontWeight: '700' }}>
-                          இந்த Indian Preparation Requirement List சரிபார்க்கப்பட்டு Tender Assistant Dashboard-க்கு அனுப்பப்பட்டுவிட்டது. விதிமுறைப்படி அனுப்பப்பட்ட Item List மீண்டும் Pending List-ல் காட்டப்படாது மற்றும் இதில் எந்த மாற்றமும் செய்ய முடியாது.
+                          இந்த Indent Preparation Requirement List சரிபார்க்கப்பட்டு Tender Assistant Dashboard-க்கு அனுப்பப்பட்டுவிட்டது. விதிமுறைப்படி அனுப்பப்பட்ட Item List மீண்டும் Pending List-ல் காட்டப்படாது மற்றும் இதில் எந்த மாற்றமும் செய்ய முடியாது.
                         </div>
                       </div>
                     ) : (
@@ -21550,7 +22791,7 @@ export default function ETenderSystemPage() {
                         >
                           <span>
                             {isIndentRecord
-                              ? '💊 Chief Pharmacist Verification (Indian Preparation): Verify Approved Items, Remove Unnecessary Items & Confirm TNMS Non-Availability Remarks'
+                              ? '💊 Chief Pharmacist Verification (Indent Preparation): Verify Approved Items, Remove Unnecessary Items & Confirm TNMS Non-Availability Remarks'
                               : '💊 Chief Pharmacist Work: Fill TNMSC Rate (₹) and Old Rate (₹) (பழைய கொள்முதல் விலை) & Verify Stock'}
                           </span>
                           <span style={{ backgroundColor: '#ffffff', padding: '3px 10px', borderRadius: '6px', border: '1px solid #fcd34d', color: '#b45309', fontSize: '0.78rem' }}>

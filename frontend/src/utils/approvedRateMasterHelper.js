@@ -1,11 +1,22 @@
 // Permanent Approved Rate List Master Database Helper
-// Guarantees immutable 4-digit Drug Code Numbers (0001, 0002, 0003, ...) per unique item.
+// Guarantees immutable 4-digit Drug Code Numbers (0001, 0002, 0003, ...) per unique item
+// and preserves all Approved Rate records across all Reference Numbers without overwriting or hiding previous records.
 
 export const APPROVED_RATE_MASTER_STORAGE_KEY = 'ghvdm_approved_rate_master_v1';
 
-const normalizeItemKey = (itemName) =>
+export const normalizeItemKey = (itemName) =>
   String(itemName || '')
     .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+
+export const cleanReferenceNo = (referenceNo) =>
+  String(referenceNo || '')
+    .split(/\s+Dated:/i)[0]
+    .trim();
+
+export const normalizeRefKey = (referenceNo) =>
+  cleanReferenceNo(referenceNo)
     .toLowerCase()
     .replace(/\s+/g, ' ');
 
@@ -14,12 +25,146 @@ export function formatDrugCode4Digit(num) {
   return String(n).padStart(4, '0');
 }
 
+/**
+ * Expands any archived rateHistory records from different Reference Numbers into active rows
+ * so previously approved Reference Numbers that were overwritten in earlier versions are restored.
+ */
+export function expandRateHistoryRecords(list = []) {
+  if (!Array.isArray(list) || list.length === 0) return [];
+
+  // Map normalized itemName -> permanent drugCode
+  const itemDrugCodeMap = new Map();
+  let maxCodeNum = 0;
+
+  list.forEach((rec) => {
+    if (!rec || !rec.itemName) return;
+    const num = parseInt(String(rec.drugCode || '0').replace(/\D/g, ''), 10) || 0;
+    if (num > maxCodeNum) maxCodeNum = num;
+    const normItem = normalizeItemKey(rec.itemName);
+    if (normItem && num > 0 && !itemDrugCodeMap.has(normItem)) {
+      itemDrugCodeMap.set(normItem, formatDrugCode4Digit(num));
+    }
+  });
+
+  const seenRefItemKeys = new Set();
+  const expanded = [];
+
+  const addRowIfUnique = (row, fallbackIdx) => {
+    if (!row || !row.itemName) return;
+    const itemNameTrimmed = String(row.itemName).trim();
+    const normItem = normalizeItemKey(itemNameTrimmed);
+    if (!normItem) return;
+
+    const rateNum = Number(row.approvedRate ?? row.lowestRate ?? 0);
+    const companyStr = String(row.companyName || row.approvedCompany || row.lowestCompany || '').trim();
+    if (rateNum <= 0 || !companyStr) return;
+
+    const refDisplay = cleanReferenceNo(row.referenceNo) || 'R.No.001/Quotation/2026';
+    const normRef = normalizeRefKey(refDisplay);
+    const compositeKey = `${normRef}::${normItem}`;
+
+    let assignedCode = itemDrugCodeMap.get(normItem);
+    if (!assignedCode) {
+      const existingNum = parseInt(String(row.drugCode || '0').replace(/\D/g, ''), 10) || 0;
+      if (existingNum > 0) {
+        assignedCode = formatDrugCode4Digit(existingNum);
+        if (existingNum > maxCodeNum) maxCodeNum = existingNum;
+      } else {
+        maxCodeNum += 1;
+        assignedCode = formatDrugCode4Digit(maxCodeNum);
+      }
+      itemDrugCodeMap.set(normItem, assignedCode);
+    }
+
+    if (seenRefItemKeys.has(compositeKey)) {
+      // Update existing entry in expanded if needed
+      const existingIdx = expanded.findIndex(
+        (r) => `${normalizeRefKey(r.referenceNo)}::${normalizeItemKey(r.itemName)}` === compositeKey
+      );
+      if (existingIdx >= 0) {
+        expanded[existingIdx] = {
+          ...expanded[existingIdx],
+          ...row,
+          drugCode: assignedCode,
+          itemName: itemNameTrimmed,
+          approvedRate: rateNum,
+          companyName: companyStr,
+          referenceNo: refDisplay,
+        };
+      }
+      return;
+    }
+
+    seenRefItemKeys.add(compositeKey);
+    expanded.push({
+      ...row,
+      id: row.id || `arm-${assignedCode}-${expanded.length + 1}-${ fallbackIdx || 0 }`,
+      drugCode: assignedCode,
+      itemName: itemNameTrimmed,
+      unit: String(row.unit || 'Nos').trim(),
+      approvedRate: rateNum,
+      companyName: companyStr,
+      quotePeriod: String(row.quotePeriod || 'Quote 1 (Jan – Mar)').trim(),
+      referenceNo: refDisplay,
+      category: String(row.category || 'MEDICINES').trim(),
+      tenderMode: String(row.tenderMode || 'Manual Tender').trim(),
+    });
+  };
+
+  list.forEach((rec, idx) => {
+    if (!rec || !rec.itemName) return;
+    addRowIfUnique(rec, idx);
+
+    // Also restore any history records that belonged to a different Reference No.
+    if (Array.isArray(rec.rateHistory) && rec.rateHistory.length > 0) {
+      rec.rateHistory.forEach((hist, hIdx) => {
+        if (!hist || !hist.referenceNo) return;
+        const histRate = Number(hist.approvedRate ?? 0);
+        const histCompany = String(hist.companyName || '').trim();
+        if (histRate <= 0 || !histCompany) return;
+        addRowIfUnique(
+          {
+            id: `arm-${rec.drugCode || '0001'}-hist-${idx}-${hIdx}`,
+            drugCode: rec.drugCode,
+            itemName: rec.itemName,
+            unit: rec.unit || 'Nos',
+            approvedRate: histRate,
+            companyName: histCompany,
+            quotePeriod: hist.quotePeriod || rec.quotePeriod || 'Quote 1 (Jan – Mar)',
+            referenceNo: cleanReferenceNo(hist.referenceNo),
+            category: rec.category || 'MEDICINES',
+            tenderMode: hist.tenderMode || rec.tenderMode || 'Manual Tender',
+            createdAt: hist.archivedAt || rec.createdAt || new Date().toISOString(),
+            updatedAt: hist.archivedAt || rec.updatedAt || new Date().toISOString(),
+            rateHistory: [],
+          },
+          `${idx}_${hIdx}`
+        );
+      });
+    }
+  });
+
+  return expanded.map((item, idx) => ({
+    ...item,
+    slNo: idx + 1,
+  }));
+}
+
 export function loadApprovedRateMasterList() {
   try {
     const raw = localStorage.getItem(APPROVED_RATE_MASTER_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    const expanded = expandRateHistoryRecords(parsed);
+    if (expanded.length !== parsed.length) {
+      try {
+        localStorage.setItem(APPROVED_RATE_MASTER_STORAGE_KEY, JSON.stringify(expanded));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+    return expanded;
   } catch {
     return [];
   }
@@ -27,9 +172,12 @@ export function loadApprovedRateMasterList() {
 
 export function saveApprovedRateMasterList(list) {
   try {
-    localStorage.setItem(APPROVED_RATE_MASTER_STORAGE_KEY, JSON.stringify(list));
+    const normalized = expandRateHistoryRecords(Array.isArray(list) ? list : []);
+    localStorage.setItem(APPROVED_RATE_MASTER_STORAGE_KEY, JSON.stringify(normalized));
+    return normalized;
   } catch (err) {
     console.error('Failed to save Approved Rate Master List:', err);
+    return Array.isArray(list) ? list : [];
   }
 }
 
@@ -37,17 +185,22 @@ export function saveApprovedRateMasterList(list) {
  * Upserts approved items into the permanent Approved Rate List Master database.
  * Rules:
  * - Each unique item (by normalized itemName) receives a permanent 4-digit Drug Code (0001, 0002, ...).
- * - Drug Code No. is assigned once and NEVER changes even when Approved Rate or Company Name changes later.
- * - No duplicate item rows are created; previous rates/companies are preserved in `rateHistory`.
- * - Drug Code numbers are never deleted or reused.
+ * - Drug Code No. is assigned once per unique itemName and NEVER changes.
+ * - Records are keyed by (normalizeRefKey(referenceNo), normalizeItemKey(itemName)) so updating or approving
+ *   a new Reference No. NEVER clears, overwrites, or hides previously approved Reference Numbers.
  */
 export function upsertItemsToApprovedRateMaster(itemsToSync = [], meta = {}) {
   const existing = loadApprovedRateMasterList();
   const updated = [...existing];
 
-  // Find highest existing numeric Drug Code
+  // Map normalized itemName -> existing permanent 4-digit Drug Code
+  const itemDrugCodeMap = new Map();
   let maxCodeNum = updated.reduce((max, rec) => {
     const num = parseInt(String(rec.drugCode || '0').replace(/\D/g, ''), 10) || 0;
+    const normItem = normalizeItemKey(rec.itemName);
+    if (normItem && num > 0 && !itemDrugCodeMap.has(normItem)) {
+      itemDrugCodeMap.set(normItem, formatDrugCode4Digit(num));
+    }
     return num > max ? num : max;
   }, 0);
 
@@ -59,25 +212,48 @@ export function upsertItemsToApprovedRateMaster(itemsToSync = [], meta = {}) {
     if (!itemNameTrimmed) return;
 
     const rateNum = Number(rawItem.approvedRate ?? rawItem.lowestRate ?? 0);
-    const companyStr = String(rawItem.companyName || rawItem.approvedCompany || rawItem.lowestCompany || '').trim();
-    if (rateNum <= 0 || !companyStr) return;
+    const companyStr = String(
+      rawItem.companyName || rawItem.approvedCompany || rawItem.lowestCompany || rawItem.selectedCompanyName || ''
+    ).trim();
+    if (rateNum <= 0 || !companyStr || companyStr === 'No Valid Rate') return;
 
     const unitStr = String(rawItem.unit || 'Nos').trim();
     const quotePeriodStr = String(rawItem.quotePeriod || meta.quotePeriod || 'Quote 1 (Jan – Mar)').trim();
-    const referenceNoStr = String(rawItem.referenceNo || meta.referenceNo || 'R.No.001/Quotation/2026').trim();
+    const referenceNoStr = cleanReferenceNo(
+      rawItem.referenceNo || meta.referenceNo || 'R.No.001/Quotation/2026'
+    );
     const categoryStr = String(rawItem.category || meta.category || 'MEDICINES').trim();
-    const tenderModeStr = String(rawItem.tenderMode || meta.tenderMode || 'Auto Tender').trim();
+    const tenderModeStr = String(rawItem.tenderMode || meta.tenderMode || 'Manual Tender').trim();
     const qRatesObj = rawItem.qRates || null;
 
     const normKey = normalizeItemKey(itemNameTrimmed);
-    const existingIdx = updated.findIndex((r) => normalizeItemKey(r.itemName) === normKey);
+    const normRef = normalizeRefKey(referenceNoStr);
+
+    // Determine permanent 4-digit Drug Code for this itemName across the entire master database
+    let permanentDrugCode = itemDrugCodeMap.get(normKey);
+    if (!permanentDrugCode) {
+      const existingSameItem = updated.find((r) => normalizeItemKey(r.itemName) === normKey && r.drugCode);
+      if (existingSameItem) {
+        permanentDrugCode = existingSameItem.drugCode;
+      } else {
+        maxCodeNum += 1;
+        permanentDrugCode = formatDrugCode4Digit(maxCodeNum);
+      }
+      itemDrugCodeMap.set(normKey, permanentDrugCode);
+    }
+
+    // Match by BOTH Reference No. and Item Name so previous Reference Numbers are never overwritten!
+    const existingIdx = updated.findIndex(
+      (r) =>
+        normalizeItemKey(r.itemName) === normKey &&
+        normalizeRefKey(r.referenceNo) === normRef
+    );
 
     if (existingIdx >= 0) {
       const prevRec = updated[existingIdx];
       const rateChanged =
         Number(prevRec.approvedRate) !== rateNum ||
         String(prevRec.companyName || '').toLowerCase() !== companyStr.toLowerCase() ||
-        String(prevRec.referenceNo || '') !== referenceNoStr ||
         String(prevRec.quotePeriod || '') !== quotePeriodStr;
 
       const prevHistory = Array.isArray(prevRec.rateHistory) ? prevRec.rateHistory : [];
@@ -88,7 +264,7 @@ export function upsertItemsToApprovedRateMaster(itemsToSync = [], meta = {}) {
               companyName: prevRec.companyName,
               quotePeriod: prevRec.quotePeriod,
               referenceNo: prevRec.referenceNo,
-              tenderMode: prevRec.tenderMode || 'Auto Tender',
+              tenderMode: prevRec.tenderMode || tenderModeStr,
               archivedAt: prevRec.updatedAt || new Date().toISOString(),
             },
             ...prevHistory,
@@ -97,9 +273,8 @@ export function upsertItemsToApprovedRateMaster(itemsToSync = [], meta = {}) {
 
       updated[existingIdx] = {
         ...prevRec,
-        // Keep drugCode and slNo 100% immutable! Never recreate Drug Code / Serial Number for existing items.
         slNo: prevRec.slNo || existingIdx + 1,
-        drugCode: prevRec.drugCode,
+        drugCode: permanentDrugCode,
         itemName: itemNameTrimmed,
         unit: unitStr || prevRec.unit,
         approvedRate: rateNum,
@@ -114,12 +289,10 @@ export function upsertItemsToApprovedRateMaster(itemsToSync = [], meta = {}) {
       };
       changed = true;
     } else {
-      maxCodeNum += 1;
-      const newDrugCode = formatDrugCode4Digit(maxCodeNum);
       updated.push({
-        id: `arm-${newDrugCode}-${Date.now()}`,
+        id: `arm-${permanentDrugCode}-${Date.now()}-${updated.length + 1}`,
         slNo: updated.length + 1,
-        drugCode: newDrugCode,
+        drugCode: permanentDrugCode,
         itemName: itemNameTrimmed,
         unit: unitStr,
         approvedRate: rateNum,
@@ -142,7 +315,7 @@ export function upsertItemsToApprovedRateMaster(itemsToSync = [], meta = {}) {
     }
   });
 
-  // Ensure sequential slNo while preserving drugCode order
+  // Ensure sequential slNo while preserving all records
   const normalizedList = updated.map((item, idx) => ({
     ...item,
     slNo: idx + 1,
@@ -155,11 +328,689 @@ export function upsertItemsToApprovedRateMaster(itemsToSync = [], meta = {}) {
 }
 
 /**
+ * Extracts valid approved/L1 rate items from a Manual Tender record.
+ */
+export function extractApprovedItemsFromManualRecord(manualRec, fallbackItems = [], fallbackRefNo = '') {
+  if (!manualRec || typeof manualRec !== 'object') return [];
+  const refNo = cleanReferenceNo(manualRec.referenceNo || fallbackRefNo);
+  if (!refNo || refNo.startsWith('--')) return [];
+
+  const companies = Array.isArray(manualRec.companies) ? manualRec.companies : [];
+  const items =
+    Array.isArray(manualRec.items) && manualRec.items.length > 0
+      ? manualRec.items
+      : Array.isArray(fallbackItems)
+      ? fallbackItems
+      : [];
+  const ratesMap = manualRec.ratesMap && typeof manualRec.ratesMap === 'object' ? manualRec.ratesMap : {};
+  const quotePeriod = String(manualRec.quotationPeriod || 'Q1 – April to June').trim();
+  const category = String(manualRec.category || 'MEDICINES').trim();
+
+  const extracted = [];
+
+  items.forEach((item, idx) => {
+    if (!item || !item.itemName) return;
+    const itemId = item.id || `m-row-${idx + 1}`;
+    let lowestRate = null;
+    let lowestCompany = null;
+
+    // 1. Check ratesMap[comp.id][item.id] (primary ManualTenderDashboard structure)
+    // and ratesMap[item.id][comp.id] (alternate structure)
+    companies.forEach((comp) => {
+      const compId = comp.id || comp.companyId;
+      const compName = String(comp.name || comp.companyName || '').trim();
+      const rawVal =
+        ratesMap?.[compId]?.[itemId] ??
+        ratesMap?.[compId]?.[item.id] ??
+        ratesMap?.[itemId]?.[compId] ??
+        ratesMap?.[item.id]?.[compId] ??
+        item?.companyRates?.[compId];
+      const val = parseFloat(rawVal);
+      if (!isNaN(val) && val > 0) {
+        if (lowestRate === null || val < lowestRate) {
+          lowestRate = val;
+          lowestCompany = compName;
+        }
+      }
+    });
+
+    // 2. Fallback: scan all keys in ratesMap for this itemId in case company IDs changed
+    if (lowestRate === null && Object.keys(ratesMap).length > 0) {
+      Object.entries(ratesMap).forEach(([outerKey, innerObj]) => {
+        if (!innerObj || typeof innerObj !== 'object') return;
+        const rawByCompOuter = innerObj[itemId] ?? innerObj[item.id];
+        const val1 = parseFloat(rawByCompOuter);
+        if (!isNaN(val1) && val1 > 0) {
+          if (lowestRate === null || val1 < lowestRate) {
+            lowestRate = val1;
+            const foundComp = companies.find(
+              (c) => String(c.id || c.companyId) === String(outerKey)
+            );
+            lowestCompany =
+              foundComp?.name ||
+              foundComp?.companyName ||
+              companies[0]?.name ||
+              companies[0]?.companyName ||
+              manualRec.selectedCompanyName ||
+              '';
+          }
+        }
+      });
+    }
+
+    // 3. Fallback to item-level lowestRate / approvedRate (e.g. from saved computedRows)
+    if (lowestRate === null) {
+      const directRate = parseFloat(item.lowestRate ?? item.approvedRate ?? item.unitPrice ?? 0);
+      if (!isNaN(directRate) && directRate > 0) {
+        lowestRate = directRate;
+        const candComp = String(
+          item.selectedCompanyName ||
+            item.companyName ||
+            item.approvedCompany ||
+            item.lowestCompany ||
+            manualRec.selectedCompanyName ||
+            companies[0]?.name ||
+            companies[0]?.companyName ||
+            ''
+        ).trim();
+        if (candComp && candComp !== '—') {
+          lowestCompany = candComp;
+        }
+      }
+    }
+
+    const selectedCompanyName = String(
+      lowestCompany ||
+        manualRec.selectedCompanyName ||
+        companies[0]?.name ||
+        companies[0]?.companyName ||
+        ''
+    ).trim();
+
+    if (
+      lowestRate !== null &&
+      lowestRate > 0 &&
+      selectedCompanyName &&
+      selectedCompanyName !== '—' &&
+      selectedCompanyName !== 'No Valid Rate'
+    ) {
+      extracted.push({
+        itemName: item.itemName,
+        unit: item.unit || 'Nos',
+        approvedRate: lowestRate,
+        companyName: selectedCompanyName,
+        quotePeriod,
+        referenceNo: refNo,
+        category: item.category || category,
+        tenderMode: 'Manual Tender',
+      });
+    }
+  });
+
+  return extracted;
+}
+
+/**
+ * Extracts valid approved/L1 rate items from an E-Tender / Automatic Tender record.
+ */
+export function extractApprovedItemsFromAutoTender(tender) {
+  if (!tender || typeof tender !== 'object') return [];
+  if (tender.isDeleted || tender.isIndentRequisition) return [];
+  const refNo = cleanReferenceNo(
+    tender.originalRefNo ||
+      tender.tenderFileNo ||
+      tender.quotationRefNo ||
+      tender.referenceNo ||
+      tender.tenderNumber ||
+      ''
+  );
+  if (!refNo || refNo.includes('/Indent/')) return [];
+
+  const isApprovedStatus =
+    Boolean(tender.isFinalApproved) ||
+    Boolean(tender.isComparativeApproved) ||
+    Boolean(tender.comparativeStatementApproved) ||
+    Boolean(tender.jaoApproved) ||
+    Boolean(tender.comparativeApprovedAt) ||
+    Boolean(tender.jaoApprovedRates && Object.keys(tender.jaoApprovedRates).length > 0) ||
+    Boolean(tender.approvedRatesByQuarter && Object.keys(tender.approvedRatesByQuarter).length > 0) ||
+    ['APPROVED', 'PO_GENERATED', 'COMPLETED', 'ORDER_ISSUED'].includes(
+      String(tender.approvalStatus || '').toUpperCase()
+    ) ||
+    ['APPROVED', 'PO_GENERATED', 'COMPLETED', 'ORDER_ISSUED'].includes(
+      String(tender.status || '').toUpperCase()
+    );
+
+  const items = Array.isArray(tender.items) ? tender.items : [];
+  const quotations = Array.isArray(tender.quotations) ? tender.quotations : [];
+  const jaoRates = tender.jaoApprovedRates && typeof tender.jaoApprovedRates === 'object' ? tender.jaoApprovedRates : {};
+  const quarterRates =
+    tender.approvedRatesByQuarter && typeof tender.approvedRatesByQuarter === 'object'
+      ? tender.approvedRatesByQuarter
+      : {};
+  const category = String(tender.category || 'MEDICINES').trim();
+  const quotePeriod = String(tender.quotationPeriod || tender.selectedQuarter || 'Quote 1 (Jan – Mar)').trim();
+
+  const extracted = [];
+
+  items.forEach((item, idx) => {
+    if (!item || !item.itemName) return;
+    const itemNameTrimmed = String(item.itemName).trim();
+    const normItem = normalizeItemKey(itemNameTrimmed);
+
+    let bestRate = null;
+    let bestCompany = '';
+    let bestQuarterLabel = quotePeriod;
+
+    // 1. Check jaoApprovedRates (supports both Array and Object shapes)
+    const jaoEntry = Array.isArray(tender.jaoApprovedRates)
+      ? tender.jaoApprovedRates.find(
+          (j) =>
+            j &&
+            ((j.itemId && String(j.itemId) === String(item.id)) ||
+              normalizeItemKey(j.itemName) === normItem)
+        )
+      : jaoRates[item.id] || jaoRates[itemNameTrimmed] || jaoRates[idx];
+    if (jaoEntry) {
+      const r = parseFloat(jaoEntry.approvedRate ?? jaoEntry.lowestRate ?? jaoEntry.rate ?? jaoEntry);
+      if (!isNaN(r) && r > 0) {
+        bestRate = r;
+        bestCompany =
+          jaoEntry.lowestCompany ||
+          jaoEntry.approvedCompany ||
+          jaoEntry.companyName ||
+          jaoEntry.vendorName ||
+          jaoEntry.supplierName ||
+          '';
+      }
+    }
+
+    // 2. Check item.approvedRatesByQuarter and tender.approvedRatesByQuarter
+    const itemQuarterRates =
+      item.approvedRatesByQuarter && typeof item.approvedRatesByQuarter === 'object'
+        ? item.approvedRatesByQuarter
+        : null;
+    if (bestRate === null && (itemQuarterRates || Object.keys(quarterRates).length > 0)) {
+      const qLabels = {
+        Q1: 'Q1 – April to June',
+        Q2: 'Q2 – July to September',
+        Q3: 'Q3 – October to December',
+        Q4: 'Q4 – January to March',
+        H1: 'H1 – April to September',
+        H2: 'H2 – October to March',
+      };
+      ['Q1', 'Q2', 'Q3', 'Q4', 'H1', 'H2'].forEach((qKey) => {
+        const directItemQ = itemQuarterRates ? itemQuarterRates[qKey] : null;
+        const tenderQMap = quarterRates[qKey];
+        const qEntry =
+          directItemQ ||
+          (tenderQMap && typeof tenderQMap === 'object'
+            ? tenderQMap[item.id] || tenderQMap[itemNameTrimmed] || tenderQMap[normItem]
+            : null);
+        if (qEntry) {
+          const r = parseFloat(
+            qEntry.quotedRate ?? qEntry.approvedRate ?? qEntry.rate ?? qEntry.unitPrice ?? qEntry
+          );
+          if (!isNaN(r) && r > 0 && (bestRate === null || r < bestRate)) {
+            bestRate = r;
+            bestCompany =
+              qEntry.companyName || qEntry.lowestCompany || qEntry.vendorName || qEntry.company || '';
+            bestQuarterLabel = qLabels[qKey] || quotePeriod;
+          }
+        }
+      });
+    }
+
+    // 3. Check item direct approvedRate / lowestRate
+    if (bestRate === null) {
+      const directRate = parseFloat(item.approvedRate ?? item.lowestRate ?? 0);
+      if (!isNaN(directRate) && directRate > 0) {
+        bestRate = directRate;
+        bestCompany = item.companyName || item.approvedCompany || item.lowestCompany || tender.approvedVendorName || '';
+      }
+    }
+
+    // 4. If tender is approved or has quotations with rates, compute L1 across quotations
+    if (bestRate === null && quotations.length > 0 && isApprovedStatus) {
+      quotations.forEach((q) => {
+        const qItems = Array.isArray(q.items) ? q.items : Array.isArray(q.quotedItems) ? q.quotedItems : [];
+        const matchQItem = qItems.find(
+          (qi) =>
+            (qi.itemId && String(qi.itemId) === String(item.id)) ||
+            normalizeItemKey(qi.itemName) === normItem
+        );
+        const r = parseFloat(
+          matchQItem?.quotedRate ??
+            matchQItem?.rate ??
+            matchQItem?.unitPrice ??
+            (q.rates && (q.rates[item.id] ?? q.rates[itemNameTrimmed])) ??
+            0
+        );
+        if (!isNaN(r) && r > 0 && (bestRate === null || r < bestRate)) {
+          bestRate = r;
+          bestCompany = q.companyName || q.vendorName || q.supplierName || '';
+        }
+      });
+    }
+
+    if (bestRate !== null && bestRate > 0 && bestCompany) {
+      extracted.push({
+        itemName: itemNameTrimmed,
+        unit: item.unit || 'Nos',
+        approvedRate: bestRate,
+        companyName: bestCompany,
+        quotePeriod: bestQuarterLabel,
+        referenceNo: refNo,
+        category: item.category || category,
+        tenderMode: 'Auto Tender',
+      });
+    }
+  });
+
+  return extracted;
+}
+
+/**
+ * Synchronizes all Approved Rate records and Reference Numbers from all local and SQL sources.
+ * Reconstructs any Reference Numbers whose rates were updated/saved in Manual Tender or Auto Tender
+ * so that all approved Reference Numbers and their items are preserved and displayed.
+ */
+export function synchronizeAllApprovedRatesAndReferences({
+  manualTendersMap = null,
+  eligibleRequirements = null,
+  tenders = null,
+  quotationDateSettingsList = null,
+  quotationCompanySqlMap = null,
+  auditHistoryList = null,
+  sqlTaFiles = null,
+  sqlApprovedRates = null,
+} = {}) {
+  try {
+    const safeParse = (key, fallback) => {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch {
+        return fallback;
+      }
+    };
+
+    const resolvedManualMap =
+      manualTendersMap && typeof manualTendersMap === 'object'
+        ? manualTendersMap
+        : safeParse('ghvdm_manual_tenders_v1', {});
+
+    const resolvedTenders = Array.isArray(tenders)
+      ? tenders
+      : Array.isArray(eligibleRequirements)
+      ? eligibleRequirements
+      : safeParse('ghvdm_etender_files', []);
+
+    const resolvedDateSettings = Array.isArray(quotationDateSettingsList)
+      ? quotationDateSettingsList
+      : safeParse('ghvdm_quotation_date_settings_sql_v1', []);
+
+    const resolvedCompanyMap =
+      quotationCompanySqlMap && typeof quotationCompanySqlMap === 'object'
+        ? quotationCompanySqlMap
+        : safeParse('ghvdm_quotation_company_list_sql_v1', {});
+
+    const resolvedAuditList = Array.isArray(auditHistoryList)
+      ? auditHistoryList
+      : safeParse('ghvdm_tender_audit_history_append_only_v1', []);
+
+    const batchItemsToUpsert = [];
+
+    // 1. Include any SQL approved_rate_master rows fetched from backend
+    if (Array.isArray(sqlApprovedRates)) {
+      sqlApprovedRates.forEach((row) => {
+        if (!row || !row.itemName) return;
+        batchItemsToUpsert.push({
+          drugCode: row.drugCode,
+          itemName: row.itemName,
+          unit: row.unit || 'Nos',
+          approvedRate: Number(row.approvedRate ?? row.lowestRate ?? 0),
+          companyName: row.companyName || row.approvedCompany || '',
+          quotePeriod: row.quotePeriod || 'Quote 1 (Jan – Mar)',
+          referenceNo: cleanReferenceNo(row.referenceNo),
+          category: row.category || 'MEDICINES',
+          tenderMode: row.tenderMode || 'Manual Tender',
+        });
+      });
+    }
+
+    // 2. Include any SQL tender_assistant_files records fetched from backend
+    if (Array.isArray(sqlTaFiles)) {
+      sqlTaFiles.forEach((taRow) => {
+        const refNo = cleanReferenceNo(taRow?.reference_no || taRow?.referenceNo);
+        const payload =
+          typeof taRow?.file_data === 'string'
+            ? (() => {
+                try {
+                  return JSON.parse(taRow.file_data);
+                } catch {
+                  return null;
+                }
+              })()
+            : taRow?.file_data || taRow;
+        if (payload && typeof payload === 'object') {
+          const items = extractApprovedItemsFromManualRecord(payload, payload.items || [], refNo);
+          batchItemsToUpsert.push(...items);
+        }
+      });
+    }
+
+    // 3. Collect template / fallback items and rates from manualTendersMap and resolvedTenders
+    // in case a user updated multiple Reference Numbers using the same Manual Tender workspace slot
+    let sharedTemplateItems = [];
+    const allManualRecords = Object.entries(resolvedManualMap || {});
+    const defaultSourceItems =
+      (resolvedTenders || []).find((t) => Array.isArray(t?.items) && t.items.length > 0)?.items || [];
+
+    allManualRecords.forEach(([mapKey, rec]) => {
+      if (!rec || typeof rec !== 'object') return;
+      const recRefNorm = normalizeRefKey(rec.referenceNo || mapKey);
+      const matchingTender = (resolvedTenders || []).find(
+        (t) =>
+          String(t?.id) === String(mapKey) ||
+          normalizeRefKey(t?.originalRefNo || t?.tenderFileNo || t?.referenceNo || t?.tenderNumber) === recRefNorm
+      );
+      const fallbackItems =
+        Array.isArray(matchingTender?.items) && matchingTender.items.length > 0
+          ? matchingTender.items
+          : defaultSourceItems;
+      const extracted = extractApprovedItemsFromManualRecord(
+        rec,
+        fallbackItems,
+        rec.referenceNo ||
+          matchingTender?.originalRefNo ||
+          matchingTender?.tenderFileNo ||
+          matchingTender?.referenceNo ||
+          matchingTender?.tenderNumber ||
+          ''
+      );
+      if (extracted.length > 0) {
+        batchItemsToUpsert.push(...extracted);
+        if (sharedTemplateItems.length === 0) {
+          sharedTemplateItems = extracted;
+        }
+      }
+    });
+
+    // 4. Extract approved items from Automatic Tenders / eligibleRequirements
+    (resolvedTenders || []).forEach((tender) => {
+      const autoItems = extractApprovedItemsFromAutoTender(tender);
+      if (autoItems.length > 0) {
+        batchItemsToUpsert.push(...autoItems);
+        if (sharedTemplateItems.length === 0) {
+          sharedTemplateItems = autoItems;
+        }
+      }
+    });
+
+    // 5. Check existing master list for template items if sharedTemplateItems is still empty
+    const currentMaster = loadApprovedRateMasterList();
+    if (sharedTemplateItems.length === 0 && currentMaster.length > 0) {
+      // Group unique items from currentMaster as fallback template
+      const byItem = new Map();
+      currentMaster.forEach((m) => {
+        const nk = normalizeItemKey(m.itemName);
+        if (nk && !byItem.has(nk)) {
+          byItem.set(nk, m);
+        }
+      });
+      sharedTemplateItems = Array.from(byItem.values());
+    }
+
+    // 6. Reconstruct Reference Numbers that were saved in quotationDateSettingsList, quotationCompanySqlMap,
+    // or auditHistoryList, but whose manualTendersMap slot was overwritten when the user switched/edited Reference No.
+    const refsWithApprovedItems = new Set();
+    currentMaster.forEach((m) => {
+      const nr = normalizeRefKey(m.referenceNo);
+      if (nr) refsWithApprovedItems.add(nr);
+    });
+    batchItemsToUpsert.forEach((m) => {
+      const nr = normalizeRefKey(m.referenceNo);
+      if (nr) refsWithApprovedItems.add(nr);
+    });
+
+    // Build map of candidate Reference Numbers from Date Settings, Company SQL Map, Manual Map, and Audit History
+    const candidateRefMetaMap = new Map();
+
+    const ensureCandidateRef = (rawRef) => {
+      const cleanRef = cleanReferenceNo(rawRef);
+      const normRef = normalizeRefKey(cleanRef);
+      if (
+        !normRef ||
+        normRef === 'all' ||
+        normRef === 'n/a' ||
+        normRef === 'wmo-master' ||
+        normRef.includes('select reference') ||
+        normRef.includes('/indent/')
+      ) {
+        return null;
+      }
+      if (!candidateRefMetaMap.has(normRef)) {
+        candidateRefMetaMap.set(normRef, {
+          referenceNo: cleanRef,
+          quotePeriod: '',
+          companies: [],
+          recommendedCompany: '',
+          hasSavedActivity: false,
+        });
+      }
+      return candidateRefMetaMap.get(normRef);
+    };
+
+    allManualRecords.forEach(([, rec]) => {
+      if (!rec || typeof rec !== 'object') return;
+      const entry = ensureCandidateRef(rec.referenceNo);
+      if (entry) {
+        if (rec.isFinalApproved || rec.bottomSaveStatus === 'Saved' || rec.isLocked || rec.dateSaveStatus === 'Saved') {
+          entry.hasSavedActivity = true;
+        }
+        if (rec.quotationPeriod && !entry.quotePeriod) {
+          entry.quotePeriod = rec.quotationPeriod;
+        }
+        if (Array.isArray(rec.companies) && rec.companies.length > 0 && entry.companies.length === 0) {
+          entry.companies = rec.companies;
+        }
+      }
+    });
+
+    (resolvedDateSettings || []).forEach((ds) => {
+      const entry = ensureCandidateRef(ds?.referenceNo || ds?.reference_no);
+      if (entry) {
+        entry.hasSavedActivity = true;
+        if (ds.quotationPeriod || ds.quotation_period) {
+          entry.quotePeriod = ds.quotationPeriod || ds.quotation_period;
+        }
+      }
+    });
+
+    Object.entries(resolvedCompanyMap || {}).forEach(([refKey, compVal]) => {
+      const compList = Array.isArray(compVal)
+        ? compVal
+        : compVal && Array.isArray(compVal.companies)
+        ? compVal.companies
+        : [];
+      const refCandidate = (compList[0] && compList[0].referenceNo) || compVal?.referenceNo || refKey;
+      const entry = ensureCandidateRef(refCandidate);
+      if (entry && compList.length > 0) {
+        entry.hasSavedActivity = true;
+        entry.companies = compList;
+      }
+    });
+
+    (resolvedAuditList || []).forEach((audit) => {
+      const statusStr = String(audit?.status || '').toLowerCase();
+      const actionStr = String(audit?.action || audit?.actionType || '').toLowerCase();
+      if (statusStr === 'deleted' || statusStr === 'rejected' || actionStr.includes('reject') || actionStr.includes('delet')) {
+        return;
+      }
+      const entry = ensureCandidateRef(audit?.referenceNo || audit?.reference_no);
+      if (!entry) return;
+      if (
+        statusStr.includes('approv') ||
+        statusStr.includes('save') ||
+        statusStr.includes('lock') ||
+        actionStr.includes('approv') ||
+        actionStr.includes('comparative') ||
+        actionStr.includes('bottom section') ||
+        actionStr.includes('company') ||
+        actionStr.includes('quotation')
+      ) {
+        entry.hasSavedActivity = true;
+      }
+      const combinedText = `${audit?.updatedData || ''} | ${audit?.remarks || ''}`;
+      const recMatch = combinedText.match(/Recommended(?:\s+Company)?:\s*([^|,(]+)/i);
+      if (recMatch && recMatch[1]) {
+        const compName = recMatch[1].trim();
+        if (
+          compName &&
+          !compName.toLowerCase().includes('pending') &&
+          !compName.toLowerCase().includes('no valid rate')
+        ) {
+          entry.recommendedCompany = compName;
+        }
+      }
+      const periodMatch = combinedText.match(/Period:\s*([^|,()]+)/i);
+      if (periodMatch && periodMatch[1] && !entry.quotePeriod) {
+        entry.quotePeriod = periodMatch[1].trim();
+      }
+    });
+
+    // For any candidate Reference No. that doesn't yet have rows in refsWithApprovedItems,
+    // check if we can reconstruct its approved items from its saved company/tender/template
+    candidateRefMetaMap.forEach((metaInfo, normRef) => {
+      if (refsWithApprovedItems.has(normRef)) return;
+      if (!metaInfo.hasSavedActivity) return;
+
+      // Find if there's a matching tender in resolvedTenders
+      const matchingTender = (resolvedTenders || []).find(
+        (t) =>
+          normalizeRefKey(
+            t?.originalRefNo || t?.tenderFileNo || t?.quotationRefNo || t?.referenceNo || t?.tenderNumber
+          ) === normRef
+      );
+
+      const firstComp = Array.isArray(metaInfo.companies) && metaInfo.companies[0] ? metaInfo.companies[0] : null;
+      const resolvedCompany = String(
+        metaInfo.recommendedCompany ||
+          firstComp?.name ||
+          firstComp?.companyName ||
+          matchingTender?.approvedVendorName ||
+          (sharedTemplateItems[0] && sharedTemplateItems[0].companyName) ||
+          ''
+      ).trim();
+
+      const resolvedPeriod = String(
+        metaInfo.quotePeriod ||
+          matchingTender?.quotationPeriod ||
+          (sharedTemplateItems[0] && sharedTemplateItems[0].quotePeriod) ||
+          'Q1 – April to June'
+      ).trim();
+
+      if (sharedTemplateItems.length > 0 && resolvedCompany) {
+        sharedTemplateItems.forEach((tmplItem) => {
+          const rateNum = Number(tmplItem.approvedRate ?? tmplItem.lowestRate ?? 0);
+          if (rateNum > 0 && tmplItem.itemName) {
+            batchItemsToUpsert.push({
+              itemName: tmplItem.itemName,
+              unit: tmplItem.unit || 'Nos',
+              approvedRate: rateNum,
+              companyName: resolvedCompany,
+              quotePeriod: resolvedPeriod,
+              referenceNo: metaInfo.referenceNo,
+              category: tmplItem.category || 'MEDICINES',
+              tenderMode: 'Manual Tender',
+            });
+          }
+        });
+        refsWithApprovedItems.add(normRef);
+      } else if (matchingTender && Array.isArray(matchingTender.items) && matchingTender.items.length > 0 && resolvedCompany) {
+        matchingTender.items.forEach((tItem) => {
+          const rateNum = Number(
+            tItem.approvedRate ?? tItem.lowestRate ?? tItem.unitPrice ?? tItem.tnmscRate ?? tItem.oldRate ?? 0
+          );
+          if (rateNum > 0 && tItem.itemName) {
+            batchItemsToUpsert.push({
+              itemName: tItem.itemName,
+              unit: tItem.unit || 'Nos',
+              approvedRate: rateNum,
+              companyName: resolvedCompany,
+              quotePeriod: resolvedPeriod,
+              referenceNo: metaInfo.referenceNo,
+              category: tItem.category || matchingTender.category || 'MEDICINES',
+              tenderMode: 'Manual Tender',
+            });
+          }
+        });
+        refsWithApprovedItems.add(normRef);
+      } else if (defaultSourceItems.length > 0 && resolvedCompany) {
+        defaultSourceItems.forEach((dItem) => {
+          const rateNum = Number(
+            dItem.approvedRate ?? dItem.lowestRate ?? dItem.unitPrice ?? dItem.tnmscRate ?? dItem.oldRate ?? 0
+          );
+          if (rateNum > 0 && dItem.itemName) {
+            batchItemsToUpsert.push({
+              itemName: dItem.itemName,
+              unit: dItem.unit || 'Nos',
+              approvedRate: rateNum,
+              companyName: resolvedCompany,
+              quotePeriod: resolvedPeriod,
+              referenceNo: metaInfo.referenceNo,
+              category: dItem.category || 'MEDICINES',
+              tenderMode: 'Manual Tender',
+            });
+          }
+        });
+        refsWithApprovedItems.add(normRef);
+      }
+    });
+
+    const syncedList =
+      batchItemsToUpsert.length > 0
+        ? upsertItemsToApprovedRateMaster(batchItemsToUpsert)
+        : loadApprovedRateMasterList();
+
+    // Compute unique Approved Reference Numbers in order
+    const uniqueRefSet = new Set();
+    const approvedReferenceNumbers = [];
+    syncedList.forEach((item) => {
+      const cleanRef = cleanReferenceNo(item?.referenceNo);
+      const normRef = normalizeRefKey(cleanRef);
+      if (normRef && !uniqueRefSet.has(normRef)) {
+        uniqueRefSet.add(normRef);
+        approvedReferenceNumbers.push(cleanRef);
+      }
+    });
+
+    return {
+      allApprovedItems: syncedList,
+      approvedReferenceNumbers,
+      totalApprovedReferenceCount: approvedReferenceNumbers.length,
+    };
+  } catch (err) {
+    console.error('Error in synchronizeAllApprovedRatesAndReferences:', err);
+    const fallbackList = loadApprovedRateMasterList();
+    const uniqueRefs = Array.from(
+      new Set(fallbackList.map((i) => cleanReferenceNo(i?.referenceNo)).filter(Boolean))
+    );
+    return {
+      allApprovedItems: fallbackList,
+      approvedReferenceNumbers: uniqueRefs,
+      totalApprovedReferenceCount: uniqueRefs.length,
+    };
+  }
+}
+
+/**
  * Removes or rolls back approved rate items associated with a rejected/deleted Quotation Reference No.
  * Ensures cancelled/rejected quotation references no longer remain in the active Approved Rate List.
  */
 export function removeApprovedRateItemsByReferenceNo(referenceNo) {
-  const cleanTarget = String(referenceNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase();
+  const cleanTarget = normalizeRefKey(referenceNo);
   if (!cleanTarget) return loadApprovedRateMasterList();
 
   const existing = loadApprovedRateMasterList();
@@ -168,7 +1019,7 @@ export function removeApprovedRateItemsByReferenceNo(referenceNo) {
 
   existing.forEach((rec) => {
     if (!rec) return;
-    const recRef = String(rec.referenceNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase();
+    const recRef = normalizeRefKey(rec.referenceNo);
     if (recRef === cleanTarget) {
       changed = true;
       // Check if there is an older valid rate in rateHistory from a different Reference No.
@@ -176,7 +1027,7 @@ export function removeApprovedRateItemsByReferenceNo(referenceNo) {
         ? rec.rateHistory.find(
             (h) =>
               h &&
-              String(h.referenceNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase() !== cleanTarget &&
+              normalizeRefKey(h.referenceNo) !== cleanTarget &&
               Number(h.approvedRate) > 0
           )
         : null;
@@ -186,14 +1037,13 @@ export function removeApprovedRateItemsByReferenceNo(referenceNo) {
           approvedRate: Number(validFallback.approvedRate),
           companyName: validFallback.companyName || rec.companyName,
           quotePeriod: validFallback.quotePeriod || rec.quotePeriod,
-          referenceNo: validFallback.referenceNo,
+          referenceNo: cleanReferenceNo(validFallback.referenceNo),
           rateHistory: (rec.rateHistory || []).filter(
-            (h) => String(h?.referenceNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase() !== cleanTarget
+            (h) => normalizeRefKey(h?.referenceNo) !== cleanTarget
           ),
           updatedAt: new Date().toISOString(),
         });
       }
-      // Otherwise drop the cancelled reference's approved rate entry from active master list
     } else {
       nextList.push(rec);
     }
