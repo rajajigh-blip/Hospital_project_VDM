@@ -44,6 +44,7 @@ import {
   downloadPostgreSqlPgDumpBackup,
   recordTenderAuditEvent,
   syncTaFileToSql,
+  loadLocalQuotationCompanySqlMap,
   getSavedQuotationCompaniesForRef,
   fetchQuotationCompaniesFromSql,
   syncQuotationCompaniesToSql,
@@ -146,13 +147,32 @@ function deriveSupplyOrderRefNo(quotationRef) {
 
 export default function ManualTenderDashboard({
   forwardedTendersList = [],
+  selectedTenderId,
+  onSelectTenderId,
   onOpenApprovedRateModal,
   onSyncApprovedMaster,
   showToast = (msg) => alert(msg),
 }) {
-  // Filter non-indent requirements forwarded by Chief Pharmacist (excluding rejected/deleted references)
+  const [liveStorageTick, setLiveStorageTick] = useState(0);
+
+  // Filter non-indent requirements (including newly generated & saved Reference Numbers, excluding rejected/deleted references)
   const eligibleRequirements = useMemo(() => {
-    const list = (forwardedTendersList || []).filter(
+    const combinedRaw = [...(forwardedTendersList || [])];
+    try {
+      const rawFiles = localStorage.getItem('ghvdm_etender_files');
+      if (rawFiles) {
+        const parsedFiles = JSON.parse(rawFiles);
+        if (Array.isArray(parsedFiles)) {
+          parsedFiles.forEach((f) => {
+            if (f && !combinedRaw.some((existing) => existing && existing.id === f.id)) {
+              combinedRaw.push(f);
+            }
+          });
+        }
+      }
+    } catch {}
+
+    const list = combinedRaw.filter(
       (t) =>
         t &&
         !t.isDeleted &&
@@ -161,7 +181,8 @@ export default function ManualTenderDashboard({
         !isReferenceRejectedOrDeleted(t.id, t.originalRefNo || t.tenderFileNo)
     );
     return list;
-  }, [forwardedTendersList]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forwardedTendersList, liveStorageTick]);
 
   // Load persisted Manual Tender records
   const [manualTendersMap, setManualTendersMap] = useState(() => {
@@ -185,6 +206,7 @@ export default function ManualTenderDashboard({
 
   useEffect(() => {
     const syncManualMapFromStorage = () => {
+      setLiveStorageTick((t) => t + 1);
       try {
         const raw = localStorage.getItem(MANUAL_TENDER_STORAGE_KEY);
         if (raw) {
@@ -207,6 +229,7 @@ export default function ManualTenderDashboard({
       } catch {}
     };
     const handleRejectedDeletedEvent = () => {
+      setLiveStorageTick((t) => t + 1);
       try {
         const raw = localStorage.getItem(MANUAL_TENDER_STORAGE_KEY);
         const parsed = raw ? JSON.parse(raw) : {};
@@ -220,40 +243,66 @@ export default function ManualTenderDashboard({
       } catch {}
     };
     window.addEventListener('storage', syncManualMapFromStorage);
+    window.addEventListener('focus', syncManualMapFromStorage);
     window.addEventListener('ghvdm-etender-storage-synced', syncManualMapFromStorage);
+    window.addEventListener('ghvdm-quotation-company-sql-updated', syncManualMapFromStorage);
+    window.addEventListener('ghvdm-tender-audit-updated', syncManualMapFromStorage);
     window.addEventListener('ghvdm-reference-rejected-deleted', handleRejectedDeletedEvent);
     return () => {
       window.removeEventListener('storage', syncManualMapFromStorage);
+      window.removeEventListener('focus', syncManualMapFromStorage);
       window.removeEventListener('ghvdm-etender-storage-synced', syncManualMapFromStorage);
+      window.removeEventListener('ghvdm-quotation-company-sql-updated', syncManualMapFromStorage);
+      window.removeEventListener('ghvdm-tender-audit-updated', syncManualMapFromStorage);
       window.removeEventListener('ghvdm-reference-rejected-deleted', handleRejectedDeletedEvent);
     };
   }, []);
 
-  // Combine forwarded requirements + any saved Manual Tender reference records + Default Reference No.
+  // Combine all available Reference Numbers (forwarded + newly generated + saved in manualTendersMap + SQL Date Settings + Company SQL Map)
   const allReferenceOptions = useMemo(() => {
     const map = new Map();
+    const seenRefNos = new Set();
+
+    const findSavedInMap = (idKey, cleanRefNo) => {
+      if (manualTendersMap?.[idKey]) return manualTendersMap[idKey];
+      const lower = String(cleanRefNo || '').trim().toLowerCase();
+      if (!lower) return null;
+      return (
+        Object.values(manualTendersMap || {}).find(
+          (rec) => rec && String(rec.referenceNo || '').trim().toLowerCase() === lower
+        ) || null
+      );
+    };
+
     eligibleRequirements.forEach((req) => {
       const cleanRef = extractCleanRefNo(req.originalRefNo || req.tenderFileNo);
-      if (isReferenceRejectedOrDeleted(req.id, cleanRef)) return;
+      if (!cleanRef || isReferenceRejectedOrDeleted(req.id, cleanRef)) return;
+      const normRef = cleanRef.toLowerCase();
+      if (seenRefNos.has(normRef)) return;
+      seenRefNos.add(normRef);
+      const savedMatch = findSavedInMap(req.id, cleanRef);
       map.set(req.id, {
         id: req.id,
         referenceNo: cleanRef,
-        wardName: req.fullWardName || req.wardName || 'Male Ward – 1 (M1)',
-        category: req.category || 'MEDICINES',
-        items: req.items || [],
-        isApproved: Boolean(manualTendersMap[req.id]?.isFinalApproved),
+        wardName: savedMatch?.wardName || req.fullWardName || req.wardName || 'Male Ward – 1 (M1)',
+        category: req.category || savedMatch?.category || 'MEDICINES',
+        items: Array.isArray(req.items) && req.items.length > 0 ? req.items : savedMatch?.items || [],
+        isApproved: Boolean(savedMatch?.isFinalApproved),
         isSaved:
-          manualTendersMap[req.id]?.dateSaveStatus === 'Saved' ||
-          Boolean(manualTendersMap[req.id]?.isLocked) ||
-          Boolean(manualTendersMap[req.id]?.isDateLocked),
+          savedMatch?.dateSaveStatus === 'Saved' ||
+          Boolean(savedMatch?.isLocked) ||
+          Boolean(savedMatch?.isDateLocked) ||
+          Boolean(savedMatch?.isTopHalfLocked),
       });
     });
 
     Object.entries(manualTendersMap || {}).forEach(([refId, savedRec]) => {
       if (!savedRec || typeof savedRec !== 'object' || refId === 'DEFAULT_MANUAL_REF') return;
       const cleanRef = savedRec.referenceNo || extractCleanRefNo(refId);
-      if (isReferenceRejectedOrDeleted(refId, cleanRef)) return;
-      if (!map.has(refId)) {
+      if (!cleanRef || cleanRef.startsWith('--') || isReferenceRejectedOrDeleted(refId, cleanRef)) return;
+      const normRef = cleanRef.toLowerCase();
+      if (!map.has(refId) && !seenRefNos.has(normRef)) {
+        seenRefNos.add(normRef);
         map.set(refId, {
           id: refId,
           referenceNo: cleanRef,
@@ -264,31 +313,106 @@ export default function ManualTenderDashboard({
           isSaved:
             savedRec.dateSaveStatus === 'Saved' ||
             Boolean(savedRec.isLocked) ||
-            Boolean(savedRec.isDateLocked),
+            Boolean(savedRec.isDateLocked) ||
+            Boolean(savedRec.isTopHalfLocked),
         });
       }
     });
 
+    try {
+      const localDateRows = loadLocalQuotationDateSettings();
+      if (Array.isArray(localDateRows)) {
+        localDateRows.forEach((row) => {
+          if (!row || !row.referenceNo) return;
+          const cleanRef = extractCleanRefNo(row.referenceNo);
+          if (!cleanRef || cleanRef.startsWith('--') || isReferenceRejectedOrDeleted(cleanRef, cleanRef)) return;
+          const normRef = cleanRef.toLowerCase();
+          if (!seenRefNos.has(normRef)) {
+            seenRefNos.add(normRef);
+            map.set(cleanRef, {
+              id: cleanRef,
+              referenceNo: cleanRef,
+              wardName: row.wardName || 'Male Ward – 1 (M1)',
+              category: 'MEDICINES',
+              items: [],
+              isApproved: false,
+              isSaved: row.saveStatus === 'Saved' || Boolean(row.lockStatus),
+            });
+          }
+        });
+      }
+    } catch {}
+
+    try {
+      const compMap = loadLocalQuotationCompanySqlMap();
+      Object.values(compMap || {}).forEach((entry) => {
+        if (!entry || !entry.referenceNo) return;
+        const cleanRef = extractCleanRefNo(entry.referenceNo);
+        if (!cleanRef || cleanRef.startsWith('--') || isReferenceRejectedOrDeleted(cleanRef, cleanRef)) return;
+        const normRef = cleanRef.toLowerCase();
+        if (!seenRefNos.has(normRef)) {
+          seenRefNos.add(normRef);
+          map.set(cleanRef, {
+            id: cleanRef,
+            referenceNo: cleanRef,
+            wardName: entry.wardName || 'Male Ward – 1 (M1)',
+            category: 'MEDICINES',
+            items: [],
+            isApproved: false,
+            isSaved: true,
+          });
+        }
+      });
+    } catch {}
+
     return Array.from(map.values());
-  }, [eligibleRequirements, manualTendersMap]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eligibleRequirements, manualTendersMap, liveStorageTick]);
 
   const [selectedRefId, setSelectedRefId] = useState(() => {
+    if (selectedTenderId && eligibleRequirements.some((r) => r.id === selectedTenderId)) {
+      return selectedTenderId;
+    }
     return eligibleRequirements[0]?.id || CLEARED_REF_ID;
   });
 
-  // Ensure selectedRefId stays valid when eligibleRequirements changes
+  // Synchronised Reference Number selection handler across Add Company, Comparative Statement & Parent Mode
+  const handleSelectReferenceNo = (nextId) => {
+    const resolvedId = nextId || CLEARED_REF_ID;
+    setSelectedRefId(resolvedId);
+    if (typeof onSelectTenderId === 'function' && resolvedId !== CLEARED_REF_ID) {
+      onSelectTenderId(resolvedId);
+    }
+  };
+
+  // Sync with parent selectedTenderId when switched in Automatic Tender or other modes
+  useEffect(() => {
+    if (
+      selectedTenderId &&
+      selectedTenderId !== selectedRefId &&
+      allReferenceOptions.some((r) => r.id === selectedTenderId)
+    ) {
+      setSelectedRefId(selectedTenderId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedTenderId]);
+
+  // Ensure selectedRefId stays valid when allReferenceOptions changes
   useEffect(() => {
     if (selectedRefId === CLEARED_REF_ID) {
-      if (eligibleRequirements.length > 0 && Object.keys(manualTendersMap || {}).length === 0) {
-        setSelectedRefId(eligibleRequirements[0].id);
+      if (allReferenceOptions.length > 0 && Object.keys(manualTendersMap || {}).length === 0) {
+        setSelectedRefId(allReferenceOptions[0].id);
       }
       return;
     }
     const isValid = allReferenceOptions.some((r) => r.id === selectedRefId);
     if (!isValid) {
-      setSelectedRefId(allReferenceOptions[0]?.id || CLEARED_REF_ID);
+      const matchByRef = allReferenceOptions.find(
+        (r) => String(r.referenceNo || '').toLowerCase() === String(selectedRefId || '').toLowerCase()
+      );
+      setSelectedRefId(matchByRef?.id || allReferenceOptions[0]?.id || CLEARED_REF_ID);
     }
-  }, [allReferenceOptions, eligibleRequirements, manualTendersMap, selectedRefId]);
+  }, [allReferenceOptions, manualTendersMap, selectedRefId]);
 
   const activeSourceTender = useMemo(() => {
     if (selectedRefId === CLEARED_REF_ID) {
@@ -365,7 +489,29 @@ export default function ManualTenderDashboard({
     }
 
     const key = activeSourceTender.id;
-    const saved = manualTendersMap[key];
+    const cleanRef = extractCleanRefNo(activeSourceTender.originalRefNo || activeSourceTender.tenderFileNo);
+    const saved =
+      manualTendersMap[key] ||
+      Object.values(manualTendersMap || {}).find(
+        (rec) =>
+          rec &&
+          cleanRef &&
+          String(rec.referenceNo || '').trim().toLowerCase() === cleanRef.toLowerCase()
+      ) ||
+      null;
+    const sqlDateRow = (() => {
+      try {
+        const rows = loadLocalQuotationDateSettings();
+        if (Array.isArray(rows) && cleanRef) {
+          return (
+            rows.find(
+              (r) => r && String(r.referenceNo || '').trim().toLowerCase() === cleanRef.toLowerCase()
+            ) || null
+          );
+        }
+      } catch {}
+      return null;
+    })();
     const rawSourceItems =
       Array.isArray(activeSourceTender.items) && activeSourceTender.items.length > 0
         ? activeSourceTender.items
@@ -389,13 +535,16 @@ export default function ManualTenderDashboard({
       };
     });
 
-    const cleanRef = extractCleanRefNo(activeSourceTender.originalRefNo || activeSourceTender.tenderFileNo);
     const resolvedRefNo = saved?.referenceNo || cleanRef;
     const resolvedFy =
-      saved?.financialYear || deriveFinancialYearFromRefOrDate(resolvedRefNo, saved?.quotationDate || '01-11-2026');
-    const resolvedPeriod = normalizeQuotationPeriodValue(saved?.quotationPeriod || 'Q1 – April to June');
+      saved?.financialYear ||
+      sqlDateRow?.financialYear ||
+      deriveFinancialYearFromRefOrDate(resolvedRefNo, saved?.quotationDate || sqlDateRow?.quotationCallDate || '01-11-2026');
+    const resolvedPeriod = normalizeQuotationPeriodValue(
+      saved?.quotationPeriod || sqlDateRow?.quotationPeriod || 'Q1 – April to June'
+    );
     const autoRange = computeFinancialYearPeriodDates(resolvedFy, resolvedPeriod);
-    const resolvedCompDate = saved?.comparativeDate || '11-11-2026';
+    const resolvedCompDate = saved?.comparativeDate || sqlDateRow?.comparativeStatementDate || '11-11-2026';
 
     const rawSavedCompanies =
       Array.isArray(saved?.companies) && saved.companies.length > 0
@@ -443,13 +592,18 @@ export default function ManualTenderDashboard({
       primaryNo: saved?.primaryNo || resolvedRefNo,
       financialYear: resolvedFy,
       quotationPeriod: resolvedPeriod,
-      periodFromDate: saved?.periodFromDate || autoRange.fromDate,
-      periodToDate: saved?.periodToDate || autoRange.toDate,
-      wardName: saved?.wardName || activeSourceTender.fullWardName || activeSourceTender.wardName || 'Female Ward - 1',
-      quotationDate: saved?.quotationDate || '01-11-2026',
-      lastDateForReceipt: saved?.lastDateForReceipt || '10-11-2026',
+      periodFromDate: saved?.periodFromDate || sqlDateRow?.periodFromDate || autoRange.fromDate,
+      periodToDate: saved?.periodToDate || sqlDateRow?.periodToDate || autoRange.toDate,
+      wardName:
+        saved?.wardName ||
+        sqlDateRow?.wardName ||
+        activeSourceTender.fullWardName ||
+        activeSourceTender.wardName ||
+        'Female Ward - 1',
+      quotationDate: saved?.quotationDate || sqlDateRow?.quotationCallDate || '01-11-2026',
+      lastDateForReceipt: saved?.lastDateForReceipt || sqlDateRow?.lastDateForReceipt || '10-11-2026',
       comparativeDate: resolvedCompDate,
-      tenderOpenDate: saved?.tenderOpenDate || resolvedCompDate,
+      tenderOpenDate: saved?.tenderOpenDate || sqlDateRow?.tenderOpenDate || resolvedCompDate,
       supplyOrderNo: saved?.supplyOrderNo || deriveSupplyOrderRefNo(resolvedRefNo),
       supplyOrderDate: saved?.supplyOrderDate || '12-11-2026',
       signatoryDesignation: saved?.signatoryDesignation || 'CCSMO', // 'CCSMO' | 'WMO'
@@ -461,7 +615,7 @@ export default function ManualTenderDashboard({
       isTopHalfLocked: resolvedTopHalfLocked,
       isDateHidden: isSectionHidden,
       isComparativeHidden: isSectionHidden,
-      dateSaveStatus: saved?.dateSaveStatus || 'Draft',
+      dateSaveStatus: saved?.dateSaveStatus || sqlDateRow?.saveStatus || 'Draft',
       dateSavedBy: saved?.dateSavedBy || 'Tender Assistant',
       dateSavedAt: saved?.dateSavedAt || '',
       dateRemarks: saved?.dateRemarks || '',
@@ -994,20 +1148,11 @@ export default function ManualTenderDashboard({
     }
 
     const existingComps = Array.isArray(currentManualRecord.companies) ? currentManualRecord.companies : [];
-    const hasPendingNewCompany =
-      String(newCompanyName || '').trim() !== '' &&
-      String(newCompanyAddress || '').trim() !== '' &&
-      String(newCompanyEmail || '').trim() !== '';
-
-    if (existingComps.length === 0 && !hasPendingNewCompany) {
-      missing.push('Company Details (Company Name, Address & Email ID)');
-    } else {
-      existingComps.forEach((c, idx) => {
-        if (!String(c.name || '').trim()) missing.push(`Company ${idx + 1} Name`);
-        if (!String(c.address || '').trim()) missing.push(`Company ${idx + 1} Address`);
-        if (!String(c.email || '').trim()) missing.push(`Company ${idx + 1} Email ID`);
-      });
-    }
+    existingComps.forEach((c, idx) => {
+      if (!String(c.name || '').trim()) missing.push(`Company ${idx + 1} Name`);
+      if (!String(c.address || '').trim()) missing.push(`Company ${idx + 1} Address`);
+      if (!String(c.email || '').trim()) missing.push(`Company ${idx + 1} Email ID`);
+    });
     return missing;
   };
 
@@ -2309,169 +2454,49 @@ export default function ManualTenderDashboard({
             style={{
               display: 'grid',
               gridTemplateColumns: '155px 14px 1fr',
-              alignItems: 'start',
+              alignItems: 'center',
               backgroundColor: '#e0f2fe',
               padding: '5px 10px',
               borderRadius: '6px',
               border: '1px solid #bae6fd',
             }}
           >
-            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a', paddingTop: '3px' }}>
-              Reference No. <span style={{ color: '#dc2626' }}>*</span>
+            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
+              Reference No.
             </span>
-            <span style={{ fontWeight: '900', paddingTop: '3px' }}>:</span>
+            <span style={{ fontWeight: '900' }}>:</span>
             {refProp ? (
               <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
                 {currentManualRecord.referenceNo}
               </span>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', width: '100%' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
-                  <select
-                    required
-                    disabled={isTopHalfRedRoundLocked}
-                    value={selectedRefId}
-                    onChange={(e) => setSelectedRefId(e.target.value)}
-                    style={{
-                      flex: '1 1 auto',
-                      minWidth: 0,
-                      padding: '4px 8px',
-                      borderRadius: '5px',
-                      border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
-                      fontWeight: '800',
-                      fontSize: '0.84rem',
-                      backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                      color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                      opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                      cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
-                    }}
-                  >
-                    <option value={CLEARED_REF_ID}>-- Select Reference No. (Table Cleared) --</option>
-                    {allReferenceOptions.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.referenceNo} — {opt.wardName}{' '}
-                        {opt.isApproved ? ' (✓ Approved)' : opt.isSaved ? ' (✓ Saved)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Mandatory Reference Number Mapping Fields: Unique No. → Reference No., Permanent No. → Reference No., Primary No. → Reference No. */}
-                <div
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
+                <select
+                  disabled={false}
+                  value={selectedRefId}
+                  onChange={(e) => handleSelectReferenceNo(e.target.value)}
                   style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                    gap: '4px',
-                    width: '100%',
-                    paddingTop: '2px',
+                    flex: '1 1 auto',
+                    minWidth: 0,
+                    padding: '4px 8px',
+                    borderRadius: '5px',
+                    border: '1.5px solid #0284c7',
+                    fontWeight: '800',
+                    fontSize: '0.84rem',
+                    backgroundColor: '#ffffff',
+                    color: '#0f172a',
+                    opacity: 1,
+                    cursor: 'pointer',
                   }}
                 >
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '0.67rem',
-                        fontWeight: '900',
-                        color: '#0b3558',
-                        marginBottom: '1px',
-                      }}
-                    >
-                      Unique No. <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      disabled={isTopHalfRedRoundLocked}
-                      readOnly={isTopHalfRedRoundLocked}
-                      value={currentManualRecord.uniqueNo || currentManualRecord.referenceNo || ''}
-                      onChange={(e) => handleUpdateReferenceMappingField(e.target.value)}
-                      title="Unique No. → Reference No. (No Duplicate Allowed)"
-                      style={{
-                        width: '100%',
-                        padding: '2px 5px',
-                        borderRadius: '4px',
-                        border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #0284c7',
-                        fontWeight: '800',
-                        fontSize: '0.71rem',
-                        boxSizing: 'border-box',
-                        backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                        color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                        opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                        cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '0.67rem',
-                        fontWeight: '900',
-                        color: '#0b3558',
-                        marginBottom: '1px',
-                      }}
-                    >
-                      Permanent No. <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      disabled={isTopHalfRedRoundLocked}
-                      readOnly={isTopHalfRedRoundLocked}
-                      value={currentManualRecord.permanentNo || currentManualRecord.referenceNo || ''}
-                      onChange={(e) => handleUpdateReferenceMappingField(e.target.value)}
-                      title="Permanent No. → Reference No. (Saved Permanently in SQL)"
-                      style={{
-                        width: '100%',
-                        padding: '2px 5px',
-                        borderRadius: '4px',
-                        border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #0284c7',
-                        fontWeight: '800',
-                        fontSize: '0.71rem',
-                        boxSizing: 'border-box',
-                        backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                        color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                        opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                        cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '0.67rem',
-                        fontWeight: '900',
-                        color: '#0b3558',
-                        marginBottom: '1px',
-                      }}
-                    >
-                      Primary No. <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      disabled={isTopHalfRedRoundLocked}
-                      readOnly={isTopHalfRedRoundLocked}
-                      value={currentManualRecord.primaryNo || currentManualRecord.referenceNo || ''}
-                      onChange={(e) => handleUpdateReferenceMappingField(e.target.value)}
-                      title="Primary No. → Reference No. (Primary Relational Key)"
-                      style={{
-                        width: '100%',
-                        padding: '2px 5px',
-                        borderRadius: '4px',
-                        border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #0284c7',
-                        fontWeight: '800',
-                        fontSize: '0.71rem',
-                        boxSizing: 'border-box',
-                        backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                        color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                        opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                        cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
-                      }}
-                    />
-                  </div>
-                </div>
+                  <option value={CLEARED_REF_ID}>-- Select Reference No. (Table Cleared) --</option>
+                  {allReferenceOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.referenceNo} — {opt.wardName}{' '}
+                      {opt.isApproved ? ' (✓ Approved)' : opt.isSaved ? ' (✓ Saved)' : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
           </div>
@@ -2646,36 +2671,11 @@ export default function ManualTenderDashboard({
               border: '1px solid #bae6fd',
             }}
           >
-            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
-              Ward <span style={{ color: '#dc2626' }}>*</span>
-            </span>
+            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>Ward</span>
             <span style={{ fontWeight: '900' }}>:</span>
-            {refProp ? (
-              <span style={{ fontWeight: '800', fontSize: '0.86rem', color: '#0f172a' }}>
-                {currentManualRecord.wardName}
-              </span>
-            ) : (
-              <input
-                type="text"
-                required
-                disabled={isTopHalfRedRoundLocked}
-                readOnly
-                value={currentManualRecord.wardName || ''}
-                style={{
-                  width: '100%',
-                  padding: '4px 8px',
-                  borderRadius: '5px',
-                  border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
-                  fontWeight: '800',
-                  fontSize: '0.84rem',
-                  boxSizing: 'border-box',
-                  backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                  color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                  opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                  cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'default',
-                }}
-              />
-            )}
+            <span style={{ fontWeight: '800', fontSize: '0.86rem', color: '#0f172a' }}>
+              {currentManualRecord.wardName}
+            </span>
           </div>
 
           {/* 3. First Save Button (Top Half), 4. Lock Button & Reject / Delete Button (Placed below Ward near Reference No. section) */}
@@ -2694,8 +2694,7 @@ export default function ManualTenderDashboard({
                     isTopHalfRedRoundLocked ||
                     currentManualRecord.isClearedState ||
                     isSavingTopHalf ||
-                    isTopHalfAlreadySaved ||
-                    !allTopHalfMandatoryFilled;
+                    isTopHalfAlreadySaved;
                   return (
                     <button
                       type="button"
@@ -2704,8 +2703,6 @@ export default function ManualTenderDashboard({
                       title={
                         isTopHalfRedRoundLocked
                           ? 'To Be Red Round is Saved & Locked in SQL Database (Editing Disabled)'
-                          : !allTopHalfMandatoryFilled
-                          ? 'Please fill all mandatory (*) fields in To Be Red Round to enable Save'
                           : 'Save & Lock To Be Red Round (Reference/Unique/Permanent/Primary No., Period, Dates & Company List) to SQL Database'
                       }
                       style={{
@@ -4438,7 +4435,7 @@ export default function ManualTenderDashboard({
             gap: '0.5rem',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
             <Building2 size={18} color="#1e3a8a" />
             <span style={{ fontWeight: '900', fontSize: '0.95rem', color: '#0b3558' }}>
               3. Add Company (Manual Tender – நேரடியாக நிறுவனங்களைச் சேர்த்தல் &amp; நீக்குதல்)
@@ -4457,21 +4454,51 @@ export default function ManualTenderDashboard({
             </span>
           </div>
 
-          {isTopHalfRedRoundLocked && (
-            <span
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {/* Reference No. Selector in 3. Add Company Section – Always Open, Enabled & Synchronised */}
+            <div
               style={{
-                backgroundColor: '#fef2f2',
-                color: '#dc2626',
-                border: '1px solid #fecaca',
-                padding: '3px 12px',
-                borderRadius: '999px',
-                fontSize: '0.78rem',
-                fontWeight: '900',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                backgroundColor: '#e0f2fe',
+                padding: '4px 10px',
+                borderRadius: '6px',
+                border: '1px solid #bae6fd',
               }}
             >
-              🔒 Saved &amp; Locked in SQL (Editing Disabled)
-            </span>
-          )}
+              <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                Reference No.
+              </span>
+              <span style={{ fontWeight: '900', color: '#0f172a' }}>:</span>
+              <select
+                disabled={false}
+                value={selectedRefId}
+                onChange={(e) => handleSelectReferenceNo(e.target.value)}
+                style={{
+                  minWidth: '280px',
+                  maxWidth: '390px',
+                  padding: '4px 8px',
+                  borderRadius: '5px',
+                  border: '1.5px solid #0284c7',
+                  fontWeight: '800',
+                  fontSize: '0.82rem',
+                  backgroundColor: '#ffffff',
+                  color: '#0f172a',
+                  opacity: 1,
+                  cursor: 'pointer',
+                }}
+              >
+                <option value={CLEARED_REF_ID}>-- Select Reference No. (Table Cleared) --</option>
+                {allReferenceOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.referenceNo} — {opt.wardName}{' '}
+                    {opt.isApproved ? ' (✓ Approved)' : opt.isSaved ? ' (✓ Saved)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
         </div>
 
         <div

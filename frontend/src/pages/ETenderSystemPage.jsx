@@ -4999,7 +4999,9 @@ export default function ETenderSystemPage() {
         ? pharmacistTendersList
         : nonApprovedActiveTenders
       : activeView === 'TENDER_ASST'
-      ? forwardedTendersList.length > 0
+      ? allNonDeletedTenders.length > 0
+        ? allNonDeletedTenders
+        : forwardedTendersList.length > 0
         ? forwardedTendersList
         : nonApprovedActiveTenders
       : activeView === 'SUPERINTENDENT'
@@ -13526,7 +13528,9 @@ export default function ETenderSystemPage() {
             {/* 4. TENDER ASSISTANT DASHBOARD (04–06) – AUTO TENDER vs MANUAL TENDER MODE */}
             {activeView === 'TENDER_ASST' && tenderModeType === 'MANUAL' && (
               <ManualTenderDashboard
-                forwardedTendersList={forwardedTendersList}
+                forwardedTendersList={allNonDeletedTenders.length > 0 ? allNonDeletedTenders : forwardedTendersList}
+                selectedTenderId={selectedTenderId}
+                onSelectTenderId={setSelectedTenderId}
                 onOpenApprovedRateModal={() => setShowApprovedItemModal(true)}
                 onSyncApprovedMaster={() => setApprovedRateMasterVersion((v) => v + 1)}
                 showToast={showToast}
