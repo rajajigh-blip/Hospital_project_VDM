@@ -194,7 +194,7 @@ window.fetch = async function (url, options = {}) {
   // ✅ On 401 — clear ALL tokens and redirect to correct login (preserve /e-tender quotation work)
   if (response.status === 401) {
     const path = window.location.pathname;
-    if (path.includes('/e-tender')) {
+    if (path.includes('/e-tender') || path.includes('/etender')) {
       try {
         window.dispatchEvent(
           new CustomEvent('ghvdm-etender-session-expired', { detail: { url: String(url || '') } })

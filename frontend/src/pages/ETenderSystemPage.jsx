@@ -762,6 +762,13 @@ export default function ETenderSystemPage() {
   // Active Sub-View ('HUB' = Image 2 Main Screen, or specific dashboard/portal)
   const [activeView, setActiveView] = useState(() => {
     try {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const portalParam = String(params.get('portal') || '').trim().toLowerCase();
+        if (portalParam === 'confidential' || params.get('company')) {
+          return 'VENDOR_PORTAL';
+        }
+      }
       const savedView = sessionStorage.getItem('ghvdm_etender_active_view');
       return savedView || 'HUB';
     } catch {
@@ -5234,6 +5241,60 @@ export default function ETenderSystemPage() {
   const [vendorLoginOtpVerified, setVendorLoginOtpVerified] = useState(false);
   const [committeeOpeningOtpInput, setCommitteeOpeningOtpInput] = useState('');
   const [committeeGeneratedOtp, setCommitteeGeneratedOtp] = useState('654321');
+  const urlPortalRefMatchedRef = useRef(false);
+  const urlPortalCompMatchedRef = useRef(false);
+
+  // Automatically open Confidential Vendor Portal and select Reference No. & Company when accessed via shared link (?portal=confidential&ref=...&company=...)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const portalParam = String(params.get('portal') || '').trim().toLowerCase();
+      const refParam = String(params.get('ref') || '').trim();
+      const compParam = String(params.get('company') || '').trim();
+      const sheetParam = String(params.get('sheet') || '').trim();
+
+      if (portalParam === 'confidential' || compParam) {
+        setActiveView('VENDOR_PORTAL');
+      }
+      if (sheetParam && !googleSheetPortalLink) {
+        setGoogleSheetPortalLink(sheetParam);
+      }
+      if (refParam && !urlPortalRefMatchedRef.current && Array.isArray(tenders) && tenders.length > 0) {
+        const normRefParam = refParam.split(/\s+Dated:/i)[0].trim().toLowerCase();
+        const matchedTender = tenders.find((t) => {
+          if (!t || t.isDeleted) return false;
+          const rawRef = String(t.originalRefNo || t.tenderFileNo || '').trim().toLowerCase();
+          const baseRef = rawRef.split(/\s+Dated:/i)[0].trim().toLowerCase();
+          return (
+            rawRef === refParam.toLowerCase() ||
+            baseRef === normRefParam ||
+            String(t.id || '').toLowerCase() === refParam.toLowerCase()
+          );
+        });
+        if (matchedTender) {
+          setSelectedTenderId(matchedTender.id);
+          urlPortalRefMatchedRef.current = true;
+        }
+      }
+      if (compParam && !urlPortalCompMatchedRef.current && Array.isArray(companies) && companies.length > 0) {
+        const normCompParam = compParam.toLowerCase();
+        const matchedComp = companies.find((c) => {
+          if (!c) return false;
+          const cId = String(c.id || '').trim().toLowerCase();
+          const cCode = String(c.companyCode || '').trim().toLowerCase();
+          const cName = String(c.name || '').trim().toLowerCase();
+          return cId === normCompParam || cCode === normCompParam || cName === normCompParam;
+        });
+        if (matchedComp) {
+          setSelectedCompanyForPortal(matchedComp);
+          setVendorLoginRegNo(matchedComp.id);
+          setVendorLoginMobileOrEmail(matchedComp.mobile || matchedComp.email || '');
+          urlPortalCompMatchedRef.current = true;
+        }
+      }
+    } catch {}
+  }, [tenders, companies, googleSheetPortalLink]);
 
   const handleSaveGoogleSheetPortalLink = () => {
     try {
@@ -14834,9 +14895,14 @@ export default function ETenderSystemPage() {
                 portalTendersList.find((t) => t.id === selectedTenderId) ||
                 portalTendersList[0] ||
                 activeTender;
-              const vendorMappedCompanies = getMappedCompaniesForTender(vendorTender);
+              const baseMappedCompanies = getMappedCompaniesForTender(vendorTender);
+              const vendorMappedCompanies =
+                selectedCompanyForPortal && !baseMappedCompanies.some((c) => c.id === selectedCompanyForPortal.id)
+                  ? [selectedCompanyForPortal, ...baseMappedCompanies]
+                  : baseMappedCompanies;
               const targetComp =
                 (selectedCompanyForPortal && vendorMappedCompanies.find((c) => c.id === selectedCompanyForPortal.id)) ||
+                selectedCompanyForPortal ||
                 vendorMappedCompanies[0] ||
                 companies[0] ||
                 null;

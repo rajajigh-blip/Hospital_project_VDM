@@ -345,7 +345,7 @@ const HIDE_HEADER_PATHS = [
   '/stock-login', '/stock-register',
   '/distribute-login', '/distribute-register',
   '/assistant-login', '/assistant-register',
-  '/letters-login', '/record-room-login', '/tender-login', '/e-tender',
+  '/letters-login', '/record-room-login', '/tender-login', '/e-tender', '/etender', '/e-tender-system',
   '/accounts', '/accounts-login', '/accounts-register', '/tally-dashboard', '/cash-balance-tally',
   '/accounts-map', '/plan-map',
   '/bill-section-login', '/bill-section-register',
@@ -530,6 +530,7 @@ function AppLayout() {
 
           {/* Tender & Quotation Management */}
           <Route path="/e-tender" element={<ErrorBoundary><ETenderSystemPage /></ErrorBoundary>} />
+          <Route path="/etender" element={<ErrorBoundary><ETenderSystemPage /></ErrorBoundary>} />
           <Route path="/e-tender-system" element={<ErrorBoundary><ETenderSystemPage /></ErrorBoundary>} />
           <Route path="/company-management" element={<CompanyManagementPage />} />
           <Route path="/bill-entry" element={<Navigate to="/bill-dashboard" replace />} />
