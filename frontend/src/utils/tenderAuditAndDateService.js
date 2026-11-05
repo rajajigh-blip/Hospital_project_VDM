@@ -276,7 +276,10 @@ export async function fetchQuotationDateSettingsFromSql() {
 }
 
 export async function saveQuotationDateSettingToSql(payload) {
-  const referenceNo = String(payload.referenceNo || '').trim();
+  const referenceNo = String(payload.referenceNo || payload.uniqueNo || payload.permanentNo || payload.primaryNo || '').trim();
+  const uniqueNo = String(payload.uniqueNo || referenceNo).trim();
+  const permanentNo = String(payload.permanentNo || referenceNo).trim();
+  const primaryNo = String(payload.primaryNo || referenceNo).trim();
   const financialYear = String(payload.financialYear || '2026-2027').trim();
   const quotationPeriod = normalizeQuotationPeriodValue(payload.quotationPeriod);
   const autoDates = computeFinancialYearPeriodDates(financialYear, quotationPeriod);
@@ -289,9 +292,7 @@ export async function saveQuotationDateSettingToSql(payload) {
 
   const currentList = loadLocalQuotationDateSettings();
   const existingIdx = currentList.findIndex(
-    (r) =>
-      String(r.referenceNo).trim() === referenceNo &&
-      String(r.financialYear || '2026-2027').trim() === financialYear
+    (r) => String(r.referenceNo || r.uniqueNo || r.permanentNo || r.primaryNo || '').trim().toLowerCase() === referenceNo.toLowerCase()
   );
 
   let prevSnapshotStr = '';
@@ -309,6 +310,9 @@ export async function saveQuotationDateSettingToSql(payload) {
   const newRecord = {
     id: nextId,
     referenceNo,
+    uniqueNo,
+    permanentNo,
+    primaryNo,
     wardId: payload.wardId || 'M1',
     wardName: payload.wardName || 'Female Ward - 1',
     financialYear,
@@ -325,7 +329,7 @@ export async function saveQuotationDateSettingToSql(payload) {
     hiddenStatus: Boolean(payload.hiddenStatus),
     savedBy: payload.savedBy || 'Tender Assistant',
     savedDateTime: formatNowDdMmYyyyTime(),
-    remarks: payload.remarks || `Period ${autoDates.code} (${financialYear}) Saved`,
+    remarks: payload.remarks || `Period ${autoDates.code} (${financialYear}) Saved & Locked`,
   };
 
   const nextList = [...currentList];
@@ -341,9 +345,11 @@ export async function saveQuotationDateSettingToSql(payload) {
     referenceNo,
     userName: newRecord.savedBy,
     userRole: payload.userRole || 'Tender Assistant',
-    action: existingIdx >= 0 ? 'Saved' : 'Created',
+    action: payload.lockStatus ? 'Saved & Locked (To Be Red Round – Top Section)' : existingIdx >= 0 ? 'Saved' : 'Created',
+    actionType: payload.lockStatus ? 'Saved & Locked (To Be Red Round – Top Section)' : existingIdx >= 0 ? 'Saved' : 'Created',
     previousData: prevSnapshotStr || 'New Quotation Date Setting',
-    updatedData: `Period: ${quotationPeriod} (${periodFromDate} to ${periodToDate}) | Call: ${quotationCallDate} | Last Date: ${lastDateForReceipt} | CS Date: ${comparativeStatementDate} | Open Date: ${tenderOpenDate}`,
+    updatedData: `Ref/Unique/Permanent/Primary No.: ${referenceNo} | Ward: ${newRecord.wardName} | Period: ${quotationPeriod} (${periodFromDate} to ${periodToDate}) | Call: ${quotationCallDate} | Last Date: ${lastDateForReceipt} | CS Date: ${comparativeStatementDate} | Open Date: ${tenderOpenDate}`,
+    status: payload.lockStatus ? 'Saved & Locked' : 'Saved',
     remarks: newRecord.remarks,
   });
 
@@ -360,7 +366,7 @@ export async function saveQuotationDateSettingToSql(payload) {
       const serverSaved = await resp.json();
       if (serverSaved && serverSaved.referenceNo) {
         const updatedList = loadLocalQuotationDateSettings().map((r) =>
-          r.referenceNo === referenceNo && r.financialYear === financialYear ? { ...newRecord, ...serverSaved } : r
+          String(r.referenceNo).trim().toLowerCase() === referenceNo.toLowerCase() ? { ...newRecord, ...serverSaved } : r
         );
         saveLocalQuotationDateSettings(updatedList);
         return { ...newRecord, ...serverSaved };
@@ -898,6 +904,9 @@ export async function syncQuotationCompaniesToSql({
       id: compId,
       companyId: compId,
       referenceNo: cleanRef,
+      uniqueNo: cleanRef,
+      permanentNo: cleanRef,
+      primaryNo: cleanRef,
       label: c.label || `Company ${idx + 1}`,
       companySlotLabel: c.label || `Company ${idx + 1}`,
       name: compName,
@@ -905,8 +914,8 @@ export async function syncQuotationCompaniesToSql({
       shortHeaderName: compName.slice(0, 10),
       address: compAddress,
       companyAddress: compAddress,
-      email: compEmail,
-      companyEmail: compEmail,
+      email: compEmail || 'company@gmail.com',
+      companyEmail: compEmail || 'company@gmail.com',
       wardName,
       financialYear,
       quotationPeriod,
@@ -925,6 +934,9 @@ export async function syncQuotationCompaniesToSql({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         referenceNo: cleanRef,
+        uniqueNo: cleanRef,
+        permanentNo: cleanRef,
+        primaryNo: cleanRef,
         wardName,
         financialYear,
         quotationPeriod,

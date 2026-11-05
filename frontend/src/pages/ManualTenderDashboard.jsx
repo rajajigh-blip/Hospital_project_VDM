@@ -332,6 +332,9 @@ export default function ManualTenderDashboard({
       return {
         refId: CLEARED_REF_ID,
         referenceNo: '-- Select Reference No. --',
+        uniqueNo: '',
+        permanentNo: '',
+        primaryNo: '',
         financialYear: defFy,
         quotationPeriod: defPeriod,
         periodFromDate: defRange.fromDate,
@@ -348,6 +351,7 @@ export default function ManualTenderDashboard({
         ratesMap: {},
         isLocked: false,
         isDateLocked: false,
+        isTopHalfLocked: false,
         isDateHidden: false,
         dateSaveStatus: 'Draft',
         dateSavedBy: 'Tender Assistant',
@@ -386,8 +390,9 @@ export default function ManualTenderDashboard({
     });
 
     const cleanRef = extractCleanRefNo(activeSourceTender.originalRefNo || activeSourceTender.tenderFileNo);
+    const resolvedRefNo = saved?.referenceNo || cleanRef;
     const resolvedFy =
-      saved?.financialYear || deriveFinancialYearFromRefOrDate(cleanRef, saved?.quotationDate || '01-11-2026');
+      saved?.financialYear || deriveFinancialYearFromRefOrDate(resolvedRefNo, saved?.quotationDate || '01-11-2026');
     const resolvedPeriod = normalizeQuotationPeriodValue(saved?.quotationPeriod || 'Q1 – April to June');
     const autoRange = computeFinancialYearPeriodDates(resolvedFy, resolvedPeriod);
     const resolvedCompDate = saved?.comparativeDate || '11-11-2026';
@@ -395,7 +400,7 @@ export default function ManualTenderDashboard({
     const rawSavedCompanies =
       Array.isArray(saved?.companies) && saved.companies.length > 0
         ? saved.companies
-        : getSavedQuotationCompaniesForRef(cleanRef);
+        : getSavedQuotationCompaniesForRef(resolvedRefNo);
 
     const normalizedCompanies = rawSavedCompanies.map((c, idx) => {
       const compId = c.companyId || c.id || `COMP-${String(idx + 1).padStart(3, '0')}`;
@@ -404,14 +409,17 @@ export default function ManualTenderDashboard({
         ...c,
         id: compId,
         companyId: compId,
-        referenceNo: cleanRef,
+        referenceNo: resolvedRefNo,
+        uniqueNo: resolvedRefNo,
+        permanentNo: resolvedRefNo,
+        primaryNo: resolvedRefNo,
         label: c.label || `Company ${idx + 1}`,
         name: compName,
         shortHeaderName: compName.slice(0, 10),
         address:
           String(c.address || c.companyAddress || '').trim() ||
           'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.',
-        email: String(c.email || c.companyEmail || '').trim(),
+        email: String(c.email || c.companyEmail || '').trim() || 'company@gmail.com',
       };
     });
 
@@ -420,9 +428,19 @@ export default function ManualTenderDashboard({
         ? Boolean(saved.isComparativeHidden)
         : Boolean(saved?.isDateHidden);
 
+    const resolvedTopHalfLocked = Boolean(
+      saved?.isTopHalfLocked ||
+      saved?.isDateLocked ||
+      saved?.isLocked ||
+      (saved?.dateSaveStatus === 'Saved' && Boolean(saved?.topHalfSavedSig))
+    );
+
     return {
       refId: key,
-      referenceNo: saved?.referenceNo || cleanRef,
+      referenceNo: resolvedRefNo,
+      uniqueNo: saved?.uniqueNo || resolvedRefNo,
+      permanentNo: saved?.permanentNo || resolvedRefNo,
+      primaryNo: saved?.primaryNo || resolvedRefNo,
       financialYear: resolvedFy,
       quotationPeriod: resolvedPeriod,
       periodFromDate: saved?.periodFromDate || autoRange.fromDate,
@@ -432,14 +450,15 @@ export default function ManualTenderDashboard({
       lastDateForReceipt: saved?.lastDateForReceipt || '10-11-2026',
       comparativeDate: resolvedCompDate,
       tenderOpenDate: saved?.tenderOpenDate || resolvedCompDate,
-      supplyOrderNo: saved?.supplyOrderNo || deriveSupplyOrderRefNo(cleanRef),
+      supplyOrderNo: saved?.supplyOrderNo || deriveSupplyOrderRefNo(resolvedRefNo),
       supplyOrderDate: saved?.supplyOrderDate || '12-11-2026',
       signatoryDesignation: saved?.signatoryDesignation || 'CCSMO', // 'CCSMO' | 'WMO'
       companies: normalizedCompanies,
       // ratesMap: { [companyId]: { [itemId]: numberOrString } }
       ratesMap: saved?.ratesMap && typeof saved.ratesMap === 'object' ? saved.ratesMap : {},
       isLocked: Boolean(saved?.isLocked),
-      isDateLocked: Boolean(saved?.isDateLocked || saved?.isLocked),
+      isDateLocked: resolvedTopHalfLocked,
+      isTopHalfLocked: resolvedTopHalfLocked,
       isDateHidden: isSectionHidden,
       isComparativeHidden: isSectionHidden,
       dateSaveStatus: saved?.dateSaveStatus || 'Draft',
@@ -657,11 +676,81 @@ export default function ManualTenderDashboard({
     }
   }, [winningCompanyGroups, selectedSupplyOrderCompany]);
 
+  // Top Half ("To Be Red Round") Lock State — Locks & Dims ALL input fields in 3. Add Company + Comparative Statement Top Header upon Save
+  const isTopHalfRedRoundLocked = Boolean(
+    currentManualRecord.isTopHalfLocked ||
+      currentManualRecord.isDateLocked ||
+      currentManualRecord.isLocked
+  );
+
+  // Reference Number Mapping: Unique No. → Reference No., Permanent No. → Reference No., Primary No. → Reference No.
+  const isDuplicateReferenceNo = (candidateRefNo) => {
+    const cleanCandidate = String(candidateRefNo || '').trim().toLowerCase();
+    if (!cleanCandidate || cleanCandidate.startsWith('--')) return false;
+    const currentKey = String(activeSourceTender.id || '').trim();
+    const currentOrigRef = extractCleanRefNo(
+      activeSourceTender.originalRefNo || activeSourceTender.tenderFileNo
+    ).toLowerCase();
+
+    // Check against other active quotation records in manualTendersMap
+    const conflictInManualMap = Object.entries(manualTendersMap || {}).some(([k, rec]) => {
+      if (k === currentKey || !rec) return false;
+      const recRef = String(rec.referenceNo || rec.uniqueNo || rec.permanentNo || rec.primaryNo || '')
+        .trim()
+        .toLowerCase();
+      return recRef === cleanCandidate && recRef !== currentOrigRef;
+    });
+    if (conflictInManualMap) return true;
+
+    // Check against other ward/reference records in quotationDateSettingsList
+    const conflictInSqlSettings = (quotationDateSettingsList || []).some((row) => {
+      if (!row) return false;
+      const rowRef = String(row.referenceNo || row.uniqueNo || row.permanentNo || row.primaryNo || '')
+        .trim()
+        .toLowerCase();
+      if (rowRef !== cleanCandidate) return false;
+      const sameOrigin = rowRef === currentOrigRef;
+      const sameWard =
+        String(row.wardName || '').trim().toLowerCase() ===
+        String(currentManualRecord.wardName || '').trim().toLowerCase();
+      return !sameOrigin && !sameWard;
+    });
+    return conflictInSqlSettings;
+  };
+
+  const handleUpdateReferenceMappingField = (rawVal) => {
+    if (isTopHalfRedRoundLocked) {
+      showToast('🔒 To Be Red Round பகுதி Save செய்யப்பட்டு Lock செய்யப்பட்டுள்ளது. மீண்டும் Edit செய்ய அனுமதியில்லை.');
+      return;
+    }
+    const val = String(rawVal || '');
+    updateCurrentManualRecord({
+      referenceNo: val,
+      uniqueNo: val,
+      permanentNo: val,
+      primaryNo: val,
+    });
+  };
+
   // Handlers
   const handleAddCompany = () => {
+    if (isTopHalfRedRoundLocked) {
+      showToast('🔒 To Be Red Round பகுதி Save செய்யப்பட்டு Lock செய்யப்பட்டுள்ளது. மீண்டும் Edit செய்ய அனுமதியில்லை.');
+      return;
+    }
     const trimmed = newCompanyName.trim();
+    const trimmedAddr = newCompanyAddress.trim();
+    const trimmedEmail = newCompanyEmail.trim();
     if (!trimmed) {
-      showToast('⚠️ தயவுசெய்து Company Name உள்ளிடவும்.');
+      showToast('⚠️ தயவுசெய்து Company Name * உள்ளிடவும் (Mandatory).');
+      return;
+    }
+    if (!trimmedAddr) {
+      showToast('⚠️ தயவுசெய்து Company Address (கடித முகவரி) * உள்ளிடவும் (Mandatory).');
+      return;
+    }
+    if (!trimmedEmail) {
+      showToast('⚠️ தயவுசெய்து Company Email ID * உள்ளிடவும் (Mandatory).');
       return;
     }
     if (
@@ -674,15 +763,16 @@ export default function ManualTenderDashboard({
     }
     const nextIdx = (currentManualRecord.companies || []).length + 1;
     const generatedCompId = `COMP-${String(nextIdx).padStart(3, '0')}`;
-    const resolvedAddress =
-      newCompanyAddress.trim() ||
-      'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.';
-    const resolvedEmail = newCompanyEmail.trim();
+    const resolvedAddress = trimmedAddr;
+    const resolvedEmail = trimmedEmail;
 
     const newComp = {
       id: generatedCompId,
       companyId: generatedCompId,
       referenceNo: currentManualRecord.referenceNo,
+      uniqueNo: currentManualRecord.referenceNo,
+      permanentNo: currentManualRecord.referenceNo,
+      primaryNo: currentManualRecord.referenceNo,
       label: `Company ${nextIdx}`,
       name: trimmed,
       shortHeaderName: trimmed.slice(0, 10),
@@ -704,7 +794,7 @@ export default function ManualTenderDashboard({
       quotationPeriod: currentManualRecord.quotationPeriod,
       savedBy: 'Tender Assistant',
       action: 'Saved (Company Added with Full Address & Email)',
-      remarks: `Added ${newComp.companyId} (${newComp.label}): ${trimmed} | Address: ${resolvedAddress} | Email: ${resolvedEmail || 'N/A'}`,
+      remarks: `Added ${newComp.companyId} (${newComp.label}): ${trimmed} | Address: ${resolvedAddress} | Email: ${resolvedEmail}`,
     });
 
     recordTenderAuditEvent({
@@ -713,8 +803,8 @@ export default function ManualTenderDashboard({
       userRole: 'Tender Assistant',
       action: 'Saved (Company Added)',
       previousData: `Companies Count: ${(currentManualRecord.companies || []).length}`,
-      updatedData: `Added ${newComp.companyId} (${newComp.label}): ${trimmed} | Address: ${resolvedAddress} | Email: ${resolvedEmail || 'No Email'}`,
-      remarks: `Company & Address added to Company List and linked with ${currentManualRecord.referenceNo}`,
+      updatedData: `Added ${newComp.companyId} (${newComp.label}): ${trimmed} | Address: ${resolvedAddress} | Email: ${resolvedEmail}`,
+      remarks: `Company & Address added to Company List and linked with Reference/Unique/Permanent/Primary No.: ${currentManualRecord.referenceNo}`,
     });
     setNewCompanyName('');
     setNewCompanyAddress('');
@@ -724,18 +814,25 @@ export default function ManualTenderDashboard({
 
   // Update an added company's Name, Full Address, or Email ID directly inside the Company List Box
   const handleUpdateAddedCompanyField = (companyId, field, value) => {
-    if (currentManualRecord.isLocked) return;
+    if (isTopHalfRedRoundLocked) {
+      showToast('🔒 To Be Red Round பகுதி Save செய்யப்பட்டு Lock செய்யப்பட்டுள்ளது. மீண்டும் Edit செய்ய அனுமதியில்லை.');
+      return;
+    }
     let nextCompaniesSnapshot = [];
     updateCurrentManualRecord((rec) => {
       const updated = (rec.companies || []).map((c, idx) => {
         if (c.id !== companyId && c.companyId !== companyId) return c;
         const nextVal = value;
         const nextName = field === 'name' ? nextVal : c.name;
+        const refVal = rec.referenceNo || currentManualRecord.referenceNo;
         return {
           ...c,
           id: c.id || `COMP-${String(idx + 1).padStart(3, '0')}`,
           companyId: c.companyId || c.id || `COMP-${String(idx + 1).padStart(3, '0')}`,
-          referenceNo: rec.referenceNo || currentManualRecord.referenceNo,
+          referenceNo: refVal,
+          uniqueNo: refVal,
+          permanentNo: refVal,
+          primaryNo: refVal,
           [field]: nextVal,
           shortHeaderName: String(nextName || '').slice(0, 10),
         };
@@ -759,6 +856,10 @@ export default function ManualTenderDashboard({
   };
 
   const handleSaveCompanyListToSql = async () => {
+    if (isTopHalfRedRoundLocked) {
+      showToast('🔒 To Be Red Round பகுதி ஏற்கனவே Save செய்யப்பட்டு Lock செய்யப்பட்டுள்ளது.');
+      return;
+    }
     if ((currentManualRecord.companies || []).length === 0) {
       showToast('⚠️ முதலில் குறைந்தது ஒரு நிறுவனத்தையாவது சேர்க்கவும்.');
       return;
@@ -779,8 +880,8 @@ export default function ManualTenderDashboard({
   };
 
   const handleRemoveCompany = (companyId, companyName) => {
-    if (currentManualRecord.isLocked) {
-      showToast('🔒 Table Lock செய்யப்பட்டுள்ளது. மாற்றம் செய்ய Authorised Unlock பயன்படுத்தவும்.');
+    if (isTopHalfRedRoundLocked) {
+      showToast('🔒 To Be Red Round பகுதி Save செய்யப்பட்டு Lock செய்யப்பட்டுள்ளது. மீண்டும் Edit செய்ய அனுமதியில்லை.');
       return;
     }
     let nextCompsSnapshot = [];
@@ -829,8 +930,8 @@ export default function ManualTenderDashboard({
   };
 
   const handleQuotationPeriodSelectionChange = (newPeriodValue) => {
-    if (currentManualRecord.isDateLocked || currentManualRecord.isLocked) {
-      showToast('🔒 Quotation Period & Dates are Locked! Use Authorised Unlock to edit.');
+    if (isTopHalfRedRoundLocked) {
+      showToast('🔒 Quotation Period & Dates are Locked! மீண்டும் Edit செய்ய அனுமதியில்லை.');
       return;
     }
     const fy = currentManualRecord.financialYear || '2026-2027';
@@ -843,8 +944,8 @@ export default function ManualTenderDashboard({
   };
 
   const handleFinancialYearSelectionChange = (newFy) => {
-    if (currentManualRecord.isDateLocked || currentManualRecord.isLocked) {
-      showToast('🔒 Quotation Period & Dates are Locked! Use Authorised Unlock to edit.');
+    if (isTopHalfRedRoundLocked) {
+      showToast('🔒 Quotation Period & Dates are Locked! மீண்டும் Edit செய்ய அனுமதியில்லை.');
       return;
     }
     const period = currentManualRecord.quotationPeriod || 'Q1 – April to June';
@@ -856,15 +957,69 @@ export default function ManualTenderDashboard({
     });
   };
 
-  // 3. First Save Button – Top Half of the Page (Reference No., Ward, Quotation Period, Dates & Company List)
+  // 3. First Save Button – Top Half of the Page ("To Be Red Round": Reference/Unique/Permanent/Primary No., Ward, Quotation Period, Dates & Company List)
   const [isSavingTopHalf, setIsSavingTopHalf] = useState(false);
   const [topHalfSaveBannerMsg, setTopHalfSaveBannerMsg] = useState('');
   const [isSavingBottomHalf, setIsSavingBottomHalf] = useState(false);
   const [bottomHalfSaveBannerMsg, setBottomHalfSaveBannerMsg] = useState('');
 
-  const computeTopHalfSig = (rec) =>
-    JSON.stringify({
-      referenceNo: String(rec?.referenceNo || '').trim(),
+  const getMissingTopHalfMandatoryFields = () => {
+    const missing = [];
+    const refNo = String(currentManualRecord.referenceNo || '').trim();
+    const uNo = String(currentManualRecord.uniqueNo || refNo).trim();
+    const permNo = String(currentManualRecord.permanentNo || refNo).trim();
+    const primNo = String(currentManualRecord.primaryNo || refNo).trim();
+    if (!refNo || refNo.startsWith('--') || currentManualRecord.isClearedState) {
+      missing.push('Reference No.');
+    }
+    if (!uNo || uNo.startsWith('--')) missing.push('Unique No.');
+    if (!permNo || permNo.startsWith('--')) missing.push('Permanent No.');
+    if (!primNo || primNo.startsWith('--')) missing.push('Primary No.');
+    if (!String(currentManualRecord.quotationPeriod || '').trim()) missing.push('Quotation Period');
+    if (!String(currentManualRecord.financialYear || '').trim()) missing.push('Financial Year');
+    if (!String(currentManualRecord.periodFromDate || '').trim()) missing.push('Period From Date');
+    if (!String(currentManualRecord.periodToDate || '').trim()) missing.push('Period To Date');
+    if (!String(currentManualRecord.wardName || '').trim() || currentManualRecord.wardName === '—') {
+      missing.push('Ward Name');
+    }
+    if (!String(currentManualRecord.quotationDate || '').trim()) missing.push('Quotation Call Date');
+    if (!String(currentManualRecord.lastDateForReceipt || '').trim()) {
+      missing.push('Last Date for Receipt of Quotation');
+    }
+    if (!String(currentManualRecord.comparativeDate || '').trim()) {
+      missing.push('Comparative Statement Date');
+    }
+    if (!String(currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate || '').trim()) {
+      missing.push('Tender Open Date');
+    }
+
+    const existingComps = Array.isArray(currentManualRecord.companies) ? currentManualRecord.companies : [];
+    const hasPendingNewCompany =
+      String(newCompanyName || '').trim() !== '' &&
+      String(newCompanyAddress || '').trim() !== '' &&
+      String(newCompanyEmail || '').trim() !== '';
+
+    if (existingComps.length === 0 && !hasPendingNewCompany) {
+      missing.push('Company Details (Company Name, Address & Email ID)');
+    } else {
+      existingComps.forEach((c, idx) => {
+        if (!String(c.name || '').trim()) missing.push(`Company ${idx + 1} Name`);
+        if (!String(c.address || '').trim()) missing.push(`Company ${idx + 1} Address`);
+        if (!String(c.email || '').trim()) missing.push(`Company ${idx + 1} Email ID`);
+      });
+    }
+    return missing;
+  };
+
+  const allTopHalfMandatoryFilled = getMissingTopHalfMandatoryFields().length === 0;
+
+  const computeTopHalfSig = (rec) => {
+    const refVal = String(rec?.referenceNo || '').trim();
+    return JSON.stringify({
+      referenceNo: refVal,
+      uniqueNo: String(rec?.uniqueNo || refVal).trim(),
+      permanentNo: String(rec?.permanentNo || refVal).trim(),
+      primaryNo: String(rec?.primaryNo || refVal).trim(),
       wardName: String(rec?.wardName || '').trim(),
       financialYear: String(rec?.financialYear || '').trim(),
       quotationPeriod: String(rec?.quotationPeriod || '').trim(),
@@ -881,6 +1036,7 @@ export default function ManualTenderDashboard({
         email: String(c?.email || '').trim(),
       })),
     });
+  };
 
   const computeBottomHalfSig = (rec) =>
     JSON.stringify({
@@ -903,6 +1059,9 @@ export default function ManualTenderDashboard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       currentManualRecord.referenceNo,
+      currentManualRecord.uniqueNo,
+      currentManualRecord.permanentNo,
+      currentManualRecord.primaryNo,
       currentManualRecord.wardName,
       currentManualRecord.financialYear,
       currentManualRecord.quotationPeriod,
@@ -929,9 +1088,11 @@ export default function ManualTenderDashboard({
   );
 
   const isTopHalfAlreadySaved =
-    Boolean(currentManualRecord.topHalfSavedSig) &&
-    currentManualRecord.topHalfSavedSig === currentTopHalfSig;
+    isTopHalfRedRoundLocked ||
+    (Boolean(currentManualRecord.topHalfSavedSig) &&
+      currentManualRecord.topHalfSavedSig === currentTopHalfSig);
   const isTopHalfModifiedAfterSave =
+    !isTopHalfRedRoundLocked &&
     Boolean(currentManualRecord.topHalfSavedSig) &&
     currentManualRecord.topHalfSavedSig !== currentTopHalfSig;
 
@@ -956,14 +1117,79 @@ export default function ManualTenderDashboard({
       showToast('⚠️ முதலில் Reference No. தேர்வு செய்யவும்.');
       return;
     }
-    if (currentManualRecord.isDateLocked) {
-      showToast('🔒 Quotation Date Fields are Locked! Only authorised users can unlock and edit.');
+    if (isTopHalfRedRoundLocked || isSavingTopHalf) {
+      showToast(
+        '🔒 Saved & Locked! To Be Red Round பகுதி ஏற்கனவே SQL Database-ல் Save செய்யப்பட்டு Lock செய்யப்பட்டுள்ளது. மீண்டும் Edit செய்ய அனுமதியில்லை.'
+      );
       return;
     }
-    if (isSavingTopHalf || isTopHalfAlreadySaved) {
-      showToast('✓ Saved! முதல் பகுதி தரவுகள் ஏற்கனவே SQL Database-ல் Save செய்யப்பட்டுள்ளன (Duplicate Save Prevented).');
+
+    const missingFields = getMissingTopHalfMandatoryFields();
+    if (missingFields.length > 0) {
+      showToast(
+        `⚠️ அனைத்து Mandatory Input Fields-ம் கட்டாயம் நிரப்பப்பட வேண்டும்! விடுபட்டவை: ${missingFields.slice(0, 3).join(', ')}${missingFields.length > 3 ? '...' : ''}`
+      );
       return;
     }
+
+    const resolvedRefNo = String(
+      currentManualRecord.referenceNo ||
+        currentManualRecord.uniqueNo ||
+        currentManualRecord.permanentNo ||
+        currentManualRecord.primaryNo ||
+        ''
+    ).trim();
+
+    if (isDuplicateReferenceNo(resolvedRefNo)) {
+      showToast(
+        `⚠️ Duplicate Reference Number ("${resolvedRefNo}") அனுமதிக்கப்படாது! இந்த Reference No. (Unique No. / Permanent No. / Primary No.) ஏற்கனவே SQL Database-ல் பதிவு செய்யப்பட்டுள்ளது.`
+      );
+      return;
+    }
+
+    // If user typed a company in the top Add Company inputs without clicking "+ Add Company", include it automatically
+    let finalCompanies = [...(currentManualRecord.companies || [])];
+    if (
+      String(newCompanyName || '').trim() !== '' &&
+      String(newCompanyAddress || '').trim() !== '' &&
+      String(newCompanyEmail || '').trim() !== ''
+    ) {
+      const trimmedName = newCompanyName.trim();
+      const alreadyExists = finalCompanies.some(
+        (c) => String(c.name || '').trim().toLowerCase() === trimmedName.toLowerCase()
+      );
+      if (!alreadyExists) {
+        const nextIdx = finalCompanies.length + 1;
+        const compId = `COMP-${String(nextIdx).padStart(3, '0')}`;
+        finalCompanies.push({
+          id: compId,
+          companyId: compId,
+          referenceNo: resolvedRefNo,
+          uniqueNo: resolvedRefNo,
+          permanentNo: resolvedRefNo,
+          primaryNo: resolvedRefNo,
+          label: `Company ${nextIdx}`,
+          name: trimmedName,
+          shortHeaderName: trimmedName.slice(0, 10),
+          address: newCompanyAddress.trim(),
+          email: newCompanyEmail.trim(),
+        });
+      }
+      setNewCompanyName('');
+      setNewCompanyAddress('');
+      setNewCompanyEmail('');
+    }
+
+    // Ensure every company has Unique No., Permanent No., Primary No. mapped to Reference No.
+    finalCompanies = finalCompanies.map((c, idx) => ({
+      ...c,
+      id: c.id || c.companyId || `COMP-${String(idx + 1).padStart(3, '0')}`,
+      companyId: c.companyId || c.id || `COMP-${String(idx + 1).padStart(3, '0')}`,
+      referenceNo: resolvedRefNo,
+      uniqueNo: resolvedRefNo,
+      permanentNo: resolvedRefNo,
+      primaryNo: resolvedRefNo,
+    }));
 
     const fy = currentManualRecord.financialYear || '2026-2027';
     const period = currentManualRecord.quotationPeriod || 'Q1 – April to June';
@@ -973,34 +1199,49 @@ export default function ManualTenderDashboard({
 
     const nextTopSig = computeTopHalfSig({
       ...currentManualRecord,
+      referenceNo: resolvedRefNo,
+      uniqueNo: resolvedRefNo,
+      permanentNo: resolvedRefNo,
+      primaryNo: resolvedRefNo,
       financialYear: fy,
       quotationPeriod: period,
       periodFromDate: fromDate,
       periodToDate: toDate,
+      companies: finalCompanies,
     });
 
-    // Immediately disable/dim First Save button and show Saved status
+    // Immediately Save, Dim & Lock ALL "To Be Red Round" Input Fields
     setIsSavingTopHalf(true);
     const nowTimeStr = new Date().toLocaleString('en-IN');
     updateCurrentManualRecord({
+      referenceNo: resolvedRefNo,
+      uniqueNo: resolvedRefNo,
+      permanentNo: resolvedRefNo,
+      primaryNo: resolvedRefNo,
       financialYear: fy,
       quotationPeriod: period,
       periodFromDate: fromDate,
       periodToDate: toDate,
+      companies: finalCompanies,
       dateSaveStatus: 'Saved',
       dateSavedBy: 'Tender Assistant',
       dateSavedAt: nowTimeStr,
       topHalfSavedSig: nextTopSig,
+      isDateLocked: true,
+      isTopHalfLocked: true,
     });
 
-    const msgText = `✓ Saved! முதல் பகுதி தரவுகள் (Top Section: ${currentManualRecord.referenceNo} | ${period}) SQL Database-ல் வெற்றிகரமாக Save செய்யப்பட்டது!`;
+    const msgText = `✓ Saved & Locked! To Be Red Round பகுதி (Ref/Unique/Permanent/Primary No.: ${resolvedRefNo} | ${period} | ${finalCompanies.length} Companies) SQL Database-ல் சேமிக்கப்பட்டு அனைத்து Input Fields-ம் Dim & Lock செய்யப்பட்டது!`;
     setTopHalfSaveBannerMsg(msgText);
     showToast(msgText);
 
     try {
-      // Save ONLY Top-Half records: Quotation Date Settings + Added Company List
+      // Save ONLY Top-Half ("To Be Red Round") records: Quotation Date Settings + Added Company List with Lock=true
       const savedRow = await saveQuotationDateSettingToSql({
-        referenceNo: currentManualRecord.referenceNo,
+        referenceNo: resolvedRefNo,
+        uniqueNo: resolvedRefNo,
+        permanentNo: resolvedRefNo,
+        primaryNo: resolvedRefNo,
         wardId: 'M1',
         wardName: currentManualRecord.wardName,
         financialYear: fy,
@@ -1012,23 +1253,23 @@ export default function ManualTenderDashboard({
         comparativeStatementDate: currentManualRecord.comparativeDate,
         tenderOpenDate: currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate,
         saveStatus: 'Saved',
-        lockStatus: Boolean(currentManualRecord.isDateLocked),
+        lockStatus: true,
         hiddenStatus: Boolean(currentManualRecord.isDateHidden),
         savedBy: 'Tender Assistant',
         userRole: 'Tender Assistant',
-        remarks: `First Save (Top Section) – Saved Quotation Period (${fy} – ${period}) & Dates for ${currentManualRecord.referenceNo}`,
+        remarks: `Saved & Locked To Be Red Round (Unique/Permanent/Primary/Ref No.: ${resolvedRefNo} | ${fy} – ${period} | ${finalCompanies.length} Companies)`,
       });
 
-      if ((currentManualRecord.companies || []).length > 0) {
+      if (finalCompanies.length > 0) {
         await syncQuotationCompaniesToSql({
-          referenceNo: currentManualRecord.referenceNo,
-          companies: currentManualRecord.companies,
+          referenceNo: resolvedRefNo,
+          companies: finalCompanies,
           wardName: currentManualRecord.wardName,
           financialYear: fy,
           quotationPeriod: period,
           savedBy: 'Tender Assistant',
-          action: 'First Save – Top Section (Company List & Dates)',
-          remarks: `First Save: Saved ${(currentManualRecord.companies || []).length} company record(s) & quotation dates for ${currentManualRecord.referenceNo}`,
+          action: 'Saved & Locked – To Be Red Round (Company List & Dates)',
+          remarks: `Saved & Locked ${finalCompanies.length} company record(s) & quotation dates linked with Reference/Unique/Permanent/Primary No.: ${resolvedRefNo}`,
         });
       }
 
@@ -1037,6 +1278,8 @@ export default function ManualTenderDashboard({
         dateSavedAt: savedRow?.savedDateTime || nowTimeStr,
         dateRemarks: savedRow?.remarks || '',
         topHalfSavedSig: nextTopSig,
+        isDateLocked: true,
+        isTopHalfLocked: true,
       });
       setQuotationDateSettingsList(loadLocalQuotationDateSettings());
       setQuotationDateBackupsList(loadLocalQuotationDateBackups());
@@ -1090,6 +1333,7 @@ export default function ManualTenderDashboard({
     });
     updateCurrentManualRecord({
       isDateLocked: true,
+      isTopHalfLocked: true,
       dateSaveStatus: 'Saved',
     });
     setQuotationDateSettingsList(loadLocalQuotationDateSettings());
@@ -1533,6 +1777,9 @@ export default function ManualTenderDashboard({
     updateCurrentManualRecord((rec) => ({
       isLocked: false,
       isDateLocked: false,
+      isTopHalfLocked: false,
+      dateSaveStatus: 'Draft',
+      topHalfSavedSig: '',
       unlockHistory: [
         {
           unlockedAt: new Date().toISOString(),
@@ -2056,50 +2303,175 @@ export default function ManualTenderDashboard({
           alignItems: 'start',
         }}
       >
-        {/* Left Column: Reference No (List Box), Quotation Period (Half-Yearly H1-H2 & Quarterly Q1-Q4 + Financial Year + Auto From/To Date), Ward, Save & Lock Buttons */}
+        {/* Left Column: Reference No (List Box + Unique No., Permanent No., Primary No.), Quotation Period (Half-Yearly H1-H2 & Quarterly Q1-Q4 + Financial Year + Auto From/To Date), Ward, Save & Lock Buttons */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
           <div
             style={{
               display: 'grid',
               gridTemplateColumns: '155px 14px 1fr',
-              alignItems: 'center',
+              alignItems: 'start',
               backgroundColor: '#e0f2fe',
               padding: '5px 10px',
               borderRadius: '6px',
               border: '1px solid #bae6fd',
             }}
           >
-            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>Reference No.</span>
-            <span style={{ fontWeight: '900' }}>:</span>
+            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a', paddingTop: '3px' }}>
+              Reference No. <span style={{ color: '#dc2626' }}>*</span>
+            </span>
+            <span style={{ fontWeight: '900', paddingTop: '3px' }}>:</span>
             {refProp ? (
               <span style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>
                 {currentManualRecord.referenceNo}
               </span>
             ) : (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
-                <select
-                  value={selectedRefId}
-                  onChange={(e) => setSelectedRefId(e.target.value)}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', width: '100%' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
+                  <select
+                    required
+                    disabled={isTopHalfRedRoundLocked}
+                    value={selectedRefId}
+                    onChange={(e) => setSelectedRefId(e.target.value)}
+                    style={{
+                      flex: '1 1 auto',
+                      minWidth: 0,
+                      padding: '4px 8px',
+                      borderRadius: '5px',
+                      border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
+                      fontWeight: '800',
+                      fontSize: '0.84rem',
+                      backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                      color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                      opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                      cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    <option value={CLEARED_REF_ID}>-- Select Reference No. (Table Cleared) --</option>
+                    {allReferenceOptions.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.referenceNo} — {opt.wardName}{' '}
+                        {opt.isApproved ? ' (✓ Approved)' : opt.isSaved ? ' (✓ Saved)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Mandatory Reference Number Mapping Fields: Unique No. → Reference No., Permanent No. → Reference No., Primary No. → Reference No. */}
+                <div
                   style={{
-                    flex: '1 1 auto',
-                    minWidth: 0,
-                    padding: '4px 8px',
-                    borderRadius: '5px',
-                    border: '1.5px solid #0284c7',
-                    fontWeight: '800',
-                    fontSize: '0.84rem',
-                    backgroundColor: '#ffffff',
-                    color: '#0f172a',
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                    gap: '4px',
+                    width: '100%',
+                    paddingTop: '2px',
                   }}
                 >
-                  <option value={CLEARED_REF_ID}>-- Select Reference No. (Table Cleared) --</option>
-                  {allReferenceOptions.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.referenceNo} — {opt.wardName}{' '}
-                      {opt.isApproved ? ' (✓ Approved)' : opt.isSaved ? ' (✓ Saved)' : ''}
-                    </option>
-                  ))}
-                </select>
+                  <div>
+                    <label
+                      style={{
+                        display: 'block',
+                        fontSize: '0.67rem',
+                        fontWeight: '900',
+                        color: '#0b3558',
+                        marginBottom: '1px',
+                      }}
+                    >
+                      Unique No. <span style={{ color: '#dc2626' }}>*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      disabled={isTopHalfRedRoundLocked}
+                      readOnly={isTopHalfRedRoundLocked}
+                      value={currentManualRecord.uniqueNo || currentManualRecord.referenceNo || ''}
+                      onChange={(e) => handleUpdateReferenceMappingField(e.target.value)}
+                      title="Unique No. → Reference No. (No Duplicate Allowed)"
+                      style={{
+                        width: '100%',
+                        padding: '2px 5px',
+                        borderRadius: '4px',
+                        border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #0284c7',
+                        fontWeight: '800',
+                        fontSize: '0.71rem',
+                        boxSizing: 'border-box',
+                        backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                        color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                        opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                        cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      style={{
+                        display: 'block',
+                        fontSize: '0.67rem',
+                        fontWeight: '900',
+                        color: '#0b3558',
+                        marginBottom: '1px',
+                      }}
+                    >
+                      Permanent No. <span style={{ color: '#dc2626' }}>*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      disabled={isTopHalfRedRoundLocked}
+                      readOnly={isTopHalfRedRoundLocked}
+                      value={currentManualRecord.permanentNo || currentManualRecord.referenceNo || ''}
+                      onChange={(e) => handleUpdateReferenceMappingField(e.target.value)}
+                      title="Permanent No. → Reference No. (Saved Permanently in SQL)"
+                      style={{
+                        width: '100%',
+                        padding: '2px 5px',
+                        borderRadius: '4px',
+                        border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #0284c7',
+                        fontWeight: '800',
+                        fontSize: '0.71rem',
+                        boxSizing: 'border-box',
+                        backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                        color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                        opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                        cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      style={{
+                        display: 'block',
+                        fontSize: '0.67rem',
+                        fontWeight: '900',
+                        color: '#0b3558',
+                        marginBottom: '1px',
+                      }}
+                    >
+                      Primary No. <span style={{ color: '#dc2626' }}>*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      disabled={isTopHalfRedRoundLocked}
+                      readOnly={isTopHalfRedRoundLocked}
+                      value={currentManualRecord.primaryNo || currentManualRecord.referenceNo || ''}
+                      onChange={(e) => handleUpdateReferenceMappingField(e.target.value)}
+                      title="Primary No. → Reference No. (Primary Relational Key)"
+                      style={{
+                        width: '100%',
+                        padding: '2px 5px',
+                        borderRadius: '4px',
+                        border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #0284c7',
+                        fontWeight: '800',
+                        fontSize: '0.71rem',
+                        boxSizing: 'border-box',
+                        backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                        color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                        opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                        cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
+                      }}
+                    />
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -2115,7 +2487,9 @@ export default function ManualTenderDashboard({
               border: '1px solid #bae6fd',
             }}
           >
-            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>Quotation Period</span>
+            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
+              Quotation Period <span style={{ color: '#dc2626' }}>*</span>
+            </span>
             <span style={{ fontWeight: '900' }}>:</span>
             {refProp ? (
               <span style={{ fontWeight: '800', fontSize: '0.85rem', color: '#0f172a' }}>
@@ -2133,20 +2507,22 @@ export default function ManualTenderDashboard({
                   }}
                 >
                   <select
+                    required
                     value={currentManualRecord.quotationPeriod}
-                    disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
+                    disabled={isTopHalfRedRoundLocked}
                     onChange={(e) => handleQuotationPeriodSelectionChange(e.target.value)}
                     style={{
                       flex: '1 1 auto',
                       minWidth: '140px',
                       padding: '4px 8px',
                       borderRadius: '5px',
-                      border: '1.5px solid #0284c7',
+                      border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
                       fontWeight: '800',
                       fontSize: '0.83rem',
-                      backgroundColor:
-                        currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
-                      color: '#0f172a',
+                      backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                      color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                      opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                      cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
                     }}
                   >
                     <optgroup label="Half-Yearly Selection (Financial Year: April to March)">
@@ -2166,8 +2542,9 @@ export default function ManualTenderDashboard({
                   </select>
 
                   <select
+                    required
                     value={currentManualRecord.financialYear || '2026-2027'}
-                    disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
+                    disabled={isTopHalfRedRoundLocked}
                     onChange={(e) => handleFinancialYearSelectionChange(e.target.value)}
                     title="Financial Year (April to March)"
                     style={{
@@ -2176,13 +2553,14 @@ export default function ManualTenderDashboard({
                       flexShrink: 0,
                       padding: '4px 26px 4px 10px',
                       borderRadius: '5px',
-                      border: '1.5px solid #0284c7',
+                      border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
                       fontWeight: '800',
                       fontSize: '0.82rem',
                       whiteSpace: 'nowrap',
-                      backgroundColor:
-                        currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
-                      color: '#0f172a',
+                      backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                      color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                      opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                      cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
                     }}
                   >
                     {FINANCIAL_YEAR_OPTIONS.map((fy) => (
@@ -2204,40 +2582,52 @@ export default function ManualTenderDashboard({
                     color: '#0b3558',
                   }}
                 >
-                  <span>From:</span>
+                  <span>
+                    From <span style={{ color: '#dc2626' }}>*</span>:
+                  </span>
                   <input
                     type="text"
+                    required
                     placeholder="DD-MM-YYYY"
-                    disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
+                    disabled={isTopHalfRedRoundLocked}
+                    readOnly={isTopHalfRedRoundLocked}
                     value={currentManualRecord.periodFromDate}
                     onChange={(e) => updateCurrentManualRecord({ periodFromDate: e.target.value })}
                     style={{
                       width: '96px',
                       padding: '2px 6px',
                       borderRadius: '4px',
-                      border: '1px solid #0284c7',
+                      border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #0284c7',
                       fontWeight: '800',
                       fontSize: '0.75rem',
-                      backgroundColor:
-                        currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                      backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                      color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                      opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                      cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
                     }}
                   />
-                  <span>To:</span>
+                  <span>
+                    To <span style={{ color: '#dc2626' }}>*</span>:
+                  </span>
                   <input
                     type="text"
+                    required
                     placeholder="DD-MM-YYYY"
-                    disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
+                    disabled={isTopHalfRedRoundLocked}
+                    readOnly={isTopHalfRedRoundLocked}
                     value={currentManualRecord.periodToDate}
                     onChange={(e) => updateCurrentManualRecord({ periodToDate: e.target.value })}
                     style={{
                       width: '96px',
                       padding: '2px 6px',
                       borderRadius: '4px',
-                      border: '1px solid #0284c7',
+                      border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #0284c7',
                       fontWeight: '800',
                       fontSize: '0.75rem',
-                      backgroundColor:
-                        currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                      backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                      color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                      opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                      cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
                     }}
                   />
                 </div>
@@ -2256,11 +2646,36 @@ export default function ManualTenderDashboard({
               border: '1px solid #bae6fd',
             }}
           >
-            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>Ward</span>
-            <span style={{ fontWeight: '900' }}>:</span>
-            <span style={{ fontWeight: '800', fontSize: '0.86rem', color: '#0f172a' }}>
-              {currentManualRecord.wardName}
+            <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
+              Ward <span style={{ color: '#dc2626' }}>*</span>
             </span>
+            <span style={{ fontWeight: '900' }}>:</span>
+            {refProp ? (
+              <span style={{ fontWeight: '800', fontSize: '0.86rem', color: '#0f172a' }}>
+                {currentManualRecord.wardName}
+              </span>
+            ) : (
+              <input
+                type="text"
+                required
+                disabled={isTopHalfRedRoundLocked}
+                readOnly
+                value={currentManualRecord.wardName || ''}
+                style={{
+                  width: '100%',
+                  padding: '4px 8px',
+                  borderRadius: '5px',
+                  border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
+                  fontWeight: '800',
+                  fontSize: '0.84rem',
+                  boxSizing: 'border-box',
+                  backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                  color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                  opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                  cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'default',
+                }}
+              />
+            )}
           </div>
 
           {/* 3. First Save Button (Top Half), 4. Lock Button & Reject / Delete Button (Placed below Ward near Reference No. section) */}
@@ -2276,21 +2691,22 @@ export default function ManualTenderDashboard({
               >
                 {(() => {
                   const isFirstSaveDisabled =
-                    currentManualRecord.isDateLocked ||
+                    isTopHalfRedRoundLocked ||
                     currentManualRecord.isClearedState ||
                     isSavingTopHalf ||
-                    isTopHalfAlreadySaved;
+                    isTopHalfAlreadySaved ||
+                    !allTopHalfMandatoryFilled;
                   return (
                     <button
                       type="button"
                       disabled={isFirstSaveDisabled}
                       onClick={handleSaveQuotationDatesToSql}
                       title={
-                        currentManualRecord.isDateLocked
-                          ? 'Top Section is Locked'
-                          : isTopHalfAlreadySaved
-                          ? 'Already Saved in SQL Database (Duplicate Save Prevented — Modify any Top-Half field to re-enable Save)'
-                          : 'First Save – Save Top Section (Quotation Period, Dates & Company List) to SQL Database'
+                        isTopHalfRedRoundLocked
+                          ? 'To Be Red Round is Saved & Locked in SQL Database (Editing Disabled)'
+                          : !allTopHalfMandatoryFilled
+                          ? 'Please fill all mandatory (*) fields in To Be Red Round to enable Save'
+                          : 'Save & Lock To Be Red Round (Reference/Unique/Permanent/Primary No., Period, Dates & Company List) to SQL Database'
                       }
                       style={{
                         backgroundColor: isFirstSaveDisabled ? '#94a3b8' : '#16a34a',
@@ -2312,7 +2728,7 @@ export default function ManualTenderDashboard({
                       <Save size={14} />{' '}
                       {isSavingTopHalf
                         ? 'Saving...'
-                        : isTopHalfAlreadySaved || currentManualRecord.isDateLocked
+                        : isTopHalfRedRoundLocked || isTopHalfAlreadySaved
                         ? '✓ Saved'
                         : 'Save'}
                     </button>
@@ -2324,9 +2740,9 @@ export default function ManualTenderDashboard({
                   disabled={currentManualRecord.isClearedState}
                   onClick={handleLockQuotationDates}
                   style={{
-                    backgroundColor: currentManualRecord.isDateLocked ? '#dc2626' : '#052e5c',
+                    backgroundColor: isTopHalfRedRoundLocked ? '#dc2626' : '#052e5c',
                     color: '#ffffff',
-                    border: currentManualRecord.isDateLocked ? '2px solid #991b1b' : '2px solid #04244b',
+                    border: isTopHalfRedRoundLocked ? '2px solid #991b1b' : '2px solid #04244b',
                     borderRadius: '6px',
                     padding: '5px 16px',
                     fontWeight: '900',
@@ -2338,7 +2754,7 @@ export default function ManualTenderDashboard({
                     boxShadow: '0 2px 5px rgba(5, 46, 92, 0.25)',
                   }}
                 >
-                  {currentManualRecord.isDateLocked ? (
+                  {isTopHalfRedRoundLocked ? (
                     <>
                       <Lock size={14} /> Locked (Unlock)
                     </>
@@ -2349,7 +2765,7 @@ export default function ManualTenderDashboard({
                   )}
                 </button>
 
-                {(isTopHalfAlreadySaved || currentManualRecord.isDateLocked) && (
+                {(isTopHalfAlreadySaved || isTopHalfRedRoundLocked) && (
                   <span
                     style={{
                       fontSize: '0.74rem',
@@ -2361,11 +2777,11 @@ export default function ManualTenderDashboard({
                       borderRadius: '999px',
                     }}
                   >
-                    ✓ SQL Saved {currentManualRecord.isDateLocked ? '• 🔒 Locked' : ''}
+                    ✓ SQL Saved {isTopHalfRedRoundLocked ? '• 🔒 Locked' : ''}
                   </span>
                 )}
 
-                {!currentManualRecord.isDateLocked && isTopHalfModifiedAfterSave && (
+                {!isTopHalfRedRoundLocked && isTopHalfModifiedAfterSave && (
                   <span
                     style={{
                       fontSize: '0.72rem',
@@ -2459,7 +2875,7 @@ export default function ManualTenderDashboard({
             }}
           >
             <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
-              Quotation Call Date
+              Quotation Call Date <span style={{ color: '#dc2626' }}>*</span>
             </span>
             <span style={{ fontWeight: '900' }}>:</span>
             {refProp ? (
@@ -2469,20 +2885,24 @@ export default function ManualTenderDashboard({
             ) : (
               <input
                 type="text"
+                required
                 placeholder="DD-MM-YYYY"
-                disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
+                disabled={isTopHalfRedRoundLocked}
+                readOnly={isTopHalfRedRoundLocked}
                 value={currentManualRecord.quotationDate}
                 onChange={(e) => updateCurrentManualRecord({ quotationDate: e.target.value })}
                 style={{
                   width: '100%',
                   padding: '4px 8px',
                   borderRadius: '5px',
-                  border: '1.5px solid #0284c7',
+                  border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
                   fontWeight: '800',
                   fontSize: '0.84rem',
                   boxSizing: 'border-box',
-                  backgroundColor:
-                    currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                  backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                  color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                  opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                  cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
                 }}
               />
             )}
@@ -2500,7 +2920,7 @@ export default function ManualTenderDashboard({
             }}
           >
             <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
-              Last Date for Receipt of Quotation
+              Last Date for Receipt of Quotation <span style={{ color: '#dc2626' }}>*</span>
             </span>
             <span style={{ fontWeight: '900' }}>:</span>
             {refProp ? (
@@ -2510,20 +2930,24 @@ export default function ManualTenderDashboard({
             ) : (
               <input
                 type="text"
+                required
                 placeholder="DD-MM-YYYY"
-                disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
+                disabled={isTopHalfRedRoundLocked}
+                readOnly={isTopHalfRedRoundLocked}
                 value={currentManualRecord.lastDateForReceipt}
                 onChange={(e) => updateCurrentManualRecord({ lastDateForReceipt: e.target.value })}
                 style={{
                   width: '100%',
                   padding: '4px 8px',
                   borderRadius: '5px',
-                  border: '1.5px solid #0284c7',
+                  border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
                   fontWeight: '800',
                   fontSize: '0.84rem',
                   boxSizing: 'border-box',
-                  backgroundColor:
-                    currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                  backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                  color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                  opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                  cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
                 }}
               />
             )}
@@ -2541,7 +2965,7 @@ export default function ManualTenderDashboard({
             }}
           >
             <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
-              Comparative Statement Date
+              Comparative Statement Date <span style={{ color: '#dc2626' }}>*</span>
             </span>
             <span style={{ fontWeight: '900' }}>:</span>
             {refProp ? (
@@ -2551,20 +2975,24 @@ export default function ManualTenderDashboard({
             ) : (
               <input
                 type="text"
+                required
                 placeholder="DD-MM-YYYY"
-                disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
+                disabled={isTopHalfRedRoundLocked}
+                readOnly={isTopHalfRedRoundLocked}
                 value={currentManualRecord.comparativeDate}
                 onChange={(e) => updateCurrentManualRecord({ comparativeDate: e.target.value })}
                 style={{
                   width: '100%',
                   padding: '4px 8px',
                   borderRadius: '5px',
-                  border: '1.5px solid #0284c7',
+                  border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
                   fontWeight: '800',
                   fontSize: '0.84rem',
                   boxSizing: 'border-box',
-                  backgroundColor:
-                    currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                  backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                  color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                  opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                  cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
                 }}
               />
             )}
@@ -2582,7 +3010,7 @@ export default function ManualTenderDashboard({
             }}
           >
             <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#0f172a' }}>
-              Tender Open Date
+              Tender Open Date <span style={{ color: '#dc2626' }}>*</span>
             </span>
             <span style={{ fontWeight: '900' }}>:</span>
             {refProp ? (
@@ -2592,20 +3020,24 @@ export default function ManualTenderDashboard({
             ) : (
               <input
                 type="text"
+                required
                 placeholder="DD-MM-YYYY"
-                disabled={currentManualRecord.isDateLocked || currentManualRecord.isLocked}
+                disabled={isTopHalfRedRoundLocked}
+                readOnly={isTopHalfRedRoundLocked}
                 value={currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate}
                 onChange={(e) => updateCurrentManualRecord({ tenderOpenDate: e.target.value })}
                 style={{
                   width: '100%',
                   padding: '4px 8px',
                   borderRadius: '5px',
-                  border: '1.5px solid #0284c7',
+                  border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #0284c7',
                   fontWeight: '800',
                   fontSize: '0.84rem',
                   boxSizing: 'border-box',
-                  backgroundColor:
-                    currentManualRecord.isDateLocked || currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                  backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                  color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                  opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                  cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
                 }}
               />
             )}
@@ -2845,7 +3277,7 @@ export default function ManualTenderDashboard({
                       >
                         {String(comp.name || '').slice(0, 10)}
                       </span>
-                      {!refProp && !currentManualRecord.isLocked && (
+                      {!refProp && !isTopHalfRedRoundLocked && (
                         <button
                           type="button"
                           onClick={() => handleRemoveCompany(comp.id, comp.name)}
@@ -4025,7 +4457,7 @@ export default function ManualTenderDashboard({
             </span>
           </div>
 
-          {currentManualRecord.isLocked && (
+          {isTopHalfRedRoundLocked && (
             <span
               style={{
                 backgroundColor: '#fef2f2',
@@ -4037,7 +4469,7 @@ export default function ManualTenderDashboard({
                 fontWeight: '900',
               }}
             >
-              🔒 Rate Table Locked (Use Authorised Unlock to Edit)
+              🔒 Saved &amp; Locked in SQL (Editing Disabled)
             </span>
           )}
         </div>
@@ -4060,14 +4492,16 @@ export default function ManualTenderDashboard({
                 marginBottom: '4px',
               }}
             >
-              Company Name *{' '}
+              Company Name <span style={{ color: '#dc2626' }}>*</span>{' '}
               <span style={{ color: '#1d4ed8', fontWeight: '700' }}>
                 (No Char Limit — Header displays first 10 chars)
               </span>
             </label>
             <input
               type="text"
-              disabled={currentManualRecord.isLocked}
+              required
+              disabled={isTopHalfRedRoundLocked}
+              readOnly={isTopHalfRedRoundLocked}
               placeholder="e.g. Sri Rajaya Agency"
               value={newCompanyName}
               onChange={(e) => setNewCompanyName(e.target.value)}
@@ -4081,11 +4515,14 @@ export default function ManualTenderDashboard({
                 width: '100%',
                 padding: '0.52rem 0.7rem',
                 borderRadius: '8px',
-                border: '2px solid #1d4ed8',
+                border: isTopHalfRedRoundLocked ? '2px solid #94a3b8' : '2px solid #1d4ed8',
                 fontWeight: '800',
                 fontSize: '0.86rem',
                 boxSizing: 'border-box',
-                backgroundColor: currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
               }}
             />
           </div>
@@ -4100,11 +4537,13 @@ export default function ManualTenderDashboard({
                 marginBottom: '4px',
               }}
             >
-              Company Address (கடித முகவரி) *
+              Company Address (கடித முகவரி) <span style={{ color: '#dc2626' }}>*</span>
             </label>
             <input
               type="text"
-              disabled={currentManualRecord.isLocked}
+              required
+              disabled={isTopHalfRedRoundLocked}
+              readOnly={isTopHalfRedRoundLocked}
               placeholder="எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002."
               value={newCompanyAddress}
               onChange={(e) => setNewCompanyAddress(e.target.value)}
@@ -4118,11 +4557,14 @@ export default function ManualTenderDashboard({
                 width: '100%',
                 padding: '0.52rem 0.7rem',
                 borderRadius: '8px',
-                border: '1.5px solid #2563eb',
+                border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #2563eb',
                 fontWeight: '700',
                 fontSize: '0.82rem',
                 boxSizing: 'border-box',
-                backgroundColor: currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
               }}
             />
           </div>
@@ -4137,11 +4579,13 @@ export default function ManualTenderDashboard({
                 marginBottom: '4px',
               }}
             >
-              Company Email ID (For Send to Mail)
+              Company Email ID (For Send to Mail) <span style={{ color: '#dc2626' }}>*</span>
             </label>
             <input
               type="email"
-              disabled={currentManualRecord.isLocked}
+              required
+              disabled={isTopHalfRedRoundLocked}
+              readOnly={isTopHalfRedRoundLocked}
               placeholder="company@gmail.com"
               value={newCompanyEmail}
               onChange={(e) => setNewCompanyEmail(e.target.value)}
@@ -4155,11 +4599,14 @@ export default function ManualTenderDashboard({
                 width: '100%',
                 padding: '0.52rem 0.7rem',
                 borderRadius: '8px',
-                border: '1.5px solid #93c5fd',
+                border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #93c5fd',
                 fontWeight: '700',
                 fontSize: '0.82rem',
                 boxSizing: 'border-box',
-                backgroundColor: currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
               }}
             />
           </div>
@@ -4167,23 +4614,24 @@ export default function ManualTenderDashboard({
           <div>
             <button
               type="button"
-              disabled={currentManualRecord.isLocked}
+              disabled={isTopHalfRedRoundLocked}
               onClick={handleAddCompany}
               style={{
                 width: '100%',
-                backgroundColor: currentManualRecord.isLocked ? '#94a3b8' : '#1d4ed8',
+                backgroundColor: isTopHalfRedRoundLocked ? '#94a3b8' : '#1d4ed8',
                 color: '#ffffff',
                 border: 'none',
                 borderRadius: '8px',
                 padding: '0.56rem 1rem',
                 fontWeight: '900',
                 fontSize: '0.86rem',
-                cursor: currentManualRecord.isLocked ? 'not-allowed' : 'pointer',
+                cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
+                opacity: isTopHalfRedRoundLocked ? 0.65 : 1,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: '6px',
-                boxShadow: '0 2px 6px rgba(29, 78, 216, 0.25)',
+                boxShadow: isTopHalfRedRoundLocked ? 'none' : '0 2px 6px rgba(29, 78, 216, 0.25)',
               }}
             >
               <Plus size={16} /> Add Company (Company {(currentManualRecord.companies || []).length + 1})
@@ -4228,7 +4676,8 @@ export default function ManualTenderDashboard({
                 📋 Company List &amp; Address Box (Quotation Call Letter Address)
               </span>
               <span style={{ fontSize: '0.75rem', fontWeight: '800', color: '#0b3558' }}>
-                Linked Reference No.: <strong>{currentManualRecord.referenceNo}</strong>
+                Linked Reference No. (Unique / Permanent / Primary No.):{' '}
+                <strong>{currentManualRecord.referenceNo}</strong>
               </span>
               <span
                 style={{
@@ -4248,23 +4697,27 @@ export default function ManualTenderDashboard({
             {(currentManualRecord.companies || []).length > 0 && (
               <button
                 type="button"
-                disabled={currentManualRecord.isLocked}
+                disabled={isTopHalfRedRoundLocked}
                 onClick={handleSaveCompanyListToSql}
                 style={{
-                  backgroundColor: '#16a34a',
+                  backgroundColor: isTopHalfRedRoundLocked ? '#94a3b8' : '#16a34a',
                   color: '#ffffff',
-                  border: '1.5px solid #15803d',
+                  border: isTopHalfRedRoundLocked ? '1.5px solid #64748b' : '1.5px solid #15803d',
                   borderRadius: '6px',
                   padding: '3px 12px',
                   fontWeight: '900',
                   fontSize: '0.74rem',
-                  cursor: currentManualRecord.isLocked ? 'not-allowed' : 'pointer',
+                  cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
+                  opacity: isTopHalfRedRoundLocked ? 0.65 : 1,
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '5px',
                 }}
               >
-                <Save size={13} /> Save Company List &amp; Address to SQL
+                <Save size={13} />{' '}
+                {isTopHalfRedRoundLocked
+                  ? '✓ Saved & Locked in SQL'
+                  : 'Save Company List & Address to SQL'}
               </button>
             )}
           </div>
@@ -4281,7 +4734,7 @@ export default function ManualTenderDashboard({
                 fontWeight: '700',
               }}
             >
-              நிறுவனத்தின் பெயர் (Company Name), முழு முகவரி (Company Address) மற்றும் Email ID உள்ளிட்டு{' '}
+              நிறுவனத்தின் பெயர் (Company Name *), முழு முகவரி (Company Address *) மற்றும் Email ID * உள்ளிட்டு{' '}
               <strong>+ Add Company</strong> பட்டனை அழுத்தவும். சேர்க்கப்படும் ஒவ்வொரு நிறுவனத்தின் முழு முகவரியும் இங்கே
               சேமிக்கப்பட்டு, <strong>விலைப்புள்ளி கோரும் கடிதம் (Quotation Call Letter)</strong>-ல் தானாகவே (Auto-Retrieve)
               இடம்பெறும்.
@@ -4296,8 +4749,12 @@ export default function ManualTenderDashboard({
                     gridTemplateColumns: '115px minmax(160px, 1fr) minmax(260px, 1.8fr) minmax(175px, 1fr) auto',
                     gap: '0.5rem',
                     alignItems: 'center',
-                    backgroundColor: idx % 2 === 0 ? '#f0f9ff' : '#ffffff',
-                    border: '1px solid #bae6fd',
+                    backgroundColor: isTopHalfRedRoundLocked
+                      ? '#f1f5f9'
+                      : idx % 2 === 0
+                      ? '#f0f9ff'
+                      : '#ffffff',
+                    border: isTopHalfRedRoundLocked ? '1px solid #cbd5e1' : '1px solid #bae6fd',
                     borderRadius: '8px',
                     padding: '0.42rem 0.6rem',
                   }}
@@ -4324,11 +4781,13 @@ export default function ManualTenderDashboard({
 
                   <div>
                     <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: '800', color: '#0b3558' }}>
-                      Company Name
+                      Company Name <span style={{ color: '#dc2626' }}>*</span>
                     </label>
                     <input
                       type="text"
-                      disabled={currentManualRecord.isLocked}
+                      required
+                      disabled={isTopHalfRedRoundLocked}
+                      readOnly={isTopHalfRedRoundLocked}
                       value={comp.name || ''}
                       onChange={(e) => handleUpdateAddedCompanyField(comp.id, 'name', e.target.value)}
                       placeholder="Company Name"
@@ -4336,22 +4795,28 @@ export default function ManualTenderDashboard({
                         width: '100%',
                         padding: '4px 7px',
                         borderRadius: '5px',
-                        border: '1px solid #60a5fa',
+                        border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #60a5fa',
                         fontWeight: '800',
                         fontSize: '0.78rem',
                         boxSizing: 'border-box',
-                        backgroundColor: currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                        backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                        color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                        opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                        cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
                       }}
                     />
                   </div>
 
                   <div>
                     <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: '800', color: '#0b3558' }}>
-                      Company Address (கடித முகவரி – Auto-used in Quotation Call Letter)
+                      Company Address (கடித முகவரி – Auto-used in Quotation Call Letter){' '}
+                      <span style={{ color: '#dc2626' }}>*</span>
                     </label>
                     <input
                       type="text"
-                      disabled={currentManualRecord.isLocked}
+                      required
+                      disabled={isTopHalfRedRoundLocked}
+                      readOnly={isTopHalfRedRoundLocked}
                       value={comp.address || ''}
                       onChange={(e) => handleUpdateAddedCompanyField(comp.id, 'address', e.target.value)}
                       placeholder="Full Company Address for Quotation Letter"
@@ -4359,22 +4824,27 @@ export default function ManualTenderDashboard({
                         width: '100%',
                         padding: '4px 7px',
                         borderRadius: '5px',
-                        border: '1.5px solid #2563eb',
+                        border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #2563eb',
                         fontWeight: '700',
                         fontSize: '0.78rem',
                         boxSizing: 'border-box',
-                        backgroundColor: currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                        backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                        color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                        opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                        cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
                       }}
                     />
                   </div>
 
                   <div>
                     <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: '800', color: '#0b3558' }}>
-                      Company Email ID
+                      Company Email ID <span style={{ color: '#dc2626' }}>*</span>
                     </label>
                     <input
                       type="email"
-                      disabled={currentManualRecord.isLocked}
+                      required
+                      disabled={isTopHalfRedRoundLocked}
+                      readOnly={isTopHalfRedRoundLocked}
                       value={comp.email || ''}
                       onChange={(e) => handleUpdateAddedCompanyField(comp.id, 'email', e.target.value)}
                       placeholder="company@gmail.com"
@@ -4382,11 +4852,14 @@ export default function ManualTenderDashboard({
                         width: '100%',
                         padding: '4px 7px',
                         borderRadius: '5px',
-                        border: '1px solid #60a5fa',
+                        border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #60a5fa',
                         fontWeight: '700',
                         fontSize: '0.78rem',
                         boxSizing: 'border-box',
-                        backgroundColor: currentManualRecord.isLocked ? '#f1f5f9' : '#ffffff',
+                        backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                        color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                        opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                        cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
                       }}
                     />
                   </div>
@@ -4413,25 +4886,29 @@ export default function ManualTenderDashboard({
                     >
                       📄 Letter
                     </button>
-                    {!currentManualRecord.isLocked && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveCompany(comp.id, comp.name)}
-                        title={`Remove ${comp.name}`}
-                        style={{
-                          backgroundColor: '#ef4444',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '5px',
-                          padding: '4px 8px',
-                          fontSize: '0.72rem',
-                          fontWeight: '900',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        ✕
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      disabled={isTopHalfRedRoundLocked}
+                      onClick={() => handleRemoveCompany(comp.id, comp.name)}
+                      title={
+                        isTopHalfRedRoundLocked
+                          ? 'Locked (Editing Disabled)'
+                          : `Remove ${comp.name}`
+                      }
+                      style={{
+                        backgroundColor: isTopHalfRedRoundLocked ? '#94a3b8' : '#ef4444',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '5px',
+                        padding: '4px 8px',
+                        fontSize: '0.72rem',
+                        fontWeight: '900',
+                        cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
+                        opacity: isTopHalfRedRoundLocked ? 0.55 : 1,
+                      }}
+                    >
+                      ✕
+                    </button>
                   </div>
                 </div>
               ))}
