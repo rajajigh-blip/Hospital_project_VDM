@@ -3,6 +3,7 @@
 // and preserves all Approved Rate records across all Reference Numbers without overwriting or hiding previous records.
 
 export const APPROVED_RATE_MASTER_STORAGE_KEY = 'ghvdm_approved_rate_master_v1';
+export const APPROVED_RATE_PERMANENT_VAULT_KEY = 'ghvdm_approved_rate_permanent_vault_v1';
 
 export const normalizeItemKey = (itemName) =>
   String(itemName || '')
@@ -152,17 +153,22 @@ export function expandRateHistoryRecords(list = []) {
 
 export function loadApprovedRateMasterList() {
   try {
-    const raw = localStorage.getItem(APPROVED_RATE_MASTER_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const expanded = expandRateHistoryRecords(parsed);
-    if (expanded.length !== parsed.length) {
-      try {
-        localStorage.setItem(APPROVED_RATE_MASTER_STORAGE_KEY, JSON.stringify(expanded));
-      } catch {
-        // Ignore storage quota errors
-      }
+    const rawPrimary = localStorage.getItem(APPROVED_RATE_MASTER_STORAGE_KEY);
+    const rawVault = localStorage.getItem(APPROVED_RATE_PERMANENT_VAULT_KEY);
+    const arrPrimary = rawPrimary ? JSON.parse(rawPrimary) : [];
+    const arrVault = rawVault ? JSON.parse(rawVault) : [];
+    const combined = [
+      ...(Array.isArray(arrVault) ? arrVault : []),
+      ...(Array.isArray(arrPrimary) ? arrPrimary : []),
+    ];
+    if (combined.length === 0) return [];
+    const expanded = expandRateHistoryRecords(combined);
+    try {
+      const serialized = JSON.stringify(expanded);
+      localStorage.setItem(APPROVED_RATE_MASTER_STORAGE_KEY, serialized);
+      localStorage.setItem(APPROVED_RATE_PERMANENT_VAULT_KEY, serialized);
+    } catch {
+      // Ignore storage quota errors
     }
     return expanded;
   } catch {
@@ -172,8 +178,16 @@ export function loadApprovedRateMasterList() {
 
 export function saveApprovedRateMasterList(list) {
   try {
-    const normalized = expandRateHistoryRecords(Array.isArray(list) ? list : []);
-    localStorage.setItem(APPROVED_RATE_MASTER_STORAGE_KEY, JSON.stringify(normalized));
+    const rawVault = localStorage.getItem(APPROVED_RATE_PERMANENT_VAULT_KEY);
+    const arrVault = rawVault ? JSON.parse(rawVault) : [];
+    const combined = [
+      ...(Array.isArray(arrVault) ? arrVault : []),
+      ...(Array.isArray(list) ? list : []),
+    ];
+    const normalized = expandRateHistoryRecords(combined);
+    const serialized = JSON.stringify(normalized);
+    localStorage.setItem(APPROVED_RATE_MASTER_STORAGE_KEY, serialized);
+    localStorage.setItem(APPROVED_RATE_PERMANENT_VAULT_KEY, serialized);
     return normalized;
   } catch (err) {
     console.error('Failed to save Approved Rate Master List:', err);
@@ -1006,56 +1020,8 @@ export function synchronizeAllApprovedRatesAndReferences({
 }
 
 /**
- * Removes or rolls back approved rate items associated with a rejected/deleted Quotation Reference No.
- * Ensures cancelled/rejected quotation references no longer remain in the active Approved Rate List.
+ * Preserves all Approved Rate Master records permanently (never deletes approved rate items).
  */
-export function removeApprovedRateItemsByReferenceNo(referenceNo) {
-  const cleanTarget = normalizeRefKey(referenceNo);
-  if (!cleanTarget) return loadApprovedRateMasterList();
-
-  const existing = loadApprovedRateMasterList();
-  let changed = false;
-  const nextList = [];
-
-  existing.forEach((rec) => {
-    if (!rec) return;
-    const recRef = normalizeRefKey(rec.referenceNo);
-    if (recRef === cleanTarget) {
-      changed = true;
-      // Check if there is an older valid rate in rateHistory from a different Reference No.
-      const validFallback = Array.isArray(rec.rateHistory)
-        ? rec.rateHistory.find(
-            (h) =>
-              h &&
-              normalizeRefKey(h.referenceNo) !== cleanTarget &&
-              Number(h.approvedRate) > 0
-          )
-        : null;
-      if (validFallback) {
-        nextList.push({
-          ...rec,
-          approvedRate: Number(validFallback.approvedRate),
-          companyName: validFallback.companyName || rec.companyName,
-          quotePeriod: validFallback.quotePeriod || rec.quotePeriod,
-          referenceNo: cleanReferenceNo(validFallback.referenceNo),
-          rateHistory: (rec.rateHistory || []).filter(
-            (h) => normalizeRefKey(h?.referenceNo) !== cleanTarget
-          ),
-          updatedAt: new Date().toISOString(),
-        });
-      }
-    } else {
-      nextList.push(rec);
-    }
-  });
-
-  const normalized = nextList.map((item, idx) => ({
-    ...item,
-    slNo: idx + 1,
-  }));
-
-  if (changed) {
-    saveApprovedRateMasterList(normalized);
-  }
-  return normalized;
+export function removeApprovedRateItemsByReferenceNo(_referenceNo) {
+  return loadApprovedRateMasterList();
 }

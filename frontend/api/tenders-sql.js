@@ -1164,7 +1164,7 @@ export default async function handler(req, res) {
         `UPDATE ward_medical_officer_requisitions SET workflow_status = 'REJECTED_DELETED', updated_at = NOW() WHERE reference_no = $1`,
         [refNo]
       );
-      await db.query(`DELETE FROM approved_rate_master WHERE LOWER(reference_no) = LOWER($1)`, [refNo]);
+      // Never delete from approved_rate_master — all Approved Rate Master records are preserved permanently
       await appendAuditRecord(db, {
         referenceNo: refNo,
         userName: body.userName || 'Authorised Officer',

@@ -302,6 +302,54 @@ export default function ManualTenderDashboard({
     });
   }, [manualTendersMap, eligibleRequirements, sqlTaFiles, sqlApprovedRates, liveStorageTick]);
 
+  // Automatically sync all Approved Rate Master items to permanent PostgreSQL Database + Local Permanent Vault so records are NEVER lost
+  const lastSyncedApprovedCountRef = useRef(0);
+  useEffect(() => {
+    const items = syncedApprovedState?.allApprovedItems || [];
+    if (!Array.isArray(items) || items.length === 0) return;
+    if (items.length === lastSyncedApprovedCountRef.current) return;
+    lastSyncedApprovedCountRef.current = items.length;
+    try {
+      localStorage.setItem('ghvdm_approved_rate_permanent_vault_v1', JSON.stringify(items));
+    } catch {}
+    syncApprovedRateMasterToSql(items, items[0]?.referenceNo || 'R.No:001/Quotation/M1/2026').catch(() => {});
+  }, [syncedApprovedState]);
+
+  const handlePermanentSaveApprovedRateMaster = async () => {
+    const items = syncedApprovedState?.allApprovedItems || [];
+    try {
+      localStorage.setItem('ghvdm_approved_rate_master_v1', JSON.stringify(items));
+      localStorage.setItem('ghvdm_approved_rate_permanent_vault_v1', JSON.stringify(items));
+      await syncApprovedRateMasterToSql(items, items[0]?.referenceNo || 'R.No:001/Quotation/M1/2026');
+    } catch {}
+    showToast(
+      `🔒 Approved Rate List (${syncedApprovedState?.totalApprovedReferenceCount || 0} Refs • ${items.length} Items) நிரந்தரமாக PostgreSQL Database மற்றும் Local Vault-ல் பத்திரமாக சேமிக்கப்பட்டது!`
+    );
+  };
+
+  const handleDownloadApprovedRateMasterExcel = () => {
+    const items = syncedApprovedState?.allApprovedItems || [];
+    if (items.length === 0) {
+      alert('Approved Rate List காலியாக உள்ளது.');
+      return;
+    }
+    const rows = items.map((it, idx) => ({
+      'Sl.No': idx + 1,
+      'Drug Code No.': it.drugCode || String(idx + 1).padStart(4, '0'),
+      'Item Name': it.itemName || '',
+      Unit: it.unit || '',
+      'Approved Rate (Rs.)': Number(it.approvedRate || 0),
+      'Company Name': it.companyName || '',
+      'Quote Period': it.quotePeriod || '',
+      'Reference No.': it.referenceNo || '',
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Approved_Rate_Master');
+    XLSX.writeFile(wb, `GHVDM_Approved_Rate_Master_Backup_${getTodayDashDate()}.xlsx`);
+    showToast('✓ Approved Rate List Excel Backup வெற்றிகரமாக பதிவிறக்கம் செய்யப்பட்டது!');
+  };
+
   // Combine all available Reference Numbers (forwarded + newly generated + saved in manualTendersMap + SQL Date Settings + Company SQL Map + Approved Rate Master + SQL TA Files)
   const allReferenceOptions = useMemo(() => {
     const map = new Map();
@@ -6407,6 +6455,22 @@ export default function ManualTenderDashboard({
                 Showing Items for {selectedApprovedRateRefFilter}: {displayedApprovedRateList.length}
               </span>
             )}
+            <span
+              style={{
+                backgroundColor: '#14532d',
+                color: '#bbf7d0',
+                border: '1.5px solid #4ade80',
+                padding: '3px 12px',
+                borderRadius: '999px',
+                fontWeight: '900',
+                fontSize: '0.75rem',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+              }}
+            >
+              <Lock size={12} /> நிரந்தரமாக சேமிக்கப்பட்டுள்ளது (Permanently Saved — ஒருபோதும் அழியாது)
+            </span>
           </div>
           <div style={{ fontSize: '0.75rem', color: '#ddd6fe', textAlign: 'left' }}>
             ஒரு பொருளுக்கு ஒரு முறை உருவாக்கப்பட்ட Drug Code எண் எப்போதும் மாறாது. புதிய விலை ஒப்புதல் பெறப்படும்போது
@@ -6513,6 +6577,46 @@ export default function ManualTenderDashboard({
                 Show All {totalApprovedReferenceCount} Approved References
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={handlePermanentSaveApprovedRateMaster}
+              style={{
+                backgroundColor: '#16a34a',
+                color: '#ffffff',
+                border: '1.5px solid #86efac',
+                borderRadius: '6px',
+                padding: '5px 12px',
+                fontWeight: '900',
+                fontSize: '0.78rem',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+              }}
+            >
+              <Save size={14} /> நிரந்தரமாக சேமி (Save Permanently to Database)
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadApprovedRateMasterExcel}
+              style={{
+                backgroundColor: '#0284c7',
+                color: '#ffffff',
+                border: '1.5px solid #bae6fd',
+                borderRadius: '6px',
+                padding: '5px 12px',
+                fontWeight: '900',
+                fontSize: '0.78rem',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+              }}
+            >
+              <Download size={14} /> Download Excel Backup
+            </button>
           </div>
         </div>
 

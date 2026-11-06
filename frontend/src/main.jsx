@@ -19,6 +19,7 @@ function restoreGhvdmPreResetSnapshotInStorage() {
       'ghvdm_indent_email_dispatch_v1',
       'ghvdm_indent_audit_trail_v1',
       'ghvdm_approved_rate_master_v1',
+      'ghvdm_approved_rate_permanent_vault_v1',
     ];
     const objectKeys = [
       'ghvdm_manual_tenders_v1',
