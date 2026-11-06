@@ -57,6 +57,9 @@ import {
   formatNowDdMmYyyyTime,
   syncCpVerificationToSql,
   syncTaFileToSql,
+  fetchTaFilesFromSql,
+  fetchApprovedRateMasterFromSql,
+  syncApprovedRateMasterToSql,
   isReferenceRejectedOrDeleted,
   rejectOrDeleteQuotationReferenceInSql,
   fetchWmoMetadataFromSql,
@@ -66,6 +69,7 @@ import {
   loadApprovedRateMasterList,
   upsertItemsToApprovedRateMaster,
   removeApprovedRateItemsByReferenceNo,
+  expandRateHistoryRecords,
 } from '../utils/approvedRateMasterHelper';
 import { WARD_MASTER_14_DETAILS } from '../utils/activePatientsHelper';
 import {
@@ -785,7 +789,89 @@ export default function ETenderSystemPage() {
   // Type of Tender Mode in Tender Assistant Dashboard ('AUTO' | 'MANUAL') - Default selection: Manual Tender
   const [tenderModeType, setTenderModeType] = useState('MANUAL');
   const [approvedRateMasterVersion, setApprovedRateMasterVersion] = useState(0);
+  const [approvedRateMasterList, setApprovedRateMasterList] = useState(() => loadApprovedRateMasterList());
   const [indentSearchDrugCode, setIndentSearchDrugCode] = useState('');
+
+  // Central PostgreSQL Synchronisation for Approved Price List across all computers & dashboards
+  const syncGlobalApprovedPriceListWithPostgreSql = async () => {
+    try {
+      const [sqlApprovedRows, sqlTaFileRows] = await Promise.all([
+        fetchApprovedRateMasterFromSql(),
+        fetchTaFilesFromSql(),
+      ]);
+
+      const incomingFromSql = [];
+      if (Array.isArray(sqlApprovedRows)) {
+        sqlApprovedRows.forEach((r) => {
+          if (!r || !r.itemName) return;
+          const rate = Number(r.approvedRate ?? r.lowestRate ?? 0);
+          const comp = String(r.companyName || r.approvedCompany || r.selectedCompanyName || '').trim();
+          if (rate > 0 && comp && comp !== '—') {
+            incomingFromSql.push({
+              drugCode: r.drugCode,
+              itemName: r.itemName,
+              unit: r.unit || 'Nos',
+              approvedRate: rate,
+              companyName: comp,
+              quotePeriod: r.quotePeriod || 'Q1 – April to June',
+              referenceNo: String(r.referenceNo || 'R.No:001/Quotation/M1/2026').split(/\s+Dated:/i)[0].trim(),
+              category: r.category || 'MEDICINES',
+              tenderMode: r.tenderMode || 'Manual Tender',
+            });
+          }
+        });
+      }
+
+      if (Array.isArray(sqlTaFileRows)) {
+        sqlTaFileRows.forEach((tf) => {
+          if (!tf) return;
+          const wf = String(tf.workflowStatus || tf.workflow_status || '').toUpperCase();
+          if (wf !== 'APPROVED' && !tf.lockStatus) return;
+          const refNo = String(tf.referenceNo || tf.reference_no || '').split(/\s+Dated:/i)[0].trim();
+          if (!refNo || isReferenceRejectedOrDeleted(refNo, refNo)) return;
+          const quotePeriod = tf.quotationPeriod || 'Q1 – April to June';
+          const items = Array.isArray(tf.items) ? tf.items : [];
+          items.forEach((it) => {
+            if (!it || !it.itemName) return;
+            const rate = Number(it.approvedRate ?? it.lowestRate ?? 0);
+            const comp = String(it.selectedCompanyName || it.companyName || it.approvedCompany || '').trim();
+            if (rate > 0 && comp && comp !== '—') {
+              incomingFromSql.push({
+                drugCode: it.drugCode,
+                itemName: it.itemName,
+                unit: it.unit || 'Nos',
+                approvedRate: rate,
+                companyName: comp,
+                quotePeriod,
+                referenceNo: refNo,
+                category: it.category || 'MEDICINES',
+                tenderMode: 'Manual Tender',
+              });
+            }
+          });
+        });
+      }
+
+      const localBefore = loadApprovedRateMasterList();
+      let merged = localBefore;
+      if (incomingFromSql.length > 0) {
+        merged = upsertItemsToApprovedRateMaster(incomingFromSql);
+      }
+
+      // If this computer has local approved items not yet in PostgreSQL, push them up to PostgreSQL
+      if (merged.length > 0 && (!Array.isArray(sqlApprovedRows) || merged.length > sqlApprovedRows.length)) {
+        syncApprovedRateMasterToSql(merged, merged[0]?.referenceNo || 'R.No:001/Quotation/M1/2026').catch(() => {});
+      }
+
+      setApprovedRateMasterList(merged);
+      setApprovedRateMasterVersion((v) => v + 1);
+      return merged;
+    } catch {
+      const fallback = loadApprovedRateMasterList();
+      setApprovedRateMasterList(fallback);
+      return fallback;
+    }
+  };
   const [wmoCustomWards, setWmoCustomWards] = useState(() => {
     try {
       const raw = localStorage.getItem('ghvdm_wmo_custom_wards_v1');
@@ -1534,6 +1620,19 @@ export default function ETenderSystemPage() {
   useEffect(() => {
     setDashboardApprovedPriceWindowOpen(false);
   }, [activeView, tenderModeType]);
+
+  // Synchronise Approved Price List directly from central PostgreSQL database on mount, view/window change, and focus
+  useEffect(() => {
+    syncGlobalApprovedPriceListWithPostgreSql();
+    const handleFocusSync = () => {
+      syncGlobalApprovedPriceListWithPostgreSql();
+    };
+    window.addEventListener('focus', handleFocusSync);
+    return () => {
+      window.removeEventListener('focus', handleFocusSync);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeView, wmoActiveWindow, dashboardApprovedPriceWindowOpen, showApprovedItemModal]);
 
   // Permanent Completed PDF Letters Storage State (Keyed by clean Reference Number)
   const [wmoPdfLettersMap, setWmoPdfLettersMap] = useState(() => {
@@ -10577,10 +10676,14 @@ export default function ETenderSystemPage() {
       });
     });
 
-    const masterRecords =
+    const baseMasterRecords =
       autoCompletedToSync.length > 0
         ? upsertItemsToApprovedRateMaster(autoCompletedToSync)
         : loadApprovedRateMasterList();
+    const masterRecords = expandRateHistoryRecords([
+      ...(Array.isArray(approvedRateMasterList) ? approvedRateMasterList : []),
+      ...(Array.isArray(baseMasterRecords) ? baseMasterRecords : []),
+    ]);
 
     return masterRecords.map((rec, idx) => ({
       id: rec.id || `cat-master-${rec.drugCode || idx}-${idx}`,
@@ -10740,6 +10843,7 @@ export default function ETenderSystemPage() {
                   setIndentSearchCompany('ALL');
                   setIndentSearchUnit('ALL');
                   setApprovedPriceListRefFilter('ALL');
+                  syncGlobalApprovedPriceListWithPostgreSql();
                 }}
                 style={{ width: '100%', backgroundColor: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.5rem 1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
               >
@@ -12708,10 +12812,14 @@ export default function ETenderSystemPage() {
                   });
                 });
 
-                const masterRecords =
+                const baseMasterRecords =
                   autoCompletedToSync.length > 0
                     ? upsertItemsToApprovedRateMaster(autoCompletedToSync)
                     : loadApprovedRateMasterList();
+                const masterRecords = expandRateHistoryRecords([
+                  ...(Array.isArray(approvedRateMasterList) ? approvedRateMasterList : []),
+                  ...(Array.isArray(baseMasterRecords) ? baseMasterRecords : []),
+                ]);
 
                 return masterRecords.map((rec, idx) => ({
                   id: rec.id || `cat-master-${rec.drugCode || idx}`,
@@ -16913,7 +17021,11 @@ export default function ETenderSystemPage() {
                 selectedTenderId={selectedTenderId}
                 onSelectTenderId={setSelectedTenderId}
                 onOpenApprovedRateModal={() => setShowApprovedItemModal(true)}
-                onSyncApprovedMaster={() => setApprovedRateMasterVersion((v) => v + 1)}
+                onSyncApprovedMaster={() => {
+                  setApprovedRateMasterList(loadApprovedRateMasterList());
+                  setApprovedRateMasterVersion((v) => v + 1);
+                  syncGlobalApprovedPriceListWithPostgreSql();
+                }}
                 showToast={showToast}
               />
             )}
@@ -25151,7 +25263,10 @@ export default function ETenderSystemPage() {
                 ? all16Rows.filter((r) => r.itemName.toLowerCase().includes(q) || String(r.unit || '').toLowerCase().includes(q))
                 : all16Rows;
 
-              const masterDrugCodeRows = loadApprovedRateMasterList();
+              const masterDrugCodeRows = expandRateHistoryRecords([
+                ...(Array.isArray(approvedRateMasterList) ? approvedRateMasterList : []),
+                ...loadApprovedRateMasterList(),
+              ]);
               const filteredMasterRows = q
                 ? masterDrugCodeRows.filter(
                     (r) =>

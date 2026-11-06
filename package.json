@@ -1,8 +1,9 @@
 {
   "name": "hospital-admission-system",
   "version": "1.0.0",
+  "type": "module",
   "scripts": {
-    "build": "cd frontend && npm install --no-audit && npm run build && cd .. && node -e \"const fs=require('fs'); fs.mkdirSync('dist', {recursive: true}); fs.cpSync('frontend/dist', 'dist', {recursive: true});\""
+    "build": "npm install --no-audit && cd frontend && npm install --no-audit && npm run build && cd .. && node --input-type=commonjs -e \"const fs=require('fs'); fs.mkdirSync('dist', {recursive: true}); fs.cpSync('frontend/dist', 'dist', {recursive: true});\""
   },
   "dependencies": {
     "pg": "^8.23.0"

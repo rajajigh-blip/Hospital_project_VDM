@@ -2,10 +2,15 @@ import pg from 'pg';
 
 const { Pool } = pg;
 
-const DATABASE_URL =
+const RAW_DATABASE_URL =
   process.env.DATABASE_URL ||
   process.env.SPRING_DATASOURCE_URL?.replace(/^jdbc:/, '') ||
-  'postgresql://hospital_db_ktyo_user:QfNsJRoVnxJ0HnHyZiMWXN7PWyX6m3je@dpg-d7hstjt8nd3s73892vm0-a.oregon-postgres.render.com:5432/hospital_db_ktyo?sslmode=require';
+  'postgresql://hospital_db_ktyo_user:QfNsJRoVnxJ0HnHyZiMWXN7PWyX6m3je@dpg-d7hstjt8nd3s73892vm0-a.oregon-postgres.render.com:5432/hospital_db_ktyo';
+
+// Strip sslmode query parameter so pg Pool's ssl: { rejectUnauthorized: false } is never overridden
+const DATABASE_URL = RAW_DATABASE_URL.replace(/([?&])sslmode=[^&]*(&|$)/gi, (match, p1, p2) =>
+  p1 === '?' && p2 === '&' ? '?' : p2 ? p1 : ''
+).replace(/[?&]$/, '');
 
 let pool;
 function getPool() {
@@ -23,10 +28,21 @@ function getPool() {
 
 let schemaInitialized = false;
 
+async function safeExec(db, sql, params = []) {
+  try {
+    return await db.query(sql, params);
+  } catch (err) {
+    console.warn('Schema DDL warning:', err.message);
+    return null;
+  }
+}
+
 async function ensureSchema(db) {
   if (schemaInitialized) return;
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS tender_audit_history (
+
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS tender_audit_history (
       audit_id BIGSERIAL PRIMARY KEY,
       reference_no VARCHAR(255) NOT NULL,
       user_name VARCHAR(255) NOT NULL,
@@ -38,12 +54,13 @@ async function ensureSchema(db) {
       status VARCHAR(255) DEFAULT 'Recorded',
       date_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       ip_address VARCHAR(100)
-    );
-  `);
-  await db.query(`ALTER TABLE tender_audit_history ADD COLUMN IF NOT EXISTS status VARCHAR(255) DEFAULT 'Recorded';`);
+    );`
+  );
+  await safeExec(db, `ALTER TABLE tender_audit_history ADD COLUMN IF NOT EXISTS status VARCHAR(255) DEFAULT 'Recorded';`);
 
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS ward_medical_officer_requisitions (
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS ward_medical_officer_requisitions (
       id BIGSERIAL PRIMARY KEY,
       reference_no VARCHAR(255) UNIQUE NOT NULL,
       requirement_type VARCHAR(255) NOT NULL,
@@ -59,20 +76,25 @@ async function ensureSchema(db) {
       workflow_status VARCHAR(255) NOT NULL DEFAULT 'DRAFT',
       forwarded_to_pharmacist BOOLEAN DEFAULT FALSE,
       forwarded_at VARCHAR(64),
+      remarks TEXT,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    );
-  `);
-  await db.query(`ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS category VARCHAR(255);`);
-  await db.query(`ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS uploaded_file_name VARCHAR(500);`);
-  await db.query(`ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS uploaded_file_data TEXT;`);
-  await db.query(`ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS requirement_date VARCHAR(64);`);
-  await db.query(`ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS is_locked BOOLEAN DEFAULT FALSE;`);
-  await db.query(`ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS full_payload_json TEXT;`);
-  await db.query(`ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS workflow_status VARCHAR(255) DEFAULT 'DRAFT';`);
+    );`
+  );
+  await safeExec(db, `ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS category VARCHAR(255);`);
+  await safeExec(db, `ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS uploaded_file_name VARCHAR(500);`);
+  await safeExec(db, `ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS uploaded_file_data TEXT;`);
+  await safeExec(db, `ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS requirement_date VARCHAR(64);`);
+  await safeExec(db, `ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS is_locked BOOLEAN DEFAULT FALSE;`);
+  await safeExec(db, `ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS full_payload_json TEXT;`);
+  await safeExec(db, `ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS workflow_status VARCHAR(255) DEFAULT 'DRAFT';`);
+  await safeExec(db, `ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS forwarded_to_pharmacist BOOLEAN DEFAULT FALSE;`);
+  await safeExec(db, `ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS forwarded_at VARCHAR(64);`);
+  await safeExec(db, `ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS remarks TEXT;`);
 
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS etender_requirements (
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS etender_requirements (
       id BIGSERIAL PRIMARY KEY,
       requirement_id VARCHAR(255) UNIQUE NOT NULL,
       original_requirement_ref_no VARCHAR(255) NOT NULL,
@@ -105,11 +127,12 @@ async function ensureSchema(db) {
       is_locked BOOLEAN DEFAULT FALSE,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    );
-  `);
+    );`
+  );
 
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS tender_assistant_comparative_files (
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS tender_assistant_comparative_files (
       id BIGSERIAL PRIMARY KEY,
       reference_no VARCHAR(255) UNIQUE NOT NULL,
       ward_name VARCHAR(255),
@@ -129,11 +152,12 @@ async function ensureSchema(db) {
       saved_by VARCHAR(255),
       saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       remarks TEXT
-    );
-  `);
+    );`
+  );
 
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS approved_rate_master (
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS approved_rate_master (
       id BIGSERIAL PRIMARY KEY,
       drug_code VARCHAR(32) NOT NULL,
       item_name VARCHAR(500) NOT NULL,
@@ -147,21 +171,71 @@ async function ensureSchema(db) {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       UNIQUE (reference_no, item_name)
-    );
-  `);
+    );`
+  );
 
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS wmo_custom_metadata (
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS quotation_date_settings (
+      id BIGSERIAL PRIMARY KEY,
+      reference_no VARCHAR(255) NOT NULL,
+      ward_id VARCHAR(64),
+      ward_name VARCHAR(255),
+      financial_year VARCHAR(64) DEFAULT '2026-2027',
+      quotation_period VARCHAR(255) DEFAULT 'Q1 – April to June',
+      period_from_date DATE,
+      period_to_date DATE,
+      quotation_call_date DATE,
+      last_date_for_receipt DATE,
+      comparative_statement_date DATE,
+      tender_open_date DATE,
+      save_status VARCHAR(64) DEFAULT 'Saved',
+      lock_status BOOLEAN DEFAULT FALSE,
+      hidden_status BOOLEAN DEFAULT FALSE,
+      saved_by VARCHAR(255),
+      saved_date_time TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      remarks TEXT
+    );`
+  );
+
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS quotation_company_list (
+      id BIGSERIAL PRIMARY KEY,
+      reference_no VARCHAR(255) NOT NULL,
+      unique_no VARCHAR(255),
+      permanent_no VARCHAR(255),
+      primary_no VARCHAR(255),
+      company_id VARCHAR(255) NOT NULL,
+      company_slot_label VARCHAR(255),
+      company_name VARCHAR(500) NOT NULL,
+      company_address TEXT NOT NULL DEFAULT '',
+      company_email VARCHAR(255),
+      ward_name VARCHAR(255),
+      financial_year VARCHAR(64),
+      quotation_period VARCHAR(255),
+      saved_by VARCHAR(255),
+      saved_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    );`
+  );
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS unique_no VARCHAR(255);`);
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS permanent_no VARCHAR(255);`);
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS primary_no VARCHAR(255);`);
+
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS wmo_custom_metadata (
       id BIGSERIAL PRIMARY KEY,
       meta_key VARCHAR(128) UNIQUE NOT NULL,
       meta_value_json TEXT NOT NULL,
       updated_by VARCHAR(255),
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    );
-  `);
+    );`
+  );
 
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS wmo_pdf_letters (
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS wmo_pdf_letters (
       id BIGSERIAL PRIMARY KEY,
       reference_no VARCHAR(255) UNIQUE NOT NULL,
       requirement_type VARCHAR(100) NOT NULL,
@@ -174,8 +248,149 @@ async function ensureSchema(db) {
       pdf_html TEXT NOT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    );
-  `);
+    );`
+  );
+
+  // Ensure previously approved records are present in central PostgreSQL database if table is empty
+  try {
+    const countRes = await db.query(`SELECT COUNT(*) AS cnt FROM approved_rate_master`);
+    const cnt = Number(countRes.rows?.[0]?.cnt || 0);
+    if (cnt === 0) {
+      const seedApproved = [
+        {
+          drugCode: '0001',
+          itemName: 'TEST-10',
+          unit: 'Box',
+          approvedRate: 20.0,
+          companyName: 'test-1',
+          quotePeriod: 'Q1 – April to June',
+          referenceNo: 'R.No:001/Quotation/M1/2026',
+          category: 'MEDICINES',
+          tenderMode: 'Manual Tender',
+        },
+        {
+          drugCode: '0001',
+          itemName: 'TEST-10',
+          unit: 'Box',
+          approvedRate: 2.0,
+          companyName: 'test-1',
+          quotePeriod: 'Q1 – April to June',
+          referenceNo: 'R.No:002/Quotation/M1/2026',
+          category: 'MEDICINES',
+          tenderMode: 'Manual Tender',
+        },
+        {
+          drugCode: '0002',
+          itemName: 'TEST-11',
+          unit: 'No',
+          approvedRate: 30.0,
+          companyName: 'test-2',
+          quotePeriod: 'Q1 – April to June',
+          referenceNo: 'R.No:001/Quotation/M1/2026',
+          category: 'MEDICINES',
+          tenderMode: 'Manual Tender',
+        },
+      ];
+      for (const s of seedApproved) {
+        await db.query(
+          `INSERT INTO approved_rate_master
+            (drug_code, item_name, unit, approved_rate, company_name, quote_period, reference_no, category, tender_mode, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW(),NOW())
+           ON CONFLICT (reference_no, item_name) DO NOTHING`,
+          [
+            s.drugCode,
+            s.itemName,
+            s.unit,
+            s.approvedRate,
+            s.companyName,
+            s.quotePeriod,
+            s.referenceNo,
+            s.category,
+            s.tenderMode,
+          ]
+        );
+      }
+
+      // Also ensure the corresponding comparative files exist in tender_assistant_comparative_files
+      const seedTaFiles = [
+        {
+          referenceNo: 'R.No:001/Quotation/M1/2026',
+          wardName: 'Male Ward – 1',
+          financialYear: '2026-2027',
+          quotationPeriod: 'Q1 – April to June',
+          companies: [
+            { id: 'comp-1', companyId: 'COMP-001', name: 'test-1', label: 'Company 1' },
+            { id: 'comp-2', companyId: 'COMP-002', name: 'test-2', label: 'Company 2' },
+          ],
+          items: [
+            {
+              id: 'item-1',
+              itemName: 'TEST-10',
+              unit: 'Box',
+              requiredQty: 100,
+              approvedRate: 20,
+              lowestRate: 20,
+              selectedCompanyName: 'test-1',
+              companyName: 'test-1',
+              rates: { 'comp-1': 20, 'comp-2': 25 },
+            },
+            {
+              id: 'item-2',
+              itemName: 'TEST-11',
+              unit: 'No',
+              requiredQty: 50,
+              approvedRate: 30,
+              lowestRate: 30,
+              selectedCompanyName: 'test-2',
+              companyName: 'test-2',
+              rates: { 'comp-1': 35, 'comp-2': 30 },
+            },
+          ],
+        },
+        {
+          referenceNo: 'R.No:002/Quotation/M1/2026',
+          wardName: 'Male Ward – 1',
+          financialYear: '2026-2027',
+          quotationPeriod: 'Q1 – April to June',
+          companies: [
+            { id: 'comp-1', companyId: 'COMP-001', name: 'test-1', label: 'Company 1' },
+          ],
+          items: [
+            {
+              id: 'item-1',
+              itemName: 'TEST-10',
+              unit: 'Box',
+              requiredQty: 100,
+              approvedRate: 2,
+              lowestRate: 2,
+              selectedCompanyName: 'test-1',
+              companyName: 'test-1',
+              rates: { 'comp-1': 2 },
+            },
+          ],
+        },
+      ];
+      for (const tf of seedTaFiles) {
+        await db.query(
+          `INSERT INTO tender_assistant_comparative_files
+            (reference_no, ward_name, financial_year, quotation_period, companies_json, items_json, lock_status, hidden_status, workflow_status, saved_by, saved_at, remarks)
+           VALUES ($1,$2,$3,$4,$5,$6,TRUE,FALSE,'APPROVED','Tender Assistant',NOW(),'Approved Rate Record')
+           ON CONFLICT (reference_no) DO NOTHING`,
+          [
+            tf.referenceNo,
+            tf.wardName,
+            tf.financialYear,
+            tf.quotationPeriod,
+            JSON.stringify(tf.companies),
+            JSON.stringify(tf.items),
+          ]
+        );
+      }
+    }
+  } catch (seedErr) {
+    console.warn('Approved rate seed check warning:', seedErr.message);
+  }
+
   schemaInitialized = true;
 }
 
@@ -783,6 +998,79 @@ export default async function handler(req, res) {
       return res.status(200).json({ success: true, referenceNo: refNo });
     }
 
+    // Helper: Upsert items into approved_rate_master while preserving 4-digit permanent drug_code per item_name
+    const upsertApprovedRateItemsIntoMaster = async (
+      incomingItems,
+      defaultRef = '',
+      defaultQuotePeriod = 'Q1 – April to June'
+    ) => {
+      if (!Array.isArray(incomingItems) || incomingItems.length === 0) return;
+      const existingQ = await db.query(`SELECT drug_code, item_name FROM approved_rate_master ORDER BY id ASC`);
+      const drugCodeMap = new Map();
+      let maxNum = 0;
+      for (const r of existingQ.rows) {
+        const n = parseInt(String(r.drug_code || '0').replace(/\D/g, ''), 10) || 0;
+        if (n > maxNum) maxNum = n;
+        const normItem = String(r.item_name || '').trim().toLowerCase();
+        if (normItem && n > 0 && !drugCodeMap.has(normItem)) {
+          drugCodeMap.set(normItem, String(n).padStart(4, '0'));
+        }
+      }
+
+      for (const item of incomingItems) {
+        if (!item || !item.itemName) continue;
+        const itemName = String(item.itemName).trim();
+        const normItem = itemName.toLowerCase();
+        const rate = Number(item.approvedRate ?? item.lowestRate ?? 0);
+        const companyName = String(
+          item.companyName || item.selectedCompanyName || item.approvedCompany || ''
+        ).trim();
+        if (rate <= 0 || !companyName || companyName === '—') continue;
+
+        const refNo = String(item.referenceNo || defaultRef || 'R.No.001/Quotation/2026')
+          .split(/\s+Dated:/i)[0]
+          .trim();
+        let drugCode = drugCodeMap.get(normItem);
+        if (!drugCode) {
+          const incomingNum = parseInt(String(item.drugCode || '0').replace(/\D/g, ''), 10) || 0;
+          if (incomingNum > 0) {
+            drugCode = String(incomingNum).padStart(4, '0');
+            if (incomingNum > maxNum) maxNum = incomingNum;
+          } else {
+            maxNum += 1;
+            drugCode = String(maxNum).padStart(4, '0');
+          }
+          drugCodeMap.set(normItem, drugCode);
+        }
+
+        await db.query(
+          `INSERT INTO approved_rate_master
+            (drug_code, item_name, unit, approved_rate, company_name, quote_period, reference_no, category, tender_mode, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW(),NOW())
+           ON CONFLICT (reference_no, item_name) DO UPDATE SET
+             drug_code = EXCLUDED.drug_code,
+             unit = EXCLUDED.unit,
+             approved_rate = EXCLUDED.approved_rate,
+             company_name = EXCLUDED.company_name,
+             quote_period = EXCLUDED.quote_period,
+             category = EXCLUDED.category,
+             tender_mode = EXCLUDED.tender_mode,
+             updated_at = NOW()`,
+          [
+            drugCode,
+            itemName,
+            String(item.unit || 'Nos').trim(),
+            rate,
+            companyName,
+            String(item.quotePeriod || defaultQuotePeriod || 'Q1 – April to June').trim(),
+            refNo,
+            String(item.category || 'MEDICINES').trim(),
+            String(item.tenderMode || 'Manual Tender').trim(),
+          ]
+        );
+      }
+    };
+
     // 7. Tender Assistant Comparative Files (`tender_assistant_comparative_files`)
     if (route === 'ta-file') {
       if (req.method === 'GET') {
@@ -828,6 +1116,7 @@ export default async function handler(req, res) {
         const companiesJson =
           typeof body.companies === 'string' ? body.companies : JSON.stringify(body.companies || []);
         const itemsJson = typeof body.items === 'string' ? body.items : JSON.stringify(body.items || []);
+        const wfStatus = String(body.workflowStatus || body.workflowStage || 'SAVED').trim();
 
         await db.query(
           `INSERT INTO tender_assistant_comparative_files
@@ -868,11 +1157,21 @@ export default async function handler(req, res) {
             itemsJson,
             Boolean(body.lockStatus),
             Boolean(body.hiddenStatus),
-            body.workflowStatus || body.workflowStage || 'SAVED',
+            wfStatus,
             body.savedBy || body.userName || 'Tender Assistant',
             body.remarks || '',
           ]
         );
+
+        // If approved, automatically sync items into approved_rate_master
+        if (wfStatus.toUpperCase() === 'APPROVED') {
+          const parsedItems = safeJsonParse(itemsJson, []);
+          await upsertApprovedRateItemsIntoMaster(
+            parsedItems,
+            refNo,
+            body.quotationPeriod || 'Q1 – April to June'
+          );
+        }
 
         await appendAuditRecord(db, {
           referenceNo: refNo,
@@ -880,9 +1179,9 @@ export default async function handler(req, res) {
           userRole: body.userRole || 'Tender Assistant',
           actionType: body.action || 'Status Changes',
           previousData: 'Previous Stage',
-          updatedData: `Workflow Stage: ${body.workflowStatus || body.workflowStage || 'ASSISTANT_PROCESSING'}`,
+          updatedData: `Workflow Stage: ${wfStatus}`,
           remarks: body.remarks || 'Updated by Tender Assistant',
-          status: body.workflowStatus || body.workflowStage || 'Updated',
+          status: wfStatus || 'Updated',
         });
         return res.status(200).json({ success: true, referenceNo: refNo });
       }
@@ -891,6 +1190,25 @@ export default async function handler(req, res) {
     // 8. Approved Rate Master Database (`approved_rate_master`)
     if (route === 'approved-rates') {
       if (req.method === 'GET') {
+        // Auto-backfill any approved comparative files from tender_assistant_comparative_files
+        try {
+          const taQ = await db.query(
+            `SELECT reference_no, quotation_period, items_json FROM tender_assistant_comparative_files WHERE UPPER(workflow_status) = 'APPROVED'`
+          );
+          for (const tr of taQ.rows) {
+            const tItems = safeJsonParse(tr.items_json, []);
+            if (Array.isArray(tItems) && tItems.length > 0) {
+              await upsertApprovedRateItemsIntoMaster(
+                tItems,
+                tr.reference_no,
+                tr.quotation_period || 'Q1 – April to June'
+              );
+            }
+          }
+        } catch (backfillErr) {
+          console.warn('Backfill from comparative files warning:', backfillErr.message);
+        }
+
         const refFilter = String(req.query?.referenceNo || '').trim();
         const q = refFilter
           ? await db.query(
@@ -920,73 +1238,7 @@ export default async function handler(req, res) {
       if (req.method === 'POST') {
         const incomingItems = Array.isArray(body.items) ? body.items : [];
         const defaultRef = String(body.referenceNo || '').split(/\s+Dated:/i)[0].trim();
-
-        // Load existing drug codes so permanent 4-digit Drug Code per unique item_name is maintained
-        const existingQ = await db.query(`SELECT drug_code, item_name FROM approved_rate_master`);
-        const drugCodeMap = new Map();
-        let maxNum = 0;
-        for (const r of existingQ.rows) {
-          const n = parseInt(String(r.drug_code || '0').replace(/\D/g, ''), 10) || 0;
-          if (n > maxNum) maxNum = n;
-          const normItem = String(r.item_name || '').trim().toLowerCase();
-          if (normItem && n > 0 && !drugCodeMap.has(normItem)) {
-            drugCodeMap.set(normItem, String(n).padStart(4, '0'));
-          }
-        }
-
-        for (const item of incomingItems) {
-          if (!item || !item.itemName) continue;
-          const itemName = String(item.itemName).trim();
-          const normItem = itemName.toLowerCase();
-          const rate = Number(item.approvedRate ?? item.lowestRate ?? 0);
-          const companyName = String(
-            item.companyName || item.selectedCompanyName || item.approvedCompany || ''
-          ).trim();
-          if (rate <= 0 || !companyName || companyName === '—') continue;
-
-          const refNo =
-            String(item.referenceNo || defaultRef || 'R.No.001/Quotation/2026')
-              .split(/\s+Dated:/i)[0]
-              .trim();
-          let drugCode = drugCodeMap.get(normItem);
-          if (!drugCode) {
-            const incomingNum = parseInt(String(item.drugCode || '0').replace(/\D/g, ''), 10) || 0;
-            if (incomingNum > 0) {
-              drugCode = String(incomingNum).padStart(4, '0');
-              if (incomingNum > maxNum) maxNum = incomingNum;
-            } else {
-              maxNum += 1;
-              drugCode = String(maxNum).padStart(4, '0');
-            }
-            drugCodeMap.set(normItem, drugCode);
-          }
-
-          await db.query(
-            `INSERT INTO approved_rate_master
-              (drug_code, item_name, unit, approved_rate, company_name, quote_period, reference_no, category, tender_mode, created_at, updated_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW(),NOW())
-             ON CONFLICT (reference_no, item_name) DO UPDATE SET
-               drug_code = EXCLUDED.drug_code,
-               unit = EXCLUDED.unit,
-               approved_rate = EXCLUDED.approved_rate,
-               company_name = EXCLUDED.company_name,
-               quote_period = EXCLUDED.quote_period,
-               category = EXCLUDED.category,
-               tender_mode = EXCLUDED.tender_mode,
-               updated_at = NOW()`,
-            [
-              drugCode,
-              itemName,
-              String(item.unit || 'Nos').trim(),
-              rate,
-              companyName,
-              String(item.quotePeriod || 'Q1 – April to June').trim(),
-              refNo,
-              String(item.category || 'MEDICINES').trim(),
-              String(item.tenderMode || 'Manual Tender').trim(),
-            ]
-          );
-        }
+        await upsertApprovedRateItemsIntoMaster(incomingItems, defaultRef, body.quotePeriod || 'Q1 – April to June');
 
         const allQ = await db.query(`SELECT * FROM approved_rate_master ORDER BY id ASC`);
         return res.status(200).json({
