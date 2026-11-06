@@ -16,6 +16,31 @@ class ErrorBoundary extends React.Component {
       errorInfo: errorInfo
     });
     console.error("ErrorBoundary caught an error", error, errorInfo);
+
+    // Automatic 1-time cache purge & reload if a computer is running a stale bundle
+    try {
+      const lastAttempt = parseInt(sessionStorage.getItem('ghvdm_auto_recovery_ts') || '0', 10);
+      if (!lastAttempt || Date.now() - lastAttempt > 15000) {
+        sessionStorage.setItem('ghvdm_auto_recovery_ts', String(Date.now()));
+        (async () => {
+          try {
+            if ('caches' in window) {
+              const keys = await caches.keys();
+              await Promise.all(keys.map((k) => caches.delete(k)));
+            }
+            if ('serviceWorker' in navigator) {
+              const registrations = await navigator.serviceWorker.getRegistrations();
+              for (const reg of registrations) {
+                await reg.unregister();
+              }
+            }
+          } catch {}
+          const params = new URLSearchParams(window.location.search);
+          params.set('_t', String(Date.now()));
+          window.location.replace(`${window.location.origin}${window.location.pathname}?${params.toString()}`);
+        })();
+      }
+    } catch {}
   }
 
   render() {

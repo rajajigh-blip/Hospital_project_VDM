@@ -782,6 +782,100 @@ export default function ETenderSystemPage() {
   }, [activeView]);
   const [showApprovedItemModal, setShowApprovedItemModal] = useState(false);
   const [approvedItemSearch, setApprovedItemSearch] = useState('');
+  // Type of Tender Mode in Tender Assistant Dashboard ('AUTO' | 'MANUAL') - Default selection: Manual Tender
+  const [tenderModeType, setTenderModeType] = useState('MANUAL');
+  const [approvedRateMasterVersion, setApprovedRateMasterVersion] = useState(0);
+  const [indentSearchDrugCode, setIndentSearchDrugCode] = useState('');
+  const [wmoCustomWards, setWmoCustomWards] = useState(() => {
+    try {
+      const raw = localStorage.getItem('ghvdm_wmo_custom_wards_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+  // Combined Active Hospital Wards (24 Default Active Wards + Custom Saved Wards via "Other")
+  const allWmoWardOptions = useMemo(() => {
+    const base = [...HOSPITAL_WARD_MASTER_OPTIONS];
+    (wmoCustomWards || []).forEach((cw) => {
+      const cleanName =
+        typeof cw === 'string'
+          ? cw.replace(/\s*\([^)]+\)\s*$/, '').trim()
+          : String(cw?.fullWardName || cw?.value || '')
+              .replace(/\s*\([^)]+\)\s*$/, '')
+              .trim();
+      if (!cleanName) return;
+      const exists = base.some(
+        (b) =>
+          b.fullWardName.toLowerCase() === cleanName.toLowerCase() ||
+          b.value.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (!exists) {
+        const shortCode =
+          (typeof cw === 'object' && cw?.shortCode) ||
+          cleanName
+            .replace(/[^a-zA-Z0-9\s-]/g, '')
+            .trim()
+            .split(/\s+/)
+            .map((w) => w[0]?.toUpperCase() || '')
+            .join('')
+            .slice(0, 8) ||
+          cleanName.slice(0, 8);
+        base.push({
+          slNo: base.length + 1,
+          shortCode,
+          fullWardName: cleanName,
+          value: `${cleanName} (${shortCode})`,
+          label: `${base.length + 1}. ${cleanName} (${shortCode})`,
+          isCustom: true,
+        });
+      }
+    });
+    return base;
+  }, [wmoCustomWards]);
+
+  // Resolve a Ward Master Entry from any Ward Code or Full Ward Name (identifies old records by Ward Code without changing existing codes)
+  const resolveWardMasterEntry = (wardStr) => {
+    const s = String(wardStr || '').trim();
+    if (!s) return allWmoWardOptions[0] || HOSPITAL_WARD_MASTER_OPTIONS[0];
+    const norm = s.toLowerCase().replace(/[-–—]/g, '-').replace(/\s+/g, ' ').trim();
+    const parenMatch = s.match(/\(([^)]+)\)/);
+    const parenCode = parenMatch && parenMatch[1] ? parenMatch[1].trim().toLowerCase() : '';
+    const found = allWmoWardOptions.find((w) => {
+      const codeLow = w.shortCode.toLowerCase();
+      const fullLow = w.fullWardName.toLowerCase().replace(/[-–—]/g, '-').replace(/\s+/g, ' ');
+      const valLow = w.value.toLowerCase().replace(/[-–—]/g, '-').replace(/\s+/g, ' ');
+      return (
+        codeLow === norm ||
+        (parenCode && codeLow === parenCode) ||
+        fullLow === norm ||
+        valLow === norm
+      );
+    });
+    return found || null;
+  };
+
+  // Extract Existing Ward Code (Preserves exact Existing Code in Database)
+  const extractWardCode = (wardStr) => {
+    const s = String(wardStr || '').trim();
+    if (!s) return 'M1';
+    const matched = resolveWardMasterEntry(s);
+    if (matched) return matched.shortCode;
+    const parenMatch = s.match(/\(([^)]+)\)/);
+    if (parenMatch && parenMatch[1]) return parenMatch[1].trim();
+    return s;
+  };
+
+  // Resolve Full Ward Name for Dashboard, Reports, and PDF Letters (while preserving Ward Code in Database)
+  const resolveFullWardName = (wardStr, fallbackCode = '') => {
+    const matched = resolveWardMasterEntry(wardStr) || resolveWardMasterEntry(fallbackCode);
+    if (matched) return matched.fullWardName;
+    const s = String(wardStr || fallbackCode || '').trim();
+    if (!s) return 'Male Ward – 1';
+    return s.replace(/\s*\([^)]+\)\s*$/, '').trim() || s;
+  };
   // Ward Dashboard – Requirement Type Selection ('INDENT_PREP' | 'NEW_REQ') persisted in localStorage
   const [wmoSubTab, setWmoSubTab] = useState(() => {
     try {
@@ -1361,16 +1455,6 @@ export default function ETenderSystemPage() {
 
   // WMO New Requirement Form State (Persisted in SQL + localStorage backup)
   const [wmoTitle, setWmoTitle] = useState('');
-  const [wmoCustomWards, setWmoCustomWards] = useState(() => {
-    try {
-      const raw = localStorage.getItem('ghvdm_wmo_custom_wards_v1');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {}
-    return [];
-  });
   const [wmoIsOtherWard, setWmoIsOtherWard] = useState(false);
   const [wmoOtherWardInput, setWmoOtherWardInput] = useState('');
 
@@ -1820,92 +1904,6 @@ export default function ETenderSystemPage() {
   const [taIndentSendCompanyOpen, setTaIndentSendCompanyOpen] = useState(false);
   const [taIndentSelectedCompanyTab, setTaIndentSelectedCompanyTab] = useState('ALL');
   const [taDownloadingIndentPdf, setTaDownloadingIndentPdf] = useState(false);
-
-  // Type of Tender Mode in Tender Assistant Dashboard ('AUTO' | 'MANUAL') - Default selection: Manual Tender
-  const [tenderModeType, setTenderModeType] = useState('MANUAL');
-  const [approvedRateMasterVersion, setApprovedRateMasterVersion] = useState(0);
-  const [indentSearchDrugCode, setIndentSearchDrugCode] = useState('');
-
-  // Combined Active Hospital Wards (24 Default Active Wards + Custom Saved Wards via "Other")
-  const allWmoWardOptions = useMemo(() => {
-    const base = [...HOSPITAL_WARD_MASTER_OPTIONS];
-    (wmoCustomWards || []).forEach((cw) => {
-      const cleanName =
-        typeof cw === 'string'
-          ? cw.replace(/\s*\([^)]+\)\s*$/, '').trim()
-          : String(cw?.fullWardName || cw?.value || '')
-              .replace(/\s*\([^)]+\)\s*$/, '')
-              .trim();
-      if (!cleanName) return;
-      const exists = base.some(
-        (b) =>
-          b.fullWardName.toLowerCase() === cleanName.toLowerCase() ||
-          b.value.toLowerCase() === cleanName.toLowerCase()
-      );
-      if (!exists) {
-        const shortCode =
-          (typeof cw === 'object' && cw?.shortCode) ||
-          cleanName
-            .replace(/[^a-zA-Z0-9\s-]/g, '')
-            .trim()
-            .split(/\s+/)
-            .map((w) => w[0]?.toUpperCase() || '')
-            .join('')
-            .slice(0, 8) ||
-          cleanName.slice(0, 8);
-        base.push({
-          slNo: base.length + 1,
-          shortCode,
-          fullWardName: cleanName,
-          value: `${cleanName} (${shortCode})`,
-          label: `${base.length + 1}. ${cleanName} (${shortCode})`,
-          isCustom: true,
-        });
-      }
-    });
-    return base;
-  }, [wmoCustomWards]);
-
-  // Resolve a Ward Master Entry from any Ward Code or Full Ward Name (identifies old records by Ward Code without changing existing codes)
-  const resolveWardMasterEntry = (wardStr) => {
-    const s = String(wardStr || '').trim();
-    if (!s) return allWmoWardOptions[0] || HOSPITAL_WARD_MASTER_OPTIONS[0];
-    const norm = s.toLowerCase().replace(/[-–—]/g, '-').replace(/\s+/g, ' ').trim();
-    const parenMatch = s.match(/\(([^)]+)\)/);
-    const parenCode = parenMatch && parenMatch[1] ? parenMatch[1].trim().toLowerCase() : '';
-    const found = allWmoWardOptions.find((w) => {
-      const codeLow = w.shortCode.toLowerCase();
-      const fullLow = w.fullWardName.toLowerCase().replace(/[-–—]/g, '-').replace(/\s+/g, ' ');
-      const valLow = w.value.toLowerCase().replace(/[-–—]/g, '-').replace(/\s+/g, ' ');
-      return (
-        codeLow === norm ||
-        (parenCode && codeLow === parenCode) ||
-        fullLow === norm ||
-        valLow === norm
-      );
-    });
-    return found || null;
-  };
-
-  // Extract Existing Ward Code (Preserves exact Existing Code in Database: M1, M2, F1, F2, LWD, PS1, PS2, SNCU, CH-F, EYE M, EYE F, Ortho 1, 500-M, 500-F, CH-M, HD-M, HD-F, AE-M, AE-F, Fever-M, Fever-F, Fever-CH-M, Fever-CH-F)
-  const extractWardCode = (wardStr) => {
-    const s = String(wardStr || '').trim();
-    if (!s) return 'M1';
-    const matched = resolveWardMasterEntry(s);
-    if (matched) return matched.shortCode;
-    const parenMatch = s.match(/\(([^)]+)\)/);
-    if (parenMatch && parenMatch[1]) return parenMatch[1].trim();
-    return s;
-  };
-
-  // Resolve Full Ward Name for Dashboard, Reports, and PDF Letters (while preserving Ward Code in Database)
-  const resolveFullWardName = (wardStr, fallbackCode = '') => {
-    const matched = resolveWardMasterEntry(wardStr) || resolveWardMasterEntry(fallbackCode);
-    if (matched) return matched.fullWardName;
-    const s = String(wardStr || fallbackCode || '').trim();
-    if (!s) return 'Male Ward – 1';
-    return s.replace(/\s*\([^)]+\)\s*$/, '').trim() || s;
-  };
 
   // Identify whether a record is an Indent Requisition or Quotation Requirement based on Reference Number / flag
   const isIndentRecord = (t) => {
