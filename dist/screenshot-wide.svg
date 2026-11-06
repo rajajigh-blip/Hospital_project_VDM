@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" width="1280" height="800">
+  <rect width="1280" height="800" fill="#f8fafc"/>
+  <!-- Header -->
+  <rect width="1280" height="64" fill="#1e3a8a"/>
+  <rect x="16" y="16" width="32" height="32" rx="4" fill="white" opacity="0.9"/>
+  <rect x="16" y="22" width="32" height="4" rx="2" fill="#1e3a8a"/>
+  <rect x="16" y="30" width="32" height="4" rx="2" fill="#1e3a8a"/>
+  <rect x="16" y="38" width="32" height="4" rx="2" fill="#1e3a8a"/>
+  <text x="64" y="42" font-family="Arial" font-size="18" fill="white" font-weight="bold">Government Hospital Virudhachalam</text>
+  <!-- Sidebar -->
+  <rect x="0" y="64" width="220" height="736" fill="#1e293b"/>
+  <text x="20" y="110" font-family="Arial" font-size="14" fill="white" font-weight="600">Billing Portal</text>
+  <rect x="8" y="125" width="204" height="40" rx="6" fill="#2563eb"/>
+  <text x="20" y="150" font-family="Arial" font-size="12" fill="white">📄 New Bill Details</text>
+  <rect x="8" y="175" width="204" height="40" rx="6" fill="transparent"/>
+  <text x="20" y="200" font-family="Arial" font-size="12" fill="#94a3b8">🏢 Company Details</text>
+  <!-- Main content -->
+  <rect x="240" y="80" width="280" height="90" rx="8" fill="white" filter="drop-shadow(0 2px 4px rgba(0,0,0,0.1))"/>
+  <text x="260" y="120" font-family="Arial" font-size="24" fill="#0f172a" font-weight="bold">957</text>
+  <text x="260" y="145" font-family="Arial" font-size="12" fill="#64748b">Pending Bills</text>
+  <rect x="540" y="80" width="280" height="90" rx="8" fill="white" filter="drop-shadow(0 2px 4px rgba(0,0,0,0.1))"/>
+  <text x="560" y="120" font-family="Arial" font-size="20" fill="#0f172a" font-weight="bold">₹83,30,736</text>
+  <text x="560" y="145" font-family="Arial" font-size="12" fill="#64748b">Pending Amount</text>
+  <!-- Table header -->
+  <rect x="240" y="190" width="1020" height="40" rx="4" fill="#f1f5f9"/>
+  <text x="260" y="215" font-family="Arial" font-size="12" fill="#374151" font-weight="600">Bill Reg No</text>
+  <text x="380" y="215" font-family="Arial" font-size="12" fill="#374151" font-weight="600">Status</text>
+  <text x="480" y="215" font-family="Arial" font-size="12" fill="#374151" font-weight="600">Company Name</text>
+  <text x="700" y="215" font-family="Arial" font-size="12" fill="#374151" font-weight="600">Invoice No</text>
+  <text x="850" y="215" font-family="Arial" font-size="12" fill="#374151" font-weight="600">Amount (₹)</text>
+  <!-- Table rows -->
+  <rect x="240" y="235" width="1020" height="36" fill="white"/>
+  <text x="260" y="258" font-family="Arial" font-size="11" fill="#374151">2026-443</text>
+  <rect x="370" y="242" width="65" height="22" rx="10" fill="#dcfce7"/>
+  <text x="380" y="257" font-family="Arial" font-size="10" fill="#166534">PENDING</text>
+  <text x="480" y="258" font-family="Arial" font-size="11" fill="#374151">MEDI GLOBE SYSTEMS</text>
+  <text x="700" y="258" font-family="Arial" font-size="11" fill="#2563eb">2026-365</text>
+  <text x="850" y="258" font-family="Arial" font-size="11" fill="#374151">₹2,807.00</text>
+  <rect x="240" y="271" width="1020" height="36" fill="#f8fafc"/>
+  <text x="260" y="294" font-family="Arial" font-size="11" fill="#374151">2026-340</text>
+  <rect x="370" y="278" width="65" height="22" rx="10" fill="#dcfce7"/>
+  <text x="380" y="293" font-family="Arial" font-size="10" fill="#166534">PENDING</text>
+  <text x="480" y="294" font-family="Arial" font-size="11" fill="#374151">ESAR ENTERPRISES</text>
+  <text x="700" y="294" font-family="Arial" font-size="11" fill="#2563eb">2026-142</text>
+  <text x="850" y="294" font-family="Arial" font-size="11" fill="#374151">₹5,239.00</text>
+  <!-- Title at bottom -->
+  <text x="640" y="760" font-family="Arial" font-size="14" fill="#94a3b8" text-anchor="middle">Hospital Admission System — Billing Dashboard</text>
+</svg>

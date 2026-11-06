@@ -1,0 +1,47 @@
+{
+  "id": "/",
+  "short_name": "Hospital App",
+  "name": "Hospital Admission System",
+  "description": "Hospital Admission System Mobile Application for Patient Records, Admissions, and Reports",
+  "icons": [
+    {
+      "src": "/icon-192.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/new_logo.jpg",
+      "type": "image/jpeg",
+      "sizes": "933x1024"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshot-wide.svg",
+      "type": "image/svg+xml",
+      "sizes": "1280x800",
+      "form_factor": "wide",
+      "label": "Billing Dashboard — Desktop View"
+    },
+    {
+      "src": "/screenshot-mobile.svg",
+      "type": "image/svg+xml",
+      "sizes": "390x844",
+      "label": "Billing Dashboard — Mobile View"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#1e1b4b",
+  "theme_color": "#2563eb",
+  "display": "standalone",
+  "orientation": "portrait",
+  "scope": "/",
+  "lang": "en"
+}

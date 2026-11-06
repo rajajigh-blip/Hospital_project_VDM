@@ -2559,35 +2559,57 @@ export default function ManualTenderDashboard({
     return list.filter((rec) => rec && !isReferenceRejectedOrDeleted(rec.referenceNo));
   }, [syncedApprovedState, currentManualRecord.isFinalApproved, manualTendersMap, masterRefreshTick]);
 
-  // Filtered Approved Rate List for Window 4 based on Reference No. selection
+  // Search & Filter states for "Approved Price List" Window
+  const [priceListDrugCodeFilter, setPriceListDrugCodeFilter] = useState('');
+  const [priceListSearchName, setPriceListSearchName] = useState('');
+  const [priceListCompanyFilter, setPriceListCompanyFilter] = useState('ALL');
+  const [priceListUnitFilter, setPriceListUnitFilter] = useState('ALL');
+
+  // Filtered Approved Price List for Window 4 based on Reference No., Drug Code No., Item Name, Company Name & Unit
   // - When "ALL" or CLEARED_REF_ID is selected, displays all approved items across all Approved Reference Numbers (never clears/hides previously approved records)
-  // - When a specific Reference No. is selected, automatically loads its corresponding Approved Rate List
+  // - When a specific Reference No. is selected, automatically loads its corresponding Approved Price List
   const displayedApprovedRateList = useMemo(() => {
     const filterVal = String(selectedApprovedRateRefFilter || 'ALL').trim();
-    if (!filterVal || filterVal === 'ALL' || filterVal === CLEARED_REF_ID) {
-      return masterApprovedList.map((item, idx) => ({
-        ...item,
-        slNo: idx + 1,
-      }));
+    let baseList = masterApprovedList;
+    if (filterVal && filterVal !== 'ALL' && filterVal !== CLEARED_REF_ID) {
+      const matchedOpt = allReferenceOptions.find(
+        (opt) => opt.id === filterVal || normalizeRefKey(opt.referenceNo) === normalizeRefKey(filterVal)
+      );
+      const targetRefNorm = normalizeRefKey(matchedOpt ? matchedOpt.referenceNo : filterVal);
+      if (targetRefNorm) {
+        baseList = masterApprovedList.filter(
+          (rec) => normalizeRefKey(rec.referenceNo) === targetRefNorm
+        );
+      }
     }
-    const matchedOpt = allReferenceOptions.find(
-      (opt) => opt.id === filterVal || normalizeRefKey(opt.referenceNo) === normalizeRefKey(filterVal)
-    );
-    const targetRefNorm = normalizeRefKey(matchedOpt ? matchedOpt.referenceNo : filterVal);
-    if (!targetRefNorm) {
-      return masterApprovedList.map((item, idx) => ({
-        ...item,
-        slNo: idx + 1,
-      }));
-    }
-    const filtered = masterApprovedList.filter(
-      (rec) => normalizeRefKey(rec.referenceNo) === targetRefNorm
-    );
+    const filtered = baseList.filter((rec) => {
+      const matchCode =
+        !priceListDrugCodeFilter.trim() ||
+        String(rec.drugCode || '').toLowerCase().includes(priceListDrugCodeFilter.trim().toLowerCase());
+      const matchName =
+        !priceListSearchName.trim() ||
+        String(rec.itemName || '').toLowerCase().includes(priceListSearchName.trim().toLowerCase()) ||
+        String(rec.drugCode || '').toLowerCase().includes(priceListSearchName.trim().toLowerCase());
+      const matchComp =
+        priceListCompanyFilter === 'ALL' || String(rec.companyName || '') === priceListCompanyFilter;
+      const matchUnit =
+        priceListUnitFilter === 'ALL' ||
+        String(rec.unit || '').toLowerCase().includes(priceListUnitFilter.toLowerCase());
+      return matchCode && matchName && matchComp && matchUnit;
+    });
     return filtered.map((item, idx) => ({
       ...item,
       slNo: idx + 1,
     }));
-  }, [masterApprovedList, selectedApprovedRateRefFilter, allReferenceOptions]);
+  }, [
+    masterApprovedList,
+    selectedApprovedRateRefFilter,
+    allReferenceOptions,
+    priceListDrugCodeFilter,
+    priceListSearchName,
+    priceListCompanyFilter,
+    priceListUnitFilter,
+  ]);
 
   // Signatory text for Quotation Request Letter (Strictly ONLY ONE officer as selected)
   const quotationSignatoryTamil =
@@ -4844,10 +4866,10 @@ export default function ManualTenderDashboard({
           { id: 'LETTERS', label: '3. Letters (Quotation / CS / Supply Order)', color: '#9d174d', bg: '#fdf2f8', border: '#f9a8d4' },
           {
             id: 'APPROVED_RATE_LIST',
-            label: `4. Approved Rate List (${totalApprovedReferenceCount} Refs • ${masterApprovedList.length} Items)`,
-            color: '#4c1d95',
-            bg: '#f5f3ff',
-            border: '#c4b5fd',
+            label: `4. Approved Price List (${totalApprovedReferenceCount} Refs • ${masterApprovedList.length} Items)`,
+            color: '#15803d',
+            bg: '#dcfce7',
+            border: '#86efac',
           },
           { id: 'DATE_SETTINGS', label: '5. Quotation Date Settings', color: '#16365c', bg: '#f1f5f9', border: '#94a3b8' },
           { id: 'AUDIT_HISTORY', label: '6. Audit History', color: '#0f766e', bg: '#f0fdfa', border: '#5eead4' },
@@ -6390,344 +6412,424 @@ export default function ManualTenderDashboard({
         </div>
       )}
 
-      {/* ── WINDOW 4: STEP 8 & 9 – APPROVED RATE LIST MASTER TABLE (Opens Only When 4. Approved Rate List is Clicked) ── */}
+      {/* ── WINDOW 4: STEP 8 & 9 – APPROVED PRICE LIST MASTER TABLE (Opens Only When 4. Approved Price List is Clicked) ── */}
       {activeManualWindow === 'APPROVED_RATE_LIST' && (
-      <div
-        style={{
-          backgroundColor: '#ffffff',
-          border: '2px solid #4c1d95',
-          borderRadius: '12px',
-          overflow: 'hidden',
-        }}
-      >
-        <div
-          style={{
-            backgroundColor: '#4c1d95',
-            color: '#ffffff',
-            padding: '0.75rem 1.15rem',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'flex-start',
-            justifyContent: 'flex-start',
-            gap: '0.5rem',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: '0.65rem', flexWrap: 'wrap' }}>
-            <div style={{ fontWeight: '900', fontSize: '0.95rem', textAlign: 'left' }}>
-              8 &amp; 9. Approved Rate List – Master Database (Permanent 4-Digit Drug Code: 0001, 0002, 0003...)
-            </div>
-            <span
-              style={{
-                backgroundColor: '#dcfce7',
-                color: '#166534',
-                border: '1.5px solid #86efac',
-                padding: '3px 12px',
-                borderRadius: '999px',
-                fontWeight: '900',
-                fontSize: '0.78rem',
-              }}
-            >
-              Total Approved Reference Count: {totalApprovedReferenceCount}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        {/* 1. Search & Auto-Fill Approved Items by Drug Code No. (0001, 0002...) or Item Name */}
+        <div style={{ border: '1px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+          <div style={{ backgroundColor: '#0284c7', color: '#ffffff', padding: '0.55rem 1rem', fontWeight: '900', fontSize: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+              🔍 Search &amp; Auto-Fill Approved Items by Drug Code No. (0001, 0002...) or Item Name
             </span>
-            <span
-              style={{
-                backgroundColor: '#ffffff',
-                color: '#4c1d95',
-                padding: '3px 12px',
-                borderRadius: '999px',
-                fontWeight: '900',
-                fontSize: '0.76rem',
-              }}
-            >
-              Total Master Items: {masterApprovedList.length}
-            </span>
-            {selectedApprovedRateRefFilter && selectedApprovedRateRefFilter !== 'ALL' && (
-              <span
-                style={{
-                  backgroundColor: '#fef9c3',
-                  color: '#854d0e',
-                  padding: '3px 12px',
-                  borderRadius: '999px',
-                  fontWeight: '900',
-                  fontSize: '0.76rem',
-                }}
-              >
-                Showing Items for {selectedApprovedRateRefFilter}: {displayedApprovedRateList.length}
-              </span>
-            )}
-            <span
-              style={{
-                backgroundColor: '#14532d',
-                color: '#bbf7d0',
-                border: '1.5px solid #4ade80',
-                padding: '3px 12px',
-                borderRadius: '999px',
-                fontWeight: '900',
-                fontSize: '0.75rem',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-              }}
-            >
-              <Lock size={12} /> நிரந்தரமாக சேமிக்கப்பட்டுள்ளது (Permanently Saved — ஒருபோதும் அழியாது)
+            <span style={{ fontSize: '0.75rem', backgroundColor: 'rgba(255,255,255,0.2)', padding: '2px 10px', borderRadius: '999px' }}>
+              Drug Code No. தேர்வு செய்தால் Item Name, Unit, Approved Rate, Company Name தானாகவே நிரப்பப்படும்
             </span>
           </div>
-          <div style={{ fontSize: '0.75rem', color: '#ddd6fe', textAlign: 'left' }}>
-            ஒரு பொருளுக்கு ஒரு முறை உருவாக்கப்பட்ட Drug Code எண் எப்போதும் மாறாது. புதிய விலை ஒப்புதல் பெறப்படும்போது
-            அதே Drug Code-ல் புதிய விலை புதுப்பிக்கப்படும். முந்தைய ஒப்புதல் பெற்ற Reference No. பதிவுகள் அனைத்தும் பாதுகாப்பாகப் பராமரிக்கப்படுகின்றன.
-          </div>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: '10px',
-              width: '100%',
-            }}
-          >
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                backgroundColor: '#e0f2fe',
-                padding: '4px 10px',
-                borderRadius: '6px',
-                border: '1px solid #bae6fd',
-              }}
-            >
-              <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
-                Reference No.
-              </span>
-              <span style={{ fontWeight: '900', color: '#0f172a' }}>:</span>
+          <div style={{ padding: '0.85rem 1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '800', marginBottom: '3px', color: '#4c1d95' }}>
+                Drug Code No. (0001, 0002...) *
+              </label>
               <select
-                disabled={false}
-                value={
-                  selectedApprovedRateRefFilter && selectedApprovedRateRefFilter !== 'ALL'
-                    ? (() => {
-                        const matchOpt = allReferenceOptions.find(
-                          (o) =>
-                            o.id === selectedApprovedRateRefFilter ||
-                            normalizeRefKey(o.referenceNo) === normalizeRefKey(selectedApprovedRateRefFilter)
-                        );
-                        return matchOpt ? matchOpt.id : selectedApprovedRateRefFilter;
-                      })()
-                    : 'ALL'
-                }
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === 'ALL' || val === CLEARED_REF_ID) {
-                    setSelectedApprovedRateRefFilter('ALL');
-                  } else {
-                    const foundOpt = allReferenceOptions.find(
-                      (o) => o.id === val || normalizeRefKey(o.referenceNo) === normalizeRefKey(val)
-                    );
-                    setSelectedApprovedRateRefFilter(foundOpt ? foundOpt.referenceNo : val);
-                    setSelectedRefId(foundOpt ? foundOpt.id : val);
-                    if (typeof onSelectTenderId === 'function') {
-                      onSelectTenderId(foundOpt ? foundOpt.id : val);
-                    }
-                  }
-                }}
-                style={{
-                  minWidth: '300px',
-                  maxWidth: '430px',
-                  padding: '4px 8px',
-                  borderRadius: '5px',
-                  border: '1.5px solid #0284c7',
-                  fontWeight: '800',
-                  fontSize: '0.82rem',
-                  backgroundColor: '#ffffff',
-                  color: '#0f172a',
-                  opacity: 1,
-                  cursor: 'pointer',
-                }}
+                value={priceListDrugCodeFilter}
+                onChange={(e) => setPriceListDrugCodeFilter(e.target.value)}
+                style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #7c3aed', fontSize: '0.82rem', fontWeight: '800', backgroundColor: '#f5f3ff', color: '#3b0764' }}
               >
-                <option value="ALL">
-                  -- All Approved Reference Nos. ({totalApprovedReferenceCount} References • {masterApprovedList.length} Items) --
-                </option>
-                {allReferenceOptions.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.referenceNo} — {opt.wardName}{' '}
-                    {opt.isApproved
-                      ? ` (✓ Approved${opt.approvedItemsCount ? ` • ${opt.approvedItemsCount} Items` : ''})`
-                      : opt.isSaved
-                      ? ' (✓ Saved)'
-                      : ''}
-                  </option>
+                <option value="">-- Select by Drug Code (0001...) --</option>
+                {Array.from(new Set(masterApprovedList.map((it) => it.drugCode).filter(Boolean))).map((codeVal) => {
+                  const sample = masterApprovedList.find((it) => it.drugCode === codeVal);
+                  return (
+                    <option key={codeVal} value={codeVal}>
+                      {codeVal} — {sample?.itemName} (₹{Number(sample?.approvedRate || 0).toFixed(2)} | {sample?.companyName})
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px', color: '#0f172a' }}>Item Name / Drug Code</label>
+              <input
+                type="text"
+                placeholder="🔍 Search 0001 or item name..."
+                value={priceListSearchName}
+                onChange={(e) => setPriceListSearchName(e.target.value)}
+                style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem', boxSizing: 'border-box' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px', color: '#0f172a' }}>Company Name</label>
+              <select
+                value={priceListCompanyFilter}
+                onChange={(e) => setPriceListCompanyFilter(e.target.value)}
+                style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
+              >
+                <option value="ALL">All Companies</option>
+                {Array.from(new Set(masterApprovedList.map((i) => i.companyName).filter(Boolean))).map((cName) => (
+                  <option key={cName} value={cName}>{cName}</option>
                 ))}
               </select>
             </div>
-
-            {selectedApprovedRateRefFilter && selectedApprovedRateRefFilter !== 'ALL' && (
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px', color: '#0f172a' }}>Unit</label>
+              <select
+                value={priceListUnitFilter}
+                onChange={(e) => setPriceListUnitFilter(e.target.value)}
+                style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
+              >
+                <option value="ALL">All Units</option>
+                <option value="Nos">Nos</option>
+                <option value="Box">Box</option>
+                <option value="Pkt">Pkt</option>
+                <option value="Bottle">Bottle</option>
+                <option value="Pcs">Pcs</option>
+                <option value="Vial">Vial</option>
+                <option value="No">No</option>
+              </select>
+            </div>
+            <div>
               <button
                 type="button"
-                onClick={() => setSelectedApprovedRateRefFilter('ALL')}
+                onClick={() => {
+                  setPriceListDrugCodeFilter('');
+                  setPriceListSearchName('');
+                  setPriceListCompanyFilter('ALL');
+                  setPriceListUnitFilter('ALL');
+                  setSelectedApprovedRateRefFilter('ALL');
+                }}
+                style={{ width: '100%', backgroundColor: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.5rem 1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+              >
+                🔍 Show All ({masterApprovedList.length})
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* 2. Approved Price List (Permanent 4-Digit Drug Code Master Table) */}
+        <div
+          style={{
+            backgroundColor: '#ffffff',
+            border: '1.5px solid #86efac',
+            borderRadius: '10px',
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#dcfce7',
+              color: '#14532d',
+              padding: '0.75rem 1.15rem',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-start',
+              justifyContent: 'flex-start',
+              gap: '0.55rem',
+              borderBottom: '1px solid #86efac',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '0.65rem', flexWrap: 'wrap' }}>
+              <div style={{ fontWeight: '900', fontSize: '0.95rem', color: '#14532d', textAlign: 'left' }}>
+                📋 Approved Price List (Permanent 4-Digit Drug Code 0001, 0002... — Auto-Matched Rate)
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    backgroundColor: '#ffffff',
+                    color: '#166534',
+                    border: '1.5px solid #86efac',
+                    padding: '3px 12px',
+                    borderRadius: '6px',
+                    fontWeight: '900',
+                    fontSize: '0.78rem',
+                  }}
+                >
+                  Total Approved Reference Count: {totalApprovedReferenceCount}
+                </span>
+                <span
+                  style={{
+                    backgroundColor: '#ffffff',
+                    color: '#166534',
+                    border: '1.5px solid #86efac',
+                    padding: '3px 12px',
+                    borderRadius: '6px',
+                    fontWeight: '900',
+                    fontSize: '0.78rem',
+                  }}
+                >
+                  Total Approved Items: {displayedApprovedRateList.length}
+                </span>
+                <span
+                  style={{
+                    backgroundColor: '#14532d',
+                    color: '#bbf7d0',
+                    border: '1.5px solid #4ade80',
+                    padding: '3px 12px',
+                    borderRadius: '999px',
+                    fontWeight: '900',
+                    fontSize: '0.75rem',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                  }}
+                >
+                  <Lock size={12} /> நிரந்தரமாக சேமிக்கப்பட்டுள்ளது (Permanently Saved)
+                </span>
+              </div>
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '10px',
+                width: '100%',
+              }}
+            >
+              <div
                 style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
                   backgroundColor: '#ffffff',
-                  color: '#4c1d95',
-                  border: '1.5px solid #c4b5fd',
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  border: '1px solid #86efac',
+                }}
+              >
+                <span style={{ fontWeight: '900', fontSize: '0.84rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                  Reference No.
+                </span>
+                <span style={{ fontWeight: '900', color: '#0f172a' }}>:</span>
+                <select
+                  disabled={false}
+                  value={
+                    selectedApprovedRateRefFilter && selectedApprovedRateRefFilter !== 'ALL'
+                      ? (() => {
+                          const matchOpt = allReferenceOptions.find(
+                            (o) =>
+                              o.id === selectedApprovedRateRefFilter ||
+                              normalizeRefKey(o.referenceNo) === normalizeRefKey(selectedApprovedRateRefFilter)
+                          );
+                          return matchOpt ? matchOpt.id : selectedApprovedRateRefFilter;
+                        })()
+                      : 'ALL'
+                  }
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === 'ALL' || val === CLEARED_REF_ID) {
+                      setSelectedApprovedRateRefFilter('ALL');
+                    } else {
+                      const foundOpt = allReferenceOptions.find(
+                        (o) => o.id === val || normalizeRefKey(o.referenceNo) === normalizeRefKey(val)
+                      );
+                      setSelectedApprovedRateRefFilter(foundOpt ? foundOpt.referenceNo : val);
+                      setSelectedRefId(foundOpt ? foundOpt.id : val);
+                      if (typeof onSelectTenderId === 'function') {
+                        onSelectTenderId(foundOpt ? foundOpt.id : val);
+                      }
+                    }
+                  }}
+                  style={{
+                    minWidth: '300px',
+                    maxWidth: '430px',
+                    padding: '4px 8px',
+                    borderRadius: '5px',
+                    border: '1.5px solid #16a34a',
+                    fontWeight: '800',
+                    fontSize: '0.82rem',
+                    backgroundColor: '#ffffff',
+                    color: '#0f172a',
+                    opacity: 1,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <option value="ALL">
+                    -- All Approved Reference Nos. ({totalApprovedReferenceCount} References • {masterApprovedList.length} Items) --
+                  </option>
+                  {allReferenceOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.referenceNo} — {opt.wardName}{' '}
+                      {opt.isApproved
+                        ? ` (✓ Approved${opt.approvedItemsCount ? ` • ${opt.approvedItemsCount} Items` : ''})`
+                        : opt.isSaved
+                        ? ' (✓ Saved)'
+                        : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {selectedApprovedRateRefFilter && selectedApprovedRateRefFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedApprovedRateRefFilter('ALL')}
+                  style={{
+                    backgroundColor: '#ffffff',
+                    color: '#14532d',
+                    border: '1.5px solid #86efac',
+                    borderRadius: '6px',
+                    padding: '5px 12px',
+                    fontWeight: '900',
+                    fontSize: '0.78rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Show All {totalApprovedReferenceCount} Approved References
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handlePermanentSaveApprovedRateMaster}
+                style={{
+                  backgroundColor: '#16a34a',
+                  color: '#ffffff',
+                  border: '1.5px solid #86efac',
                   borderRadius: '6px',
                   padding: '5px 12px',
                   fontWeight: '900',
                   fontSize: '0.78rem',
                   cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
                 }}
               >
-                Show All {totalApprovedReferenceCount} Approved References
+                <Save size={14} /> நிரந்தரமாக சேமி (Save Permanently to Database)
               </button>
-            )}
 
-            <button
-              type="button"
-              onClick={handlePermanentSaveApprovedRateMaster}
-              style={{
-                backgroundColor: '#16a34a',
-                color: '#ffffff',
-                border: '1.5px solid #86efac',
-                borderRadius: '6px',
-                padding: '5px 12px',
-                fontWeight: '900',
-                fontSize: '0.78rem',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-              }}
-            >
-              <Save size={14} /> நிரந்தரமாக சேமி (Save Permanently to Database)
-            </button>
-
-            <button
-              type="button"
-              onClick={handleDownloadApprovedRateMasterExcel}
-              style={{
-                backgroundColor: '#0284c7',
-                color: '#ffffff',
-                border: '1.5px solid #bae6fd',
-                borderRadius: '6px',
-                padding: '5px 12px',
-                fontWeight: '900',
-                fontSize: '0.78rem',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-              }}
-            >
-              <Download size={14} /> Download Excel Backup
-            </button>
+              <button
+                type="button"
+                onClick={handleDownloadApprovedRateMasterExcel}
+                style={{
+                  backgroundColor: '#0284c7',
+                  color: '#ffffff',
+                  border: '1.5px solid #bae6fd',
+                  borderRadius: '6px',
+                  padding: '5px 12px',
+                  fontWeight: '900',
+                  fontSize: '0.78rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                }}
+              >
+                <Download size={14} /> Download Excel Backup
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div style={{ overflowX: 'auto', padding: '0.85rem 1rem' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
-            <thead>
-              <tr style={{ backgroundColor: '#f3e8ff', color: '#3b0764' }}>
-                <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '60px', textAlign: 'center' }}>
-                  Sl.No
-                </th>
-                <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '130px', textAlign: 'center' }}>
-                  Drug Code No.
-                </th>
-                <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'left' }}>
-                  Item Name
-                </th>
-                <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '90px', textAlign: 'center' }}>
-                  Unit
-                </th>
-                <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '140px', textAlign: 'right' }}>
-                  Approved Rate
-                </th>
-                <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '170px', textAlign: 'center' }}>
-                  Company Name
-                </th>
-                <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '160px', textAlign: 'center' }}>
-                  Quote Period
-                </th>
-                <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                  Reference No.
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {displayedApprovedRateList.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={8}
-                    style={{
-                      padding: '1.1rem',
-                      textAlign: 'center',
-                      color: '#64748b',
-                      fontWeight: '700',
-                    }}
-                  >
-                    Approved Rate List காலியாக உள்ளது. மேலே உள்ள &quot;Approve &amp; Add to Approved Rate List&quot; பட்டனை
-                    Click செய்தவுடன் 0001, 0002 வரிசை எண்ணுடன் இங்கே சேமிக்கப்படும்.
-                  </td>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.83rem' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#e2e8f0', color: '#0f172a' }}>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '55px', textAlign: 'center' }}>
+                    Sl.No
+                  </th>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '125px', textAlign: 'center', backgroundColor: '#f3e8ff', color: '#4c1d95' }}>
+                    Drug Code No.
+                  </th>
+                  <th style={{ padding: '8px 10px', border: '1px solid #cbd5e1', textAlign: 'left' }}>
+                    Item Name
+                  </th>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '85px', textAlign: 'center' }}>
+                    Unit
+                  </th>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '145px', textAlign: 'right', backgroundColor: '#dcfce7', color: '#14532d' }}>
+                    Approved Rate
+                  </th>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '165px', textAlign: 'center', backgroundColor: '#eff6ff', color: '#1e3a8a' }}>
+                    Company Name
+                  </th>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '155px', textAlign: 'center' }}>
+                    Quote Period
+                  </th>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                    Reference No.
+                  </th>
                 </tr>
-              ) : (
-                displayedApprovedRateList.map((rec, idx) => (
-                  <tr
-                    key={`${rec.referenceNo || 'ref'}-${rec.drugCode || idx}-${idx}`}
-                    style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}
-                  >
-                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>
-                      {idx + 1}
-                    </td>
+              </thead>
+              <tbody>
+                {displayedApprovedRateList.length === 0 ? (
+                  <tr>
                     <td
+                      colSpan={8}
                       style={{
-                        padding: '7px 8px',
-                        border: '1px solid #cbd5e1',
+                        padding: '1.1rem',
                         textAlign: 'center',
-                        fontWeight: '900',
-                        color: '#4c1d95',
-                        backgroundColor: '#f5f3ff',
-                        letterSpacing: '0.05em',
+                        color: '#64748b',
+                        fontWeight: '700',
+                        backgroundColor: '#f8fafc',
                       }}
                     >
-                      {rec.drugCode}
-                    </td>
-                    <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0f172a' }}>
-                      {rec.itemName}
-                    </td>
-                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>
-                      {rec.unit}
-                    </td>
-                    <td
-                      style={{
-                        padding: '7px 10px',
-                        border: '1px solid #cbd5e1',
-                        textAlign: 'right',
-                        fontWeight: '900',
-                        color: '#15803d',
-                        backgroundColor: '#f0fdf4',
-                      }}
-                    >
-                      ₹{Number(rec.approvedRate).toFixed(2)}
-                    </td>
-                    <td
-                      style={{
-                        padding: '7px 8px',
-                        border: '1px solid #cbd5e1',
-                        textAlign: 'center',
-                        fontWeight: '800',
-                        color: '#1e3a8a',
-                      }}
-                    >
-                      {rec.companyName}
-                    </td>
-                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>
-                      {rec.quotePeriod}
-                    </td>
-                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>
-                      {rec.referenceNo}
+                      Approved Price List காலியாக உள்ளது. மேலே உள்ள &quot;Approve &amp; Add to Approved Price List&quot; பட்டனை
+                      Click செய்தவுடன் 0001, 0002 வரிசை எண்ணுடன் இங்கே சேமிக்கப்படும்.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  displayedApprovedRateList.map((rec, idx) => (
+                    <tr
+                      key={`${rec.referenceNo || 'ref'}-${rec.drugCode || idx}-${idx}`}
+                      style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}
+                    >
+                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>
+                        {idx + 1}
+                      </td>
+                      <td
+                        style={{
+                          padding: '7px 8px',
+                          border: '1px solid #cbd5e1',
+                          textAlign: 'center',
+                          fontWeight: '900',
+                          color: '#4c1d95',
+                          backgroundColor: '#f5f3ff',
+                          letterSpacing: '0.05em',
+                        }}
+                      >
+                        {rec.drugCode}
+                      </td>
+                      <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0f172a' }}>
+                        {rec.itemName}
+                      </td>
+                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>
+                        {rec.unit}
+                      </td>
+                      <td
+                        style={{
+                          padding: '7px 10px',
+                          border: '1px solid #cbd5e1',
+                          textAlign: 'right',
+                          fontWeight: '900',
+                          color: '#14532d',
+                          backgroundColor: '#f0fdf4',
+                        }}
+                      >
+                        ₹{Number(rec.approvedRate).toFixed(2)}
+                      </td>
+                      <td
+                        style={{
+                          padding: '7px 8px',
+                          border: '1px solid #cbd5e1',
+                          textAlign: 'center',
+                          fontWeight: '800',
+                          color: '#1e3a8a',
+                          backgroundColor: '#eff6ff',
+                        }}
+                      >
+                        {rec.companyName}
+                      </td>
+                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>
+                        {rec.quotePeriod}
+                      </td>
+                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>
+                        {rec.referenceNo}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
       )}

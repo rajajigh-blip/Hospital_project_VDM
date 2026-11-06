@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/jpeg" href="/new_logo.jpg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Hospital Admission System</title>
+    
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    
+    <!-- PWA Mobile App Meta Tags & Manifest -->
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#2563eb" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Hospital App" />
+    <link rel="apple-touch-icon" href="/new_logo.jpg" />
+    <!-- Instantly unregister all service workers and purge all caches to prevent stale bundles -->
+    <script>
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function(registrations) {
+          for (var i = 0; i < registrations.length; i++) {
+            registrations[i].unregister();
+          }
+        });
+      }
+      if ('caches' in window) {
+        caches.keys().then(function(names) {
+          for (var i = 0; i < names.length; i++) {
+            caches.delete(names[i]);
+          }
+        });
+      }
+    </script>
+    <script type="module" crossorigin src="/assets/index-fINyPA_0.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-Bhmf7a9N.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-pdf-KKes_u_x.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-icons-Cmfqkrei.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-react-aCMcXSfz.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-excel-JFelrXCt.js">
+    <link rel="stylesheet" crossorigin href="/assets/vendor-react-Wk3Ob2xl.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-biJWApk8.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

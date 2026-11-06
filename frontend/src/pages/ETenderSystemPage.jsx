@@ -1423,7 +1423,14 @@ export default function ETenderSystemPage() {
   const [wmoActiveWindow, setWmoActiveWindow] = useState(() => {
     try {
       const savedWin = localStorage.getItem('ghvdm_wmo_active_window_v1');
-      const valid = ['INDENT_PREP', 'QUOTATION_ENTRY', 'REGISTERED_REFS', 'TENDER_HISTORY', 'DATABASE_BACKUP'];
+      const valid = [
+        'INDENT_PREP',
+        'QUOTATION_ENTRY',
+        'REGISTERED_REFS',
+        'TENDER_HISTORY',
+        'DATABASE_BACKUP',
+        'APPROVED_PRICE_LIST',
+      ];
       if (savedWin && valid.includes(savedWin)) return savedWin;
       const savedSub = localStorage.getItem('ghvdm_wmo_selected_req_type');
       return savedSub === 'NEW_REQ' ? 'QUOTATION_ENTRY' : 'INDENT_PREP';
@@ -1436,6 +1443,13 @@ export default function ETenderSystemPage() {
       localStorage.setItem('ghvdm_wmo_active_window_v1', wmoActiveWindow);
     } catch {}
   }, [wmoActiveWindow]);
+
+  // Separate "Approved Price List" Window Toggle across All Dashboards
+  const [dashboardApprovedPriceWindowOpen, setDashboardApprovedPriceWindowOpen] = useState(false);
+  const [approvedPriceListRefFilter, setApprovedPriceListRefFilter] = useState('ALL');
+  useEffect(() => {
+    setDashboardApprovedPriceWindowOpen(false);
+  }, [activeView, tenderModeType]);
 
   // Permanent Completed PDF Letters Storage State (Keyed by clean Reference Number)
   const [wmoPdfLettersMap, setWmoPdfLettersMap] = useState(() => {
@@ -10513,6 +10527,423 @@ export default function ETenderSystemPage() {
     { num: '09', title: 'Completion & Closure', role: 'File Closed', color: '#0d9488', bg: '#f0fdfa', view: 'JAO', icon: CheckSquare },
   ];
 
+  // Shared "Approved Price List" Master Catalog & Reusable Separate Window Renderer across ALL Dashboards
+  const globalCurrentAutoQuarterKey = autoDetectedQuarters?.runningQuarter?.quarterCode || 'Q4';
+  const globalApprovedCatalogItems = (() => {
+    void approvedRateMasterVersion;
+    const autoCompletedToSync = [];
+    (tenders || []).forEach((t) => {
+      if (!t || t.isDeleted || t.isIndentRequisition) return;
+      if (!isTenderFullyCompletedForApprovedRateTable(t)) return;
+      const cleanRef = String(t.originalRefNo || t.tenderFileNo || 'R.No.001/Quotation/2026').split(/\s+Dated:/i)[0].trim();
+      const quotePeriodLabel = t.quarterPeriod || 'Quote 1 (Jan – Mar)';
+      (t.items || []).forEach((it) => {
+        if (!it || !it.itemName) return;
+        const q1Stat = resolveItemQuarterRateStatus(t, it, 'Quarter 1');
+        const q2Stat = resolveItemQuarterRateStatus(t, it, 'Quarter 2');
+        const q3Stat = resolveItemQuarterRateStatus(t, it, 'Quarter 3');
+        const q4Stat = resolveItemQuarterRateStatus(t, it, 'Quarter 4');
+        const activeStat = resolveItemQuarterRateStatus(t, it, t.quarterPeriod || 'Quarter 3');
+        const effectiveRate = Number(
+          activeStat.isApproved
+            ? activeStat.quotedRate
+            : it.approvedRate || it.lowestRate || 0
+        );
+        const effectiveComp =
+          activeStat.isApproved && activeStat.companyName && activeStat.companyName !== '—'
+            ? activeStat.companyName
+            : it.approvedCompany || it.lowestCompany || '';
+        if (effectiveRate <= 0 || !effectiveComp) return;
+        const catRaw = String(t.category || '').toUpperCase();
+        const itemCategory = catRaw.includes('SURGICAL')
+          ? 'SURGICAL'
+          : catRaw.includes('EQUIPMENT')
+          ? 'EQUIPMENT'
+          : 'MEDICINES';
+        autoCompletedToSync.push({
+          itemName: it.itemName,
+          unit: it.unit || 'Box',
+          approvedRate: effectiveRate,
+          companyName: effectiveComp,
+          quotePeriod: quotePeriodLabel,
+          referenceNo: cleanRef,
+          category: itemCategory,
+          tenderMode: 'Auto Tender',
+          qRates: {
+            Q1: { rate: q1Stat.isApproved ? q1Stat.quotedRate : effectiveRate, company: q1Stat.isApproved ? q1Stat.companyName : effectiveComp },
+            Q2: { rate: q2Stat.isApproved ? q2Stat.quotedRate : effectiveRate, company: q2Stat.isApproved ? q2Stat.companyName : effectiveComp },
+            Q3: { rate: q3Stat.isApproved ? q3Stat.quotedRate : effectiveRate, company: q3Stat.isApproved ? q3Stat.companyName : effectiveComp },
+            Q4: { rate: q4Stat.isApproved ? q4Stat.quotedRate : effectiveRate, company: q4Stat.isApproved ? q4Stat.companyName : effectiveComp },
+          },
+        });
+      });
+    });
+
+    const masterRecords =
+      autoCompletedToSync.length > 0
+        ? upsertItemsToApprovedRateMaster(autoCompletedToSync)
+        : loadApprovedRateMasterList();
+
+    return masterRecords.map((rec, idx) => ({
+      id: rec.id || `cat-master-${rec.drugCode || idx}-${idx}`,
+      drugCode: rec.drugCode || String(idx + 1).padStart(4, '0'),
+      tenderCode: rec.referenceNo || '001',
+      referenceNo: rec.referenceNo || 'R.No.001/Quotation/2026',
+      quotePeriod: rec.quotePeriod || 'Quote 1 (Jan – Mar)',
+      itemCategory: rec.category || 'MEDICINES',
+      itemName: rec.itemName,
+      unit: rec.unit || 'Nos',
+      approvedCompany: rec.companyName || 'Approved Vendor',
+      approvedRate: Number(rec.approvedRate || 0),
+      qRates: rec.qRates || {
+        Q1: { rate: Number(rec.approvedRate || 0), company: rec.companyName },
+        Q2: { rate: Number(rec.approvedRate || 0), company: rec.companyName },
+        Q3: { rate: Number(rec.approvedRate || 0), company: rec.companyName },
+        Q4: { rate: Number(rec.approvedRate || 0), company: rec.companyName },
+      },
+    }));
+  })();
+
+  const globalApprovedRefsList = Array.from(
+    new Set(globalApprovedCatalogItems.map((it) => String(it.referenceNo || '').trim()).filter(Boolean))
+  );
+
+  const globalFilteredApprovedPriceList = globalApprovedCatalogItems.filter((it) => {
+    const matchCode =
+      !indentSearchDrugCode.trim() ||
+      String(it.drugCode || '').toLowerCase().includes(indentSearchDrugCode.trim().toLowerCase());
+    const matchName =
+      !indentSearchName.trim() ||
+      String(it.itemName || '').toLowerCase().includes(indentSearchName.toLowerCase()) ||
+      String(it.drugCode || '').toLowerCase().includes(indentSearchName.trim().toLowerCase());
+    const matchComp = indentSearchCompany === 'ALL' || it.approvedCompany === indentSearchCompany;
+    const matchUnit = indentSearchUnit === 'ALL' || String(it.unit || '').toLowerCase().includes(indentSearchUnit.toLowerCase());
+    const matchRef =
+      !approvedPriceListRefFilter ||
+      approvedPriceListRefFilter === 'ALL' ||
+      String(it.referenceNo || '').trim() === String(approvedPriceListRefFilter).trim();
+    return matchCode && matchName && matchComp && matchUnit && matchRef;
+  });
+
+  const renderApprovedPriceListWindow = ({ showSelectedCart = false } = {}) => {
+    const totalCartAmount = indentCartItems.reduce(
+      (sum, it) => sum + Number(it.approvedRate || 0) * Number(it.requiredQty || 0),
+      0
+    );
+    const activeWardCodeForCart = extractWardCode(wmoWardName || indentSelectedWard);
+    const nextIndentSeqForCart =
+      wmoLockedIndentRef?.seqNum || getNextIndentSerialNumber(activeWardCodeForCart, tenders) || '001';
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+        {/* 1. Search & Auto-Fill Approved Items by Drug Code No. (0001, 0002...) or Item Name */}
+        <div style={{ border: '1px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+          <div style={{ backgroundColor: '#0284c7', color: '#ffffff', padding: '0.55rem 1rem', fontWeight: '900', fontSize: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Search size={16} /> Search &amp; Auto-Fill Approved Items by Drug Code No. (0001, 0002...) or Item Name
+            </span>
+            <span style={{ fontSize: '0.75rem', backgroundColor: 'rgba(255,255,255,0.2)', padding: '2px 10px', borderRadius: '999px' }}>
+              Drug Code No. தேர்வு செய்தால் Item Name, Unit, Approved Rate, Company Name தானாகவே நிரப்பப்படும்
+            </span>
+          </div>
+          <div style={{ padding: '0.85rem 1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '800', marginBottom: '3px', color: '#4c1d95' }}>
+                Drug Code No. (0001, 0002...) *
+              </label>
+              <select
+                value={indentSearchDrugCode}
+                onChange={(e) => {
+                  const codeVal = e.target.value;
+                  setIndentSearchDrugCode(codeVal);
+                  if (codeVal && showSelectedCart) {
+                    const matched = globalApprovedCatalogItems.find((it) => String(it.drugCode) === String(codeVal));
+                    if (matched) {
+                      const autoQInfo = matched.qRates?.[globalCurrentAutoQuarterKey] || matched.qRates?.Q1 || { rate: matched.approvedRate, company: matched.approvedCompany };
+                      if (!indentCartItems.some((c) => c.itemName === matched.itemName && c.unit === matched.unit)) {
+                        setIndentCartItems((prev) => [
+                          ...prev,
+                          {
+                            id: `ind-${Date.now()}`,
+                            drugCode: matched.drugCode,
+                            itemName: matched.itemName,
+                            unit: matched.unit,
+                            quarter: globalCurrentAutoQuarterKey,
+                            approvedCompany: matched.approvedCompany || autoQInfo.company,
+                            approvedRate: Number(autoQInfo.rate || matched.approvedRate),
+                            requiredQty: 1,
+                            remarks: 'For ward use',
+                            batchNo: `B-${nextIndentSeqForCart}-${String(prev.length + 1).padStart(2, '0')}`,
+                            tnmscRate: Number(autoQInfo.rate || matched.approvedRate),
+                            qRates: matched.qRates,
+                          },
+                        ]);
+                        showToast(`✓ Drug Code ${matched.drugCode} (${matched.itemName}) auto-filled!`);
+                      }
+                    }
+                  }
+                }}
+                style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #7c3aed', fontSize: '0.82rem', fontWeight: '800', backgroundColor: '#f5f3ff', color: '#3b0764' }}
+              >
+                <option value="">-- Select by Drug Code (0001...) --</option>
+                {globalApprovedCatalogItems.map((it, idx) => (
+                  <option key={`${it.drugCode || it.id}-${idx}`} value={it.drugCode}>
+                    {it.drugCode} — {it.itemName} (₹{Number(it.approvedRate).toFixed(2)} | {it.approvedCompany})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px', color: '#0f172a' }}>Item Name / Drug Code</label>
+              <input
+                type="text"
+                placeholder="🔍 Search 0001 or item name..."
+                value={indentSearchName}
+                onChange={(e) => setIndentSearchName(e.target.value)}
+                style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem', boxSizing: 'border-box' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px', color: '#0f172a' }}>Company Name</label>
+              <select
+                value={indentSearchCompany}
+                onChange={(e) => setIndentSearchCompany(e.target.value)}
+                style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
+              >
+                <option value="ALL">All Companies</option>
+                {Array.from(new Set(globalApprovedCatalogItems.map((i) => i.approvedCompany).filter(Boolean))).map((cName) => (
+                  <option key={cName} value={cName}>{cName}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px', color: '#0f172a' }}>Unit</label>
+              <select
+                value={indentSearchUnit}
+                onChange={(e) => setIndentSearchUnit(e.target.value)}
+                style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
+              >
+                <option value="ALL">All Units</option>
+                <option value="Nos">Nos</option>
+                <option value="Box">Box</option>
+                <option value="Pkt">Pkt</option>
+                <option value="Bottle">Bottle</option>
+                <option value="Pcs">Pcs</option>
+                <option value="Vial">Vial</option>
+                <option value="No">No</option>
+              </select>
+            </div>
+            <div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIndentSearchDrugCode('');
+                  setIndentSearchName('');
+                  setIndentSearchCompany('ALL');
+                  setIndentSearchUnit('ALL');
+                  setApprovedPriceListRefFilter('ALL');
+                }}
+                style={{ width: '100%', backgroundColor: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.5rem 1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+              >
+                <Search size={14} /> Show All ({globalApprovedCatalogItems.length})
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* 2. Approved Price List (Permanent 4-Digit Drug Code Master Table) */}
+        <div style={{ border: '1px solid #86efac', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+          <div style={{ backgroundColor: '#dcfce7', padding: '0.65rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
+            <span style={{ fontWeight: '900', fontSize: '0.94rem', color: '#14532d' }}>
+              📋 Approved Price List (Permanent 4-Digit Drug Code 0001, 0002... — Auto-Matched {globalCurrentAutoQuarterKey} Rate)
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+              <select
+                value={approvedPriceListRefFilter}
+                onChange={(e) => setApprovedPriceListRefFilter(e.target.value)}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  border: '1.5px solid #16a34a',
+                  backgroundColor: '#ffffff',
+                  color: '#0f172a',
+                  fontSize: '0.78rem',
+                  fontWeight: '800',
+                  cursor: 'pointer',
+                }}
+              >
+                <option value="ALL">All Reference Nos. ({globalApprovedRefsList.length})</option>
+                {globalApprovedRefsList.map((rNo) => (
+                  <option key={rNo} value={rNo}>{rNo}</option>
+                ))}
+              </select>
+              <span style={{ backgroundColor: '#ffffff', color: '#166534', border: '1px solid #86efac', borderRadius: '6px', padding: '3px 12px', fontSize: '0.79rem', fontWeight: '800' }}>
+                Total Approved Items: {globalFilteredApprovedPriceList.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const header = ['Sl.No', 'Drug Code No.', 'Item Name', 'Unit', 'Approved Rate', 'Company Name', 'Quote Period', 'Reference No.'];
+                  const rows = globalFilteredApprovedPriceList.map((it, i) => [
+                    i + 1,
+                    it.drugCode,
+                    it.itemName,
+                    it.unit,
+                    Number(it.approvedRate || 0).toFixed(2),
+                    it.approvedCompany,
+                    it.quotePeriod,
+                    it.referenceNo,
+                  ]);
+                  const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+                  const wb = XLSX.utils.book_new();
+                  XLSX.utils.book_append_sheet(wb, ws, 'Approved_Price_List');
+                  XLSX.writeFile(wb, `GHVDM_Approved_Price_List_${new Date().toISOString().slice(0, 10)}.xlsx`);
+                  showToast(`✓ Approved Price List Excel Downloaded (${globalFilteredApprovedPriceList.length} items)!`);
+                }}
+                style={{
+                  backgroundColor: '#15803d',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '6px',
+                  padding: '4px 12px',
+                  fontSize: '0.76rem',
+                  fontWeight: '800',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                }}
+              >
+                <Download size={13} /> Download Excel
+              </button>
+            </div>
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.83rem' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#e2e8f0', color: '#0f172a' }}>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '55px' }}>Sl.No</th>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '120px', backgroundColor: '#f3e8ff', color: '#4c1d95' }}>Drug Code No.</th>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Item Name</th>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '85px' }}>Unit</th>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', backgroundColor: '#dcfce7', color: '#14532d', width: '145px' }}>
+                    Approved Rate
+                  </th>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#eff6ff', color: '#1e3a8a', width: '165px' }}>
+                    Company Name
+                  </th>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '145px' }}>
+                    Quote Period
+                  </th>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '175px' }}>
+                    Reference No.
+                  </th>
+                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '95px' }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {globalFilteredApprovedPriceList.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} style={{ padding: '1.15rem', textAlign: 'center', color: '#64748b', fontWeight: '700', backgroundColor: '#f8fafc' }}>
+                      Approved Price List காலியாக உள்ளது. புதிய Quotation Requirement பதிவு செய்து Rate Approval முடிந்தவுடன் 0001, 0002 வரிசை எண்ணுடன் இங்கே தானாகக் காட்டப்படும்.
+                    </td>
+                  </tr>
+                ) : (
+                  globalFilteredApprovedPriceList.map((item, idx) => {
+                    const autoQInfo = item.qRates?.[globalCurrentAutoQuarterKey] || item.qRates?.Q1 || { rate: item.approvedRate, company: item.approvedCompany };
+                    return (
+                      <tr key={`${item.drugCode || item.id}-${idx}`} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                        <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{idx + 1}</td>
+                        <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900', color: '#4c1d95', backgroundColor: '#f5f3ff', letterSpacing: '0.05em', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                          {item.drugCode}
+                        </td>
+                        <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{item.itemName}</td>
+                        <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{item.unit}</td>
+                        <td style={{ padding: '7px 10px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#14532d', backgroundColor: '#f0fdf4', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                          ₹{Number(autoQInfo.rate || item.approvedRate).toFixed(2)}
+                        </td>
+                        <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                          {item.approvedCompany || autoQInfo.company}
+                        </td>
+                        <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700', fontSize: '0.76rem', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                          {item.quotePeriod || 'Quote 1 (Jan – Mar)'}
+                        </td>
+                        <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', fontSize: '0.76rem', color: '#334155', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                          {item.referenceNo || 'R.No.001/Quotation/2026'}
+                        </td>
+                        <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!indentCartItems.some((c) => c.itemName === item.itemName && c.unit === item.unit)) {
+                                setIndentCartItems((prev) => [
+                                  ...prev,
+                                  {
+                                    id: `ind-${Date.now()}`,
+                                    drugCode: item.drugCode,
+                                    itemName: item.itemName,
+                                    unit: item.unit,
+                                    quarter: globalCurrentAutoQuarterKey,
+                                    approvedCompany: item.approvedCompany || autoQInfo.company,
+                                    approvedRate: Number(autoQInfo.rate || item.approvedRate),
+                                    requiredQty: 100,
+                                    remarks: 'For ward use',
+                                    batchNo: `B-${nextIndentSeqForCart}-${String(prev.length + 1).padStart(2, '0')}`,
+                                    tnmscRate: Number(autoQInfo.rate || item.approvedRate),
+                                    qRates: item.qRates,
+                                  },
+                                ]);
+                                showToast(`✓ Added ${item.itemName} (${item.drugCode}) to Selected Items for Requisition!`);
+                              } else {
+                                showToast('Item already in Selected Items for Requisition.');
+                              }
+                            }}
+                            style={{ backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '5px 14px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer' }}
+                          >
+                            + Add
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* 3. Selected Items for Requisition Summary Bar */}
+        <div style={{ border: '1.5px solid #fde68a', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+          <div style={{ backgroundColor: '#fef3c7', padding: '0.65rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <span style={{ fontWeight: '900', fontSize: '0.92rem', color: '#92400e' }}>📄 Selected Items for Requisition (Indent Local Purchase)</span>
+            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <span style={{ backgroundColor: '#fff', border: '1px solid #fca5a5', padding: '3px 12px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '800', color: '#b91c1c' }}>
+                Total Items : {indentCartItems.length}
+              </span>
+              <span style={{ backgroundColor: '#fff', border: '1px solid #93c5fd', padding: '3px 14px', borderRadius: '6px', fontSize: '0.85rem', fontWeight: '900', color: '#0369a1' }}>
+                Total Estimated Amount : ₹ {totalCartAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+              {indentCartItems.length > 0 && !(activeView === 'WARD_MO' && wmoActiveWindow === 'INDENT_PREP') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveView('WARD_MO');
+                    setWmoActiveWindow('INDENT_PREP');
+                    setWmoSubTab('INDENT_PREP');
+                    setDashboardApprovedPriceWindowOpen(false);
+                  }}
+                  style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 12px', fontSize: '0.78rem', fontWeight: '900', cursor: 'pointer' }}
+                >
+                  Open in Indent Preparation →
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div style={{ minHeight: '100vh', backgroundColor: '#f1f5f9', fontFamily: "'Inter', 'Segoe UI', sans-serif", paddingBottom: '2rem' }}>
       {/* ── TOP HEADER BANNER (EXACT MATCH TO IMAGE 2) ── */}
@@ -10698,6 +11129,68 @@ export default function ETenderSystemPage() {
 
         {activeView === 'HUB' ? (
           <>
+            {/* Top-Left Window Navigation Bar on E-Tender Hub */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'flex-start',
+                flexWrap: 'wrap',
+                gap: '0.55rem',
+                backgroundColor: '#ffffff',
+                border: '1.5px solid #cbd5e1',
+                borderRadius: '12px',
+                padding: '0.6rem 0.9rem',
+                marginBottom: '1rem',
+                boxShadow: '0 2px 6px rgba(15, 23, 42, 0.05)',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setDashboardApprovedPriceWindowOpen(false)}
+                style={{
+                  backgroundColor: !dashboardApprovedPriceWindowOpen ? '#0b3558' : '#f8fafc',
+                  color: !dashboardApprovedPriceWindowOpen ? '#ffffff' : '#0f172a',
+                  border: `2px solid ${!dashboardApprovedPriceWindowOpen ? '#1d4ed8' : '#cbd5e1'}`,
+                  borderRadius: '9px',
+                  padding: '0.48rem 1rem',
+                  fontSize: '0.82rem',
+                  fontWeight: '900',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                }}
+              >
+                <Home size={15} /> 1. E-Tender Hub Dashboard
+              </button>
+              <button
+                type="button"
+                onClick={() => setDashboardApprovedPriceWindowOpen(true)}
+                style={{
+                  backgroundColor: dashboardApprovedPriceWindowOpen ? '#15803d' : '#dcfce7',
+                  color: dashboardApprovedPriceWindowOpen ? '#ffffff' : '#14532d',
+                  border: `2px solid ${dashboardApprovedPriceWindowOpen ? '#15803d' : '#86efac'}`,
+                  borderRadius: '9px',
+                  padding: '0.48rem 1rem',
+                  fontSize: '0.82rem',
+                  fontWeight: '900',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                }}
+              >
+                <ClipboardCheck size={15} /> 2. Approved Price List ({globalApprovedCatalogItems.length})
+              </button>
+            </div>
+
+            {dashboardApprovedPriceWindowOpen ? (
+              <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', border: '1px solid #cbd5e1', padding: '1.25rem', boxShadow: '0 4px 16px rgba(0,0,0,0.06)' }}>
+                {renderApprovedPriceListWindow({ showSelectedCart: true })}
+              </div>
+            ) : (
+              <>
             {/* ── ROW 1: TOP PORTAL CARDS ── */}
             <div
               style={{
@@ -11978,6 +12471,8 @@ export default function ETenderSystemPage() {
             </div>
               </>
             )}
+              </>
+            )}
           </>
         ) : (
           /* ── SUB-VIEWS WHEN ANY CARD BUTTON IS CLICKED ── */
@@ -12061,6 +12556,86 @@ export default function ETenderSystemPage() {
               </div>
             </div>
 
+            {/* Top-Left Window Navigation Bar (for all Dashboards other than WMO & Manual Tender which have their own multi-window bars) */}
+            {!(activeView === 'WARD_MO' || (activeView === 'TENDER_ASST' && tenderModeType === 'MANUAL')) && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'flex-start',
+                  flexWrap: 'wrap',
+                  gap: '0.55rem',
+                  backgroundColor: '#f8fafc',
+                  border: '1.5px solid #cbd5e1',
+                  borderRadius: '10px',
+                  padding: '0.55rem 0.85rem',
+                  marginBottom: '1.15rem',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setDashboardApprovedPriceWindowOpen(false)}
+                  style={{
+                    backgroundColor: !dashboardApprovedPriceWindowOpen ? '#1d4ed8' : '#ffffff',
+                    color: !dashboardApprovedPriceWindowOpen ? '#ffffff' : '#0f172a',
+                    border: `2px solid ${!dashboardApprovedPriceWindowOpen ? '#1d4ed8' : '#cbd5e1'}`,
+                    borderRadius: '8px',
+                    padding: '0.45rem 0.95rem',
+                    fontSize: '0.82rem',
+                    fontWeight: '900',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                  }}
+                >
+                  <FileSpreadsheet size={15} />
+                  <span>
+                    1.{' '}
+                    {activeView === 'PHARMACIST'
+                      ? 'Chief Pharmacist Verification Window'
+                      : activeView === 'TENDER_ASST'
+                      ? 'Auto Tender Dashboard Window'
+                      : activeView === 'VENDOR_PORTAL'
+                      ? 'Company Vendor Portal Window'
+                      : activeView === 'SUPERINTENDENT'
+                      ? 'Superintendent Verification Window'
+                      : activeView === 'JAO'
+                      ? 'JAO Final Approval Window'
+                      : activeView === 'HIGHER_OFFICIAL'
+                      ? 'Higher Official (CCSMO) Window'
+                      : 'Company Management Window'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDashboardApprovedPriceWindowOpen(true)}
+                  style={{
+                    backgroundColor: dashboardApprovedPriceWindowOpen ? '#15803d' : '#dcfce7',
+                    color: dashboardApprovedPriceWindowOpen ? '#ffffff' : '#14532d',
+                    border: `2px solid ${dashboardApprovedPriceWindowOpen ? '#15803d' : '#86efac'}`,
+                    borderRadius: '8px',
+                    padding: '0.45rem 0.95rem',
+                    fontSize: '0.82rem',
+                    fontWeight: '900',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                  }}
+                >
+                  <ClipboardCheck size={15} />
+                  <span>2. Approved Price List ({globalApprovedCatalogItems.length})</span>
+                </button>
+              </div>
+            )}
+
+            {/* When "Approved Price List" Window is active in this Dashboard, render ONLY the Approved Price List Window */}
+            {dashboardApprovedPriceWindowOpen &&
+            !(activeView === 'WARD_MO' || (activeView === 'TENDER_ASST' && tenderModeType === 'MANUAL')) ? (
+              renderApprovedPriceListWindow({ showSelectedCart: true })
+            ) : (
+              <>
             {activeView === 'COMPANY_MANAGEMENT' && (
               <CompanyManagementPage embedded={true} onBack={() => setActiveView('HUB')} />
             )}
@@ -12266,6 +12841,18 @@ export default function ETenderSystemPage() {
                           refreshWmoDatabaseBackupCounts(false);
                         },
                       },
+                      {
+                        id: 'APPROVED_PRICE_LIST',
+                        label: '6. Approved Price List',
+                        subLabel: 'Drug Code 0001, 0002...',
+                        badge: approvedCatalogItems.length,
+                        activeBg: '#15803d',
+                        activeBorder: '#16a34a',
+                        icon: <ClipboardCheck size={15} />,
+                        onClick: () => {
+                          setWmoActiveWindow('APPROVED_PRICE_LIST');
+                        },
+                      },
                     ].map((btn) => {
                       const isSelected = wmoActiveWindow === btn.id;
                       return (
@@ -12311,6 +12898,9 @@ export default function ETenderSystemPage() {
 
                   {/* Separate Window #5: Database Backup & Restore (WMO Dashboard Data Only) */}
                   {wmoActiveWindow === 'DATABASE_BACKUP' && renderWmoDatabaseBackupCard()}
+
+                  {/* Separate Window #6: Approved Price List (Search & Auto-Fill + Master Price List Table) */}
+                  {wmoActiveWindow === 'APPROVED_PRICE_LIST' && renderApprovedPriceListWindow({ showSelectedCart: true })}
 
                   {/* Top Requirement Type Selection List Box (Two Options Only) + Ward & WMO Name — shown in Entry Windows */}
                   {isEntryWindowActive && (
@@ -12663,11 +13253,11 @@ export default function ETenderSystemPage() {
                         </div>
                       </div>
 
-                      {/* 2. Approved Rate List (Permanent 4-Digit Drug Code Master Table) */}
+                      {/* 2. Approved Price List (Permanent 4-Digit Drug Code Master Table) */}
                       <div style={{ border: '1px solid #86efac', borderRadius: '10px', overflow: 'hidden' }}>
                         <div style={{ backgroundColor: '#dcfce7', padding: '0.6rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                           <span style={{ fontWeight: '900', fontSize: '0.92rem', color: '#14532d' }}>
-                            📋 Approved Rate List (Permanent 4-Digit Drug Code 0001, 0002... — Auto-Matched {currentAutoQuarterKey} Rate)
+                            📋 Approved Price List (Permanent 4-Digit Drug Code 0001, 0002... — Auto-Matched {currentAutoQuarterKey} Rate)
                           </span>
                           <span style={{ backgroundColor: '#ffffff', color: '#166534', border: '1px solid #86efac', borderRadius: '6px', padding: '3px 12px', fontSize: '0.79rem', fontWeight: '800' }}>
                             Total Approved Items: {filteredIndentCatalog.length}
@@ -24490,8 +25080,10 @@ export default function ETenderSystemPage() {
                 </div>
               );
             })()}
+              </>
+            )}
 
-            {/* ===== 16-COLUMN APPROVED RATE LIST EXCEL & QUARTER-WISE BACKUP STORAGE MODAL ===== */}
+            {/* ===== 16-COLUMN APPROVED PRICE LIST EXCEL & QUARTER-WISE BACKUP STORAGE MODAL ===== */}
             {showApprovedItemModal && (() => {
               const build16ColRows = () => {
                 let savedBackup = [];
@@ -24598,7 +25190,7 @@ export default function ETenderSystemPage() {
                     <div style={{ backgroundColor: '#4c1d95', color: '#fff', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
                       <div>
                         <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '900' }}>
-                          🏆 Approved Rate List – 16-Column Excel Table &amp; Quarter-Wise Backup Storage (Q1–Q4)
+                          🏆 Approved Price List – 16-Column Excel Table &amp; Quarter-Wise Backup Storage (Q1–Q4)
                         </h2>
                         <div style={{ fontSize: '0.76rem', color: '#ddd6fe', marginTop: '2px' }}>
                           TNMSC Rate (Q1–Q4) | Old Rate (Q1–Q4) | Company Rate (Q1–Q4) — Permanent Quarter-Wise Backup &amp; Excel Export
@@ -24667,11 +25259,11 @@ export default function ETenderSystemPage() {
                     <div style={{ overflow: 'auto', flex: 1, padding: '1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
                       {/* 8-Column Approved Rate List Master Database (Permanent 4-Digit Drug Code 0001, 0002...) */}
                       <div style={{ border: '2px solid #4c1d95', borderRadius: '10px', overflow: 'hidden' }}>
-                        <div style={{ backgroundColor: '#f5f3ff', padding: '0.6rem 1rem', borderBottom: '1px solid #c4b5fd', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                          <strong style={{ color: '#4c1d95', fontSize: '0.88rem' }}>
-                            📋 Approved Rate List – Master Database (Permanent 4-Digit Drug Code: 0001, 0002, 0003...)
+                        <div style={{ backgroundColor: '#dcfce7', padding: '0.6rem 1rem', borderBottom: '1px solid #86efac', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                          <strong style={{ color: '#14532d', fontSize: '0.88rem' }}>
+                            📋 Approved Price List – Master Database (Permanent 4-Digit Drug Code: 0001, 0002, 0003...)
                           </strong>
-                          <span style={{ backgroundColor: '#4c1d95', color: '#ffffff', padding: '2px 10px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: '800' }}>
+                          <span style={{ backgroundColor: '#15803d', color: '#ffffff', padding: '2px 10px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: '800' }}>
                             Master Items: {filteredMasterRows.length}
                           </span>
                         </div>
