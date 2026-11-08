@@ -616,7 +616,7 @@ export function extractApprovedItemsFromAutoTender(tender) {
         quotePeriod: bestQuarterLabel,
         referenceNo: refNo,
         category: item.category || category,
-        tenderMode: 'Auto Tender',
+        tenderMode: 'Manual Tender',
       });
     }
   });

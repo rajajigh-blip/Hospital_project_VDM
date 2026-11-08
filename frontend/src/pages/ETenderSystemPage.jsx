@@ -7106,14 +7106,14 @@ export default function ETenderSystemPage() {
             quotePeriod: updatedActive.quarterPeriod || canonicalQ || 'Q1 – April to June',
             referenceNo: refNoClean,
             category: updatedActive.category || 'MEDICINES',
-            tenderMode: 'Auto Tender',
+            tenderMode: 'Manual Tender',
           }));
         if (masterPayload.length > 0) {
           const syncedMaster = upsertItemsToApprovedRateMaster(masterPayload, {
             quotePeriod: updatedActive.quarterPeriod || canonicalQ || 'Q1 – April to June',
             referenceNo: refNoClean,
             category: updatedActive.category || 'MEDICINES',
-            tenderMode: 'Auto Tender',
+            tenderMode: 'Manual Tender',
           });
           setApprovedRateMasterList(syncedMaster);
         }
@@ -10611,17 +10611,15 @@ export default function ETenderSystemPage() {
     showToast(`Downloaded Excel workbook with ${selectedItems.length} selected item(s)!`);
   };
 
-  // 9 Workflow Steps (Direct: Ward Medical Officer -> Chief Pharmacist -> Tender Assistant)
+  // Workflow Steps (Direct: Ward Medical Officer -> Chief Pharmacist -> Tender Assistant)
   const workflowSteps = [
     { num: '01', title: 'Requirement Entry', role: 'Ward Medical Officer', color: '#2563eb', bg: '#eff6ff', view: 'WARD_MO', icon: FileText },
     { num: '02', title: 'Stock & Recommendation', role: 'Chief Pharmacist', color: '#d97706', bg: '#fffbeb', view: 'PHARMACIST', icon: Pill },
     { num: '03', title: 'Tender Preparation', role: 'Tender Assistant', color: '#7c3aed', bg: '#f5f3ff', view: 'TENDER_ASST', icon: FileSpreadsheet },
     { num: '04', title: 'Quotation Received', role: 'Vendor Portal (1-7)', color: '#db2777', bg: '#fdf2f8', view: 'VENDOR_PORTAL', icon: Mail },
     { num: '05', title: 'Comparative Statement', role: 'L1 Rate Evaluation', color: '#0284c7', bg: '#f0f9ff', view: 'TENDER_ASST', icon: BarChart3 },
-    { num: '06', title: 'Superintendent Verification', role: 'Superintendent', color: '#dc2626', bg: '#fef2f2', view: 'SUPERINTENDENT', icon: Building2 },
-    { num: '07', title: 'Final Approval', role: 'JAO', color: '#15803d', bg: '#f0fdf4', view: 'JAO', icon: ShieldCheck },
-    { num: '08', title: 'Purchase Order / Repair Work Order', role: 'Order Dispatch', color: '#4f46e5', bg: '#eef2ff', view: 'JAO', icon: Award },
-    { num: '09', title: 'Completion & Closure', role: 'File Closed', color: '#0d9488', bg: '#f0fdfa', view: 'JAO', icon: CheckSquare },
+    { num: '06', title: 'Purchase Order / Supply Order', role: 'Order Dispatch', color: '#4f46e5', bg: '#eef2ff', view: 'TENDER_ASST', icon: Award },
+    { num: '07', title: 'Completion & Closure', role: 'File Closed', color: '#0d9488', bg: '#f0fdfa', view: 'TENDER_ASST', icon: CheckSquare },
   ];
 
   // Shared "Approved Price List" Master Catalog & Reusable Separate Window Renderer across ALL Dashboards
@@ -10665,7 +10663,7 @@ export default function ETenderSystemPage() {
           quotePeriod: quotePeriodLabel,
           referenceNo: cleanRef,
           category: itemCategory,
-          tenderMode: 'Auto Tender',
+          tenderMode: 'Manual Tender',
           qRates: {
             Q1: { rate: q1Stat.isApproved ? q1Stat.quotedRate : effectiveRate, company: q1Stat.isApproved ? q1Stat.companyName : effectiveComp },
             Q2: { rate: q2Stat.isApproved ? q2Stat.quotedRate : effectiveRate, company: q2Stat.isApproved ? q2Stat.companyName : effectiveComp },
@@ -11480,12 +11478,12 @@ export default function ETenderSystemPage() {
               </div>
             </div>
 
-            {/* ── ROW 2: 5 OFFICIAL ROLE CARDS (DIRECT WMO -> PHARMACIST -> TENDER ASSISTANT) ── */}
+            {/* ── ROW 2: 3 OFFICIAL ROLE CARDS (DIRECT WMO -> PHARMACIST -> TENDER ASSISTANT) ── */}
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                gap: '0.85rem',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                gap: '1rem',
                 marginBottom: '1.2rem',
               }}
             >
@@ -11522,28 +11520,6 @@ export default function ETenderSystemPage() {
                   iconBg: '#ddd6fe',
                   iconColor: '#6d28d9',
                   icon: FileSpreadsheet,
-                },
-                {
-                  id: 'SUPERINTENDENT',
-                  title: 'Hospital Superintendent',
-                  desc: 'Verify tender file and comparative statement',
-                  bg: 'linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%)',
-                  border: '#fecdd3',
-                  btnBg: '#be123c',
-                  iconBg: '#fecdd3',
-                  iconColor: '#be123c',
-                  icon: Building2,
-                },
-                {
-                  id: 'JAO',
-                  title: 'JAO – Final Approval',
-                  desc: 'Final administrative approval',
-                  bg: 'linear-gradient(180deg, #ecfdf5 0%, #d1fae5 100%)',
-                  border: '#a7f3d0',
-                  btnBg: '#166534',
-                  iconBg: '#a7f3d0',
-                  iconColor: '#15803d',
-                  icon: CheckCircle2,
                 },
               ].map((roleCard) => {
                 const IconComp = roleCard.icon;
@@ -12606,60 +12582,13 @@ export default function ETenderSystemPage() {
                   {activeView === 'PHARMACIST' && '02. Chief Pharmacist Dashboard – Requirement Verification, Stock Check & Recommendation'}
                   {activeView === 'TENDER_ASST' && 'Tender Assistant Dashboard'}
                   {activeView === 'VENDOR_PORTAL' && `Company Vendor Portal – ${selectedCompanyForPortal?.name || 'SANJAY MEDICAL AGENCY VRIDHACHALAM'}`}
-                  {activeView === 'SUPERINTENDENT' && '06. Hospital Superintendent Dashboard – Comparative Statement Review'}
-                  {activeView === 'JAO' && 'JAO Final Approval'}
                   {activeView === 'COMPANY_MANAGEMENT' && '🏢 Centralized Company Management & Selective E-Tender Onboarding'}
                 </h2>
               </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                {/* 1. Type of Tender Mode Dropdown next to Tender Assistant Dashboard Title */}
-                {activeView === 'TENDER_ASST' && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.65rem',
-                      backgroundColor: tenderModeType === 'MANUAL' ? '#f3e8ff' : '#eff6ff',
-                      border: `2px solid ${tenderModeType === 'MANUAL' ? '#7c3aed' : '#2563eb'}`,
-                      borderRadius: '10px',
-                      padding: '0.4rem 0.85rem',
-                    }}
-                  >
-                    <label
-                      style={{
-                        fontSize: '0.84rem',
-                        fontWeight: '900',
-                        color: tenderModeType === 'MANUAL' ? '#4c1d95' : '#0b3558',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      Type of Tender Mode :
-                    </label>
-                    <select
-                      value={tenderModeType}
-                      onChange={(e) => setTenderModeType(e.target.value)}
-                      style={{
-                        padding: '0.42rem 0.75rem',
-                        borderRadius: '8px',
-                        border: `1.5px solid ${tenderModeType === 'MANUAL' ? '#7c3aed' : '#1d4ed8'}`,
-                        backgroundColor: '#ffffff',
-                        color: '#0f172a',
-                        fontWeight: '900',
-                        fontSize: '0.86rem',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <option value="AUTO">1. Auto Tender</option>
-                      <option value="MANUAL">2. Manual Tender</option>
-                    </select>
-                  </div>
-                )}
-              </div>
             </div>
 
-            {/* Top-Left Window Navigation Bar (for all Dashboards other than WMO & Manual Tender which have their own multi-window bars) */}
-            {!(activeView === 'WARD_MO' || (activeView === 'TENDER_ASST' && tenderModeType === 'MANUAL')) && (
+            {/* Top-Left Window Navigation Bar (for all Dashboards other than WMO & Tender Assistant which have their own multi-window bars) */}
+            {!(activeView === 'WARD_MO' || activeView === 'TENDER_ASST') && (
               <div
                 style={{
                   display: 'flex',
@@ -12696,14 +12625,8 @@ export default function ETenderSystemPage() {
                     1.{' '}
                     {activeView === 'PHARMACIST'
                       ? 'Chief Pharmacist Verification Window'
-                      : activeView === 'TENDER_ASST'
-                      ? 'Auto Tender Dashboard Window'
                       : activeView === 'VENDOR_PORTAL'
                       ? 'Company Vendor Portal Window'
-                      : activeView === 'SUPERINTENDENT'
-                      ? 'Superintendent Verification Window'
-                      : activeView === 'JAO'
-                      ? 'JAO Final Approval Window'
                       : activeView === 'HIGHER_OFFICIAL'
                       ? 'Higher Official (CCSMO) Window'
                       : 'Company Management Window'}
@@ -12734,7 +12657,7 @@ export default function ETenderSystemPage() {
 
             {/* When "Approved Price List" Window is active in this Dashboard, render ONLY the Approved Price List Window */}
             {dashboardApprovedPriceWindowOpen &&
-            !(activeView === 'WARD_MO' || (activeView === 'TENDER_ASST' && tenderModeType === 'MANUAL')) ? (
+            !(activeView === 'WARD_MO' || activeView === 'TENDER_ASST') ? (
               renderApprovedPriceListWindow({ showSelectedCart: true })
             ) : (
               <>
@@ -12761,7 +12684,7 @@ export default function ETenderSystemPage() {
               const currentAutoQuarterKey = autoDetectedQuarters?.runningQuarter?.quarterCode || 'Q4';
 
               // Approved Item List (Master Database with Permanent 4-Digit Drug Code 0001, 0002...)
-              // Combines fully approved Auto Tenders + Manual Tenders into permanent Drug Code Master records
+              // Combines fully approved Manual Tenders into permanent Drug Code Master records
               const approvedCatalogItems = (() => {
                 void approvedRateMasterVersion;
                 const autoCompletedToSync = [];
@@ -12801,7 +12724,7 @@ export default function ETenderSystemPage() {
                       quotePeriod: quotePeriodLabel,
                       referenceNo: cleanRef,
                       category: itemCategory,
-                      tenderMode: 'Auto Tender',
+                      tenderMode: 'Manual Tender',
                       qRates: {
                         Q1: { rate: q1Stat.isApproved ? q1Stat.quotedRate : effectiveRate, company: q1Stat.isApproved ? q1Stat.companyName : effectiveComp },
                         Q2: { rate: q2Stat.isApproved ? q2Stat.quotedRate : effectiveRate, company: q2Stat.isApproved ? q2Stat.companyName : effectiveComp },
@@ -16062,7 +15985,6 @@ export default function ETenderSystemPage() {
                         type="button"
                         onClick={() => {
                           setActiveView('TENDER_ASST');
-                          setTenderModeType('AUTO');
                         }}
                         style={{
                           backgroundColor: '#eff6ff',
@@ -16075,7 +15997,7 @@ export default function ETenderSystemPage() {
                           cursor: 'pointer',
                         }}
                       >
-                        ← Back to 1. Auto Tender Dashboard
+                        ← Back to Tender Assistant Dashboard
                       </button>
                     </div>
                   </div>
@@ -16907,7 +16829,6 @@ export default function ETenderSystemPage() {
                           type="button"
                           onClick={() => {
                             setActiveView('TENDER_ASST');
-                            setTenderModeType('AUTO');
                             setTaWindowTab('COMPARATIVE');
                           }}
                           style={{
@@ -17014,8 +16935,8 @@ export default function ETenderSystemPage() {
               );
             })()}
 
-            {/* 4. TENDER ASSISTANT DASHBOARD (04–06) – AUTO TENDER vs MANUAL TENDER MODE */}
-            {activeView === 'TENDER_ASST' && tenderModeType === 'MANUAL' && (
+            {/* 4. TENDER ASSISTANT DASHBOARD – MANUAL TENDER / QUOTATION WORKFLOW */}
+            {activeView === 'TENDER_ASST' && (
               <ManualTenderDashboard
                 forwardedTendersList={allNonDeletedTenders.length > 0 ? allNonDeletedTenders : forwardedTendersList}
                 selectedTenderId={selectedTenderId}
@@ -17030,7 +16951,7 @@ export default function ETenderSystemPage() {
               />
             )}
 
-            {activeView === 'TENDER_ASST' && tenderModeType === 'AUTO' && !activeTender && (
+            {false && !activeTender && (
               <div
                 style={{
                   backgroundColor: '#fffbeb',
@@ -17052,7 +16973,7 @@ export default function ETenderSystemPage() {
               </div>
             )}
 
-            {activeView === 'TENDER_ASST' && tenderModeType === 'AUTO' && activeTender && (() => {
+            {false && activeTender && (() => {
               // ── DEDICATED INDENT LETTER PREPARATION PAGE (WHEN AN INDENT REFERENCE NUMBER IS SELECTED) ──
               // Hides all 11 Quotation sections (Overall Tender Status, Tender Period Quarter Selection, Quotation & Email,
               // Approved Rate List, Forward to Superintendent, Letter Type Dropdown, Tender Date Entry & Synchronisation,
@@ -24880,34 +24801,28 @@ export default function ETenderSystemPage() {
               );
             })()}
 
-            {/* 5. SHARED TENDER WORKFLOW & COMPARATIVE STATEMENT TABLE FOR SUPERINTENDENT, JAO & HIGHER OFFICIAL */}
-            {['SUPERINTENDENT', 'JAO', 'HIGHER_OFFICIAL'].includes(activeView) && !activeTender && (
+            {/* 5. SHARED TENDER WORKFLOW & COMPARATIVE STATEMENT TABLE FOR HIGHER OFFICIAL (CCSMO) */}
+            {activeView === 'HIGHER_OFFICIAL' && !activeTender && (
               <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '2rem', textAlign: 'center' }}>
-                {(activeView === 'JAO' || activeView === 'HIGHER_OFFICIAL') && (
-                  <div style={{ display: 'flex', justifyContent: 'flex-start', marginBottom: '1rem' }}>
-                    <button
-                      type="button"
-                      onClick={() => setShowApprovedItemModal(true)}
-                      style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.15rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
-                    >
-                      ✓ Approved Item List ({approvedTendersList.length})
-                    </button>
-                  </div>
-                )}
+                <div style={{ display: 'flex', justifyContent: 'flex-start', marginBottom: '1rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowApprovedItemModal(true)}
+                    style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.15rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
+                  >
+                    ✓ Approved Item List ({approvedTendersList.length})
+                  </button>
+                </div>
                 <h3 style={{ margin: '0 0 0.5rem', color: '#0b3558', fontWeight: '800' }}>
-                  {activeView === 'SUPERINTENDENT'
-                    ? 'தற்போது Superintendent சரிபார்ப்புக்கு எந்தப் பதிவும் நிலுவையில் இல்லை.'
-                    : 'தற்போது JAO Pending Approval-ல் எந்தப் பதிவும் நிலுவையில் இல்லை.'}
+                  தற்போது Pending Approval-ல் எந்தப் பதிவும் நிலுவையில் இல்லை.
                 </h3>
                 <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>
-                  {activeView === 'SUPERINTENDENT'
-                    ? 'Tender Assistant Forward செய்யும் பதிவுகள் இங்கு காண்பிக்கப்படும். (JAO Approved செய்யப்பட்ட பதிவுகள் அனைத்தும் தானாகவே Approved Item List-க்கு மாற்றப்பட்டுவிட்டன).'
-                    : 'JAO Approved செய்யப்பட்ட அனைத்துப் பதிவுகளும் பழைய நிலைகளிலிருந்து நீக்கப்பட்டு "Approved Item List"-ல் சேர்க்கப்பட்டுள்ளன.'}
+                  அனுமதிக்கப்பட்ட அனைத்துப் பதிவுகளும் "Approved Item List"-ல் சேர்க்கப்பட்டுள்ளன.
                 </p>
               </div>
             )}
 
-            {['SUPERINTENDENT', 'JAO', 'HIGHER_OFFICIAL'].includes(activeView) && activeTender && (() => {
+            {activeView === 'HIGHER_OFFICIAL' && activeTender && (() => {
               const stageRank = getCentralWorkflowStage(activeTender);
               const isSupStageLocked = activeView === 'SUPERINTENDENT' && stageRank >= 5;
               const eligibleActiveComps = getMappedCompaniesForTender(activeTender);
@@ -25490,8 +25405,8 @@ export default function ETenderSystemPage() {
           </div>
         )}
 
-        {/* ── MANDATORY APPEND-ONLY AUDIT HISTORY PANEL (ALL E-TENDER DASHBOARDS EXCEPT MANUAL TENDER WHICH HAS ITS OWN WINDOW TAB) ── */}
-        {!(activeView === 'TENDER_ASST' && tenderModeType === 'MANUAL') && (
+        {/* ── MANDATORY APPEND-ONLY AUDIT HISTORY PANEL (ALL E-TENDER DASHBOARDS EXCEPT TENDER ASSISTANT WHICH HAS ITS OWN WINDOW TAB) ── */}
+        {activeView !== 'TENDER_ASST' && (
           <div style={{ marginTop: '1.5rem' }}>
             <TenderAuditHistoryPanel
               defaultReferenceNo={
