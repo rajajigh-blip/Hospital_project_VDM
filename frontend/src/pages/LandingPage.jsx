@@ -140,23 +140,9 @@ const LandingPage = () => {
                   <Link to="/bill-login" className="dropdown-item">📋 Billing Entry</Link>
                   <div className="dropdown-divider" />
                   
-                  <div className="dropdown-section-label">3. Stock Officers</div>
-                  <Link to="/stock-login?officer=SO-1" className="dropdown-item">📦 Stock 1</Link>
-                  <Link to="/stock-login?officer=SO-2" className="dropdown-item">📦 Stock 2</Link>
-                  <Link to="/stock-login?officer=SO-3" className="dropdown-item">📦 Stock 3</Link>
-                  <Link to="/stock-login?officer=SO-4" className="dropdown-item">📦 Stock 4</Link>
-                  <Link to="/stock-login?officer=SO-5" className="dropdown-item">📦 Stock 5</Link>
-                  <div className="dropdown-divider" />
-                  
-                  <div className="dropdown-section-label">4. Record & Verification Sections</div>
-                  <Link to="/assistant-login?role=RC" className="dropdown-item">📁 Record Clerk</Link>
+                  <div className="dropdown-section-label">3. Assistant Sections</div>
                   <Link to="/assistant-login?role=A1" className="dropdown-item">👤 B1 (Assistant-1)</Link>
-                  <Link to="/assistant-login?role=A2" className="dropdown-item">👤 B2 (Assistant-2)</Link>
-                  <Link to="/assistant-login?role=A3" className="dropdown-item">👤 B3 (Assistant-3)</Link>
                   <Link to="/assistant-login?role=CMCHIS" className="dropdown-item">👤 CMCHIS (Assistant-4)</Link>
-                  <Link to="/assistant-login?role=OS" className="dropdown-item">👔 Superintendent</Link>
-                  <Link to="/assistant-login?role=JAO" className="dropdown-item">⚖️ JAO</Link>
-                  <Link to="/bill-section-login" className="dropdown-item">💼 Bill Section Officer</Link>
                   <div className="dropdown-divider" />
                   
                   <div className="dropdown-section-label">Other Services</div>

@@ -598,7 +598,22 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         }
       }
     });
-    return Array.from(map.values()).filter(b => !isGloballyDeletedBill(b));
+    let directFwdSet = new Set();
+    try {
+      const rawFwd = JSON.parse(localStorage.getItem('hospital_direct_forwarded_ids') || '[]');
+      if (Array.isArray(rawFwd)) rawFwd.forEach(x => directFwdSet.add(String(x).trim().toUpperCase()));
+    } catch (e) {}
+    return Array.from(map.values()).filter(b => {
+      if (isGloballyDeletedBill(b)) return false;
+      if (!billSearchTerm.trim()) {
+        const idStr = b.id != null ? String(b.id).trim().toUpperCase() : '';
+        const regStr = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+        const stg = String(b.currentStage || '').toUpperCase();
+        if ((idStr && directFwdSet.has(idStr)) || (regStr && directFwdSet.has(regStr))) return false;
+        if (['A1', 'B1', 'A4', 'B4', 'CMCHIS', 'PAID_CLOSED'].includes(stg)) return false;
+      }
+      return true;
+    });
   }, [bills, allBills, billSearchTerm]);
 
   const filteredBills = displayPool.filter(b => {
@@ -740,37 +755,139 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const handleBulkForward = async () => {
     if (selectedBills.size === 0) return;
     if (!bulkStockOfficer) {
-      alert("Please select a Stock Officer to forward to.");
+      alert("Please select B1 (Assistant-1) or CMCHIS (Assistant-4) to forward the selected bills.");
       return;
     }
-    
+
     setBulkForwarding(true);
-    const forwardedIds = new Set(Array.from(selectedBills).map(String));
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/bills/bulk-forward`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: Array.from(selectedBills), stockOfficer: bulkStockOfficer }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        alert(data.message || 'Bills forwarded successfully');
-        try {
-          const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
-          const updated = stored.filter(s => !forwardedIds.has(String(s.id)));
-          localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updated));
-        } catch (e) {}
-        setBills(prev => prev.filter(b => !forwardedIds.has(String(b.id))));
-        setAllBills(prev => prev.filter(b => !forwardedIds.has(String(b.id))));
-        setSelectedBills(new Set());
-        setBulkStockOfficer('');
-        fetchBills();
-      } else {
-        alert(data.message || 'Failed to forward bills');
+    const selectedIdsArr = Array.from(selectedBills);
+    const forwardedIds = new Set(selectedIdsArr.map(String));
+    const pool = [...(bills || []), ...(allBills || [])];
+    const seenMap = new Map();
+    pool.forEach(b => {
+      if (b && forwardedIds.has(String(b.id)) && !seenMap.has(String(b.id))) {
+        seenMap.set(String(b.id), b);
       }
+    });
+    const selectedBillObjs = Array.from(seenMap.values());
+    const numericIds = selectedBillObjs.map(b => Number(b.id)).filter(n => !isNaN(n) && n > 0);
+    const selectedRegNos = selectedBillObjs.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean);
+
+    const targetAssistant = bulkStockOfficer === 'CMCHIS' ? 'CMCHIS' : 'A1';
+    const targetTableKey = targetAssistant === 'CMCHIS' ? 'A4' : 'A1';
+    const otherTableKey = targetTableKey === 'A1' ? 'A4' : 'A1';
+    const targetDisplayName = targetAssistant === 'CMCHIS' ? 'CMCHIS (Assistant-4)' : 'B1 (Assistant-1)';
+    const nowIso = new Date().toISOString();
+
+    try {
+      // 1. Direct SQL table insertion & stage move on backend (A1 or A4 independent table)
+      let backendOk = false;
+      try {
+        const moveRes = await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ids: numericIds,
+            regNos: selectedRegNos,
+            targetStage: targetAssistant,
+            action: 'FORWARD',
+            sourceAssistant: 'BILLING_ENTRY',
+            reason: `Direct Independent Workflow Forward from Billing Entry to ${targetDisplayName}`
+          }),
+        });
+        if (moveRes.ok) {
+          const moveData = await moveRes.json().catch(() => ({}));
+          if (moveData && moveData.success !== false) backendOk = true;
+        }
+      } catch (e) {
+        console.warn('move-bills fallback:', e);
+      }
+
+      // 2. Stamp assistant receivedAt timestamps (b1ReceivedAt / cmchisReceivedAt) via workflow/forward
+      await Promise.allSettled(
+        selectedBillObjs.map(b =>
+          fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: b.id,
+              billRegisterNo: b.billRegisterNo || '',
+              sourceStage: 'BILLING_ENTRY',
+              targetStage: targetAssistant
+            })
+          }).then(r => { if (r.ok) backendOk = true; })
+        )
+      );
+
+      // 3. Persist independent assistant queue in localStorage for instant cross-tab & offline durability
+      try {
+        const directKey = `hospital_direct_assistant_bills_${targetTableKey}`;
+        const otherDirectKey = `hospital_direct_assistant_bills_${otherTableKey}`;
+        const existingTarget = JSON.parse(localStorage.getItem(directKey) || '[]');
+        const targetMap = new Map();
+        (Array.isArray(existingTarget) ? existingTarget : []).forEach(item => {
+          const k = item?.billRegisterNo ? String(item.billRegisterNo).trim().toUpperCase() : String(item?.id || '');
+          if (k) targetMap.set(k, item);
+        });
+
+        selectedBillObjs.forEach(b => {
+          const k = b?.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : String(b?.id || '');
+          if (!k) return;
+          targetMap.set(k, {
+            ...b,
+            status: `FORWARDED_TO_${targetTableKey}`,
+            billStatus: `Forwarded to ${targetDisplayName}`,
+            currentStage: targetTableKey,
+            currentStageTable: targetTableKey,
+            assistantTypeSource: targetTableKey,
+            targetAssistant: targetTableKey,
+            b1ReceivedAt: targetTableKey === 'A1' ? (b.b1ReceivedAt || nowIso) : null,
+            cmchisReceivedAt: targetTableKey === 'A4' ? (b.cmchisReceivedAt || nowIso) : null,
+            b2ReceivedAt: null,
+            b3ReceivedAt: null,
+            _isDirectSectionBill: true
+          });
+        });
+        localStorage.setItem(directKey, JSON.stringify(Array.from(targetMap.values())));
+
+        // Strictly remove from the other assistant's local queue so workflows never mix
+        const existingOther = JSON.parse(localStorage.getItem(otherDirectKey) || '[]');
+        if (Array.isArray(existingOther) && existingOther.length > 0) {
+          const regUpperSet = new Set(selectedRegNos.map(r => r.toUpperCase()));
+          const cleanedOther = existingOther.filter(item => {
+            const iId = String(item?.id || '');
+            const iReg = item?.billRegisterNo ? String(item.billRegisterNo).trim().toUpperCase() : '';
+            return !forwardedIds.has(iId) && (!iReg || !regUpperSet.has(iReg));
+          });
+          localStorage.setItem(otherDirectKey, JSON.stringify(cleanedOther));
+        }
+
+        // Record forwarded IDs so Billing Entry unforwarded list hides them immediately
+        const rawFwdIds = JSON.parse(localStorage.getItem('hospital_direct_forwarded_ids') || '[]');
+        const fwdSet = new Set(Array.isArray(rawFwdIds) ? rawFwdIds.map(x => String(x).trim().toUpperCase()) : []);
+        selectedIdsArr.forEach(id => fwdSet.add(String(id).trim().toUpperCase()));
+        selectedRegNos.forEach(r => fwdSet.add(r.toUpperCase()));
+        localStorage.setItem('hospital_direct_forwarded_ids', JSON.stringify(Array.from(fwdSet)));
+
+        const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
+        const updated = (Array.isArray(stored) ? stored : []).filter(s => !forwardedIds.has(String(s.id)));
+        localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updated));
+
+        try {
+          const bc = new BroadcastChannel('hospital_sync_channel');
+          bc.postMessage({ type: 'BILLS_DIRECT_FORWARDED', targetAssistant: targetTableKey, count: selectedBillObjs.length });
+        } catch (bcErr) {}
+      } catch (e) {}
+
+      setBills(prev => prev.filter(b => !forwardedIds.has(String(b.id))));
+      setAllBills(prev => prev.filter(b => !forwardedIds.has(String(b.id))));
+      setSelectedBills(new Set());
+      setBulkStockOfficer('');
+      alert(`✓ ${selectedBillObjs.length || selectedIdsArr.length} bill(s) forwarded directly to ${targetDisplayName} Dashboard!`);
+      if (backendOk) fetchBills();
     } catch (err) {
       console.error(err);
-      alert('Connection error while forwarding');
+      alert('Connection error while forwarding bills');
     } finally {
       setBulkForwarding(false);
     }
@@ -3327,59 +3444,70 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                   </div>
                 </div>
 
-                {/* Dual-Route Forward Panel */}
+                {/* Two-Way Independent Billing Workflow Forward Panel */}
                 {selectedBills.size > 0 && (
                   <div style={{ marginBottom: '1rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                     
-                    <div style={{ display: 'flex', border: '1.5px solid #818cf8', borderRadius: '0.75rem', backgroundColor: '#fff', overflow: 'hidden' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', border: '2px solid #818cf8', borderRadius: '0.75rem', backgroundColor: '#fff', overflow: 'hidden' }}>
                       
                       {/* Left: Selected Count */}
-                      <div style={{ width: '15%', padding: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f8fafc', borderRight: '1px dashed #cbd5e1' }}>
-                        <span style={{ fontWeight: '700', color: '#4338ca', fontSize: '1rem', textAlign: 'center' }}>✓ {selectedBills.size} bill{selectedBills.size > 1 ? 's' : ''} selected</span>
+                      <div style={{ flex: '1 1 160px', padding: '1.25rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f8fafc', borderRight: '1px dashed #cbd5e1', gap: '0.35rem' }}>
+                        <span style={{ fontWeight: '800', color: '#4338ca', fontSize: '1.05rem', textAlign: 'center' }}>✓ {selectedBills.size} bill{selectedBills.size > 1 ? 's' : ''} selected</span>
+                        <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '600', textAlign: 'center' }}>Select Independent Workflow</span>
                       </div>
 
-                      {/* Middle Left: Route 1 */}
-                      <div style={{ width: '45%', padding: '1.5rem', borderRight: '1px dashed #cbd5e1' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
-                          <span style={{ fontSize: '1.2rem' }}>🧑‍💼</span>
-                          <span style={{ fontWeight: '700', color: '#4f46e5', fontSize: '0.95rem' }}>ROUTE–1: Select Stock Officer (Any One)</span>
+                      {/* Middle: Workflow 1 — B1 (Assistant-1) */}
+                      <label
+                        style={{
+                          flex: '2 1 300px',
+                          padding: '1.25rem 1.5rem',
+                          borderRight: '1px dashed #cbd5e1',
+                          cursor: 'pointer',
+                          backgroundColor: bulkStockOfficer === 'A1' ? '#eef2ff' : '#ffffff',
+                          transition: 'background-color 0.15s ease'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.6rem' }}>
+                          <input
+                            type="radio"
+                            name="independentAssistantRoute"
+                            value="A1"
+                            checked={bulkStockOfficer === 'A1'}
+                            onChange={(e) => setBulkStockOfficer(e.target.value)}
+                            style={{ width: '18px', height: '18px', accentColor: '#4f46e5' }}
+                          />
+                          <span style={{ fontWeight: '800', color: '#4f46e5', fontSize: '1rem' }}>WORKFLOW–1: B1 (Assistant-1)</span>
                         </div>
-                        <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
-                          {['SO-1', 'SO-2', 'SO-3', 'SO-4', 'SO-5'].map(so => (
-                            <label key={so} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontWeight: '500', color: '#334155' }}>
-                              <input 
-                                type="radio" 
-                                name="stockOfficer" 
-                                value={so} 
-                                checked={bulkStockOfficer === so}
-                                onChange={(e) => setBulkStockOfficer(e.target.value)}
-                                style={{ width: '16px', height: '16px', accentColor: '#4f46e5' }}
-                              />
-                              {so}
-                            </label>
-                          ))}
+                        <div style={{ backgroundColor: '#e0e7ff', padding: '0.6rem 0.85rem', borderRadius: '0.45rem', color: '#312e81', fontSize: '0.8rem', fontWeight: '700', border: '1px solid #c7d2fe', lineHeight: 1.5 }}>
+                          Billing Entry → B1 (Assistant-1) → Final Batch → Proceedings → Paid All → Completed
                         </div>
-                        <div style={{ backgroundColor: '#fef3c7', padding: '0.5rem 1rem', borderRadius: '0.375rem', color: '#92400e', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem', border: '1px solid #fde68a' }}>
-                          <span style={{ fontWeight: 'bold' }}>ⓘ</span> Select any one Stock Officer (SO–1 to SO–5)
-                        </div>
-                      </div>
+                      </label>
 
-                      {/* Middle Right: Route 2 */}
-                      <div style={{ width: '40%', padding: '1.5rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
-                          <span style={{ fontSize: '1.2rem' }}>🧑‍💼</span>
-                          <span style={{ fontWeight: '700', color: '#4f46e5', fontSize: '0.95rem' }}>ROUTE–2: Bill Section Officer</span>
+                      {/* Right: Workflow 2 — CMCHIS (Assistant-4) */}
+                      <label
+                        style={{
+                          flex: '2 1 300px',
+                          padding: '1.25rem 1.5rem',
+                          cursor: 'pointer',
+                          backgroundColor: bulkStockOfficer === 'CMCHIS' ? '#fdf2f8' : '#ffffff',
+                          transition: 'background-color 0.15s ease'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.6rem' }}>
+                          <input
+                            type="radio"
+                            name="independentAssistantRoute"
+                            value="CMCHIS"
+                            checked={bulkStockOfficer === 'CMCHIS'}
+                            onChange={(e) => setBulkStockOfficer(e.target.value)}
+                            style={{ width: '18px', height: '18px', accentColor: '#be185d' }}
+                          />
+                          <span style={{ fontWeight: '800', color: '#be185d', fontSize: '1rem' }}>WORKFLOW–2: CMCHIS (Assistant-4)</span>
                         </div>
-                        <div style={{ backgroundColor: '#f0fdf4', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #bbf7d0', display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                          <div style={{ width: '40px', height: '40px', backgroundColor: '#334155', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
-                             <span style={{ fontSize: '1.2rem' }}>🧑‍💼</span>
-                          </div>
-                          <div>
-                            <div style={{ fontWeight: '700', color: '#1e293b' }}>Bill Section Officer (BSO)</div>
-                            <div style={{ fontWeight: '700', color: '#16a34a', fontSize: '0.9rem' }}>Automatically Assigned</div>
-                          </div>
+                        <div style={{ backgroundColor: '#fce7f3', padding: '0.6rem 0.85rem', borderRadius: '0.45rem', color: '#831843', fontSize: '0.8rem', fontWeight: '700', border: '1px solid #fbcfe8', lineHeight: 1.5 }}>
+                          Billing Entry → CMCHIS (Assistant-4) → Final Batch → Proceedings → Paid All → Completed
                         </div>
-                      </div>
+                      </label>
                     </div>
 
                     {/* Action Buttons Below the Panel */}
@@ -3387,9 +3515,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                       <button 
                         onClick={handleBulkForward} 
                         disabled={!bulkStockOfficer || bulkForwarding || isDeleting}
-                        style={{ padding: '0.65rem 2.5rem', backgroundColor: '#4f46e5', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: (!bulkStockOfficer || bulkForwarding || isDeleting) ? 'not-allowed' : 'pointer', opacity: (!bulkStockOfficer || bulkForwarding || isDeleting) ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.5rem', boxShadow: '0 2px 4px rgba(79, 70, 229, 0.3)' }}
+                        style={{ padding: '0.65rem 2.5rem', backgroundColor: bulkStockOfficer === 'CMCHIS' ? '#be185d' : '#4f46e5', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: '700', fontSize: '0.95rem', cursor: (!bulkStockOfficer || bulkForwarding || isDeleting) ? 'not-allowed' : 'pointer', opacity: (!bulkStockOfficer || bulkForwarding || isDeleting) ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.5rem', boxShadow: '0 2px 6px rgba(79, 70, 229, 0.3)' }}
                       >
-                        📤 {bulkForwarding ? 'Forwarding...' : 'Forward Bills'}
+                        📤 {bulkForwarding ? 'Forwarding...' : bulkStockOfficer === 'CMCHIS' ? 'Forward to CMCHIS (Assistant-4)' : bulkStockOfficer === 'A1' ? 'Forward to B1 (Assistant-1)' : 'Forward Bills'}
                       </button>
                       <button 
                         onClick={handleDeleteSelected} 

@@ -2441,7 +2441,31 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               });
             } catch (e) {}
 
-            if (['A2', 'A3', 'A4'].includes(apiTableEndpoint)) {
+            // Merge directly forwarded bills from Billing Entry for this specific assistant (A1 or A4)
+            try {
+              const directList = JSON.parse(localStorage.getItem(`hospital_direct_assistant_bills_${apiTableEndpoint}`) || '[]');
+              const localPaidList = JSON.parse(localStorage.getItem(`hospital_paid_bills_${apiTableEndpoint}`) || '[]');
+              const localPaidRegs = new Set((Array.isArray(localPaidList) ? localPaidList : []).map(pb => pb?.billRegisterNo ? String(pb.billRegisterNo).trim().toUpperCase() : '').filter(Boolean));
+              if (Array.isArray(directList)) {
+                directList.forEach(db => {
+                  if (!db) return;
+                  const regU = db.billRegisterNo ? String(db.billRegisterNo).trim().toUpperCase() : '';
+                  if (regU && !existingRegs.has(regU) && !localPaidRegs.has(regU)) {
+                    existingRegs.add(regU);
+                    cleanData.push({
+                      ...db,
+                      status: db.status || `FORWARDED_TO_${apiTableEndpoint}`,
+                      _isDirectSectionBill: true,
+                      currentStageTable: typeToFetch,
+                      assistantTypeSource: typeToFetch,
+                      targetAssistant: typeToFetch
+                    });
+                  }
+                });
+              }
+            } catch (e) {}
+
+            if (['A1', 'A2', 'A3', 'A4'].includes(apiTableEndpoint)) {
               try {
                 const masterRes = await fetch(`${API_BASE_URL}/api/bills/master?size=10000`, { headers });
                 if (masterRes.ok) {
@@ -2458,6 +2482,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     if (ppU === 'PAID' || stU === 'PAID_CLOSED' || stgU === 'PAID_CLOSED' || stU.includes('JAO') || stgU.includes('JAO')) return;
                     const rawBatch = String(mb.batchNo || '').trim().replace(/^Batch\s*No:?\s*/i, '').toUpperCase();
                     const hasValidSecBatch = /\d+\/\d{4}-[A-Z0-9]+/.test(rawBatch) && (
+                      (apiTableEndpoint === 'A1' && (rawBatch.endsWith('-A1') || rawBatch.endsWith('-B1'))) ||
                       (apiTableEndpoint === 'A2' && (rawBatch.endsWith('-A2') || rawBatch.endsWith('-B2'))) ||
                       (apiTableEndpoint === 'A3' && (rawBatch.endsWith('-A3') || rawBatch.endsWith('-B3'))) ||
                       (apiTableEndpoint === 'A4' && (rawBatch.endsWith('-A4') || rawBatch.endsWith('-B4') || rawBatch.endsWith('-CMCHIS')))
@@ -2465,9 +2490,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     if (hasValidSecBatch) return;
 
                     const belongsToThisAsst =
+                      (apiTableEndpoint === 'A1' && ((mb.b1ReceivedAt && !mb.b2ReceivedAt && !mb.b3ReceivedAt && !mb.cmchisReceivedAt) || stgU === 'A1' || stgU === 'B1')) ||
                       (apiTableEndpoint === 'A2' && mb.b2ReceivedAt && !mb.b1ReceivedAt && !mb.b3ReceivedAt && !mb.cmchisReceivedAt) ||
                       (apiTableEndpoint === 'A3' && mb.b3ReceivedAt && !mb.b1ReceivedAt && !mb.b2ReceivedAt && !mb.cmchisReceivedAt) ||
-                      (apiTableEndpoint === 'A4' && mb.cmchisReceivedAt && !mb.b1ReceivedAt && !mb.b2ReceivedAt && !mb.b3ReceivedAt);
+                      (apiTableEndpoint === 'A4' && ((mb.cmchisReceivedAt && !mb.b1ReceivedAt && !mb.b2ReceivedAt && !mb.b3ReceivedAt) || stgU === 'A4' || stgU === 'CMCHIS'));
 
                     if (belongsToThisAsst) {
                       existingRegs.add(regU);
@@ -2493,7 +2519,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                           body: JSON.stringify({
                             id: item.id,
                             billRegisterNo: item.billRegisterNo,
-                            sourceStage: 'RC',
+                            sourceStage: 'BILLING_ENTRY',
                             targetStage: item.targetStage
                           })
                         })
@@ -2838,6 +2864,23 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           b.pendingPaid === 'Paid' || 
           b.pendingPaid === 'paid'
         );
+        if (['A1', 'A2', 'A3', 'A4', 'CMCHIS'].includes(typeToFetch)) {
+          const paidStorageKey = (typeToFetch === 'CMCHIS' || typeToFetch === 'A4') ? 'A4' : typeToFetch;
+          try {
+            const storedPaid = JSON.parse(localStorage.getItem(`hospital_paid_bills_${paidStorageKey}`) || '[]');
+            if (Array.isArray(storedPaid) && storedPaid.length > 0) {
+              const seenPaid = new Set(paidOnly.map(pb => pb?.billRegisterNo ? String(pb.billRegisterNo).trim().toUpperCase() : String(pb?.id || '')));
+              storedPaid.forEach(sp => {
+                if (!sp) return;
+                const k = sp.billRegisterNo ? String(sp.billRegisterNo).trim().toUpperCase() : String(sp.id || '');
+                if (k && !seenPaid.has(k)) {
+                  seenPaid.add(k);
+                  paidOnly.unshift(sp);
+                }
+              });
+            }
+          } catch (e) {}
+        }
         if (clearedStages['PAID_BILLS']) {
           paidOnly = [];
         }
@@ -5037,17 +5080,36 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               mergedMap.set(key, lb);
             } else {
               const existing = mergedMap.get(key);
-              const isRet = Boolean(existing.isReturned || lb.isReturned || existing.batchStatus === 'RETURNED_TO_ASSISTANT' || lb.batchStatus === 'RETURNED_TO_ASSISTANT');
+              const isPaidDone = Boolean(
+                existing.isPaidAll || lb.isPaidAll ||
+                existing.isCompleted || lb.isCompleted ||
+                String(existing.batchStatus || '').toUpperCase().includes('PAID') ||
+                String(lb.batchStatus || '').toUpperCase().includes('PAID') ||
+                String(existing.batchStatus || '').toUpperCase().includes('COMPLETED — PAID') ||
+                String(lb.batchStatus || '').toUpperCase().includes('COMPLETED — PAID')
+              );
+              const isRet = !isPaidDone && Boolean(existing.isReturned || lb.isReturned || existing.batchStatus === 'RETURNED_TO_ASSISTANT' || lb.batchStatus === 'RETURNED_TO_ASSISTANT');
               mergedMap.set(key, {
                 ...existing,
+                ...lb,
+                isPaidAll: isPaidDone,
+                isCompleted: isPaidDone,
                 isReturned: isRet,
-                isForwarded: isRet ? false : (existing.isForwarded || lb.isForwarded),
-                batchStatus: isRet ? 'RETURNED_TO_ASSISTANT' : (lb.isForwarded ? 'Forwarded to Superintendent' : (existing.batchStatus || lb.batchStatus)),
-                proceedingStatus: isRet ? 'Returned / Correction Required' : (existing.proceedingStatus || lb.proceedingStatus || 'Proceeding Generated'),
+                isForwarded: isRet ? false : Boolean(existing.isForwarded || lb.isForwarded),
+                batchStatus: isPaidDone
+                  ? 'Completed — Paid All (இறுதி முடிவு)'
+                  : isRet
+                    ? 'RETURNED_TO_ASSISTANT'
+                    : (lb.batchStatus || existing.batchStatus || 'Proceedings Ready — Pending Paid All'),
+                proceedingStatus: isPaidDone
+                  ? 'Paid All & Completed (பணம் செலுத்தப்பட்டு முடிந்தது)'
+                  : isRet
+                    ? 'Returned / Correction Required'
+                    : (lb.proceedingStatus || existing.proceedingStatus || 'Proceedings Prepared (நடவடிக்கை ஆணை தயார்)'),
                 returnReason: existing.returnReason || lb.returnReason || '',
                 returnedBy: existing.returnedBy || lb.returnedBy || '',
                 returnedAt: existing.returnedAt || lb.returnedAt || '',
-                bills: (existing.bills && existing.bills.length > 0) ? existing.bills : (lb.bills || [])
+                bills: (lb.bills && lb.bills.length > 0) ? lb.bills : (existing.bills || [])
               });
             }
           }
@@ -5960,79 +6022,41 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const forwardedByStr = `${asstPrefix} (${getDashboardDisplayName(assistantType).replace(' Dashboard', '')})`;
 
     try {
-      // 1. SAVE BATCH TO DATABASE
-      const saveRes = await fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/create-batch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ids: selectedIds,
-          batchNo: finalBatchNo,
-          paymentMode: effectivePaymentMode,
-          subHead: effectiveSubHead,
-          billCategory: effectiveBillCategory,
-          billDescription: effectiveBillDescription,
-          grossAmount: effectiveGross,
-          operatingDate: bulkPaymentForm.operatingDate || todayIso,
-          paymentRef: bulkPaymentForm.paymentRef || '',
-          chequeNo: bulkPaymentForm.chequeNo || '',
-          chequeDate: bulkPaymentForm.chequeDate || '',
-          ifscCode: bulkPaymentForm.ifscCode || '',
-          tokenNo: bulkPaymentForm.tokenNo || '',
-          supportingDocName: attachedDocName,
-          proceedingFileName: attachedDocName
-        })
-      });
-
-      if (!saveRes.ok) {
-        const errData = await saveRes.json().catch(() => ({}));
-        alert(errData.message || 'Validation failed while saving the batch. Bills remain in Pending list.');
-        return;
-      }
-
-      const saveData = await saveRes.json().catch(() => ({}));
-      const savedBatchNo = cleanBatchNumberValue(saveData.batchNo ? formatBatchNumber(saveData.batchNo) : finalBatchNo);
-
-      // 2. AUTO-FORWARD BATCH TO SUPERINTENDENT DASHBOARD
-      const fwdRes = await fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/forward-batch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ids: selectedIds,
-          batchNo: savedBatchNo
-        })
-      });
-
-      if (!fwdRes.ok) {
-        const errJson = await fwdRes.json().catch(() => ({}));
-        alert(errJson.message || `Batch "${savedBatchNo}" could not be forwarded to Superintendent. Bills have NOT been removed from Pending list.`);
-        return;
-      }
-
-      // Also notify workflow endpoint so all workflow stages stay synchronized
-      await Promise.allSettled(
-        selectedList.map(b =>
-          fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              id: b.id,
-              billRegisterNo: b.billRegisterNo || '',
-              sourceStage: asstEndpoint,
-              targetStage: 'OS_VERIFIER',
-              batchNo: savedBatchNo,
-              status: 'FORWARDED_TO_DISTRIBUTE',
-              operatingDate: bulkPaymentForm.operatingDate || todayIso,
-              paymentMode: effectivePaymentMode,
-              subHead: effectiveSubHead,
-              grossAmount: effectiveGross,
-              paymentRef: bulkPaymentForm.paymentRef || `PROC-${savedBatchNo}`,
-              proceedingFileName: attachedDocName || `Final_Proceeding_${savedBatchNo}.pdf`
-            })
+      // 1. SAVE FINAL BATCH & PROCEEDINGS TO INDEPENDENT ASSISTANT SQL TABLE (A1 or A4)
+      let savedBatchNo = finalBatchNo;
+      try {
+        const saveRes = await fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/create-batch`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ids: selectedIds,
+            batchNo: finalBatchNo,
+            paymentMode: effectivePaymentMode,
+            subHead: effectiveSubHead,
+            billCategory: effectiveBillCategory,
+            billDescription: effectiveBillDescription,
+            grossAmount: effectiveGross,
+            operatingDate: bulkPaymentForm.operatingDate || todayIso,
+            paymentRef: bulkPaymentForm.paymentRef || '',
+            chequeNo: bulkPaymentForm.chequeNo || '',
+            chequeDate: bulkPaymentForm.chequeDate || '',
+            ifscCode: bulkPaymentForm.ifscCode || '',
+            tokenNo: bulkPaymentForm.tokenNo || '',
+            supportingDocName: attachedDocName,
+            proceedingFileName: attachedDocName
           })
-        )
-      );
+        });
+        if (saveRes.ok) {
+          const saveData = await saveRes.json().catch(() => ({}));
+          if (saveData && saveData.batchNo) {
+            savedBatchNo = cleanBatchNumberValue(formatBatchNumber(saveData.batchNo));
+          }
+        }
+      } catch (saveNetErr) {
+        console.warn('create-batch local fallback active:', saveNetErr);
+      }
 
-      // Clear from hospital_returned_batches_map if this was a returned batch being re-forwarded
+      // Clear from hospital_returned_batches_map if applicable
       try {
         const returnedMap = JSON.parse(localStorage.getItem('hospital_returned_batches_map') || '{}') || {};
         const cleanNo = String(savedBatchNo).replace(/^Batch\s*No:?\s*/i, '').trim();
@@ -6042,7 +6066,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         localStorage.setItem('hospital_returned_batches_map', JSON.stringify(returnedMap));
       } catch (e) {}
 
-      // 3. BOTH SAVE & AUTO-FORWARD SUCCEEDED -> Remove ONLY forwarded batch bills from Pending List & Persist
+      // 2. Mark batched bills so they move from unbatched Pending list into Final Batch / Proceedings stage
       try {
         const existingCompletedIds = JSON.parse(localStorage.getItem('hospital_completed_batch_bill_ids') || '[]');
         const nextSet = new Set(Array.isArray(existingCompletedIds) ? existingCompletedIds.map(String) : []);
@@ -6054,9 +6078,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       const completedBillsSnapshot = selectedList.map(b => ({
         ...b,
         batchNo: savedBatchNo,
-        status: 'FORWARDED_TO_DISTRIBUTE',
+        status: 'BATCH_COMPLETED',
         sourceAssistant: asstEndpoint,
         assistantTypeSource: asstEndpoint,
+        targetAssistant: asstEndpoint,
         forwardedBy: forwardedByStr,
         paymentMode: effectivePaymentMode,
         subHead: effectiveSubHead,
@@ -6072,30 +6097,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         tokenNo: bulkPaymentForm.tokenNo || '',
         supportingDocName: attachedDocName,
         proceedingFileName: attachedDocName || `Final_Proceeding_${savedBatchNo}.pdf`,
-        proceedingStatus: 'Proceeding Generated — Under Superintendent Review',
+        proceedingStatus: 'Proceedings Prepared (நடவடிக்கை ஆணை தயார்)',
         forwardedAt: new Date().toISOString()
       }));
 
-      // Save to localStorage forwarded map so Superintendent Dashboard picks it up immediately
-      try {
-        const forwardedKey = 'hospital_forwarded_bills_map';
-        const existingMap = JSON.parse(localStorage.getItem(forwardedKey) || '{}');
-        completedBillsSnapshot.forEach(updatedBill => {
-          if (!updatedBill) return;
-          if (updatedBill.id != null) existingMap[String(updatedBill.id)] = updatedBill;
-          if (updatedBill.billRegisterNo) existingMap[String(updatedBill.billRegisterNo).trim()] = updatedBill;
-        });
-        localStorage.setItem(forwardedKey, JSON.stringify(existingMap));
-      } catch (e) {}
-
-      // Remove ONLY the forwarded batch bills from the Assistant Dashboard's Pending list (unbatched bills remain)
+      // Remove batched bills from unbatched Pending list (unbatched bills remain)
       setBills(prev => (prev || []).filter(b => !targetIdsSet.has(String(b.id)) && (!b.billRegisterNo || !targetRegsSet.has(String(b.billRegisterNo).trim()))));
       setAllBills(prev => (prev || []).map(b => {
         if (targetIdsSet.has(String(b.id)) || (b.billRegisterNo && targetRegsSet.has(String(b.billRegisterNo).trim()))) {
           return {
             ...b,
             batchNo: savedBatchNo,
-            status: 'FORWARDED_TO_DISTRIBUTE',
+            status: 'BATCH_COMPLETED',
             paymentMode: effectivePaymentMode,
             subHead: effectiveSubHead,
             billCategory: effectiveBillCategory,
@@ -6111,9 +6124,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         assistantType: asstEndpoint,
         forwardedBy: forwardedByStr,
         forwardedDate: forwardedDateStr,
-        batchStatus: 'Forwarded to Superintendent',
-        proceedingStatus: 'Under Superintendent Review',
-        isForwarded: true,
+        batchStatus: 'Proceedings Ready — Pending Paid All',
+        proceedingStatus: 'Proceedings Prepared (நடவடிக்கை ஆணை தயார்)',
+        workflowStage: 'PROCEEDINGS_READY',
+        isForwarded: false,
+        isPaidAll: false,
+        isCompleted: false,
         count: selectedIds.length,
         billCount: selectedIds.length,
         netAmount: totalNet,
@@ -6156,37 +6172,204 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         return updated;
       });
 
-      // Clear batch selection states
       setSelectedBills(new Set());
       setBatchEntryBillIds(new Set());
       setBatchEntryAddedBills([]);
 
-      // Broadcast across tabs so Superintendent Dashboard updates live
-      try {
-        const bc = new BroadcastChannel('hospital_sync_channel');
-        bc.postMessage({ type: 'BATCH_FORWARDED', batchNo: savedBatchNo, ids: Array.from(targetIdsSet) });
-      } catch (e) {}
-
-      // Close Step 1, 2, 3 modals and open Summary Modal with BATCH SAVED & FORWARDED SUCCESSFULLY
       setShowInitialPaymentModal(false);
       setShowBatchEntryModal(false);
       setShowBulkPaymentModal(false);
       setShowBatchSummaryModal(true);
 
       recordBatchAuditLog(
-        'BATCH SAVED & FORWARDED SUCCESSFULLY',
-        `Batch ${savedBatchNo} saved and auto-forwarded to Superintendent (${selectedIds.length} bills, Gross: ${formatCurrency(effectiveGross)}, Net: ${formatCurrency(totalNet)}, Category: ${effectiveBillCategory}). Forwarded bills removed from ${asstPrefix} Pending list.`,
+        'FINAL BATCH & PROCEEDINGS PREPARED',
+        `Final Batch ${savedBatchNo} & Proceedings prepared in ${asstPrefix} (${selectedIds.length} bills, Gross: ${formatCurrency(effectiveGross)}, Net: ${formatCurrency(totalNet)}). Ready for Paid All / Payment Processing.`,
         savedBatchNo,
-        'Forwarded to Superintendent'
+        'Proceedings Ready — Pending Paid All'
       );
 
       fetchBills();
       fetchAssistantBatchHistory();
     } catch (err) {
-      console.error('Save & Auto-Forward batch error:', err);
-      alert(`Failed to Save & Forward Batch "${finalBatchNo}" to Superintendent: ${err?.message || 'Network or server error'}. Bills have NOT been removed from Pending list.`);
+      console.error('Save Final Batch & Proceedings error:', err);
+      alert(`Failed to Save Final Batch "${finalBatchNo}": ${err?.message || 'Network or server error'}.`);
     } finally {
       setIsCreatingBatch(false);
+      setIsForwardingBulk(false);
+    }
+  };
+
+  // Stage 3 -> Stage 4: Paid All / Payment Processing (பணம் செலுத்துதல்) -> Completed / Final Status (இறுதி முடிவு)
+  const handlePaidAllBatch = async (targetBatchObj) => {
+    const batch = targetBatchObj || generatedBatchInfo || activeCompletedBatch;
+    if (!batch) {
+      alert('No batch selected for Paid All.');
+      return;
+    }
+    const asstEndpoint = (assistantType === 'CMCHIS' || assistantType === 'B4' || assistantType === 'A4') ? 'A4' : (assistantType || 'A1');
+    const asstDisplay = asstEndpoint === 'A4' ? 'CMCHIS (Assistant-4)' : 'B1 (Assistant-1)';
+    const batchLabel = cleanBatchNumberValue(formatBatchNumber(batch.batchNo) || batch.batchNo);
+    const batchBills = Array.isArray(batch.bills) && batch.bills.length > 0 ? batch.bills : [];
+    const billIds = (batch.billIds && batch.billIds.length > 0 ? batch.billIds : batchBills.map(b => b.id)).filter(Boolean);
+    const billRegs = batchBills.map(b => b?.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean);
+    const billCount = batch.count || batch.billCount || batchBills.length || billIds.length;
+
+    if (!window.confirm(`Confirm PAID ALL (பணம் செலுத்துதல்) for Batch "${batchLabel}" (${billCount} bills) in ${asstDisplay}?\n\nThis will mark all bills in this batch as PAID & COMPLETED (இறுதி முடிவு).`)) {
+      return;
+    }
+
+    setIsForwardingBulk(true);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const paidDateFormatted = new Date().toLocaleDateString('en-IN');
+    const payMode = batch.paymentMode || 'IFSC / NEFT';
+    const refToken = batch.chequeNo || batch.tokenNo || batch.paymentRef || `PAID-${batchLabel}`;
+
+    try {
+      // 1. Update assistant SQL table (A1 or A4) + sync PaidBill on backend
+      try {
+        await fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/bulk-update-payment`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ids: billIds,
+            regNos: billRegs,
+            pendingPaid: 'Paid',
+            paymentMode: payMode,
+            paidDate: batch.operatingDate || todayIso,
+            paymentChequeTokenNo: refToken
+          })
+        });
+      } catch (e) {
+        console.warn('bulk-update-payment fallback:', e);
+      }
+
+      // 2. Mark PAID_CLOSED on master workflow endpoint
+      if (batchBills.length > 0) {
+        await Promise.allSettled(
+          batchBills.map(b =>
+            fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                id: b.id,
+                billRegisterNo: b.billRegisterNo || '',
+                sourceStage: asstEndpoint,
+                targetStage: 'PAID_CLOSED',
+                status: 'PAID_CLOSED',
+                pendingPaid: 'Paid',
+                batchNo: batch.batchNo,
+                paymentMode: payMode,
+                paidDate: batch.operatingDate || todayIso,
+                paymentRef: refToken
+              })
+            })
+          )
+        );
+      }
+
+      const paidBillsSnapshot = batchBills.map(b => ({
+        ...b,
+        batchNo: batch.batchNo,
+        status: 'PAID_CLOSED',
+        billStatus: 'PAID_CLOSED',
+        pendingPaid: 'Paid',
+        paymentMode: payMode,
+        paidDate: batch.operatingDate || todayIso,
+        paymentChequeTokenNo: refToken,
+        paidInvoiceAmount: parseFloat(b.amount) || parseFloat(b.billNetAmount) || 0,
+        billNetAmount: parseFloat(b.billNetAmount) || parseFloat(b.amount) || 0,
+        assistantTypeSource: asstEndpoint,
+        targetAssistant: asstEndpoint,
+        currentStageTable: asstEndpoint,
+        proceedingStatus: 'Paid All & Completed (பணம் செலுத்தப்பட்டு முடிந்தது)'
+      }));
+
+      // 3. Persist per-assistant Paid / Completed bills & clean up pending direct queue
+      try {
+        const paidKey = `hospital_paid_bills_${asstEndpoint}`;
+        const existingPaid = JSON.parse(localStorage.getItem(paidKey) || '[]');
+        const paidMap = new Map();
+        (Array.isArray(existingPaid) ? existingPaid : []).forEach(item => {
+          const k = item?.billRegisterNo ? String(item.billRegisterNo).trim().toUpperCase() : String(item?.id || '');
+          if (k) paidMap.set(k, item);
+        });
+        paidBillsSnapshot.forEach(item => {
+          const k = item?.billRegisterNo ? String(item.billRegisterNo).trim().toUpperCase() : String(item?.id || '');
+          if (k) paidMap.set(k, item);
+        });
+        localStorage.setItem(paidKey, JSON.stringify(Array.from(paidMap.values())));
+
+        const directKey = `hospital_direct_assistant_bills_${asstEndpoint}`;
+        const existingDirect = JSON.parse(localStorage.getItem(directKey) || '[]');
+        if (Array.isArray(existingDirect) && existingDirect.length > 0) {
+          const regSetU = new Set(billRegs.map(r => r.toUpperCase()));
+          const idSetS = new Set(billIds.map(String));
+          const remainingDirect = existingDirect.filter(item => {
+            const iId = String(item?.id || '');
+            const iReg = item?.billRegisterNo ? String(item.billRegisterNo).trim().toUpperCase() : '';
+            return !idSetS.has(iId) && (!iReg || !regSetU.has(iReg));
+          });
+          localStorage.setItem(directKey, JSON.stringify(remainingDirect));
+        }
+      } catch (e) {}
+
+      // 4. Update Paid Bills UI state immediately
+      setPaidBills(prev => {
+        const map = new Map();
+        paidBillsSnapshot.forEach(pb => {
+          const k = pb?.billRegisterNo ? String(pb.billRegisterNo).trim().toUpperCase() : String(pb?.id || '');
+          if (k) map.set(k, pb);
+        });
+        (prev || []).forEach(pb => {
+          const k = pb?.billRegisterNo ? String(pb.billRegisterNo).trim().toUpperCase() : String(pb?.id || '');
+          if (k && !map.has(k)) map.set(k, pb);
+        });
+        return Array.from(map.values());
+      });
+
+      const updatedBatch = {
+        ...batch,
+        batchStatus: 'Completed — Paid All (இறுதி முடிவு)',
+        proceedingStatus: 'Paid All & Completed (பணம் செலுத்தப்பட்டு முடிந்தது)',
+        workflowStage: 'COMPLETED',
+        isPaidAll: true,
+        isCompleted: true,
+        paidAt: paidDateFormatted,
+        bills: paidBillsSnapshot.length > 0 ? paidBillsSnapshot : (batch.bills || [])
+      };
+
+      setGeneratedBatchInfo(prev => (prev && formatBatchNumber(prev.batchNo) === formatBatchNumber(batch.batchNo)) ? updatedBatch : prev);
+      setActiveCompletedBatch(prev => (prev && formatBatchNumber(prev.batchNo) === formatBatchNumber(batch.batchNo)) ? updatedBatch : prev);
+
+      setAssistantBatchHistory(prev => {
+        const updatedList = (prev || []).map(item =>
+          formatBatchNumber(item.batchNo) === formatBatchNumber(batch.batchNo) ? updatedBatch : item
+        );
+        const exists = updatedList.some(item => formatBatchNumber(item.batchNo) === formatBatchNumber(batch.batchNo));
+        const finalHistory = exists ? updatedList : [updatedBatch, ...updatedList];
+        try {
+          localStorage.setItem(`hospital_completed_batches_${asstEndpoint}`, JSON.stringify(finalHistory));
+        } catch (e) {}
+        return finalHistory;
+      });
+
+      recordBatchAuditLog(
+        'PAID ALL — COMPLETED (இறுதி முடிவு)',
+        `Batch ${batchLabel} marked Paid All & Completed in ${asstDisplay} (${billCount} bills).`,
+        batch.batchNo,
+        'Completed — Paid All (இறுதி முடிவு)'
+      );
+
+      try {
+        const bc = new BroadcastChannel('hospital_sync_channel');
+        bc.postMessage({ type: 'BATCH_PAID_ALL_COMPLETED', assistant: asstEndpoint, batchNo: batch.batchNo });
+      } catch (e) {}
+
+      fetchBills();
+    } catch (err) {
+      console.error('Paid All error:', err);
+      alert(`Failed to complete Paid All for "${batchLabel}": ${err?.message || 'Error'}`);
+    } finally {
       setIsForwardingBulk(false);
     }
   };
@@ -7567,7 +7750,38 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </div>
             </div>
           ) : (
-            /* Stats bar for other roles */
+            <>
+            {['A1', 'B1', 'A4', 'B4', 'CMCHIS'].includes(assistantType) && (
+              <div style={{
+                backgroundColor: (assistantType === 'CMCHIS' || assistantType === 'B4' || assistantType === 'A4') ? '#fdf2f8' : '#eef2ff',
+                border: (assistantType === 'CMCHIS' || assistantType === 'B4' || assistantType === 'A4') ? '1.5px solid #fbcfe8' : '1.5px solid #c7d2fe',
+                borderRadius: '0.7rem',
+                padding: '0.65rem 1rem',
+                marginBottom: '0.9rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '0.5rem'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', fontSize: '0.8rem', fontWeight: '800', color: '#1e293b' }}>
+                  <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '0.22rem 0.6rem', borderRadius: '0.35rem', border: '1px solid #93c5fd' }}>Billing Entry (பில் பதிவு)</span>
+                  <span style={{ color: '#64748b' }}>→</span>
+                  <span style={{ backgroundColor: (assistantType === 'CMCHIS' || assistantType === 'B4' || assistantType === 'A4') ? '#be185d' : '#4f46e5', color: '#fff', padding: '0.22rem 0.65rem', borderRadius: '0.35rem' }}>
+                    {(assistantType === 'CMCHIS' || assistantType === 'B4' || assistantType === 'A4') ? 'CMCHIS (Assistant-4)' : 'B1 (Assistant-1)'}
+                  </span>
+                  <span style={{ color: '#64748b' }}>→</span>
+                  <span style={{ backgroundColor: '#ffffff', color: '#334155', padding: '0.22rem 0.6rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1' }}>1. Final Batch (இறுதி Batch)</span>
+                  <span style={{ color: '#64748b' }}>→</span>
+                  <span style={{ backgroundColor: '#ffffff', color: '#334155', padding: '0.22rem 0.6rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1' }}>2. Proceedings (நடவடிக்கை ஆணை)</span>
+                  <span style={{ color: '#64748b' }}>→</span>
+                  <span style={{ backgroundColor: '#fef9c3', color: '#854d0e', padding: '0.22rem 0.6rem', borderRadius: '0.35rem', border: '1px solid #fde047' }}>3. Paid All (பணம் செலுத்துதல்)</span>
+                  <span style={{ color: '#64748b' }}>→</span>
+                  <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '0.22rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #86efac' }}>4. Completed (இறுதி முடிவு)</span>
+                </div>
+              </div>
+            )}
+            {/* Stats bar for other roles */}
             <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
               {/* Pending Bills */}
               <div 
@@ -7623,24 +7837,56 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
               {/* Paid / Completed Bills (Hidden for Record Clerk) */}
               {assistantType !== 'RC' && (
-                <div style={{ backgroundColor: '#ecfdf5', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #a7f3d0' }}>
+                <div
+                  onClick={() => setActiveTab('paid')}
+                  style={{
+                    backgroundColor: '#ecfdf5',
+                    borderRadius: '0.6rem',
+                    padding: '0.75rem 1.25rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    border: activeTab === 'paid' ? '2.5px solid #059669' : '1.5px solid #a7f3d0',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s',
+                    boxShadow: activeTab === 'paid' ? '0 4px 12px rgba(5, 150, 105, 0.18)' : 'none',
+                    transform: activeTab === 'paid' ? 'scale(1.02)' : 'none'
+                  }}
+                  title="Click to view Completed / Paid All Bills (இறுதி முடிவு)"
+                >
                   <div style={{ fontSize: '1.25rem' }}>✅</div>
                   <div>
                     <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#065f46', lineHeight: 1 }}>{paidBills.length}</div>
-                    <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#059669' }}>Paid / Completed Bills</div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#059669' }}>Completed / Paid All</div>
                   </div>
                 </div>
               )}
 
               {/* Paid / Completed Amount (Hidden for Record Clerk) */}
               {assistantType !== 'RC' && (
-                <div style={{ backgroundColor: '#eff6ff', borderRadius: '0.6rem', padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', border: '1.5px solid #bfdbfe' }}>
+                <div
+                  onClick={() => setActiveTab('paid')}
+                  style={{
+                    backgroundColor: '#eff6ff',
+                    borderRadius: '0.6rem',
+                    padding: '0.75rem 1.25rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    border: activeTab === 'paid' ? '2.5px solid #2563eb' : '1.5px solid #bfdbfe',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s',
+                    boxShadow: activeTab === 'paid' ? '0 4px 12px rgba(37, 99, 235, 0.18)' : 'none',
+                    transform: activeTab === 'paid' ? 'scale(1.02)' : 'none'
+                  }}
+                  title="Click to view Completed / Paid All Amount"
+                >
                   <div style={{ fontSize: '1.25rem' }}>💵</div>
                   <div>
                     <div style={{ fontSize: '1.5rem', fontWeight: '800', color: '#1e3a8a', lineHeight: 1 }}>
                       ₹{Math.round(paidBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0)).toLocaleString('en-IN')}
                     </div>
-                    <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Paid / Completed Amount</div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#2563eb' }}>Completed / Paid Amount</div>
                   </div>
                 </div>
               )}
@@ -7829,12 +8075,39 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       }}
                       title="View Completed & Forwarded Batches History & Re-download Final Proceeding PDF"
                     >
-                      <CheckCircle2 size={14} /> Completed Batches ({assistantBatchHistory.length})
+                      <CheckCircle2 size={14} /> Batches &amp; Proceedings ({assistantBatchHistory.length})
                     </button>
+                    {assistantBatchHistory.some(b => !b.isPaidAll && !b.isCompleted) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextUnpaid = assistantBatchHistory.find(b => !b.isPaidAll && !b.isCompleted);
+                          if (nextUnpaid) handlePaidAllBatch(nextUnpaid);
+                        }}
+                        style={{
+                          fontSize: '0.78rem',
+                          fontWeight: '900',
+                          padding: '0.42rem 0.9rem',
+                          borderRadius: '0.4rem',
+                          border: '1.5px solid #15803d',
+                          backgroundColor: '#16a34a',
+                          color: '#FFFFFF',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.3rem',
+                          boxShadow: '0 2px 5px rgba(22, 163, 74, 0.25)'
+                        }}
+                        title="Mark prepared batch as Paid All & Completed (பணம் செலுத்துதல் → இறுதி முடிவு)"
+                      >
+                        💰 PAID ALL (பணம் செலுத்துதல்)
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
             </div>
+            </>
           )}
 
           {/* JAO 1-Click Database Backup Quick Download Panel */}
@@ -10996,7 +11269,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   }}
                 >
                   <Check size={18} />
-                  {(isForwardingBulk || isCreatingBatch) ? 'SAVING & FORWARDING...' : isSuperintendent ? 'Forward to Approval (JAO)' : 'SAVE & AUTO-FORWARD TO SUPERINTENDENT'}
+                  {(isForwardingBulk || isCreatingBatch) ? 'SAVING FINAL BATCH & PROCEEDINGS...' : isSuperintendent ? 'Forward to Approval (JAO)' : 'SAVE FINAL BATCH & GENERATE PROCEEDINGS'}
                 </button>
               </div>
             </form>
@@ -11028,7 +11301,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             overflow: 'hidden'
           }}>
             <div style={{
-              backgroundColor: '#15803d',
+              backgroundColor: (generatedBatchInfo.isPaidAll || generatedBatchInfo.isCompleted) ? '#15803d' : '#1e40af',
               color: 'white',
               padding: '1.15rem 1.5rem',
               display: 'flex',
@@ -11036,12 +11309,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               justifyContent: 'space-between'
             }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: '1.22rem', fontWeight: '900', display: 'flex', alignItems: 'center', gap: '0.5rem', letterSpacing: '0.4px' }}>
+                <h3 style={{ margin: 0, fontSize: '1.18rem', fontWeight: '900', display: 'flex', alignItems: 'center', gap: '0.5rem', letterSpacing: '0.4px' }}>
                   <CheckCircle2 size={24} color="#dcfce7" />
-                  BATCH SAVED &amp; FORWARDED SUCCESSFULLY
+                  {(generatedBatchInfo.isPaidAll || generatedBatchInfo.isCompleted)
+                    ? 'COMPLETED / FINAL STATUS — இறுதி முடிவு'
+                    : 'FINAL BATCH & PROCEEDINGS PREPARED'}
                 </h3>
-                <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: '#dcfce7', fontWeight: '600' }}>
-                  Batch saved, auto-forwarded to Superintendent Dashboard, and removed from Pending Bills List
+                <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: '#dbeafe', fontWeight: '600' }}>
+                  {(generatedBatchInfo.isPaidAll || generatedBatchInfo.isCompleted)
+                    ? 'Paid All completed! Bills moved to Completed / Paid All list.'
+                    : 'Step 1 (Final Batch) & Step 2 (Proceedings) ready — Download Proceeding PDF & click PAID ALL to complete'}
                 </p>
               </div>
               <button 
@@ -11063,7 +11340,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 marginBottom: '1.15rem'
               }}>
                 <div style={{ fontSize: '0.9rem', fontWeight: '900', color: '#166534', textTransform: 'uppercase', marginBottom: '0.6rem', letterSpacing: '0.4px' }}>
-                  ✓ BATCH SAVED &amp; FORWARDED SUCCESSFULLY
+                  {(generatedBatchInfo.isPaidAll || generatedBatchInfo.isCompleted)
+                    ? '✅ PAID ALL & COMPLETED (இறுதி முடிவு)'
+                    : '✓ FINAL BATCH & PROCEEDINGS READY (நடவடிக்கை ஆணை தயார்)'}
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', fontSize: '0.92rem', color: '#1e293b' }}>
                   <div style={{ backgroundColor: '#FFFFFF', padding: '0.55rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #bbf7d0' }}>
@@ -11139,31 +11418,35 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               </div>
 
-              {/* 6. AUTO-FORWARD STATUS CONFIRMATION BOX */}
+              {/* 6. STAGE 3 & 4: PAID ALL / PAYMENT PROCESSING -> COMPLETED / FINAL STATUS */}
               <div style={{
-                backgroundColor: '#E8EEF5',
-                border: '2px solid #547A9D',
+                backgroundColor: (generatedBatchInfo.isPaidAll || generatedBatchInfo.isCompleted) ? '#dcfce7' : '#fefce8',
+                border: (generatedBatchInfo.isPaidAll || generatedBatchInfo.isCompleted) ? '2px solid #16a34a' : '2px solid #eab308',
                 borderRadius: '0.65rem',
                 padding: '1rem 1.15rem',
                 textAlign: 'center'
               }}>
-                <div style={{ fontSize: '0.96rem', fontWeight: '900', color: '#15803d', marginBottom: '0.25rem' }}>
-                  ✓ Auto-Forwarded to Superintendent Dashboard ({generatedBatchInfo.forwardedDate || new Date().toLocaleDateString('en-IN')})
+                <div style={{ fontSize: '0.96rem', fontWeight: '900', color: (generatedBatchInfo.isPaidAll || generatedBatchInfo.isCompleted) ? '#15803d' : '#854d0e', marginBottom: '0.25rem' }}>
+                  {(generatedBatchInfo.isPaidAll || generatedBatchInfo.isCompleted)
+                    ? `✅ Completed / Final Status — இறுதி முடிவு (${generatedBatchInfo.paidAt || new Date().toLocaleDateString('en-IN')})`
+                    : 'Step 3: Paid All / Payment Processing (பணம் செலுத்துதல்)'}
                 </div>
                 <div style={{ fontSize: '0.8rem', fontWeight: '700', color: '#475569', marginBottom: '0.85rem' }}>
-                  Forwarded batch bills have been automatically removed from the Pending Bills List.
+                  {(generatedBatchInfo.isPaidAll || generatedBatchInfo.isCompleted)
+                    ? 'All bills in this batch are marked Paid & Completed independently.'
+                    : 'Click PAID ALL below after downloading Proceedings to mark all bills in this batch as Paid & Completed (இறுதி முடிவு).'}
                 </div>
 
-                <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center' }}>
-                  {!generatedBatchInfo.isForwarded && (
+                <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+                  {!(generatedBatchInfo.isPaidAll || generatedBatchInfo.isCompleted) ? (
                     <button
                       type="button"
-                      onClick={handleConfirmForwardBatch}
+                      onClick={() => handlePaidAllBatch(generatedBatchInfo)}
                       disabled={isForwardingBulk}
                       style={{
-                        flex: 1,
-                        padding: '0.75rem 1.25rem',
-                        backgroundColor: '#547A9D',
+                        flex: 2,
+                        padding: '0.8rem 1.25rem',
+                        backgroundColor: '#16a34a',
                         color: 'white',
                         border: 'none',
                         borderRadius: '0.45rem',
@@ -11174,11 +11457,31 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: '0.45rem',
-                        boxShadow: '0 4px 6px -1px rgba(84, 122, 157, 0.3)'
+                        boxShadow: '0 4px 10px rgba(22, 163, 74, 0.35)'
                       }}
                     >
-                      <ArrowRight size={18} />
-                      {isForwardingBulk ? 'FORWARDING...' : 'FORWARD'}
+                      💰 {isForwardingBulk ? 'PROCESSING PAYMENT...' : 'PAID ALL — பணம் செலுத்துதல் (COMPLETE)'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowBatchSummaryModal(false);
+                        setActiveTab('paid');
+                      }}
+                      style={{
+                        flex: 2,
+                        padding: '0.8rem 1.25rem',
+                        backgroundColor: '#0284c7',
+                        color: '#FFFFFF',
+                        border: 'none',
+                        borderRadius: '0.45rem',
+                        fontWeight: '900',
+                        fontSize: '0.92rem',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      ✅ VIEW COMPLETED / PAID BILLS
                     </button>
                   )}
                   <button
@@ -11187,7 +11490,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     style={{
                       flex: 1,
                       padding: '0.75rem 1.35rem',
-                      backgroundColor: '#15803d',
+                      backgroundColor: '#334155',
                       color: '#FFFFFF',
                       border: 'none',
                       borderRadius: '0.45rem',
@@ -11196,7 +11499,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       cursor: 'pointer'
                     }}
                   >
-                    OK / CLOSE
+                    CLOSE
                   </button>
                 </div>
               </div>
@@ -11811,10 +12114,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                       <div>
                         <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: '900', color: '#334155' }}>
-                          Created & Forwarded Batches History ({assistantBatchHistory.length})
+                          Final Batches, Proceedings &amp; Paid All History ({assistantBatchHistory.length})
                         </h4>
                         <div style={{ fontSize: '0.78rem', color: '#475569', fontWeight: '600' }}>
-                          Download Proceeding PDF or Excel, or forward unforwarded batches to Superintendent. Bills are removed from the Pending list only after Forward succeeds.
+                          Independent Workflow: Final Batch → Proceedings PDF → Paid All (பணம் செலுத்துதல்) → Completed (இறுதி முடிவு).
                         </div>
                       </div>
                       <button
@@ -11834,13 +12137,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                         {assistantBatchHistory.map((bHist, hIdx) => {
                           const bNoFormatted = formatBatchNumber(bHist.batchNo);
-                          const isFwd = Boolean(bHist.isForwarded || String(bHist.batchStatus || '').includes('Forwarded'));
+                          const isPaidCompleted = Boolean(
+                            bHist.isPaidAll ||
+                            bHist.isCompleted ||
+                            String(bHist.batchStatus || '').toUpperCase().includes('PAID') ||
+                            String(bHist.batchStatus || '').toUpperCase().includes('COMPLETED — PAID')
+                          );
                           return (
                             <div
                               key={`${bNoFormatted}_${hIdx}`}
                               style={{
-                                backgroundColor: '#FFFFFF',
-                                border: '1.5px solid #D1D5DB',
+                                backgroundColor: isPaidCompleted ? '#f0fdf4' : '#FFFFFF',
+                                border: isPaidCompleted ? '1.5px solid #86efac' : '1.5px solid #D1D5DB',
                                 borderRadius: '0.6rem',
                                 padding: '0.85rem 1rem',
                                 display: 'flex',
@@ -11856,19 +12164,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                     {bNoFormatted}
                                   </span>
                                   <span style={{
-                                    backgroundColor: isFwd ? '#E5F3E8' : '#E8F0FA',
-                                    color: '#334155',
-                                    padding: '0.18rem 0.55rem',
+                                    backgroundColor: isPaidCompleted ? '#dcfce7' : '#fef9c3',
+                                    color: isPaidCompleted ? '#166534' : '#854d0e',
+                                    padding: '0.18rem 0.6rem',
                                     borderRadius: '0.35rem',
                                     fontWeight: '800',
                                     fontSize: '0.76rem',
-                                    border: '1px solid #D1D5DB'
+                                    border: isPaidCompleted ? '1px solid #86efac' : '1px solid #fde047'
                                   }}>
-                                    {isFwd ? 'Forwarded to Superintendent' : (bHist.batchStatus || 'Batch Created')}
+                                    {isPaidCompleted ? '✅ Completed — Paid All (இறுதி முடிவு)' : '📋 Proceedings Ready — Pending Paid All'}
                                   </span>
                                 </div>
                                 <div style={{ fontSize: '0.8rem', color: '#334155', marginTop: '0.35rem', fontWeight: '700' }}>
-                                  Bills: <strong>{bHist.billCount || bHist.count || (bHist.bills ? bHist.bills.length : 0)} Bills</strong> • Gross: <strong>{formatCurrency(bHist.grossAmount ?? bHist.totalAmount ?? bHist.netAmount ?? 0)}</strong> • Net: <strong style={{ color: '#15803d' }}>{formatCurrency(bHist.netAmount ?? bHist.totalAmount ?? 0)}</strong> • Date: <strong>{bHist.forwardedDate || bHist.operatingDate || '—'}</strong>
+                                  Bills: <strong>{bHist.billCount || bHist.count || (bHist.bills ? bHist.bills.length : 0)} Bills</strong> • Gross: <strong>{formatCurrency(bHist.grossAmount ?? bHist.totalAmount ?? bHist.netAmount ?? 0)}</strong> • Net: <strong style={{ color: '#15803d' }}>{formatCurrency(bHist.netAmount ?? bHist.totalAmount ?? 0)}</strong> • Date: <strong>{bHist.paidAt || bHist.forwardedDate || bHist.operatingDate || '—'}</strong>
                                 </div>
                               </div>
 
@@ -11898,7 +12206,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                                   onClick={() => handleDownloadCreatedBatchExcel(bHist)}
                                   style={{
                                     padding: '0.45rem 0.85rem',
-                                    backgroundColor: '#15803d',
+                                    backgroundColor: '#0284c7',
                                     color: '#FFFFFF',
                                     border: 'none',
                                     borderRadius: '0.4rem',
@@ -11915,24 +12223,23 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
                                 <button
                                   type="button"
-                                  disabled={isFwd || isForwardingBulk}
-                                  onClick={() => handleForwardCompletedBatchToSuperintendent(bHist)}
+                                  disabled={isPaidCompleted || isForwardingBulk}
+                                  onClick={() => handlePaidAllBatch(bHist)}
                                   style={{
-                                    padding: '0.45rem 0.9rem',
-                                    backgroundColor: isFwd ? '#E5E7EB' : '#547A9D',
-                                    color: isFwd ? '#64748b' : '#FFFFFF',
-                                    border: 'none',
+                                    padding: '0.45rem 0.95rem',
+                                    backgroundColor: isPaidCompleted ? '#dcfce7' : '#16a34a',
+                                    color: isPaidCompleted ? '#166534' : '#FFFFFF',
+                                    border: isPaidCompleted ? '1px solid #86efac' : 'none',
                                     borderRadius: '0.4rem',
-                                    fontWeight: '800',
+                                    fontWeight: '900',
                                     fontSize: '0.78rem',
-                                    cursor: isFwd ? 'not-allowed' : 'pointer',
+                                    cursor: isPaidCompleted ? 'default' : 'pointer',
                                     display: 'flex',
                                     alignItems: 'center',
                                     gap: '0.3rem'
                                   }}
                                 >
-                                  <ArrowRight size={14} />
-                                  {isFwd ? 'Already Forwarded' : 'FORWARD'}
+                                  {isPaidCompleted ? '✅ COMPLETED (இறுதி முடிவு)' : '💰 PAID ALL (பணம் செலுத்துதல்)'}
                                 </button>
                               </div>
                             </div>

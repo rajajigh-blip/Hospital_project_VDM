@@ -151,41 +151,10 @@ const DepartmentsPage = () => {
             </div>
           </div>
 
-          {/* Section 3: Stock Officers */}
+          {/* Section 3: Assistant Dashboards */}
           <div className="dept-section">
-            <h2 className="dept-section-title">3. STOCK OFFICERS</h2>
-            <div className="dept-grid dept-grid-5 mb-3">
-              {[1, 2, 3, 4, 5].map((soNum) => (
-                <div 
-                  key={soNum} 
-                  className="dept-item-card" 
-                  onClick={() => navigate(`/stock-login?officer=SO-${soNum}`)}
-                >
-                  <div className="dept-item-icon-wrap" style={{ backgroundColor: '#f3e8ff', color: '#9333ea' }}>
-                    <PackageCheck size={20} />
-                  </div>
-                  <div className="dept-item-info">
-                    <h3 className="dept-item-title">{`Stock ${soNum}`}</h3>
-                    <p className="dept-item-subtitle">{`Stock Officer-${soNum}`}</p>
-                  </div>
-                  <div className="dept-item-arrow"><ChevronRight size={16} /></div>
-                </div>
-              ))}
-            </div>
-
-            {/* Stage Verification Row (7 cards) */}
-            <div className="dept-grid dept-grid-4">
-              <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=RC')}>
-                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef9c3', color: '#ca8a04' }}>
-                  <FolderSearch size={22} />
-                </div>
-                <div className="dept-item-info">
-                  <h3 className="dept-item-title">Record Clerk</h3>
-                  <p className="dept-item-subtitle">Record Clerk</p>
-                </div>
-                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
-              </div>
-
+            <h2 className="dept-section-title">3. ASSISTANT SECTIONS</h2>
+            <div className="dept-grid dept-grid-2">
               <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=A1')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#e0e7ff', color: '#4f46e5' }}>
                   <UserCheck2 size={22} />
@@ -197,28 +166,6 @@ const DepartmentsPage = () => {
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
 
-              <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=A2')}>
-                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#ede9fe', color: '#7c3aed' }}>
-                  <UserCheck2 size={22} />
-                </div>
-                <div className="dept-item-info">
-                  <h3 className="dept-item-title">B2 (Assistant-2)</h3>
-                  <p className="dept-item-subtitle">Dashboard B2</p>
-                </div>
-                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
-              </div>
-
-              <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=A3')}>
-                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef3c7', color: '#d97706' }}>
-                  <UserCheck2 size={22} />
-                </div>
-                <div className="dept-item-info">
-                  <h3 className="dept-item-title">B3 (Assistant-3)</h3>
-                  <p className="dept-item-subtitle">Dashboard B3</p>
-                </div>
-                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
-              </div>
-
               <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=CMCHIS')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fdf2f8', color: '#be185d' }}>
                   <UserCheck2 size={22} />
@@ -226,39 +173,6 @@ const DepartmentsPage = () => {
                 <div className="dept-item-info">
                   <h3 className="dept-item-title">CMCHIS (Assistant-4)</h3>
                   <p className="dept-item-subtitle">Dashboard CMCHIS</p>
-                </div>
-                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
-              </div>
-
-              <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=OS')}>
-                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#dbeafe', color: '#2563eb' }}>
-                  <ShieldCheck size={22} />
-                </div>
-                <div className="dept-item-info">
-                  <h3 className="dept-item-title">Superintendent</h3>
-                  <p className="dept-item-subtitle">Superintendent (Verifier)</p>
-                </div>
-                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
-              </div>
-
-              <div className="dept-item-card" onClick={() => navigate('/assistant-login?role=JAO')}>
-                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#ffedd5', color: '#ea580c' }}>
-                  <Scale size={22} />
-                </div>
-                <div className="dept-item-info">
-                  <h3 className="dept-item-title">JAO</h3>
-                  <p className="dept-item-subtitle">JAO (Approver)</p>
-                </div>
-                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
-              </div>
-
-              <div className="dept-item-card" onClick={() => navigate('/bill-section-login')}>
-                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef3c7', color: '#b45309' }}>
-                  <BadgeIndianRupee size={22} />
-                </div>
-                <div className="dept-item-info">
-                  <h3 className="dept-item-title">Bill Section Officer</h3>
-                  <p className="dept-item-subtitle">Bill Section Officer</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
