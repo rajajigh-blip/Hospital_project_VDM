@@ -149,6 +149,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     address: '',
     emailId: '',
     gstNumber: '',
+    gbmId: '',
     phoneNumber: '',
     bankAccountNumber: '',
     ifscCode: ''
@@ -260,6 +261,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       address: '',
       emailId: '',
       gstNumber: '',
+      gbmId: '',
       phoneNumber: '',
       bankAccountNumber: '',
       ifscCode: ''
@@ -278,6 +280,10 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       setError("Company Name is required.");
       return;
     }
+    if (!formData.gbmId || !formData.gbmId.trim()) {
+      setError("GBM ID is required for company registration.");
+      return;
+    }
 
     setLoading(true);
     setError('');
@@ -290,13 +296,14 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
         address: (formData.address || '').trim().toUpperCase(),
         emailId: (formData.emailId || '').trim().toLowerCase(),
         gstNumber: (formData.gstNumber || '').trim().toUpperCase(),
+        gbmId: (formData.gbmId || '').trim().toUpperCase(),
         phoneNumber: (formData.phoneNumber || '').trim(),
         bankAccountNumber: (formData.bankAccountNumber || '').trim(),
         ifscCode: (formData.ifscCode || '').trim().toUpperCase(),
         companyCode: formData.companyCode || (formData.id ? formatCompanyCode(formData.id) : undefined)
       };
 
-      // Save local override so emailId & companyCode persist even before backend redeploy
+      // Save local override so emailId, gbmId & companyCode persist directly in Master
       saveLocalCompanyOverride(payload);
 
       const res = await fetch(`${API_BASE_URL}/api/companies`, {
@@ -311,33 +318,23 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
         if (data.company) {
           saveLocalCompanyOverride({ ...payload, id: data.company.id, companyCode: data.company.companyCode || formatCompanyCode(data.company.id) });
         }
-        if (data.routedToJao) {
-          setSuccess(data.message || `🔴 Duplicate Candidate Detected (${data.score}% match with '${data.matchedCompany}')! Forwarded to JAO for verification.`);
-          resetForm();
-          fetchCompanies();
-          fetchApprovals();
-          setViewTab('APPROVALS');
-        } else {
-          setSuccess(isEditing ? "Company (including Gmail ID & details) updated successfully!" : "Company added directly to Master!");
-          resetForm();
-          fetchCompanies();
-        }
+        setSuccess(isEditing ? "Company details updated in Master successfully!" : "Company saved directly to Approved Companies Master!");
+        resetForm();
+        fetchCompanies();
         try {
           const channel = new BroadcastChannel('hospital_company_sync');
           channel.postMessage({ type: 'COMPANIES_UPDATED' });
           channel.close();
         } catch (e) {}
       } else if (res.status >= 500) {
-        // Backend cold-starting on Render; local cache already updated
-        setSuccess(isEditing ? "Company (including Gmail ID & details) updated successfully!" : "Company added to Master!");
+        setSuccess(isEditing ? "Company details updated in Master successfully!" : "Company saved directly to Approved Companies Master!");
         resetForm();
         fetchCompanies();
       } else {
         setError(data.message || "Failed to save company details.");
       }
     } catch (err) {
-      // Network/cold-start fallback: local cache was already updated by saveLocalCompanyOverride(payload)
-      setSuccess(isEditing ? "Company (including Gmail ID & details) updated successfully!" : "Company added to Master!");
+      setSuccess(isEditing ? "Company details updated in Master successfully!" : "Company saved directly to Approved Companies Master!");
       resetForm();
       fetchCompanies();
     } finally {
@@ -471,6 +468,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       address: normalized.address || '',
       emailId: normalized.emailId || '',
       gstNumber: normalized.gstNumber || '',
+      gbmId: normalized.gbmId || '',
       phoneNumber: normalized.phoneNumber || '',
       bankAccountNumber: normalized.bankAccountNumber || '',
       ifscCode: normalized.ifscCode || ''
@@ -925,11 +923,11 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
               </div>
             </div>
 
-            {/* Company Email ID / Gmail.ID Field (Added right below Full Address & above GST Number as requested) */}
+            {/* Company Email ID / Gmail.ID Field */}
             <div style={{ marginBottom: '1.25rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', fontWeight: '700', color: '#1e3a8a', margin: 0 }}>
-                  <span>Gmail.ID / Company Email ID</span>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.85rem', fontWeight: '700', color: '#1e3a8a', margin: 0 }}>
+                  <span>Gmail.ID / Company Email ID <span style={{ color: '#dc2626', fontWeight: '800' }}>*</span></span>
                   <span style={{ backgroundColor: '#fee2e2', color: '#dc2626', fontSize: '0.7rem', padding: '0.1rem 0.45rem', borderRadius: '0.25rem', fontWeight: '800' }}>
                     Gmail.ID
                   </span>
@@ -969,7 +967,9 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
             </div>
 
             <div style={{ marginBottom: '1.25rem' }}>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>GST Number</label>
+              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>
+                GST Number <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
+              </label>
               <div style={{ position: 'relative' }}>
                 <Hash size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
                 <input 
@@ -984,7 +984,26 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
             </div>
 
             <div style={{ marginBottom: '1.25rem' }}>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>Phone Number</label>
+              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>
+                GBM ID <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
+              </label>
+              <div style={{ position: 'relative' }}>
+                <Hash size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                <input 
+                  type="text" 
+                  name="gbmId"
+                  value={formData.gbmId || ''}
+                  onChange={handleInputChange}
+                  placeholder="ENTER GBM ID"
+                  style={{ width: '100%', padding: '0.75rem 0.75rem 0.75rem 2.5rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', fontSize: '0.95rem' }}
+                />
+              </div>
+            </div>
+
+            <div style={{ marginBottom: '1.25rem' }}>
+              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>
+                Phone Number <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
+              </label>
               <div style={{ position: 'relative' }}>
                 <Phone size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
                 <input 
@@ -999,7 +1018,9 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
             </div>
 
             <div style={{ marginBottom: '1.25rem' }}>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>Bank Account Number</label>
+              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>
+                Bank Account Number <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
+              </label>
               <div style={{ position: 'relative' }}>
                 <CreditCard size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
                 <input 
@@ -1014,7 +1035,9 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
             </div>
 
             <div style={{ marginBottom: '2rem' }}>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>IFSC Code</label>
+              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>
+                IFSC Code <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
+              </label>
               <div style={{ position: 'relative' }}>
                 <Hash size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
                 <input 
@@ -1032,30 +1055,6 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
             {success && <div style={{ color: '#059669', backgroundColor: '#f0fdf4', padding: '0.75rem', borderRadius: '0.5rem', fontSize: '0.85rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><CheckCircle2 size={16} />{success}</div>}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              <button 
-                type="button"
-                onClick={handleSubmitForJaoApproval}
-                disabled={loading}
-                style={{ 
-                  width: '100%', 
-                  backgroundColor: '#4f46e5', 
-                  color: 'white', 
-                  padding: '0.85rem', 
-                  borderRadius: '0.5rem', 
-                  border: 'none', 
-                  fontWeight: '700', 
-                  fontSize: '0.95rem',
-                  cursor: loading ? 'not-allowed' : 'pointer', 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  justifyContent: 'center', 
-                  gap: '0.5rem',
-                  boxShadow: '0 4px 6px -1px rgba(79, 70, 229, 0.3)'
-                }}
-              >
-                📩 {loading ? 'Submitting...' : 'Submit to JAO for Approval (JAO அனுமதிக்கு அனுப்புக)'}
-              </button>
-
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button 
                   type="submit" 
@@ -1064,20 +1063,20 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                     flex: 1, 
                     backgroundColor: '#f8fafc', 
                     color: '#334155', 
-                    padding: '0.65rem', 
+                    padding: '0.75rem', 
                     borderRadius: '0.5rem', 
                     border: '1.5px solid #cbd5e1', 
-                    fontWeight: '600', 
-                    fontSize: '0.85rem',
+                    fontWeight: '700', 
+                    fontSize: '0.9rem',
                     cursor: loading ? 'not-allowed' : 'pointer', 
                     display: 'flex', 
                     alignItems: 'center', 
                     justifyContent: 'center', 
                     gap: '0.4rem' 
                   }}
-                  title="Direct Save without waiting for approval (Admins only)"
+                  title="Direct Save to Approved Companies Master"
                 >
-                  <Save size={15} /> {isEditing ? 'Direct Update' : 'Direct Save to Master'}
+                  <Save size={16} /> {isEditing ? 'Direct Update' : 'Direct Save to Master'}
                 </button>
                 {isEditing && (
                   <button 

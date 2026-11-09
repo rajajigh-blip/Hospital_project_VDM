@@ -87,6 +87,7 @@ export const saveLocalCompanyOverride = (company) => {
       name: (company.name || '').trim().toUpperCase(),
       address: (company.address || '').trim().toUpperCase(),
       gstNumber: (company.gstNumber || company.gstin || '').trim().toUpperCase(),
+      gbmId: (company.gbmId || '').trim().toUpperCase(),
       phoneNumber: (company.phoneNumber || company.phone || '').trim(),
       bankAccountNumber: (company.bankAccountNumber || '').trim(),
       ifscCode: (company.ifscCode || '').trim().toUpperCase(),
@@ -173,6 +174,7 @@ export const normalizeMasterCompany = (raw) => {
   const emailId = (raw.emailId || raw.email || ov.emailId || '').trim().toLowerCase();
   const companyCode = raw.companyCode || ov.companyCode || formatCompanyCode(raw);
   const gstNumber = (raw.gstNumber || raw.gstin || ov.gstNumber || '').trim().toUpperCase();
+  const gbmId = (raw.gbmId || ov.gbmId || '').trim().toUpperCase();
   const phoneNumber = (raw.phoneNumber || raw.phone || ov.phoneNumber || '').trim();
   const address = (raw.address || raw.fullAddress || ov.address || '').trim();
   const bankAccountNumber = (raw.bankAccountNumber || ov.bankAccountNumber || '').trim();
@@ -189,6 +191,7 @@ export const normalizeMasterCompany = (raw) => {
     name: (raw.name || raw.companyName || ov.name || '').trim(),
     address,
     gstNumber,
+    gbmId,
     gstin: gstNumber,
     phoneNumber,
     phone: phoneNumber,
