@@ -142,7 +142,7 @@ function getTodayDashDate() {
 }
 
 function extractCleanRefNo(rawRef) {
-  if (!rawRef) return 'R.No.003/Quotation/M1/2026';
+  if (!rawRef) return '';
   return String(rawRef).split(/\s+Dated:/i)[0].trim();
 }
 

@@ -168,7 +168,6 @@ const LandingPage = () => {
                   <Link to="/patient-summary-login" className="dropdown-item" style={{ color: '#0284c7', fontWeight: 'bold' }}>📊 Patient Summary</Link>
                   <Link to="/diet-login" className="dropdown-item" style={{ color: '#7c3aed', fontWeight: 'bold' }}>🍲 Hospital Diet</Link>
                   <Link to="/e-tender" className="dropdown-item" style={{ color: '#dc2626', fontWeight: 'bold', backgroundColor: '#fef9c3' }}>📋 E-Tender</Link>
-                  <Link to="/except-gh-login" className="dropdown-item" style={{ color: '#dc2626', fontWeight: 'bold', backgroundColor: '#f3e8ff' }}>🔐 Except GH Login</Link>
                   <div className="dropdown-divider" />
                   <button
                     type="button"
@@ -207,9 +206,6 @@ const LandingPage = () => {
               <div className="hero-buttons">
                 <Link to="/departments" className="btn btn-primary btn-large">
                   {'Access Department Portal'} <ChevronRight size={20} />
-                </Link>
-                <Link to="/except-gh-login" className="btn btn-except-gh btn-large">
-                  {'Except GH Login'} <ChevronRight size={20} />
                 </Link>
               </div>
             )}

@@ -925,24 +925,7 @@ export function synchronizeAllApprovedRatesAndReferences({
           'Q1 – April to June'
       ).trim();
 
-      if (sharedTemplateItems.length > 0 && resolvedCompany) {
-        sharedTemplateItems.forEach((tmplItem) => {
-          const rateNum = Number(tmplItem.approvedRate ?? tmplItem.lowestRate ?? 0);
-          if (rateNum > 0 && tmplItem.itemName) {
-            batchItemsToUpsert.push({
-              itemName: tmplItem.itemName,
-              unit: tmplItem.unit || 'Nos',
-              approvedRate: rateNum,
-              companyName: resolvedCompany,
-              quotePeriod: resolvedPeriod,
-              referenceNo: metaInfo.referenceNo,
-              category: tmplItem.category || 'MEDICINES',
-              tenderMode: 'Manual Tender',
-            });
-          }
-        });
-        refsWithApprovedItems.add(normRef);
-      } else if (matchingTender && Array.isArray(matchingTender.items) && matchingTender.items.length > 0 && resolvedCompany) {
+      if (matchingTender && Array.isArray(matchingTender.items) && matchingTender.items.length > 0 && resolvedCompany) {
         matchingTender.items.forEach((tItem) => {
           const rateNum = Number(
             tItem.approvedRate ?? tItem.lowestRate ?? tItem.unitPrice ?? tItem.tnmscRate ?? tItem.oldRate ?? 0
@@ -961,32 +944,88 @@ export function synchronizeAllApprovedRatesAndReferences({
           }
         });
         refsWithApprovedItems.add(normRef);
-      } else if (defaultSourceItems.length > 0 && resolvedCompany) {
-        defaultSourceItems.forEach((dItem) => {
-          const rateNum = Number(
-            dItem.approvedRate ?? dItem.lowestRate ?? dItem.unitPrice ?? dItem.tnmscRate ?? dItem.oldRate ?? 0
-          );
-          if (rateNum > 0 && dItem.itemName) {
-            batchItemsToUpsert.push({
-              itemName: dItem.itemName,
-              unit: dItem.unit || 'Nos',
-              approvedRate: rateNum,
-              companyName: resolvedCompany,
-              quotePeriod: resolvedPeriod,
-              referenceNo: metaInfo.referenceNo,
-              category: dItem.category || 'MEDICINES',
-              tenderMode: 'Manual Tender',
-            });
-          }
-        });
-        refsWithApprovedItems.add(normRef);
       }
     });
 
-    const syncedList =
+    let syncedList =
       batchItemsToUpsert.length > 0
         ? upsertItemsToApprovedRateMaster(batchItemsToUpsert)
         : loadApprovedRateMasterList();
+
+    // Clean up any synthetic template items that were previously cloned from one Reference No. (e.g. R.No:001)
+    // onto another Reference No. (e.g. R.No:003) when that Reference No. has its own distinct items.
+    try {
+      const refToOwnTenderItemNames = new Map();
+      (resolvedTenders || []).forEach((t) => {
+        const tRef = normalizeRefKey(
+          t?.originalRefNo || t?.tenderFileNo || t?.quotationRefNo || t?.referenceNo || t?.tenderNumber
+        );
+        if (tRef && Array.isArray(t?.items) && t.items.length > 0) {
+          const nameSet = refToOwnTenderItemNames.get(tRef) || new Set();
+          t.items.forEach((it) => {
+            const nk = normalizeItemKey(it?.itemName || it?.name);
+            if (nk) nameSet.add(nk);
+          });
+          if (nameSet.size > 0) refToOwnTenderItemNames.set(tRef, nameSet);
+        }
+      });
+      allManualRecords.forEach(([mapKey, rec]) => {
+        const rRef = normalizeRefKey(rec?.referenceNo || mapKey);
+        if (rRef && Array.isArray(rec?.items) && rec.items.length > 0) {
+          const nameSet = refToOwnTenderItemNames.get(rRef) || new Set();
+          rec.items.forEach((it) => {
+            const nk = normalizeItemKey(it?.itemName || it?.name);
+            if (nk) nameSet.add(nk);
+          });
+          if (nameSet.size > 0) refToOwnTenderItemNames.set(rRef, nameSet);
+        }
+      });
+
+      // Also detect if R.No:001 items (TEST-10, TEST-11) were cloned into another reference (like R.No:003) that has its own items (Testa7, Testa8, Testa9)
+      const ref001ItemKeys = new Set();
+      syncedList.forEach((row) => {
+        const nr = normalizeRefKey(row?.referenceNo);
+        if (nr && nr.startsWith('r.no:001/')) {
+          const nk = normalizeItemKey(row?.itemName);
+          if (nk) ref001ItemKeys.add(nk);
+        }
+      });
+
+      const itemsByRef = new Map();
+      syncedList.forEach((row) => {
+        const nr = normalizeRefKey(row?.referenceNo);
+        if (!nr) return;
+        const arr = itemsByRef.get(nr) || [];
+        arr.push(row);
+        itemsByRef.set(nr, arr);
+      });
+
+      let removedClonedRows = false;
+      const cleanedList = syncedList.filter((row) => {
+        const nr = normalizeRefKey(row?.referenceNo);
+        const nk = normalizeItemKey(row?.itemName);
+        if (!nr || !nk) return true;
+        const ownNames = refToOwnTenderItemNames.get(nr);
+        if (ownNames && ownNames.size > 0 && !ownNames.has(nk) && ref001ItemKeys.has(nk)) {
+          removedClonedRows = true;
+          return false;
+        }
+        if (!nr.startsWith('r.no:001/') && ref001ItemKeys.has(nk)) {
+          const refRows = itemsByRef.get(nr) || [];
+          const hasNon001Items = refRows.some((r) => !ref001ItemKeys.has(normalizeItemKey(r?.itemName)));
+          if (hasNon001Items) {
+            removedClonedRows = true;
+            return false;
+          }
+        }
+        return true;
+      });
+
+      if (removedClonedRows) {
+        saveApprovedRateMasterList(cleanedList);
+        syncedList = cleanedList;
+      }
+    } catch {}
 
     // Compute unique Approved Reference Numbers in order
     const uniqueRefSet = new Set();

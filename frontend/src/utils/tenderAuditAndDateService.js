@@ -1066,6 +1066,8 @@ export async function rejectOrDeleteQuotationReferenceInSql({
   if (cleanRef) rejMap[normalizeRefKeyForRejection(cleanRef)] = metaRecord;
   if (cleanRefId) rejMap[normalizeRefKeyForRejection(cleanRefId)] = metaRecord;
   saveRejectedDeletedReferences(rejMap);
+  recordPermanentAllocatedSerial(cleanRef);
+  recordPermanentAllocatedSerial(cleanRefId);
 
   // 2. Snapshot & remove from local quotation_date_settings (retaining backup snapshot)
   try {
@@ -1387,6 +1389,180 @@ export async function syncApprovedRateMasterToSql(items = [], referenceNo = '') 
   } catch {}
   return items;
 }
+
+// ─── 10. GLOBAL SERIAL NUMBER GENERATOR & DUPLICATE PREVENTION SERVICE ───
+
+export const GLOBAL_SERIAL_COUNTER_STORAGE_KEY = 'ghvdm_etender_global_serial_v1';
+export const ALLOCATED_GLOBAL_SERIALS_STORAGE_KEY = 'ghvdm_etender_allocated_serials_permanent_v1';
+
+export function extractSerialNumberFromRefString(refStr) {
+  if (!refStr) return 0;
+  const clean = String(refStr).split(/\s+Dated:/i)[0].trim();
+  const m = clean.match(/R\.?\s*No\.?\s*[:.]?\s*0*(\d+)\s*\/\s*(?:Indent|Quotation)\s*\//i);
+  if (m && m[1]) {
+    const n = parseInt(m[1], 10);
+    if (!Number.isNaN(n) && n > 0 && n < 1000000) return n;
+  }
+  return 0;
+}
+
+export function loadPermanentAllocatedSerialsMap() {
+  try {
+    const raw = localStorage.getItem(ALLOCATED_GLOBAL_SERIALS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {}
+  return {};
+}
+
+export function recordPermanentAllocatedSerial(refOrSerial, meta = {}) {
+  try {
+    let serialNum = 0;
+    let cleanRef = '';
+    if (typeof refOrSerial === 'number') {
+      serialNum = refOrSerial;
+    } else if (typeof refOrSerial === 'string') {
+      cleanRef = refOrSerial.split(/\s+Dated:/i)[0].trim();
+      serialNum = extractSerialNumberFromRefString(cleanRef);
+      if (!serialNum && /^\d+$/.test(cleanRef)) {
+        serialNum = parseInt(cleanRef, 10);
+      }
+    }
+    if (!serialNum || Number.isNaN(serialNum) || serialNum <= 0 || serialNum >= 1000000) return 0;
+
+    const map = loadPermanentAllocatedSerialsMap();
+    const key = String(serialNum);
+    map[key] = {
+      serial: serialNum,
+      serialFormatted: String(serialNum).padStart(3, '0'),
+      referenceNo: cleanRef || map[key]?.referenceNo || '',
+      wardCode: meta.wardCode || map[key]?.wardCode || '',
+      entryType: meta.entryType || map[key]?.entryType || '',
+      recordId: meta.recordId || map[key]?.recordId || '',
+      recordedAt: map[key]?.recordedAt || new Date().toISOString(),
+    };
+    localStorage.setItem(ALLOCATED_GLOBAL_SERIALS_STORAGE_KEY, JSON.stringify(map));
+
+    const prevGlobal = parseInt(localStorage.getItem(GLOBAL_SERIAL_COUNTER_STORAGE_KEY) || '0', 10) || 0;
+    if (serialNum > prevGlobal) {
+      localStorage.setItem(GLOBAL_SERIAL_COUNTER_STORAGE_KEY, String(serialNum));
+    }
+    const prevIndent = parseInt(localStorage.getItem('ghvdm_etender_indent_serial_v1') || '0', 10) || 0;
+    if (serialNum > prevIndent) {
+      localStorage.setItem('ghvdm_etender_indent_serial_v1', String(serialNum));
+    }
+    const prevQuot = parseInt(localStorage.getItem('ghvdm_etender_quotation_serial_v1') || '0', 10) || 0;
+    if (serialNum > prevQuot) {
+      localStorage.setItem('ghvdm_etender_quotation_serial_v1', String(serialNum));
+    }
+    return serialNum;
+  } catch {}
+  return 0;
+}
+
+export function getMaxPermanentAllocatedSerial() {
+  let maxVal = 0;
+  try {
+    const g = parseInt(localStorage.getItem(GLOBAL_SERIAL_COUNTER_STORAGE_KEY) || '0', 10);
+    if (!Number.isNaN(g) && g > maxVal && g < 1000000) maxVal = g;
+    const ind = parseInt(localStorage.getItem('ghvdm_etender_indent_serial_v1') || '0', 10);
+    if (!Number.isNaN(ind) && ind > maxVal && ind < 1000000) maxVal = ind;
+    const quot = parseInt(localStorage.getItem('ghvdm_etender_quotation_serial_v1') || '0', 10);
+    if (!Number.isNaN(quot) && quot > maxVal && quot < 1000000) maxVal = quot;
+
+    const map = loadPermanentAllocatedSerialsMap();
+    Object.keys(map).forEach((k) => {
+      const n = parseInt(k, 10);
+      if (!Number.isNaN(n) && n > maxVal && n < 1000000) maxVal = n;
+    });
+
+    const rejMap = loadRejectedDeletedReferences();
+    Object.values(rejMap).forEach((r) => {
+      const n1 = extractSerialNumberFromRefString(r?.referenceNo);
+      const n2 = extractSerialNumberFromRefString(r?.refId);
+      if (n1 > maxVal) maxVal = n1;
+      if (n2 > maxVal) maxVal = n2;
+    });
+  } catch {}
+  return maxVal;
+}
+
+export async function fetchGlobalSerialStateFromSql() {
+  try {
+    const resp = await fetchTenderApi(`/api/tenders/workflow/global-serial`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && typeof data === 'object') {
+        const maxSerial = Number(data.maxSerial || 0);
+        if (maxSerial > 0) {
+          recordPermanentAllocatedSerial(maxSerial);
+        }
+        if (Array.isArray(data.usedReferences)) {
+          data.usedReferences.forEach((r) => {
+            if (r?.referenceNo) {
+              recordPermanentAllocatedSerial(r.referenceNo, {
+                wardCode: r.wardCode,
+                entryType: r.entryType,
+                recordId: r.recordId,
+              });
+            } else if (r?.globalSerial) {
+              recordPermanentAllocatedSerial(Number(r.globalSerial));
+            }
+          });
+        }
+        return data;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+export async function allocateGlobalSerialInSql({
+  entryType = 'Indent',
+  wardCode = 'M1',
+  wardName = '',
+  year = new Date().getFullYear(),
+  recordId = '',
+  requestedSerial = 0,
+  referenceNo = '',
+  status = 'CREATED',
+  createdBy = 'Ward Medical Officer',
+} = {}) {
+  try {
+    const resp = await fetchTenderApi(`/api/tenders/workflow/global-serial`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        entryType,
+        wardCode,
+        wardName,
+        year,
+        recordId,
+        requestedSerial,
+        referenceNo,
+        status,
+        createdBy,
+      }),
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && data.globalSerial) {
+        recordPermanentAllocatedSerial(data.referenceNo || Number(data.globalSerial), {
+          wardCode: data.wardCode || wardCode,
+          entryType: data.entryType || entryType,
+          recordId,
+        });
+      }
+      return data;
+    }
+  } catch {}
+  return null;
+}
+
 
 
 

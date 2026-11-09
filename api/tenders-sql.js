@@ -251,6 +251,39 @@ async function ensureSchema(db) {
     );`
   );
 
+  // Global Serial Number Sequence & Permanent Registry Table (Shared across ALL Hospital Wards; never reuses deleted/rejected/cancelled numbers)
+  await safeExec(db, `CREATE SEQUENCE IF NOT EXISTS etender_global_serial_seq START WITH 1 INCREMENT BY 1;`);
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS etender_global_serial_registry (
+      id BIGSERIAL PRIMARY KEY,
+      global_serial INTEGER UNIQUE NOT NULL,
+      reference_no VARCHAR(255) UNIQUE NOT NULL,
+      module_type VARCHAR(64) NOT NULL DEFAULT 'INDENT',
+      ward_code VARCHAR(64) NOT NULL DEFAULT 'M1',
+      year INTEGER NOT NULL DEFAULT 2026,
+      record_id VARCHAR(255),
+      status VARCHAR(64) NOT NULL DEFAULT 'ALLOCATED',
+      allocated_by VARCHAR(255),
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );`
+  );
+  await safeExec(db, `ALTER TABLE ward_medical_officer_requisitions ADD COLUMN IF NOT EXISTS global_serial INTEGER;`);
+  await safeExec(
+    db,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_wmo_req_global_serial_unique ON ward_medical_officer_requisitions (global_serial) WHERE global_serial IS NOT NULL;`
+  );
+  await safeExec(db, `ALTER TABLE etender_requirements ADD COLUMN IF NOT EXISTS global_serial INTEGER;`);
+  await safeExec(
+    db,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_etender_req_global_serial_unique ON etender_requirements (global_serial) WHERE global_serial IS NOT NULL;`
+  );
+  await safeExec(
+    db,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_etender_req_orig_ref_unique ON etender_requirements (original_requirement_ref_no);`
+  );
+
   // Ensure previously approved records are present in central PostgreSQL database if table is empty
   try {
     const countRes = await db.query(`SELECT COUNT(*) AS cnt FROM approved_rate_master`);
@@ -431,6 +464,143 @@ function safeJsonParse(raw, fallback) {
   } catch {
     return fallback;
   }
+}
+
+function extractGlobalSerialFromRef(refStr) {
+  if (!refStr) return 0;
+  const s = String(refStr).trim();
+  if (s.includes('R.No:126/Cemonce Center/2026')) return 0;
+  const m = s.match(/R\s*\.?\s*(?:No)?\s*[:.]?\s*0*(\d+)/i);
+  if (!m || !m[1]) return 0;
+  const num = parseInt(m[1], 10);
+  if (isNaN(num) || num <= 0 || num > 999999) return 0;
+  return num;
+}
+
+function extractWardAndTypeFromRef(refStr, fallbackWard = 'M1', fallbackType = 'INDENT') {
+  const clean = String(refStr || '').split(/\s+Dated:/i)[0].trim();
+  const m = clean.match(/R\s*\.?\s*(?:No)?\s*[:.]?\s*\d+\s*\/\s*(Indent|Quotation)\s*\/\s*([^/]+)\s*\/\s*(\d{4})/i);
+  if (m) {
+    return {
+      moduleType: m[1].toUpperCase() === 'QUOTATION' ? 'QUOTATION' : 'INDENT',
+      wardCode: m[2].trim() || fallbackWard,
+      year: parseInt(m[3], 10) || new Date().getFullYear(),
+    };
+  }
+  return {
+    moduleType: /quotation/i.test(clean) ? 'QUOTATION' : fallbackType,
+    wardCode: fallbackWard,
+    year: new Date().getFullYear(),
+  };
+}
+
+async function computeDatabaseMaxGlobalSerial(db) {
+  let maxSerial = 0;
+  const usedSerials = new Set();
+  const usedRefs = new Set();
+
+  const recordRef = (ref, explicitSerial = 0) => {
+    if (explicitSerial > 0 && explicitSerial <= 999999) {
+      usedSerials.add(explicitSerial);
+      if (explicitSerial > maxSerial) maxSerial = explicitSerial;
+    }
+    if (!ref) return;
+    const clean = String(ref).split(/\s+Dated:/i)[0].trim();
+    if (clean) usedRefs.add(clean);
+    const parsed = extractGlobalSerialFromRef(clean);
+    if (parsed > 0) {
+      usedSerials.add(parsed);
+      if (parsed > maxSerial) maxSerial = parsed;
+    }
+  };
+
+  try {
+    const regQ = await db.query(`SELECT global_serial, reference_no FROM etender_global_serial_registry`);
+    for (const r of regQ.rows) recordRef(r.reference_no, Number(r.global_serial || 0));
+  } catch {}
+
+  try {
+    const wmoQ = await db.query(
+      `SELECT reference_no, global_serial, workflow_status, items_json FROM ward_medical_officer_requisitions`
+    );
+    for (const r of wmoQ.rows) {
+      const st = String(r.workflow_status || '').toUpperCase();
+      // Include all saved, forwarded, or rejected/deleted records; ignore empty auto-drafts that have 0 named items
+      if (st === 'DRAFT') {
+        const items = safeJsonParse(r.items_json, []);
+        const hasNamed = Array.isArray(items) && items.some((it) => it && String(it.itemName || '').trim() !== '');
+        if (!hasNamed) continue;
+      }
+      recordRef(r.reference_no, Number(r.global_serial || 0));
+    }
+  } catch {}
+
+  try {
+    const reqQ = await db.query(`SELECT original_requirement_ref_no, global_serial FROM etender_requirements`);
+    for (const r of reqQ.rows) recordRef(r.original_requirement_ref_no, Number(r.global_serial || 0));
+  } catch {}
+
+  try {
+    const taQ = await db.query(`SELECT reference_no FROM tender_assistant_comparative_files`);
+    for (const r of taQ.rows) recordRef(r.reference_no);
+  } catch {}
+
+  try {
+    const armQ = await db.query(`SELECT DISTINCT reference_no FROM approved_rate_master`);
+    for (const r of armQ.rows) recordRef(r.reference_no);
+  } catch {}
+
+  try {
+    const pdfQ = await db.query(`SELECT reference_no FROM wmo_pdf_letters`);
+    for (const r of pdfQ.rows) recordRef(r.reference_no);
+  } catch {}
+
+  try {
+    const audQ = await db.query(`SELECT DISTINCT reference_no FROM tender_audit_history WHERE reference_no LIKE 'R.No%'`);
+    for (const r of audQ.rows) recordRef(r.reference_no);
+  } catch {}
+
+  if (maxSerial > 0) {
+    try {
+      await db.query(
+        `SELECT setval('etender_global_serial_seq', GREATEST($1, COALESCE((SELECT last_value FROM etender_global_serial_seq), 1)), true)`,
+        [maxSerial]
+      );
+    } catch {}
+  }
+
+  return {
+    maxSerial,
+    usedSerials: Array.from(usedSerials).sort((a, b) => a - b),
+    usedRefs: Array.from(usedRefs),
+  };
+}
+
+async function registerReferenceInGlobalRegistry(
+  db,
+  { referenceNo, recordId = null, wardCode = 'M1', moduleType = 'INDENT', status = 'ALLOCATED', allocatedBy = 'System' }
+) {
+  const cleanRef = String(referenceNo || '').split(/\s+Dated:/i)[0].trim();
+  const serial = extractGlobalSerialFromRef(cleanRef);
+  if (!cleanRef || serial <= 0) return null;
+  const meta = extractWardAndTypeFromRef(cleanRef, wardCode, moduleType);
+  try {
+    await db.query(
+      `INSERT INTO etender_global_serial_registry
+        (global_serial, reference_no, module_type, ward_code, year, record_id, status, allocated_by, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
+       ON CONFLICT (global_serial) DO UPDATE SET
+         status = CASE WHEN EXCLUDED.status = 'REJECTED_DELETED' THEN 'REJECTED_DELETED' ELSE etender_global_serial_registry.status END,
+         record_id = COALESCE(EXCLUDED.record_id, etender_global_serial_registry.record_id),
+         updated_at = NOW()`,
+      [serial, cleanRef, meta.moduleType, meta.wardCode, meta.year, recordId, status, allocatedBy]
+    );
+    await db.query(
+      `SELECT setval('etender_global_serial_seq', GREATEST($1, COALESCE((SELECT last_value FROM etender_global_serial_seq), 1)), true)`,
+      [serial]
+    );
+  } catch {}
+  return serial;
 }
 
 async function appendAuditRecord(
@@ -719,6 +889,25 @@ export default async function handler(req, res) {
           saved = insQ.rows[0];
         }
 
+        // Permanently register serial number when a non-empty record is saved or forwarded
+        if (status !== 'DRAFT' || (itemsJson && itemsJson !== '[]' && itemsJson !== 'null')) {
+          const parsedSer = await registerReferenceInGlobalRegistry(db, {
+            referenceNo: refNo,
+            recordId: String(saved.id),
+            wardCode: wardName,
+            moduleType: /indent/i.test(reqType) || /\/indent\//i.test(refNo) ? 'INDENT' : 'QUOTATION',
+            status,
+            allocatedBy: doctorName,
+          });
+          if (parsedSer > 0) {
+            await safeExec(
+              db,
+              `UPDATE ward_medical_officer_requisitions SET global_serial = $2 WHERE id = $1 AND global_serial IS NULL`,
+              [saved.id, parsedSer]
+            );
+          }
+        }
+
         if (!body.skipAudit) {
           const actType = String(
             body.actionType || body.action || (forwarded ? 'Forward to Chief Pharmacist' : 'Save / Update')
@@ -941,6 +1130,22 @@ export default async function handler(req, res) {
             ]
           );
           saved = insQ.rows[0];
+        }
+
+        const parsedReqSer = await registerReferenceInGlobalRegistry(db, {
+          referenceNo: origRef,
+          recordId: reqId,
+          wardCode: body.wardCode || wardName,
+          moduleType: /\/indent\//i.test(origRef) ? 'INDENT' : 'QUOTATION',
+          status: workflowStatus,
+          allocatedBy: doctorName,
+        });
+        if (parsedReqSer > 0) {
+          await safeExec(
+            db,
+            `UPDATE etender_requirements SET global_serial = $2 WHERE id = $1 AND global_serial IS NULL`,
+            [saved.id, parsedReqSer]
+          );
         }
 
         return res.status(200).json(formatRequirementRow(saved));
@@ -1416,6 +1621,12 @@ export default async function handler(req, res) {
         `UPDATE ward_medical_officer_requisitions SET workflow_status = 'REJECTED_DELETED', updated_at = NOW() WHERE reference_no = $1`,
         [refNo]
       );
+      // Permanently keep the rejected/deleted serial number in the global registry so it is NEVER reused
+      await registerReferenceInGlobalRegistry(db, {
+        referenceNo: refNo,
+        status: 'REJECTED_DELETED',
+        allocatedBy: body.userName || 'Authorised Officer',
+      });
       // Never delete from approved_rate_master — all Approved Rate Master records are preserved permanently
       await appendAuditRecord(db, {
         referenceNo: refNo,
@@ -1492,6 +1703,13 @@ export default async function handler(req, res) {
              RETURNING *`,
             [refNo, reqType, wardName, doctorName, category, letterDate, subject, itemsJson, pdfHtml]
           );
+          await registerReferenceInGlobalRegistry(db, {
+            referenceNo: refNo,
+            wardCode: wardName,
+            moduleType: reqType.toLowerCase().includes('indent') ? 'INDENT' : 'QUOTATION',
+            status: 'SAVED',
+            allocatedBy: doctorName,
+          });
           if (upserted.rows[0]) {
             savedRows.push({
               id: upserted.rows[0].id,
@@ -1509,6 +1727,100 @@ export default async function handler(req, res) {
           }
         }
         return res.status(200).json({ success: true, count: savedRows.length, letters: savedRows });
+      }
+    }
+
+    // 13. Global Serial Number Generator & Atomic Allocation (`global-serial`)
+    if (route === 'global-serial') {
+      if (req.method === 'GET') {
+        const state = await computeDatabaseMaxGlobalSerial(db);
+        const nextNum = state.maxSerial + 1;
+        return res.status(200).json({
+          maxSerial: state.maxSerial,
+          nextSerial: nextNum,
+          nextSerialFormatted: String(nextNum).padStart(3, '0'),
+          usedSerials: state.usedSerials,
+          usedRefs: state.usedRefs,
+        });
+      }
+
+      if (req.method === 'POST') {
+        const client = await db.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('LOCK TABLE etender_global_serial_registry IN EXCLUSIVE MODE');
+
+          const wardCode = String(body.wardCode || 'M1').trim() || 'M1';
+          const moduleType = String(body.moduleType || 'INDENT').toUpperCase() === 'QUOTATION' ? 'QUOTATION' : 'INDENT';
+          const year = parseInt(body.year, 10) || new Date().getFullYear();
+          const recordId = body.recordId ? String(body.recordId).trim() : null;
+          const requestedRef = body.referenceNo ? String(body.referenceNo).split(/\s+Dated:/i)[0].trim() : null;
+          const allocatedBy = String(body.allocatedBy || body.userName || 'Ward Medical Officer').trim();
+
+          // Requirement #9 & #10: If an existing recordId already has an allocated serial, return it without regenerating!
+          if (recordId) {
+            const existingByRec = await client.query(
+              `SELECT * FROM etender_global_serial_registry WHERE record_id = $1 LIMIT 1`,
+              [recordId]
+            );
+            if (existingByRec.rows[0]) {
+              await client.query('COMMIT');
+              const row = existingByRec.rows[0];
+              return res.status(200).json({
+                globalSerial: Number(row.global_serial),
+                paddedSerial: String(row.global_serial).padStart(3, '0'),
+                referenceNo: row.reference_no,
+                alreadyAllocated: true,
+              });
+            }
+          }
+
+          // Synchronize sequence floor across all tables (including deleted/rejected entries) inside transaction
+          const state = await computeDatabaseMaxGlobalSerial(client);
+          const reqSerial = extractGlobalSerialFromRef(requestedRef);
+
+          let chosenSerial;
+          if (reqSerial > 0 && !state.usedSerials.includes(reqSerial) && reqSerial > state.maxSerial) {
+            chosenSerial = reqSerial;
+            await client.query(
+              `SELECT setval('etender_global_serial_seq', $1, true)`,
+              [chosenSerial]
+            );
+          } else {
+            const seqRes = await client.query(`SELECT nextval('etender_global_serial_seq') AS next_val`);
+            const candidate = Number(seqRes.rows[0]?.next_val || 1);
+            chosenSerial = Math.max(candidate, state.maxSerial + 1);
+            if (chosenSerial > candidate) {
+              await client.query(`SELECT setval('etender_global_serial_seq', $1, true)`, [chosenSerial]);
+            }
+          }
+
+          const paddedSerial = String(chosenSerial).padStart(3, '0');
+          const typeSegment = moduleType === 'QUOTATION' ? 'Quotation' : 'Indent';
+          const finalRefNo = `R.No:${paddedSerial}/${typeSegment}/${wardCode}/${year}`;
+
+          await client.query(
+            `INSERT INTO etender_global_serial_registry
+              (global_serial, reference_no, module_type, ward_code, year, record_id, status, allocated_by, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, 'ALLOCATED', $7, NOW(), NOW())
+             ON CONFLICT (global_serial) DO NOTHING`,
+            [chosenSerial, finalRefNo, moduleType, wardCode, year, recordId, allocatedBy]
+          );
+
+          await client.query('COMMIT');
+          return res.status(200).json({
+            globalSerial: chosenSerial,
+            paddedSerial,
+            referenceNo: finalRefNo,
+            maxSerial: chosenSerial,
+            nextSerialFormatted: String(chosenSerial + 1).padStart(3, '0'),
+          });
+        } catch (txErr) {
+          await client.query('ROLLBACK');
+          throw txErr;
+        } finally {
+          client.release();
+        }
       }
     }
 

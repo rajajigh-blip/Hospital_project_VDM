@@ -61,9 +61,16 @@ import {
   fetchApprovedRateMasterFromSql,
   syncApprovedRateMasterToSql,
   isReferenceRejectedOrDeleted,
+  loadRejectedDeletedReferences,
+  loadTenderAuditHistory,
   rejectOrDeleteQuotationReferenceInSql,
   fetchWmoMetadataFromSql,
   saveWmoMetadataToSql,
+  extractSerialNumberFromRefString,
+  recordPermanentAllocatedSerial,
+  getMaxPermanentAllocatedSerial,
+  fetchGlobalSerialStateFromSql,
+  allocateGlobalSerialInSql,
 } from '../utils/tenderAuditAndDateService';
 import {
   loadApprovedRateMasterList,
@@ -1882,6 +1889,22 @@ export default function ETenderSystemPage() {
       }
     } catch {}
   }, [wmoLastSavedId]);
+  const [wmoLastSavedIndentId, setWmoLastSavedIndentId] = useState(() => {
+    try {
+      return localStorage.getItem('ghvdm_wmo_last_saved_indent_id_v1') || null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    try {
+      if (wmoLastSavedIndentId) {
+        localStorage.setItem('ghvdm_wmo_last_saved_indent_id_v1', wmoLastSavedIndentId);
+      } else {
+        localStorage.removeItem('ghvdm_wmo_last_saved_indent_id_v1');
+      }
+    } catch {}
+  }, [wmoLastSavedIndentId]);
   const [pharmacistShowLetter, setPharmacistShowLetter] = useState(false);
   const [taShowWmoLetter, setTaShowWmoLetter] = useState(false);
   const [activeUtilityPanel, setActiveUtilityPanel] = useState(null); // 'STATUS' | 'MASTER' | 'AUDIT' | 'BACKUP' | null
@@ -2011,92 +2034,128 @@ export default function ETenderSystemPage() {
     return Boolean(t.isIndentRequisition || /INDENT/i.test(ref));
   };
 
-  // 1. Separate Auto Serial Number Generator for QUOTATION Side (R.No:001/QUOTATION/<Ward Name>/2026)
-  const getNextWardSerialNumber = (_wardStr, list = tenders) => {
-    const yyyy = String(new Date().getFullYear());
-    let maxSerial = 0;
-    try {
-      const persistedMax = parseInt(localStorage.getItem('ghvdm_etender_quotation_serial_v1') || localStorage.getItem('ghvdm_etender_global_serial_v1') || '0', 10);
-      if (!isNaN(persistedMax) && persistedMax > 0 && persistedMax < 100) {
-        maxSerial = persistedMax;
+  // Single Global Auto Serial Number Generator for ALL Wards (001, 002, 003, 004, 005...)
+  // Shared across Indent & Quotation and across every ward; never reuses deleted, rejected, cancelled or previous numbers.
+  const getMaxUsedGlobalSerial = (list = tenders) => {
+    let maxSerial = getMaxPermanentAllocatedSerial();
+
+    const considerRef = (refCandidate) => {
+      if (!refCandidate) return;
+      const n = extractSerialNumberFromRefString(refCandidate);
+      if (n > 0 && n < 1000000) {
+        if (n > maxSerial) maxSerial = n;
+        recordPermanentAllocatedSerial(refCandidate);
       }
-    } catch {}
+    };
+
+    // 1. Scan all tenders in memory (both Indent & Quotation, active & deleted/rejected, excluding placeholder template)
     (list || []).forEach((t) => {
-      if (!t || t.isIndentRequisition) return;
-      const ref = String(t.originalRefNo || t.tenderFileNo || '');
-      const m = ref.match(/R\s*\.?\s*(?:No)?\s*[:.]?\s*(\d+)/i);
-      if (m) {
-        const seqVal = parseInt(m[1], 10);
-        if (!isNaN(seqVal) && seqVal < 100 && seqVal > maxSerial) {
-          maxSerial = seqVal;
-        }
-      } else if (t.refCode) {
+      if (!t || t.isPlaceholderTender) return;
+      considerRef(t.indentRefNo);
+      considerRef(t.originalRefNo);
+      considerRef(t.tenderFileNo);
+      considerRef(t.quotationRefNo);
+      if (t.refCode) {
         const seqVal = parseInt(t.refCode, 10);
-        if (!isNaN(seqVal) && seqVal < 100 && seqVal > maxSerial) {
-          maxSerial = seqVal;
+        if (!Number.isNaN(seqVal) && seqVal > 0 && seqVal < 1000000) {
+          if (seqVal > maxSerial) maxSerial = seqVal;
+          recordPermanentAllocatedSerial(seqVal);
         }
       }
     });
-    return String(maxSerial + 1).padStart(3, '0');
-  };
 
-  // 2. Separate Auto Serial Number Generator for INDENT Preparation Side (R.No:001/Indent/<Ward Name>/2026)
-  const getNextIndentSerialNumber = (_wardStr, list = tenders) => {
-    let maxSerial = 0;
+    // 2. Scan Approved Rate Master List (in-memory & localStorage)
     try {
-      const persistedIndentMax = parseInt(localStorage.getItem('ghvdm_etender_indent_serial_v1') || '0', 10);
-      if (!isNaN(persistedIndentMax) && persistedIndentMax > 0 && persistedIndentMax < 100) {
-        maxSerial = persistedIndentMax;
-      }
+      const rateItems =
+        Array.isArray(approvedRateMasterList) && approvedRateMasterList.length > 0
+          ? approvedRateMasterList
+          : loadApprovedRateMasterList();
+      (rateItems || []).forEach((item) => {
+        considerRef(item?.referenceNo);
+      });
     } catch {}
-    (list || []).forEach((t) => {
-      if (!t) return;
-      const ref = String(t.indentRefNo || t.originalRefNo || t.tenderFileNo || '');
-      if (t.isIndentRequisition || /\/Indent\//i.test(ref)) {
-        const m = ref.match(/R\s*\.?\s*(?:No)?\s*[:.]?\s*(\d+)/i);
-        if (m) {
-          const seqVal = parseInt(m[1], 10);
-          if (!isNaN(seqVal) && seqVal < 100 && seqVal > maxSerial) {
-            maxSerial = seqVal;
-          }
-        }
-      }
-    });
+
+    // 3. Scan Stored Completed PDF Letters Map
+    try {
+      Object.entries(wmoPdfLettersMap || {}).forEach(([k, v]) => {
+        considerRef(k);
+        considerRef(v?.referenceNo);
+        considerRef(v?.fullRefLine);
+      });
+    } catch {}
+
+    // 4. Scan Rejected / Deleted Reference Numbers (never reuse deleted/rejected numbers)
+    try {
+      const rejMap = loadRejectedDeletedReferences();
+      Object.values(rejMap || {}).forEach((r) => {
+        considerRef(r?.referenceNo);
+        considerRef(r?.refId);
+      });
+    } catch {}
+
+    // 5. Scan Audit History & Indent Audit Trail for any created/saved/forwarded/approved/rejected records
+    try {
+      const audits = loadTenderAuditHistory();
+      (audits || []).forEach((a) => {
+        const act = String(a?.action || a?.actionType || '').toLowerCase();
+        const st = String(a?.status || '').toLowerCase();
+        // Exclude pure blank-form initialization audit entries so refreshing an unsaved blank form does not skip numbers
+        if (act === 'new quotation entry' && st === 'draft') return;
+        considerRef(a?.referenceNo);
+      });
+    } catch {}
+    try {
+      (indentAuditTrail || []).forEach((ia) => {
+        considerRef(ia?.refNo);
+      });
+    } catch {}
+
+    return maxSerial;
+  };
+
+  const getNextGlobalSerialNumber = (list = tenders) => {
+    const maxSerial = getMaxUsedGlobalSerial(list);
     return String(maxSerial + 1).padStart(3, '0');
   };
 
-  // Helper: Format Quotation Reference Number -> R.No:001/Quotation/<Ward Name>/2026 Dated:DD-MM-YYYY
+  // Both Quotation & Indent share the single Global Serial Number Generator across all wards
+  const getNextWardSerialNumber = (_wardStr, list = tenders) => getNextGlobalSerialNumber(list);
+  const getNextIndentSerialNumber = (_wardStr, list = tenders) => getNextGlobalSerialNumber(list);
+
+  // Helper: Format Quotation Reference Number -> R.No:001/Quotation/<Ward Code>/2026 Dated:DD-MM-YYYY
   const getFormattedRefLine = (seqNum, wardStr) => {
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yyyy = now.getFullYear();
-    const wardCode = extractWardCode(wardStr || wmoWardName || indentSelectedWard || 'Cemonce Center');
-    const rawSeq = seqNum !== undefined && seqNum !== null && String(seqNum) !== '126'
-      ? String(seqNum)
-      : (wmoLockedQuotationRef?.seqNum || getNextWardSerialNumber(wardCode, tenders));
+    const wardCode = extractWardCode(wardStr || wmoWardName || indentSelectedWard || 'M1');
+    const rawSeq =
+      seqNum !== undefined && seqNum !== null && String(seqNum) !== '126'
+        ? String(seqNum)
+        : wmoLockedQuotationRef?.seqNum || getNextGlobalSerialNumber(tenders);
     const paddedSeq = String(rawSeq).padStart(3, '0');
     const datePart = wmoLockedQuotationRef?.dateStr || `${dd}-${mm}-${yyyy}`;
     return `R.No:${paddedSeq}/Quotation/${wardCode}/${yyyy} Dated:${datePart}`;
   };
 
-  // Helper: Format Indent Reference Number -> R.No:001/Indent/<Ward Name>/2026 Dated:DD-MM-YYYY
+  // Helper: Format Indent Reference Number -> R.No:001/Indent/<Ward Code>/2026 Dated:DD-MM-YYYY
   const getFormattedIndentRefLine = (seqNum, wardStr) => {
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yyyy = now.getFullYear();
-    const wardCode = extractWardCode(wardStr || indentSelectedWard || wmoWardName || 'Cemonce Center');
-    const rawSeq = seqNum !== undefined && seqNum !== null && String(seqNum) !== '126'
-      ? String(seqNum)
-      : (wmoLockedIndentRef?.seqNum || getNextIndentSerialNumber(wardCode, tenders));
+    const wardCode = extractWardCode(wardStr || indentSelectedWard || wmoWardName || 'M1');
+    const rawSeq =
+      seqNum !== undefined && seqNum !== null && String(seqNum) !== '126'
+        ? String(seqNum)
+        : wmoLockedIndentRef?.seqNum || getNextGlobalSerialNumber(tenders);
     const paddedSeq = String(rawSeq).padStart(3, '0');
     const datePart = wmoLockedIndentRef?.dateStr || `${dd}-${mm}-${yyyy}`;
     return `R.No:${paddedSeq}/Indent/${wardCode}/${yyyy} Dated:${datePart}`;
   };
 
-  // Allocate & Persist a New Locked Indent Reference Number ONLY when starting a new Indent entry
-  const allocateLockedIndentRef = (wardStr, list = tenders) => {
+  // Allocate a New Locked Indent Reference Number using the single Global Serial Number Generator
+  const allocateLockedIndentRef = (wardStr, list = tenders, explicitSeqNum = null) => {
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
@@ -2105,7 +2164,9 @@ export default function ETenderSystemPage() {
     const rawWard = wardStr || indentSelectedWard || wmoWardName || 'Male Ward – 1 (M1)';
     const wardCode = extractWardCode(rawWard);
     const fullWardName = resolveFullWardName(rawWard, wardCode);
-    const seqNum = getNextIndentSerialNumber(wardCode, list);
+    const seqNum = explicitSeqNum
+      ? String(explicitSeqNum).padStart(3, '0')
+      : getNextGlobalSerialNumber(list);
     const refNo = `R.No:${seqNum}/Indent/${wardCode}/${yyyy}`;
     const fullLine = `${refNo} Dated:${dateStr}`;
     const obj = { seqNum, wardCode, fullWardName, year: yyyy, dateStr, refNo, fullLine };
@@ -2114,13 +2175,12 @@ export default function ETenderSystemPage() {
     setGeneratedIndentAutoNo(fullLine);
     try {
       localStorage.setItem('ghvdm_wmo_locked_indent_ref_v1', JSON.stringify(obj));
-      localStorage.setItem('ghvdm_etender_indent_serial_v1', String(parseInt(seqNum, 10) || 1));
     } catch {}
     return obj;
   };
 
-  // Allocate & Persist a New Locked Quotation Reference Number ONLY when starting a new Quotation entry
-  const allocateLockedQuotationRef = (wardStr, list = tenders) => {
+  // Allocate a New Locked Quotation Reference Number using the single Global Serial Number Generator
+  const allocateLockedQuotationRef = (wardStr, list = tenders, explicitSeqNum = null) => {
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
@@ -2129,7 +2189,9 @@ export default function ETenderSystemPage() {
     const rawWard = wardStr || wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)';
     const wardCode = extractWardCode(rawWard);
     const fullWardName = resolveFullWardName(rawWard, wardCode);
-    const seqNum = getNextWardSerialNumber(wardCode, list);
+    const seqNum = explicitSeqNum
+      ? String(explicitSeqNum).padStart(3, '0')
+      : getNextGlobalSerialNumber(list);
     const refNo = `R.No:${seqNum}/Quotation/${wardCode}/${yyyy}`;
     const fullLine = `${refNo} Dated:${dateStr}`;
     const obj = { seqNum, wardCode, fullWardName, year: yyyy, dateStr, refNo, fullLine };
@@ -2138,25 +2200,88 @@ export default function ETenderSystemPage() {
     setGeneratedAutoNo(fullLine);
     try {
       localStorage.setItem('ghvdm_wmo_locked_quotation_ref_v1', JSON.stringify(obj));
-      localStorage.setItem('ghvdm_etender_quotation_serial_v1', String(parseInt(seqNum, 10) || 1));
-      localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
     } catch {}
     return obj;
   };
 
-  // Automatically ensure ONLY the currently selected Requirement Type has a locked Reference Number (never generate for the unselected option)
+  // Update ONLY the Ward Code in the current Reference Number when switching wards (NEVER regenerates or increments the Global Serial Number)
+  const updateLockedRefWardOnly = (rawWard) => {
+    const wardCode = extractWardCode(rawWard || 'Male Ward – 1 (M1)');
+    const fullWardName = resolveFullWardName(rawWard, wardCode);
+    const yyyy = new Date().getFullYear();
+    const defaultDate = getBritishDateNow();
+
+    setWmoLockedIndentRef((prev) => {
+      const seqNum = prev?.seqNum || getNextGlobalSerialNumber(tenders);
+      const dateStr = prev?.dateStr || defaultDate;
+      const year = prev?.year || yyyy;
+      const refNo = `R.No:${seqNum}/Indent/${wardCode}/${year}`;
+      const fullLine = `${refNo} Dated:${dateStr}`;
+      const nextObj = { seqNum, wardCode, fullWardName, year, dateStr, refNo, fullLine };
+      try {
+        localStorage.setItem('ghvdm_wmo_locked_indent_ref_v1', JSON.stringify(nextObj));
+      } catch {}
+      setGeneratedIndentSeqNo(seqNum);
+      setGeneratedIndentAutoNo(fullLine);
+      return nextObj;
+    });
+
+    if (!wmoFormLocked) {
+      setWmoLockedQuotationRef((prev) => {
+        const seqNum = prev?.seqNum || getNextGlobalSerialNumber(tenders);
+        const dateStr = prev?.dateStr || defaultDate;
+        const year = prev?.year || yyyy;
+        const refNo = `R.No:${seqNum}/Quotation/${wardCode}/${year}`;
+        const fullLine = `${refNo} Dated:${dateStr}`;
+        const nextObj = { seqNum, wardCode, fullWardName, year, dateStr, refNo, fullLine };
+        try {
+          localStorage.setItem('ghvdm_wmo_locked_quotation_ref_v1', JSON.stringify(nextObj));
+        } catch {}
+        setGeneratedSeqNo(seqNum);
+        setGeneratedAutoNo(fullLine);
+        return nextObj;
+      });
+    }
+  };
+
+  // Sync Global Serial state from SQL Database on mount and ensure unsaved drafts never collide with already-used serial numbers
   useEffect(() => {
-    if (wmoSubTab === 'INDENT_PREP') {
-      if (!wmoLockedIndentRef || !wmoLockedIndentRef.seqNum) {
-        allocateLockedIndentRef(indentSelectedWard || wmoWardName || 'Male Ward – 1 (M1)', tenders);
+    fetchGlobalSerialStateFromSql()
+      .then((sqlState) => {
+        if (sqlState && Number(sqlState.maxSerial) > 0) {
+          recordPermanentAllocatedSerial(Number(sqlState.maxSerial));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const maxUsed = getMaxUsedGlobalSerial(tenders);
+    const nextSeq = String(maxUsed + 1).padStart(3, '0');
+    const activeRawWard = indentSelectedWard || wmoWardName || 'Male Ward – 1 (M1)';
+    const activeWCode = extractWardCode(activeRawWard);
+
+    // 1. Validate Indent draft reference: if not editing a saved Indent record and seqNum is missing or <= maxUsed, advance to nextSeq
+    if (!wmoLastSavedIndentId) {
+      const curIndSeq = parseInt(wmoLockedIndentRef?.seqNum || '0', 10) || 0;
+      if (!wmoLockedIndentRef || curIndSeq <= maxUsed || wmoLockedIndentRef.seqNum !== nextSeq) {
+        allocateLockedIndentRef(activeRawWard, tenders, nextSeq);
+      } else if (wmoLockedIndentRef.wardCode !== activeWCode) {
+        updateLockedRefWardOnly(activeRawWard);
       }
-    } else if (wmoSubTab === 'NEW_REQ') {
-      if (!wmoLockedQuotationRef || !wmoLockedQuotationRef.seqNum) {
-        allocateLockedQuotationRef(wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)', tenders);
+    }
+
+    // 2. Validate Quotation draft reference: if not editing a saved Quotation record and seqNum is missing or <= maxUsed, advance to nextSeq
+    if (!wmoLastSavedId && !wmoFormLocked) {
+      const curQuotSeq = parseInt(wmoLockedQuotationRef?.seqNum || '0', 10) || 0;
+      if (!wmoLockedQuotationRef || curQuotSeq <= maxUsed || wmoLockedQuotationRef.seqNum !== nextSeq) {
+        allocateLockedQuotationRef(wmoWardName || activeRawWard, tenders, nextSeq);
+      } else if (wmoLockedQuotationRef.wardCode !== extractWardCode(wmoWardName || activeRawWard)) {
+        updateLockedRefWardOnly(wmoWardName || activeRawWard);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wmoSubTab]);
+  }, [tenders, approvedRateMasterList, wmoPdfLettersMap, wmoSubTab, wmoLastSavedId, wmoLastSavedIndentId, wmoFormLocked]);
 
   const DEFAULT_WMO_CATEGORY_OPTIONS = [
     'Medicine Procurement (மருந்துகள் கொள்முதல்)',
@@ -2280,11 +2405,7 @@ export default function ETenderSystemPage() {
     setIndentSelectedWard(formattedValue);
     setWmoIsOtherWard(false);
     setWmoOtherWardInput('');
-    if (wmoSubTab === 'INDENT_PREP') {
-      allocateLockedIndentRef(formattedValue, tenders);
-    } else {
-      allocateLockedQuotationRef(formattedValue, tenders);
-    }
+    updateLockedRefWardOnly(formattedValue);
     if (!silent) {
       showToast(`✓ New Ward Name "${formattedValue}" saved in SQL Database!`);
     }
@@ -7930,12 +8051,66 @@ export default function ETenderSystemPage() {
     showToast(`✓ New Quotation Entry started (${nextQuoteRefObj.refNo})`);
   };
 
-  // Load a saved Quotation Reference Number from Registered Requirement Reference Numbers back into the Quotation Entry Form
+  // Load a saved Quotation or Indent Reference Number from Registered Requirement Reference Numbers back into the Entry Form
   const handleOpenSavedQuotationInForm = (tItem) => {
     if (!tItem) return;
     const isInd = isIndentRecord(tItem);
     const refText = (tItem.originalRefNo || tItem.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
-    if (!isInd) {
+    if (isInd) {
+      setWmoSubTab('INDENT_PREP');
+      const fullW = resolveFullWardName(tItem.fullWardName || tItem.wardName, tItem.wardCode);
+      const matchingWardOption =
+        allWmoWardOptions
+          .map((w) => w.value)
+          .find((w) => w === tItem.wardName || w.includes(`(${tItem.wardCode})`) || w.startsWith(fullW)) ||
+        tItem.wardName ||
+        indentSelectedWard;
+      if (matchingWardOption) {
+        setIndentSelectedWard(matchingWardOption);
+        setWmoWardName(matchingWardOption);
+        setWmoIsOtherWard(false);
+      }
+      if (tItem.category) setWmoCategory(tItem.category);
+      if (Array.isArray(tItem.items) && tItem.items.length > 0) {
+        setIndentCartItems(
+          tItem.items.map((it, idx) => ({
+            id: it.id || `ind-${Date.now()}-${idx}`,
+            drugCode: it.drugCode || String(idx + 1).padStart(4, '0'),
+            itemName: it.itemName || '',
+            unit: it.unit || 'Box',
+            quarter: it.quarter || currentAutoQuarterKey,
+            approvedCompany: it.approvedCompany || it.lowestCompany || '',
+            approvedRate: Number(it.approvedRate ?? it.lowestRate ?? it.tnmscRate ?? 0),
+            requiredQty: Number(it.requiredQty ?? 1),
+            remarks: it.remarks || 'For ward use',
+            batchNo: it.batchNo || `B-${tItem.refCode || '001'}-${String(idx + 1).padStart(2, '0')}`,
+            tnmscRate: Number(it.tnmscRate ?? it.approvedRate ?? 0),
+          }))
+        );
+      }
+      const refOnly = String(refText).split(/\s+Dated:/i)[0] || refText;
+      const datePart = /\bDated:\s*([0-9/-]+)/i.exec(refText)?.[1] || tItem.requisitionDate || getBritishDateNow();
+      const seqNum = String(
+        tItem.refCode || extractSerialNumberFromRefString(refOnly) || '001'
+      ).padStart(3, '0');
+      const wCode = tItem.wardCode || extractWardCode(matchingWardOption);
+      const lockedObj = {
+        seqNum,
+        wardCode: wCode,
+        fullWardName: fullW,
+        dateStr: datePart,
+        year: new Date().getFullYear(),
+        refNo: refOnly,
+        fullLine: refText,
+      };
+      setWmoLockedIndentRef(lockedObj);
+      setGeneratedIndentSeqNo(seqNum);
+      setGeneratedIndentAutoNo(refText);
+      setWmoLastSavedIndentId(tItem.id);
+      try {
+        localStorage.setItem('ghvdm_wmo_locked_indent_ref_v1', JSON.stringify(lockedObj));
+      } catch {}
+    } else if (!isInd) {
       setWmoSubTab('NEW_REQ');
       const fullW = resolveFullWardName(tItem.fullWardName || tItem.wardName, tItem.wardCode);
       const matchingWardOption =
@@ -8320,6 +8495,11 @@ export default function ETenderSystemPage() {
     try {
       localStorage.setItem('ghvdm_etender_quotation_serial_v1', String(parseInt(seqNum, 10) || 1));
       localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
+      recordPermanentAllocatedSerial(formattedRef, {
+        wardCode: enrichedTenderObj.wardCode,
+        entryType: 'Quotation',
+        recordId: wmoLastSavedId || enrichedTenderObj.id,
+      });
     } catch {}
     setGeneratedSeqNo(seqNum);
     setGeneratedAutoNo(formattedRef);
@@ -8353,6 +8533,17 @@ export default function ETenderSystemPage() {
     saveWmoCompletedPdfLetterToDb(builtSavedPdf, true);
 
     Promise.allSettled([
+      allocateGlobalSerialInSql({
+        entryType: 'Quotation',
+        wardCode: enrichedTenderObj.wardCode,
+        wardName: enrichedTenderObj.wardName,
+        year: new Date().getFullYear(),
+        recordId: savedId,
+        requestedSerial: parseInt(seqNum, 10) || 1,
+        referenceNo: String(formattedRef).split(/\s+Dated:/i)[0].trim(),
+        status: 'SAVED',
+        createdBy: enrichedTenderObj.doctorName,
+      }),
       fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -8473,7 +8664,23 @@ export default function ETenderSystemPage() {
     try {
       localStorage.setItem('ghvdm_etender_quotation_serial_v1', String(parseInt(seqNum, 10) || 1));
       localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
+      recordPermanentAllocatedSerial(formattedRef, {
+        wardCode: enrichedForwardObj.wardCode,
+        entryType: 'Quotation',
+        recordId: targetId || wmoLastSavedId || enrichedForwardObj.id,
+      });
     } catch {}
+    allocateGlobalSerialInSql({
+      entryType: 'Quotation',
+      wardCode: enrichedForwardObj.wardCode,
+      wardName: enrichedForwardObj.wardName,
+      year: new Date().getFullYear(),
+      recordId: targetId || wmoLastSavedId || enrichedForwardObj.id,
+      requestedSerial: parseInt(seqNum, 10) || 1,
+      referenceNo: String(formattedRef).split(/\s+Dated:/i)[0].trim(),
+      status: 'FORWARDED_TO_PHARMACIST',
+      createdBy: enrichedForwardObj.doctorName,
+    }).catch(() => {});
 
     const idToForward = targetId || wmoLastSavedId;
     const existingIdx = tenders.findIndex(
@@ -11291,194 +11498,7 @@ export default function ETenderSystemPage() {
               </div>
             ) : (
               <>
-            {/* ── ROW 1: TOP PORTAL CARDS ── */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-                gap: '1rem',
-                marginBottom: '1rem',
-              }}
-            >
-              {/* Card 1: முதன்மை Portal (All Roles) -> Opens Main Portal (/departments) */}
-              <div
-                style={{
-                  background: 'linear-gradient(135deg, #eef6ff 0%, #dbeafe 100%)',
-                  border: '1px solid #bfdbfe',
-                  borderRadius: '14px',
-                  padding: '1.1rem 1.35rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '1.1rem',
-                  boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-                }}
-              >
-                <div
-                  style={{
-                    width: '68px',
-                    height: '68px',
-                    borderRadius: '50%',
-                    backgroundColor: '#1d4ed8',
-                    color: '#ffffff',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    boxShadow: '0 4px 10px rgba(29,78,216,0.3)',
-                  }}
-                >
-                  <Home size={34} />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#0f172a' }}>
-                    முதன்மை Portal (All Roles)
-                  </h2>
-                  <p style={{ margin: '0.2rem 0 0.65rem', fontSize: '0.82rem', color: '#334155', lineHeight: 1.35 }}>
-                    Login for all users<br />Access your dashboard
-                  </p>
-                  <button
-                    onClick={() => navigate('/departments')}
-                    style={{
-                      backgroundColor: '#1d4ed8',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '8px',
-                      padding: '0.48rem 1.4rem',
-                      fontSize: '0.85rem',
-                      fontWeight: '700',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      width: '100%',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    Go to Portal <ArrowRight size={15} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Card 2: Higher Official (CCSMO) */}
-              <div
-                style={{
-                  background: 'linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%)',
-                  border: '1px solid #fecdd3',
-                  borderRadius: '14px',
-                  padding: '1.1rem 1.35rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '1.1rem',
-                  boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-                }}
-              >
-                <div
-                  style={{
-                    width: '68px',
-                    height: '68px',
-                    borderRadius: '50%',
-                    backgroundColor: '#dc2626',
-                    color: '#ffffff',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    boxShadow: '0 4px 10px rgba(220,38,38,0.3)',
-                  }}
-                >
-                  <ShieldCheck size={34} />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#0f172a' }}>
-                    Higher Official (CCSMO)
-                  </h2>
-                  <p style={{ margin: '0.2rem 0 0.65rem', fontSize: '0.82rem', color: '#334155', lineHeight: 1.35 }}>
-                    Overall monitoring, approvals<br />and reports (rajaji.gh@gmail.com)
-                  </p>
-                  <button
-                    onClick={() => setActiveView('HIGHER_OFFICIAL')}
-                    style={{
-                      backgroundColor: '#b91c1c',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '8px',
-                      padding: '0.48rem 1.4rem',
-                      fontSize: '0.85rem',
-                      fontWeight: '700',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      width: '100%',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    Open Dashboard <ArrowRight size={15} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Card 3: Dedicated Company Management Card (Centralized Master & Selective E-Tender Onboarding) */}
-              <div
-                style={{
-                  background: 'linear-gradient(135deg, #f0fdfa 0%, #ccfbf1 100%)',
-                  border: '1.5px solid #5eead4',
-                  borderRadius: '14px',
-                  padding: '1.1rem 1.35rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '1.1rem',
-                  boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-                }}
-              >
-                <div
-                  style={{
-                    width: '68px',
-                    height: '68px',
-                    borderRadius: '50%',
-                    backgroundColor: '#0d9488',
-                    color: '#ffffff',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    boxShadow: '0 4px 10px rgba(13,148,136,0.3)',
-                  }}
-                >
-                  <Building2 size={34} />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#0f172a' }}>
-                    Company Management
-                  </h2>
-                  <p style={{ margin: '0.2rem 0 0.65rem', fontSize: '0.82rem', color: '#334155', lineHeight: 1.35 }}>
-                    Search Billing Master (`COMP-XXXX`),<br />Selective E-Tender Onboarding & Edit
-                  </p>
-                  <button
-                    onClick={() => setActiveView('COMPANY_MANAGEMENT')}
-                    style={{
-                      backgroundColor: '#0f766e',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '8px',
-                      padding: '0.48rem 1.4rem',
-                      fontSize: '0.85rem',
-                      fontWeight: '700',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      width: '100%',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    Open Company Management <ArrowRight size={15} />
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* ── ROW 2: 3 OFFICIAL ROLE CARDS (DIRECT WMO -> PHARMACIST -> TENDER ASSISTANT) ── */}
+            {/* ── OFFICIAL ROLE CARDS (DIRECT WMO -> PHARMACIST -> TENDER ASSISTANT) ── */}
             <div
               style={{
                 display: 'grid',
@@ -11700,26 +11720,6 @@ export default function ETenderSystemPage() {
                     }}
                   >
                     <Building2 size={17} /> Company Management Page
-                  </button>
-
-                  <button
-                    onClick={() => navigate('/except-gh-login')}
-                    style={{
-                      backgroundColor: '#d8b4fe',
-                      color: '#b91c1c',
-                      border: '2px solid #c084fc',
-                      borderRadius: '10px',
-                      padding: '0.6rem 1.15rem',
-                      fontSize: '0.86rem',
-                      fontWeight: '800',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      boxShadow: '0 3px 8px rgba(168,85,247,0.25)',
-                    }}
-                  >
-                    <Lock size={16} /> Except GHVDM Login Page
                   </button>
 
                   <button
@@ -13050,9 +13050,7 @@ export default function ETenderSystemPage() {
                               setWmoOtherWardInput('');
                               setIndentSelectedWard(val);
                               setWmoWardName(val);
-                              if (!wmoFormLocked && wmoActiveWindow === 'QUOTATION_ENTRY') {
-                                allocateLockedQuotationRef(val, tenders);
-                              }
+                              updateLockedRefWardOnly(val);
                             }
                           }}
                           style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #93c5fd', fontWeight: '800', fontSize: '0.84rem', color: '#0b3558', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
@@ -13148,7 +13146,8 @@ export default function ETenderSystemPage() {
                             type="button"
                             onClick={() => {
                               setIndentCartItems([]);
-                              const nextObj = allocateLockedIndentRef(indentSelectedWard || wmoWardName || 'Cemonce Center', tenders);
+                              setWmoLastSavedIndentId(null);
+                              const nextObj = allocateLockedIndentRef(indentSelectedWard || wmoWardName || 'Male Ward – 1 (M1)', tenders);
                               showToast(`✓ New Indent Entry started (${nextObj.refNo} | Dated: ${nextObj.dateStr})!`);
                             }}
                             style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
@@ -13506,12 +13505,37 @@ export default function ETenderSystemPage() {
                                   : allocateLockedIndentRef(indentSelectedWard, tenders);
                               const seqNum = lockedInd.seqNum;
                               const dateStr = lockedInd.dateStr || getBritishDateNow();
-                              const formattedRef = lockedInd.fullLine || getFormattedIndentRefLine(seqNum, wardCode);
+                              const cleanRefOnly = `R.No:${String(seqNum).padStart(3, '0')}/Indent/${wardCode}/${lockedInd.year || new Date().getFullYear()}`;
+                              const formattedRef = `${cleanRefOnly} Dated:${dateStr}`;
+                              const existingIndentIdx = tenders.findIndex(
+                                (t) =>
+                                  (wmoLastSavedIndentId && t.id === wmoLastSavedIndentId) ||
+                                  String(t.originalRefNo || t.indentRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase() === cleanRefOnly.toLowerCase()
+                              );
+                              const resolvedIndentId = existingIndentIdx !== -1 ? tenders[existingIndentIdx].id : `tnd-${Date.now()}`;
                               try {
                                 localStorage.setItem('ghvdm_etender_indent_serial_v1', String(parseInt(seqNum, 10) || 1));
+                                localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
+                                recordPermanentAllocatedSerial(cleanRefOnly, {
+                                  wardCode,
+                                  entryType: 'Indent',
+                                  recordId: resolvedIndentId,
+                                });
                               } catch {}
+                              allocateGlobalSerialInSql({
+                                entryType: 'Indent',
+                                wardCode,
+                                wardName: fullWardName,
+                                year: lockedInd.year || new Date().getFullYear(),
+                                recordId: resolvedIndentId,
+                                requestedSerial: parseInt(seqNum, 10) || 1,
+                                referenceNo: cleanRefOnly,
+                                status: 'DRAFT_SAVED',
+                                createdBy: wmoDoctorName.trim() || 'Ward Medical Officer',
+                              }).catch(() => {});
                               const newTender = {
-                                id: `tnd-${Date.now()}`,
+                                ...(existingIndentIdx !== -1 ? tenders[existingIndentIdx] : {}),
+                                id: resolvedIndentId,
                                 refCode: String(seqNum),
                                 isIndentRequisition: true,
                                 indentRefNo: formattedRef,
@@ -13540,7 +13564,7 @@ export default function ETenderSystemPage() {
                                 tenderOpeningStatus: 'Opened',
                                 tenderOpeningDate: '26/10/2026',
                                 items: indentCartItems.map((it, i) => ({
-                                  id: `ti-${Date.now()}-${i}`,
+                                  id: it.id || `ti-${Date.now()}-${i}`,
                                   batchNo: it.batchNo || `B-${seqNum}-0${i + 1}`,
                                   itemName: it.itemName,
                                   unit: it.unit,
@@ -13562,7 +13586,12 @@ export default function ETenderSystemPage() {
                               };
                               setGeneratedIndentSeqNo(seqNum);
                               setGeneratedIndentAutoNo(formattedRef);
-                              setTenders((prev) => [newTender, ...prev]);
+                              setWmoLastSavedIndentId(resolvedIndentId);
+                              setTenders((prev) =>
+                                existingIndentIdx !== -1
+                                  ? prev.map((t, i) => (i === existingIndentIdx ? newTender : t))
+                                  : [newTender, ...prev]
+                              );
                               setSelectedTenderId(newTender.id);
                               setWmoExpandedRefId(newTender.id);
                               setWmoReqListFilter('ALL');
@@ -13618,12 +13647,37 @@ export default function ETenderSystemPage() {
                                 : allocateLockedIndentRef(indentSelectedWard, tenders);
                             const seqNum = lockedInd.seqNum;
                             const dateStr = lockedInd.dateStr || getBritishDateNow();
-                            const formattedRef = lockedInd.fullLine || getFormattedIndentRefLine(seqNum, wardCode);
+                            const cleanRefOnly = `R.No:${String(seqNum).padStart(3, '0')}/Indent/${wardCode}/${lockedInd.year || new Date().getFullYear()}`;
+                            const formattedRef = `${cleanRefOnly} Dated:${dateStr}`;
+                            const existingIndentIdx = tenders.findIndex(
+                              (t) =>
+                                (wmoLastSavedIndentId && t.id === wmoLastSavedIndentId) ||
+                                String(t.originalRefNo || t.indentRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase() === cleanRefOnly.toLowerCase()
+                            );
+                            const resolvedIndentId = existingIndentIdx !== -1 ? tenders[existingIndentIdx].id : `tnd-${Date.now()}`;
                             try {
                               localStorage.setItem('ghvdm_etender_indent_serial_v1', String(parseInt(seqNum, 10) || 1));
+                              localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
+                              recordPermanentAllocatedSerial(cleanRefOnly, {
+                                wardCode,
+                                entryType: 'Indent',
+                                recordId: resolvedIndentId,
+                              });
                             } catch {}
+                            allocateGlobalSerialInSql({
+                              entryType: 'Indent',
+                              wardCode,
+                              wardName: fullWardName,
+                              year: lockedInd.year || new Date().getFullYear(),
+                              recordId: resolvedIndentId,
+                              requestedSerial: parseInt(seqNum, 10) || 1,
+                              referenceNo: cleanRefOnly,
+                              status: 'FORWARDED',
+                              createdBy: wmoDoctorName.trim() || 'Ward Medical Officer',
+                            }).catch(() => {});
                             const newTender = {
-                              id: `tnd-${Date.now()}`,
+                              ...(existingIndentIdx !== -1 ? tenders[existingIndentIdx] : {}),
+                              id: resolvedIndentId,
                               refCode: String(seqNum),
                               isIndentRequisition: true,
                               indentRefNo: formattedRef,
@@ -13652,7 +13706,7 @@ export default function ETenderSystemPage() {
                               tenderOpeningStatus: 'Opened',
                               tenderOpeningDate: '26/10/2026',
                               items: indentCartItems.map((it, i) => ({
-                                id: `ti-${Date.now()}-${i}`,
+                                id: it.id || `ti-${Date.now()}-${i}`,
                                 batchNo: it.batchNo || `B-${seqNum}-0${i + 1}`,
                                 itemName: it.itemName,
                                 unit: it.unit,
@@ -13672,11 +13726,15 @@ export default function ETenderSystemPage() {
                               quotations: [],
                               companyDispatches: {},
                             };
-                            const updatedIndentList = [newTender, ...tenders];
+                            const updatedIndentList =
+                              existingIndentIdx !== -1
+                                ? tenders.map((t, i) => (i === existingIndentIdx ? newTender : t))
+                                : [newTender, ...tenders];
                             setTenders(updatedIndentList);
                             setSelectedTenderId(newTender.id);
                             setWmoExpandedRefId(newTender.id);
                             setWmoReqListFilter('INDENT');
+                            setWmoLastSavedIndentId(null);
                             const builtIndentForwardPdf = buildIndentLetterHtmlAndMeta(newTender.items, newTender);
                             saveWmoCompletedPdfLetterToDb(builtIndentForwardPdf, true);
                             appendIndentAuditLog(
@@ -13685,7 +13743,7 @@ export default function ETenderSystemPage() {
                               wmoDoctorName.trim() || 'Ward Medical Officer',
                               `Forwarded Indent Preparation Requirement (${indentCartItems.length} items) from Ward "${fullWardName}" to Chief Pharmacist Dashboard.`
                             );
-                            // Clear Selected Items table to Blank Page and allocate next Indent Reference Number ONLY now for the next entry
+                            // Clear Selected Items table to Blank Page and allocate next Global Serial Number ONLY now for the next entry
                             setIndentCartItems([]);
                             const nextIndentObj = allocateLockedIndentRef(indentSelectedWard, updatedIndentList);
                             fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {

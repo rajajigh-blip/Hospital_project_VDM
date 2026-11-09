@@ -231,23 +231,6 @@
   flex-wrap: wrap;
 }
 
-.btn-except-gh {
-  background-color: #d8b4fe;
-  color: #dc2626;
-  border: 2px solid #c084fc;
-  font-weight: 700;
-  border-radius: 0.75rem;
-  box-shadow: 0 4px 14px 0 rgba(168, 85, 247, 0.28);
-  transition: all 0.25s ease;
-}
-
-.btn-except-gh:hover {
-  background-color: #c084fc;
-  color: #b91c1c;
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(168, 85, 247, 0.38);
-
-}
 
 .hero-image-area {
   display: flex;

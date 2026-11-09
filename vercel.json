@@ -8,6 +8,8 @@
     { "source": "/api/send-etender-email", "destination": "/api/send-etender-email" },
     { "source": "/api/tenders/audit-history", "destination": "/api/tenders-sql?route=audit-history" },
     { "source": "/api/tenders/workflow/wmo-requisition", "destination": "/api/tenders-sql?route=wmo-requisition" },
+    { "source": "/api/tenders/workflow/global-serial", "destination": "/api/tenders-sql?route=global-serial" },
+    { "source": "/api/tenders/global-serial", "destination": "/api/tenders-sql?route=global-serial" },
     { "source": "/api/tenders/workflow/wmo-pdf-letters", "destination": "/api/tenders-sql?route=wmo-pdf-letters" },
     { "source": "/api/tenders/workflow/wmo-doctor-name", "destination": "/api/tenders-sql?route=wmo-doctor-name" },
     { "source": "/api/tenders/workflow/wmo-metadata", "destination": "/api/tenders-sql?route=wmo-metadata" },

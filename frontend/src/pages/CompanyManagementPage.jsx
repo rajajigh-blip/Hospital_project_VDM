@@ -1156,14 +1156,6 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                             >
                               <Edit2 size={14} /> Edit
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => navigate(`/except-gh-login?email=${encodeURIComponent(c.emailId || `${String(c.name || 'vendor').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`)}${selectedRefNo ? `&ref=${encodeURIComponent(selectedRefNo)}` : ''}`)}
-                              style={{ padding: '0.38rem 0.55rem', backgroundColor: '#f3e8ff', color: '#7e22ce', border: '1px solid #d8b4fe', borderRadius: '0.35rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.78rem', fontWeight: '700' }}
-                              title="Open in Except GHVDM Login Page"
-                            >
-                              🔐 Rate Login
-                            </button>
                           </div>
                         </td>
                       </tr>
@@ -1268,14 +1260,6 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                               style={{ padding: '0.35rem 0.55rem', backgroundColor: '#eef2ff', color: '#4f46e5', border: '1px solid #c7d2fe', borderRadius: '0.35rem', cursor: 'pointer', fontSize: '0.78rem', fontWeight: '700' }}
                             >
                               Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => navigate(`/except-gh-login?email=${encodeURIComponent(c.emailId || `${String(c.name || 'vendor').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 18)}@gmail.com`)}${selectedRefNo ? `&ref=${encodeURIComponent(selectedRefNo)}` : ''}`)}
-                              style={{ padding: '0.35rem 0.55rem', backgroundColor: '#f3e8ff', color: '#7e22ce', border: '1px solid #d8b4fe', borderRadius: '0.35rem', cursor: 'pointer', fontSize: '0.78rem', fontWeight: '700' }}
-                              title="Open in Except GHVDM Login Page"
-                            >
-                              🔐 Rate Login
                             </button>
                             <button
                               type="button"
@@ -1460,7 +1444,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
 
                   <div>
                     <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '700', color: '#1e3a8a', marginBottom: '0.35rem' }}>
-                      🔑 Login Password (for Except GHVDM Login Page)
+                      🔑 Login Password
                     </label>
                     <input
                       type="text"
