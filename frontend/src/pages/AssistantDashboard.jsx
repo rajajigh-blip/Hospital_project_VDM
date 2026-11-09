@@ -154,11 +154,12 @@ const formatStatusRdDate = (bill) => {
   }
 
   const shortName = getDashboardShortName(bill);
-  if (dateStr) {
-    const formattedDate = formatDateDot(dateStr);
-    return `${formattedDate}-${shortName}`;
+  if (!dateStr) {
+    const now = new Date();
+    dateStr = `${String(now.getDate()).padStart(2, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()}`;
   }
-  return `NIL-${shortName}`;
+  const formattedDate = formatDateToDMY(dateStr);
+  return `${formattedDate}-${shortName}`;
 };
 
 export const formatStageDateOnly = (val) => {

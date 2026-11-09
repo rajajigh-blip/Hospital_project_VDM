@@ -12,6 +12,14 @@ import ExcelJS from 'exceljs';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
+const getCurrentDateDMY = () => {
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, '0');
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const yyyy = now.getFullYear();
+  return `${dd}-${mm}-${yyyy}`;
+};
+
 const formatDateToDMY = (dateStr) => {
   if (!dateStr) return '';
   const str = String(dateStr).trim();
@@ -129,13 +137,26 @@ export const getDashboardShortName = (bill) => {
 
 export const formatStatusRdDate = (bill) => {
   if (!bill) return '—';
-  let dateStr = bill.receivedDate || bill.rdDate || bill.lastReceivedDate || '';
-  const shortName = getDashboardShortName(bill);
-  if (dateStr && String(dateStr).trim() !== '' && String(dateStr).trim().toUpperCase() !== 'NIL' && String(dateStr).trim().toUpperCase() !== 'NULL') {
-    const formattedDate = formatDateDot(dateStr);
-    return `${formattedDate}-${shortName}`;
+  const candidates = [
+    bill.receivedDate,
+    bill.rdDate,
+    bill.lastReceivedDate,
+    bill.createdAt ? String(bill.createdAt).substring(0, 10) : '',
+    bill.entryDate ? String(bill.entryDate).substring(0, 10) : ''
+  ];
+  let dateStr = '';
+  for (const c of candidates) {
+    if (c && String(c).trim() !== '' && String(c).trim().toUpperCase() !== 'NIL' && String(c).trim().toUpperCase() !== 'NULL') {
+      dateStr = String(c).trim().substring(0, 10);
+      break;
+    }
   }
-  return `NIL-${shortName}`;
+  if (!dateStr) {
+    dateStr = getCurrentDateDMY();
+  }
+  const shortName = getDashboardShortName(bill);
+  const formattedDate = formatDateToDMY(dateStr);
+  return `${formattedDate}-${shortName}`;
 };
 
 const formatAmountInRupees = (amt) => {
@@ -497,7 +518,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   const [formData, setFormData] = useState({
     billRegisterNo: '',
-    receivedDate: '',
+    receivedDate: getCurrentDateDMY(),
     companyName: '',
     address: '',
     invoiceNo: '',
@@ -1834,12 +1855,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
     try {
       const submitData = new FormData();
+      const effectiveReceivedDate = (formData.receivedDate && String(formData.receivedDate).trim() !== '' && String(formData.receivedDate).trim().toUpperCase() !== 'NIL')
+        ? String(formData.receivedDate).trim()
+        : getCurrentDateDMY();
       
       submitData.append('billRegisterNo', finalBillNo);
 
-      Object.keys(formData).forEach(key => {
-        if (key !== 'billRegisterNo' && key !== 'companyName' && key !== 'address' && formData[key]) {
-          let val = formData[key];
+      const payloadFields = { ...formData, receivedDate: effectiveReceivedDate };
+      Object.keys(payloadFields).forEach(key => {
+        if (key !== 'billRegisterNo' && key !== 'companyName' && key !== 'address' && payloadFields[key]) {
+          let val = payloadFields[key];
           if ((key === 'receivedDate' || key === 'invoiceDate' || key === 'supplyOrderDate') && val) {
             if (/^\d{2}[-/]\d{2}[-/]\d{4}$/.test(val)) {
               const parts = val.split(/[-/]/);
@@ -1880,7 +1905,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           const newCreatedBill = {
             id: data.id || ('bill_' + Date.now()),
             billRegisterNo: finalBillNo,
-            receivedDate: formData.receivedDate ? formData.receivedDate : 'NIL',
+            receivedDate: effectiveReceivedDate,
             companyNameAndAddress: combinedCompanyDetails,
             invoiceNo: formData.invoiceNo || '',
             invoiceDate: formData.invoiceDate || '',
@@ -1901,7 +1926,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           setBills(prev => [newCreatedBill, ...prev.filter(b => b.billRegisterNo !== finalBillNo)].sort(compareBillsInOrder));
           setFormData({
             billRegisterNo: '',
-            receivedDate: '',
+            receivedDate: getCurrentDateDMY(),
             companyName: '',
             address: '',
             invoiceNo: '',
@@ -1948,7 +1973,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const handleReset = () => {
     setFormData({
       billRegisterNo: '',
-      receivedDate: '',
+      receivedDate: getCurrentDateDMY(),
       companyName: '',
       address: '',
       invoiceNo: '',
@@ -2654,19 +2679,29 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
                     <div className="bill-form-group">
                       <label style={{ display: 'block', margin: '0 0 0.4rem 0', fontWeight: '700' }}>
-                        Bill Received Date <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'normal' }}>(Optional - Defaults to NIL)</span>
+                        Bill Received Date <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span> <span style={{ fontSize: '0.8rem', color: '#16a34a', fontWeight: '600' }}>(Auto Date DD-MM-YYYY)</span>
                       </label>
                       <input 
                         type="text" 
                         tabIndex={-1}
                         name="receivedDate" 
-                        value={formData.receivedDate} 
+                        value={formData.receivedDate || getCurrentDateDMY()} 
                         onChange={handleChange}
-                        onBlur={handleDateBlur}
-                        placeholder="DD-MM-YYYY (Leave blank for NIL)"
+                        onBlur={(e) => {
+                          if (!e.target.value || !e.target.value.trim() || e.target.value.trim().toUpperCase() === 'NIL') {
+                            setFormData(prev => ({ ...prev, receivedDate: getCurrentDateDMY() }));
+                          } else {
+                            handleDateBlur(e);
+                          }
+                        }}
+                        placeholder="DD-MM-YYYY"
+                        required
                         style={{
                           width: '100%',
-                          backgroundColor: '#ffffff'
+                          backgroundColor: '#f0fdf4',
+                          borderColor: '#86efac',
+                          fontWeight: '700',
+                          color: '#166534'
                         }}
                       />
                     </div>
