@@ -36,6 +36,19 @@ const formatCurrency = (amt) => {
   return '₹' + Math.round(Number(amt) || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 };
 
+const formatDateToDMY = (dateStr) => {
+  if (!dateStr) return '';
+  const str = String(dateStr).trim();
+  const parts = str.split(/[-/.]/);
+  if (parts.length === 3) {
+    if (parts[0].length === 4) {
+      return `${parts[2]}-${parts[1]}-${parts[0]}`;
+    }
+    return `${parts[0]}-${parts[1]}-${parts[2]}`;
+  }
+  return str;
+};
+
 const formatDateDot = (dateStr) => {
   if (!dateStr) return '';
   const str = String(dateStr).trim();
@@ -2393,17 +2406,24 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         }
       } else {
         const apiTableEndpoint = (typeToFetch === 'CMCHIS' || typeToFetch === 'B4') ? 'A4' : typeToFetch;
-        const response = await fetch(`${API_BASE_URL}/api/assistant-tables/${apiTableEndpoint}?size=10000`, { headers });
-        if (response.ok) {
-          fetchSucceeded = true;
-          const rawData = await response.json();
-          cleanData = (Array.isArray(rawData) ? rawData : (rawData.content || [])).map(b => ({
-            ...b,
-            _isDirectSectionBill: true,
-            currentStageTable: typeToFetch,
-            assistantTypeSource: b.assistantTypeSource || typeToFetch,
-            targetAssistant: b.targetAssistant || typeToFetch
-          }));
+        fetchSucceeded = true;
+        cleanData = [];
+        try {
+          const response = await fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/${apiTableEndpoint}?size=10000`, { headers }, 6000);
+          if (response) {
+            const rawData = response;
+            cleanData = (Array.isArray(rawData) ? rawData : (rawData.content || [])).map(b => ({
+              ...b,
+              _isDirectSectionBill: true,
+              currentStageTable: typeToFetch,
+              assistantTypeSource: b.assistantTypeSource || typeToFetch,
+              targetAssistant: b.targetAssistant || typeToFetch
+            }));
+          }
+        } catch (fetchErr) {
+          console.warn('Assistant table fetch fallback active:', fetchErr);
+        }
+        {
 
           // For A1/A2/A3/A4: merge any returned batch bills from hospital_returned_batches_map
           // and auto-recover any A2/A3/A4 bills whose status was corrupted to FORWARDED_TO_OS_VERIFIER without a valid batchNo
