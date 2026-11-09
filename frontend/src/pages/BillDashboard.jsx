@@ -1855,9 +1855,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
     try {
       const submitData = new FormData();
-      const effectiveReceivedDate = (formData.receivedDate && String(formData.receivedDate).trim() !== '' && String(formData.receivedDate).trim().toUpperCase() !== 'NIL')
-        ? String(formData.receivedDate).trim()
-        : getCurrentDateDMY();
+      const effectiveReceivedDate = getCurrentDateDMY();
       
       submitData.append('billRegisterNo', finalBillNo);
 
@@ -2678,30 +2676,27 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     </div>
 
                     <div className="bill-form-group">
-                      <label style={{ display: 'block', margin: '0 0 0.4rem 0', fontWeight: '700' }}>
-                        Bill Received Date <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span> <span style={{ fontSize: '0.8rem', color: '#16a34a', fontWeight: '600' }}>(Auto Date DD-MM-YYYY)</span>
-                      </label>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                        <label style={{ marginBottom: 0, fontWeight: '700' }}>
+                          Bill Received Date <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
+                        </label>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.78rem', fontWeight: '600', color: '#ef4444' }}>
+                          <Lock size={13} /> Auto Date (Locked)
+                        </span>
+                      </div>
                       <input 
                         type="text" 
                         tabIndex={-1}
                         name="receivedDate" 
-                        value={formData.receivedDate || getCurrentDateDMY()} 
-                        onChange={handleChange}
-                        onBlur={(e) => {
-                          if (!e.target.value || !e.target.value.trim() || e.target.value.trim().toUpperCase() === 'NIL') {
-                            setFormData(prev => ({ ...prev, receivedDate: getCurrentDateDMY() }));
-                          } else {
-                            handleDateBlur(e);
-                          }
-                        }}
-                        placeholder="DD-MM-YYYY"
-                        required
+                        value={getCurrentDateDMY()} 
+                        readOnly
+                        disabled
                         style={{
                           width: '100%',
-                          backgroundColor: '#f0fdf4',
-                          borderColor: '#86efac',
+                          backgroundColor: '#f1f5f9',
+                          color: '#475569',
                           fontWeight: '700',
-                          color: '#166534'
+                          cursor: 'not-allowed'
                         }}
                       />
                     </div>
