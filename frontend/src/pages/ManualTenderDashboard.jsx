@@ -4596,7 +4596,7 @@ export default function ManualTenderDashboard({
             </span>
           </div>
 
-          {/* 6-Column Supply Order Table */}
+          {/* 5-Column Supply Order Table (Sl.No, Item Name, Unit, Approved Quantity, Approved Rate) */}
           <table
             style={{
               width: '100%',
@@ -4608,29 +4608,24 @@ export default function ManualTenderDashboard({
           >
             <thead>
               <tr style={{ backgroundColor: '#052e5c', color: '#ffffff' }}>
-                <th style={{ padding: '7px 6px', border: '1px solid #475569', width: '55px', textAlign: 'center' }}>
+                <th style={{ padding: '7px 6px', border: '1px solid #475569', width: '65px', textAlign: 'center' }}>
                   வ.எண்
                 </th>
                 <th style={{ padding: '7px 10px', border: '1px solid #475569', textAlign: 'center' }}>
                   பொருளின் பெயர்
                 </th>
-                <th style={{ padding: '7px 6px', border: '1px solid #475569', width: '75px', textAlign: 'center' }}>
+                <th style={{ padding: '7px 6px', border: '1px solid #475569', width: '90px', textAlign: 'center' }}>
                   அலகு
                 </th>
-                <th style={{ padding: '7px 8px', border: '1px solid #475569', width: '125px', textAlign: 'center' }}>
+                <th style={{ padding: '7px 8px', border: '1px solid #475569', width: '150px', textAlign: 'center' }}>
                   அனுமதிக்கப்பட்ட
                   <br />
                   அளவு
                 </th>
-                <th style={{ padding: '7px 8px', border: '1px solid #475569', width: '135px', textAlign: 'center' }}>
+                <th style={{ padding: '7px 8px', border: '1px solid #475569', width: '160px', textAlign: 'center' }}>
                   அங்கீகரிக்கப்பட்ட
                   <br />
                   விலை (₹)
-                </th>
-                <th style={{ padding: '7px 8px', border: '1px solid #475569', width: '135px', textAlign: 'center' }}>
-                  மொத்தத் தொகை
-                  <br />
-                  (₹)
                 </th>
               </tr>
             </thead>
@@ -4689,54 +4684,8 @@ export default function ManualTenderDashboard({
                       maximumFractionDigits: 2,
                     })}
                   </td>
-                  <td
-                    style={{
-                      padding: '6px 8px',
-                      border: '1px solid #64748b',
-                      textAlign: 'right',
-                      fontWeight: '900',
-                    }}
-                  >
-                    {Number(it.lineAmount).toLocaleString('en-IN', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
-                  </td>
                 </tr>
               ))}
-              {/* Total Row with Yellow Box */}
-              <tr style={{ backgroundColor: '#dbeafe' }}>
-                <td
-                  colSpan={5}
-                  style={{
-                    padding: '8px 14px',
-                    border: '1px solid #64748b',
-                    textAlign: 'right',
-                    fontWeight: '900',
-                    fontSize: '0.94rem',
-                    color: '#0b3558',
-                  }}
-                >
-                  மொத்தத் தொகை (வ.அ.வரி உட்பட) :
-                </td>
-                <td
-                  style={{
-                    padding: '6px 8px',
-                    border: '1px solid #64748b',
-                    textAlign: 'right',
-                    backgroundColor: '#facc15',
-                    color: '#991b1b',
-                    fontWeight: '900',
-                    fontSize: '0.98rem',
-                  }}
-                >
-                  ₹{' '}
-                  {Number(grp.totalAmount).toLocaleString('en-IN', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
-                </td>
-              </tr>
             </tbody>
           </table>
 
@@ -6316,7 +6265,7 @@ export default function ManualTenderDashboard({
               {winningCompanyGroups.length > 0 ? (
                 winningCompanyGroups.map((g) => (
                   <option key={g.companyName} value={g.companyName}>
-                    {g.companyName} ({g.items.length} Items — ₹{g.totalAmount.toFixed(2)})
+                    {g.companyName} ({g.items.length} Items)
                   </option>
                 ))
               ) : (

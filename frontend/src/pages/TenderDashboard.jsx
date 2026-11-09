@@ -545,24 +545,20 @@ const TenderDashboard = () => {
         <table className="printable-table margin-top-sm">
           <thead>
             <tr>
-              <th style={{ width: '10%' }}>S.No</th>
-              <th style={{ width: '40%' }}>Item Description</th>
-              <th style={{ width: '15%' }}>Qty</th>
-              <th style={{ width: '15%' }}>Rate (₹)</th>
-              <th style={{ width: '20%' }}>Total Amount (₹)</th>
+              <th style={{ width: '10%' }}>Sl.No</th>
+              <th style={{ width: '42%' }}>Item Name</th>
+              <th style={{ width: '14%' }}>Unit</th>
+              <th style={{ width: '16%' }}>Approved Quantity</th>
+              <th style={{ width: '18%' }}>Approved Rate (₹)</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td>1</td>
               <td><strong>{indent.itemName}</strong></td>
-              <td>{indent.quantity} Nos</td>
+              <td>Nos</td>
+              <td>{indent.quantity}</td>
               <td>₹{supplyOrder.amount / indent.quantity}</td>
-              <td style={{ fontWeight: 'bold' }}>₹{supplyOrder.amount}</td>
-            </tr>
-            <tr>
-              <td colSpan="4" className="text-right"><strong>Grand Total:</strong></td>
-              <td style={{ fontWeight: 'bold', backgroundColor: '#f8fafc' }}>₹{supplyOrder.amount}</td>
             </tr>
           </tbody>
         </table>
