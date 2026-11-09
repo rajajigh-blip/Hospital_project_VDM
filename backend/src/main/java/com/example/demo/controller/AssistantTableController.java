@@ -984,6 +984,130 @@ public class AssistantTableController {
         }
     }
 
+    @DeleteMapping("/{assistantType}/{id}")
+    public ResponseEntity<?> deleteAssistantBill(@PathVariable String assistantType, @PathVariable Long id) {
+        try {
+            String regNo = null;
+            if ("A1".equalsIgnoreCase(assistantType) || "B1".equalsIgnoreCase(assistantType)) {
+                Optional<A1> opt = a1Repository.findById(id);
+                if (opt.isPresent()) {
+                    regNo = opt.get().getBillRegisterNo();
+                    a1Repository.deleteById(id);
+                }
+            } else if ("A2".equalsIgnoreCase(assistantType) || "B2".equalsIgnoreCase(assistantType)) {
+                Optional<A2> opt = a2Repository.findById(id);
+                if (opt.isPresent()) {
+                    regNo = opt.get().getBillRegisterNo();
+                    a2Repository.deleteById(id);
+                }
+            } else if ("A3".equalsIgnoreCase(assistantType) || "B3".equalsIgnoreCase(assistantType)) {
+                Optional<A3> opt = a3Repository.findById(id);
+                if (opt.isPresent()) {
+                    regNo = opt.get().getBillRegisterNo();
+                    a3Repository.deleteById(id);
+                }
+            } else if ("A4".equalsIgnoreCase(assistantType) || "B4".equalsIgnoreCase(assistantType) || "CMCHIS".equalsIgnoreCase(assistantType)) {
+                Optional<A4> opt = a4Repository.findById(id);
+                if (opt.isPresent()) {
+                    regNo = opt.get().getBillRegisterNo();
+                    a4Repository.deleteById(id);
+                }
+            } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
+                Optional<AssistantBill> opt = assistantBillRepository.findById(id);
+                if (opt.isPresent()) {
+                    regNo = opt.get().getBillRegisterNo();
+                    assistantBillRepository.deleteById(id);
+                }
+            } else {
+                Optional<ApprovalBill> opt = approvalBillRepository.findById(id);
+                if (opt.isPresent()) {
+                    regNo = opt.get().getBillRegisterNo();
+                    approvalBillRepository.deleteById(id);
+                }
+            }
+            if (regNo != null && !regNo.isBlank()) {
+                final String finalReg = regNo.trim();
+                a1Repository.findByBillRegisterNo(finalReg).ifPresent(b -> a1Repository.deleteById(b.getId()));
+                a2Repository.findByBillRegisterNo(finalReg).ifPresent(b -> a2Repository.deleteById(b.getId()));
+                a3Repository.findByBillRegisterNo(finalReg).ifPresent(b -> a3Repository.deleteById(b.getId()));
+                a4Repository.findByBillRegisterNo(finalReg).ifPresent(b -> a4Repository.deleteById(b.getId()));
+                assistantBillRepository.findByBillRegisterNo(finalReg).forEach(b -> assistantBillRepository.deleteById(b.getId()));
+                approvalBillRepository.findByBillRegisterNo(finalReg).ifPresent(b -> approvalBillRepository.deleteById(b.getId()));
+                newBillDetailRepository.findByBillRegisterNo(finalReg).ifPresent(b -> newBillDetailRepository.deleteById(b.getId()));
+            }
+            return ResponseEntity.ok(Map.of("success", true, "message", "Bill permanently deleted."));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
+    @RequestMapping(value = "/{assistantType}/bulk-delete", method = {RequestMethod.POST, RequestMethod.DELETE})
+    public ResponseEntity<?> bulkDeleteAssistantBills(@PathVariable String assistantType, @RequestBody Map<String, Object> payload) {
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object> rawIds = (List<Object>) payload.get("ids");
+            @SuppressWarnings("unchecked")
+            List<String> rawRegs = (List<String>) payload.get("regNos");
+            java.util.Set<String> regSet = new java.util.HashSet<>();
+            if (rawRegs != null) {
+                for (String r : rawRegs) {
+                    if (r != null && !r.isBlank()) regSet.add(r.trim());
+                }
+            }
+            if (rawIds != null) {
+                for (Object idObj : rawIds) {
+                    if (idObj == null) continue;
+                    try {
+                        Long id = Long.valueOf(idObj.toString().trim());
+                        if ("A1".equalsIgnoreCase(assistantType) || "B1".equalsIgnoreCase(assistantType)) {
+                            a1Repository.findById(id).ifPresent(b -> { if (b.getBillRegisterNo() != null) regSet.add(b.getBillRegisterNo().trim()); a1Repository.deleteById(id); });
+                        } else if ("A2".equalsIgnoreCase(assistantType) || "B2".equalsIgnoreCase(assistantType)) {
+                            a2Repository.findById(id).ifPresent(b -> { if (b.getBillRegisterNo() != null) regSet.add(b.getBillRegisterNo().trim()); a2Repository.deleteById(id); });
+                        } else if ("A3".equalsIgnoreCase(assistantType) || "B3".equalsIgnoreCase(assistantType)) {
+                            a3Repository.findById(id).ifPresent(b -> { if (b.getBillRegisterNo() != null) regSet.add(b.getBillRegisterNo().trim()); a3Repository.deleteById(id); });
+                        } else if ("A4".equalsIgnoreCase(assistantType) || "B4".equalsIgnoreCase(assistantType) || "CMCHIS".equalsIgnoreCase(assistantType)) {
+                            a4Repository.findById(id).ifPresent(b -> { if (b.getBillRegisterNo() != null) regSet.add(b.getBillRegisterNo().trim()); a4Repository.deleteById(id); });
+                        } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
+                            assistantBillRepository.findById(id).ifPresent(b -> { if (b.getBillRegisterNo() != null) regSet.add(b.getBillRegisterNo().trim()); assistantBillRepository.deleteById(id); });
+                        }
+                    } catch (Exception ignored) {}
+                }
+            }
+            for (String reg : regSet) {
+                a1Repository.findByBillRegisterNo(reg).ifPresent(b -> a1Repository.deleteById(b.getId()));
+                a2Repository.findByBillRegisterNo(reg).ifPresent(b -> a2Repository.deleteById(b.getId()));
+                a3Repository.findByBillRegisterNo(reg).ifPresent(b -> a3Repository.deleteById(b.getId()));
+                a4Repository.findByBillRegisterNo(reg).ifPresent(b -> a4Repository.deleteById(b.getId()));
+                assistantBillRepository.findByBillRegisterNo(reg).forEach(b -> assistantBillRepository.deleteById(b.getId()));
+                approvalBillRepository.findByBillRegisterNo(reg).ifPresent(b -> approvalBillRepository.deleteById(b.getId()));
+                newBillDetailRepository.findByBillRegisterNo(reg).ifPresent(b -> newBillDetailRepository.deleteById(b.getId()));
+            }
+            return ResponseEntity.ok(Map.of("success", true, "deletedCount", regSet.size(), "message", "Selected bills permanently deleted."));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
+    @RequestMapping(value = "/{assistantType}/clear-all", method = {RequestMethod.POST, RequestMethod.DELETE})
+    public ResponseEntity<?> clearAllAssistantBills(@PathVariable String assistantType) {
+        try {
+            if ("A1".equalsIgnoreCase(assistantType) || "B1".equalsIgnoreCase(assistantType)) {
+                a1Repository.deleteAll();
+            } else if ("A2".equalsIgnoreCase(assistantType) || "B2".equalsIgnoreCase(assistantType)) {
+                a2Repository.deleteAll();
+            } else if ("A3".equalsIgnoreCase(assistantType) || "B3".equalsIgnoreCase(assistantType)) {
+                a3Repository.deleteAll();
+            } else if ("A4".equalsIgnoreCase(assistantType) || "B4".equalsIgnoreCase(assistantType) || "CMCHIS".equalsIgnoreCase(assistantType)) {
+                a4Repository.deleteAll();
+            } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
+                assistantBillRepository.deleteAll();
+            }
+            return ResponseEntity.ok(Map.of("success", true, "message", "All bills in " + assistantType + " permanently cleared."));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
     @RequestMapping(value = "/{assistantType}/bulk-update-payment", method = {RequestMethod.PUT, RequestMethod.POST})
     public ResponseEntity<?> bulkUpdatePaymentDetails(@PathVariable String assistantType,
                                                       @RequestBody Map<String, Object> payload) {

@@ -86,17 +86,13 @@ export const isPurgedBill = (b) => {
   let localDelIds = new Set();
   try {
     const rawRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
-    const cleanedRegs = rawRegs.filter(r => r !== '2026-1' && r !== '2025-1');
-    if (cleanedRegs.length !== rawRegs.length) {
-      localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(cleanedRegs));
-    }
-    localDelRegs = new Set(cleanedRegs);
+    localDelRegs = new Set(rawRegs.map(r => String(r || '').trim().toUpperCase()).filter(Boolean));
     const rawIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
-    localDelIds = new Set(rawIds.filter(x => isNaN(Number(x)) || Number(x) > 30));
+    localDelIds = new Set(rawIds.map(x => String(x || '').trim()).filter(Boolean));
   } catch (e) {}
-  return localDelRegs.has(reg) || PERMANENT_DELETED_REGS.has(reg) ||
-         localDelRegs.has(inv) || PERMANENT_DELETED_REGS.has(inv) ||
-         localDelIds.has(id) || PERMANENT_DELETED_IDS.has(id);
+  return (reg && (localDelRegs.has(reg) || PERMANENT_DELETED_REGS.has(reg))) ||
+         (inv && (localDelRegs.has(inv) || PERMANENT_DELETED_REGS.has(inv))) ||
+         (id && (localDelIds.has(id) || PERMANENT_DELETED_IDS.has(id)));
 };
 
 const getDashboardShortName = (bill) => {
@@ -2221,7 +2217,27 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setShowDuplicatesOnlyFilter(false);
 
     document.title = dashInfo.docTitle;
-    fetchBills();
+
+    // One-time cleanup of the 433 legacy pre-seeded input bills in Assistant tables (v1)
+    const migrationKey = 'ghvdm_legacy_433_purged_v1';
+    if (!localStorage.getItem(migrationKey)) {
+      localStorage.setItem(migrationKey, 'true');
+      try {
+        ['A1', 'A2', 'A3', 'A4'].forEach(sec => {
+          localStorage.removeItem(`hospital_direct_assistant_bills_${sec}`);
+        });
+        localStorage.removeItem('hospital_returned_batches_map');
+        localStorage.removeItem('hospital_forwarded_bills_map');
+      } catch (e) {}
+      Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/assistant-tables/A1/clear-all`, { method: 'POST', headers: { 'Content-Type': 'application/json' } }),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A4/clear-all`, { method: 'POST', headers: { 'Content-Type': 'application/json' } })
+      ]).finally(() => {
+        fetchBills();
+      });
+    } else {
+      fetchBills();
+    }
     if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
       fetchJaoDetailedPipelineStats();
       fetchCompanyApprovals();
@@ -2469,7 +2485,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               const localPaidRegs = new Set((Array.isArray(localPaidList) ? localPaidList : []).map(pb => pb?.billRegisterNo ? String(pb.billRegisterNo).trim().toUpperCase() : '').filter(Boolean));
               if (Array.isArray(directList)) {
                 directList.forEach(db => {
-                  if (!db) return;
+                  if (!db || isPurgedBill(db)) return;
                   const regU = db.billRegisterNo ? String(db.billRegisterNo).trim().toUpperCase() : '';
                   if (regU && !existingRegs.has(regU) && !localPaidRegs.has(regU)) {
                     existingRegs.add(regU);
@@ -2485,71 +2501,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 });
               }
             } catch (e) {}
-
-            if (['A1', 'A2', 'A3', 'A4'].includes(apiTableEndpoint)) {
-              try {
-                const masterRes = await fetch(`${API_BASE_URL}/api/bills/master?size=10000`, { headers });
-                if (masterRes.ok) {
-                  const mJson = await masterRes.json();
-                  const mList = Array.isArray(mJson) ? mJson : (mJson.content || []);
-                  const toHeal = [];
-                  mList.forEach(mb => {
-                    if (!mb || !mb.billRegisterNo) return;
-                    const regU = String(mb.billRegisterNo).trim().toUpperCase();
-                    if (existingRegs.has(regU)) return;
-                    const stU = String(mb.billStatus || mb.status || '').toUpperCase();
-                    const stgU = String(mb.currentStage || '').toUpperCase();
-                    const ppU = String(mb.pendingPaid || '').toUpperCase();
-                    if (ppU === 'PAID' || stU === 'PAID_CLOSED' || stgU === 'PAID_CLOSED' || stU.includes('JAO') || stgU.includes('JAO')) return;
-                    const rawBatch = String(mb.batchNo || '').trim().replace(/^Batch\s*No:?\s*/i, '').toUpperCase();
-                    const hasValidSecBatch = /\d+\/\d{4}-[A-Z0-9]+/.test(rawBatch) && (
-                      (apiTableEndpoint === 'A1' && (rawBatch.endsWith('-A1') || rawBatch.endsWith('-B1'))) ||
-                      (apiTableEndpoint === 'A2' && (rawBatch.endsWith('-A2') || rawBatch.endsWith('-B2'))) ||
-                      (apiTableEndpoint === 'A3' && (rawBatch.endsWith('-A3') || rawBatch.endsWith('-B3'))) ||
-                      (apiTableEndpoint === 'A4' && (rawBatch.endsWith('-A4') || rawBatch.endsWith('-B4') || rawBatch.endsWith('-CMCHIS')))
-                    );
-                    if (hasValidSecBatch) return;
-
-                    const belongsToThisAsst =
-                      (apiTableEndpoint === 'A1' && ((mb.b1ReceivedAt && !mb.b2ReceivedAt && !mb.b3ReceivedAt && !mb.cmchisReceivedAt) || stgU === 'A1' || stgU === 'B1')) ||
-                      (apiTableEndpoint === 'A2' && mb.b2ReceivedAt && !mb.b1ReceivedAt && !mb.b3ReceivedAt && !mb.cmchisReceivedAt) ||
-                      (apiTableEndpoint === 'A3' && mb.b3ReceivedAt && !mb.b1ReceivedAt && !mb.b2ReceivedAt && !mb.cmchisReceivedAt) ||
-                      (apiTableEndpoint === 'A4' && ((mb.cmchisReceivedAt && !mb.b1ReceivedAt && !mb.b2ReceivedAt && !mb.b3ReceivedAt) || stgU === 'A4' || stgU === 'CMCHIS'));
-
-                    if (belongsToThisAsst) {
-                      existingRegs.add(regU);
-                      cleanData.push({
-                        ...mb,
-                        status: `FORWARDED_TO_${apiTableEndpoint}`,
-                        _isDirectSectionBill: true,
-                        currentStageTable: typeToFetch,
-                        assistantTypeSource: typeToFetch,
-                        targetAssistant: typeToFetch
-                      });
-                      if (mb.id != null) {
-                        toHeal.push({ id: mb.id, billRegisterNo: mb.billRegisterNo, targetStage: apiTableEndpoint });
-                      }
-                    }
-                  });
-                  if (toHeal.length > 0) {
-                    Promise.allSettled(
-                      toHeal.map(item =>
-                        fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({
-                            id: item.id,
-                            billRegisterNo: item.billRegisterNo,
-                            sourceStage: 'BILLING_ENTRY',
-                            targetStage: item.targetStage
-                          })
-                        })
-                      )
-                    ).catch(() => {});
-                  }
-                }
-              } catch (e) {}
-            }
           }
         }
       }
@@ -2591,16 +2542,28 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
         const purgedLegacyIds = new Set();
 
+        let localDeletedRegsSet = new Set();
+        let localDeletedIdsSet = new Set();
+        try {
+          const rawRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
+          localDeletedRegsSet = new Set(rawRegs.map(r => String(r || '').trim().toUpperCase()).filter(Boolean));
+          const rawIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+          localDeletedIdsSet = new Set(rawIds.map(x => String(x || '').trim()).filter(Boolean));
+        } catch (e) {}
+
         const isDeleted = (b) => {
           if (!b) return false;
           const reg = b.billRegisterNo ? String(b.billRegisterNo).trim() : '';
+          const regUpper = reg.toUpperCase();
           const inv = b.invoiceNo ? String(b.invoiceNo).trim() : '';
+          const invUpper = inv.toUpperCase();
           const bId = b.id != null ? String(b.id).trim() : '';
           const batch = b.batchNo ? String(b.batchNo).trim() : '';
-          return (reg && purgedLegacyRegs.has(reg)) ||
-                 (inv && purgedLegacyRegs.has(inv)) ||
-                 (bId && (purgedLegacyIds.has(bId) || purgedLegacyIds.has(Number(bId)))) ||
-                 (batch && (purgedLegacyRegs.has(batch) || batch.includes('CMCHIS-25-10') || batch.includes('25/2026-CMCHIS')));
+          return (reg && (purgedLegacyRegs.has(reg) || localDeletedRegsSet.has(regUpper))) ||
+                 (inv && (purgedLegacyRegs.has(inv) || localDeletedRegsSet.has(invUpper))) ||
+                 (bId && (purgedLegacyIds.has(bId) || purgedLegacyIds.has(Number(bId)) || localDeletedIdsSet.has(bId))) ||
+                 (batch && (purgedLegacyRegs.has(batch) || batch.includes('CMCHIS-25-10') || batch.includes('25/2026-CMCHIS'))) ||
+                 isPurgedBill(b);
         };
 
         cleanData = cleanData.filter(b => {
@@ -2620,15 +2583,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         try {
           // Purge phantom / auto-generated JAO forwarded IDs
           localStorage.removeItem('hospital_jao_forwarded_ids');
-        } catch (e) {}
-
-        // Cleanup local storage deleted IDs if they contain small table-local IDs
-        try {
-          const rawDelIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
-          const cleanedDelIds = rawDelIds.filter(id => isNaN(Number(id)) || Number(id) > 30);
-          if (cleanedDelIds.length !== rawDelIds.length) {
-            localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(cleanedDelIds));
-          }
         } catch (e) {}
 
         // Merge forwarded map from storage
@@ -6442,11 +6396,85 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
   };
 
+  const purgeFromLocalAssistantCaches = (idsToRemove = [], regsToRemove = []) => {
+    const idSet = new Set((idsToRemove || []).filter(Boolean).map(x => String(x).trim()));
+    const regSet = new Set((regsToRemove || []).filter(Boolean).map(r => String(r).trim().toUpperCase()));
+    const asstEndpoint = (assistantType === 'CMCHIS' || assistantType === 'B4' || assistantType === 'A4') ? 'A4' : assistantType;
+
+    try {
+      let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
+      let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
+      regSet.forEach(reg => {
+        if (reg && !deletedRegs.some(x => String(x).trim().toUpperCase() === reg)) {
+          deletedRegs.push(reg);
+        }
+      });
+      idSet.forEach(strId => {
+        if (strId && !deletedIds.includes(strId)) {
+          deletedIds.push(strId);
+        }
+      });
+      localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(deletedRegs));
+      localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
+    } catch (e) {}
+
+    // Remove from direct assistant bills & paid bills & completed batches in localStorage
+    ['A1', 'A2', 'A3', 'A4'].forEach(sec => {
+      try {
+        const directKey = `hospital_direct_assistant_bills_${sec}`;
+        const directList = JSON.parse(localStorage.getItem(directKey) || '[]');
+        if (Array.isArray(directList) && directList.length > 0) {
+          const filtered = directList.filter(b => {
+            if (!b) return false;
+            const bId = b.id != null ? String(b.id).trim() : '';
+            const bReg = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+            return !(bId && idSet.has(bId)) && !(bReg && regSet.has(bReg));
+          });
+          localStorage.setItem(directKey, JSON.stringify(filtered));
+        }
+      } catch (e) {}
+    });
+
+    try {
+      const fwdMap = JSON.parse(localStorage.getItem('hospital_forwarded_bills_map') || '{}');
+      let modified = false;
+      Object.keys(fwdMap).forEach(k => {
+        const kUp = String(k).trim().toUpperCase();
+        const val = fwdMap[k];
+        const vReg = val?.billRegisterNo ? String(val.billRegisterNo).trim().toUpperCase() : '';
+        if (idSet.has(String(k).trim()) || regSet.has(kUp) || (vReg && regSet.has(vReg))) {
+          delete fwdMap[k];
+          modified = true;
+        }
+      });
+      if (modified) localStorage.setItem('hospital_forwarded_bills_map', JSON.stringify(fwdMap));
+    } catch (e) {}
+
+    try {
+      const retMap = JSON.parse(localStorage.getItem('hospital_returned_batches_map') || '{}');
+      let retMod = false;
+      Object.keys(retMap).forEach(bKey => {
+        const rb = retMap[bKey];
+        if (rb && Array.isArray(rb.bills)) {
+          const nextBills = rb.bills.filter(b => {
+            const bId = b?.id != null ? String(b.id).trim() : '';
+            const bReg = b?.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+            return !(bId && idSet.has(bId)) && !(bReg && regSet.has(bReg));
+          });
+          if (nextBills.length !== rb.bills.length) {
+            retMod = true;
+            if (nextBills.length === 0) delete retMap[bKey];
+            else retMap[bKey] = { ...rb, bills: nextBills, billCount: nextBills.length };
+          }
+        }
+      });
+      if (retMod) localStorage.setItem('hospital_returned_batches_map', JSON.stringify(retMap));
+    } catch (e) {}
+
+    return asstEndpoint;
+  };
+
   const handleDeleteBill = (bill) => {
-    if (bill && bill.batchNo && String(bill.batchNo).trim() && String(bill.batchNo).trim() !== '-' && String(bill.batchNo).trim() !== '—' && String(bill.batchNo).trim() !== 'null') {
-      alert(`A single bill inside an active batch ("${formatBatchNumber(bill.batchNo)}") cannot be deleted individually. The batch must remain intact.`);
-      return;
-    }
     const displayNo = formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id);
     setConfirmModal({
       isOpen: true,
@@ -6456,75 +6484,60 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
         setLoading(true);
         try {
+          const billRegUpper = bill.billRegisterNo ? String(bill.billRegisterNo).trim().toUpperCase() : '';
           // Instantly purge from React state
-          setBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
-          setAllBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
-          setPaidBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
-          setForwardedBills(prev => prev.filter(b => b.id !== bill.id && b.billRegisterNo !== bill.billRegisterNo));
-
-          // Save rich deleted object
-          const newEntry = {
-            ...bill,
-            id: bill.id || Date.now(),
-            billRegisterNo: bill.billRegisterNo || '',
-            companyNameAndAddress: bill.companyNameAndAddress || bill.companyName || '',
-            companyName: bill.companyName || (bill.companyNameAndAddress ? bill.companyNameAndAddress.split(',')[0].trim() : ''),
-            invoiceNo: bill.invoiceNo || '',
-            invoiceDate: bill.invoiceDate || '',
-            amount: parseFloat(bill.amount || bill.billNetAmount || 0) || 0,
-            receivedDate: bill.receivedDate || '',
-            supplyOrderNo: bill.supplyOrderNo || '',
-            supplyOrderDate: bill.supplyOrderDate || '',
-            supplyTo: bill.supplyTo || '',
-            detailHead: bill.detailHead || getDetailHead(bill),
-            deletedAt: new Date().toISOString(),
-            deletedBy: assistantName || assistantType,
-            deletedFromStage: assistantType,
-            deleteReason: 'Deleted from ' + assistantType
+          const keepFn = b => {
+            if (!b) return false;
+            if (bill.id != null && String(b.id) === String(bill.id)) return false;
+            if (billRegUpper && b.billRegisterNo && String(b.billRegisterNo).trim().toUpperCase() === billRegUpper) return false;
+            return true;
           };
-
-          setDeletedBills(prev => {
-            const combined = [newEntry, ...prev.filter(x => x.id !== bill.id && x.billRegisterNo !== bill.billRegisterNo)];
-            const totalAmt = combined.reduce((sum, x) => sum + (parseFloat(x.amount) || 0), 0);
-            setDeletedBillsCount(combined.length);
-            setDeletedBillsStats({ count: combined.length, totalAmount: totalAmt });
-            return combined;
+          setBills(prev => prev.filter(keepFn));
+          setAllBills(prev => prev.filter(keepFn));
+          setPaidBills(prev => prev.filter(keepFn));
+          setForwardedBills(prev => prev.filter(keepFn));
+          setReceivedFilteredBills(prev => Array.isArray(prev) ? prev.filter(keepFn) : prev);
+          setSelectedBills(prev => {
+            const next = new Set(prev);
+            next.delete(bill.id);
+            return next;
           });
 
-          // Save to localStorage deleted cache
-          try {
-            let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
-            let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
-            let deletedObjs = JSON.parse(localStorage.getItem('ghvdm_deleted_bills_objects') || '[]');
-            if (bill.billRegisterNo && !deletedRegs.includes(bill.billRegisterNo.trim())) {
-              deletedRegs.push(bill.billRegisterNo.trim());
-            }
-            if (bill.id && !deletedIds.includes(String(bill.id))) {
-              deletedIds.push(String(bill.id));
-            }
-            deletedObjs = deletedObjs.filter(x => (x.id !== newEntry.id || !newEntry.id) && (x.billRegisterNo !== newEntry.billRegisterNo || !newEntry.billRegisterNo));
-            deletedObjs.unshift(newEntry);
+          const asstEndpoint = purgeFromLocalAssistantCaches([bill.id], [bill.billRegisterNo]);
 
-            localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(deletedRegs));
-            localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
-            localStorage.setItem('ghvdm_deleted_bills_objects', JSON.stringify(deletedObjs));
-          } catch (e) {}
+          await Promise.allSettled([
+            bill.id != null ? fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/${bill.id}`, {
+              method: 'DELETE',
+              headers: { 'Content-Type': 'application/json' }
+            }) : Promise.resolve(),
+            fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/bulk-delete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                ids: [bill.id].filter(Boolean),
+                regNos: [bill.billRegisterNo].filter(Boolean)
+              })
+            }),
+            fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ 
+                ids: [bill.id].filter(Boolean),
+                regNos: [bill.billRegisterNo].filter(Boolean),
+                deletedBy: assistantName || assistantType,
+                deletedFromStage: assistantType,
+                deleteReason: 'Permanently Deleted from ' + assistantType
+              })
+            }),
+            bill.billRegisterNo ? fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify([bill.billRegisterNo])
+            }) : Promise.resolve()
+          ]);
 
-          const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ 
-              ids: [bill.id].filter(Boolean),
-              regNos: [bill.billRegisterNo].filter(Boolean),
-              deletedBy: assistantName || assistantType,
-              deletedFromStage: assistantType,
-              deleteReason: 'Deleted from ' + assistantType
-            })
-          });
-          const data = await res.json();
-          setSuccessModal({ isOpen: true, message: 'Selected bill deleted successfully.' });
+          setSuccessModal({ isOpen: true, message: `Bill "${displayNo}" permanently deleted.` });
           fetchBills();
-          fetchDeletedBills();
           if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
             fetchJaoDetailedPipelineStats();
           }
@@ -6542,102 +6555,67 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       alert('Please select at least one bill to delete.');
       return;
     }
-    const selectedList = bills.filter(b => selectedBills.has(b.id));
+    const sourcePool = displayedFilteredBills.length > 0 ? displayedFilteredBills : (bills.length > 0 ? bills : allBills);
+    const selectedList = sourcePool.filter(b => selectedBills.has(b.id));
     const selectedRegNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
-    const selectedIds = selectedList.map(b => b.id).filter(Boolean);
+    const selectedIds = Array.from(selectedBills).filter(Boolean);
 
     setConfirmModal({
       isOpen: true,
-      title: 'Bulk Delete Bills',
+      title: 'Permanent Bulk Delete Bills',
       message: `Are you sure you want to permanently delete the ${selectedBills.size} selected bill(s)? This action cannot be undone.`,
       onConfirm: async () => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
         setLoading(true);
         try {
-          // Build rich deleted objects
-          const newDeletedEntries = selectedList.map(b => ({
-            ...b,
-            id: b.id || (Date.now() + Math.floor(Math.random() * 1000)),
-            billRegisterNo: b.billRegisterNo || '',
-            companyNameAndAddress: b.companyNameAndAddress || b.companyName || '',
-            companyName: b.companyName || (b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : ''),
-            invoiceNo: b.invoiceNo || '',
-            invoiceDate: b.invoiceDate || '',
-            amount: parseFloat(b.amount || b.billNetAmount || 0) || 0,
-            receivedDate: b.receivedDate || '',
-            supplyOrderNo: b.supplyOrderNo || '',
-            supplyOrderDate: b.supplyOrderDate || '',
-            supplyTo: b.supplyTo || '',
-            detailHead: b.detailHead || getDetailHead(b),
-            deletedAt: new Date().toISOString(),
-            deletedBy: assistantName || assistantType,
-            deletedFromStage: assistantType,
-            deleteReason: 'Bulk Deleted from ' + assistantType
-          }));
-
-          setDeletedBills(prev => {
-            const combined = [...newDeletedEntries, ...prev];
-            const seen = new Set();
-            const unique = [];
-            for (const item of combined) {
-              const key = (item.id != null) ? `id_${item.id}` : `reg_${item.billRegisterNo}`;
-              if (!seen.has(key)) {
-                seen.add(key);
-                unique.push(item);
-              }
-            }
-            const totalAmt = unique.reduce((sum, x) => sum + (parseFloat(x.amount) || 0), 0);
-            setDeletedBillsCount(unique.length);
-            setDeletedBillsStats({ count: unique.length, totalAmount: totalAmt });
-            return unique;
-          });
+          const selIdStrSet = new Set(selectedIds.map(x => String(x)));
+          const selRegUpperSet = new Set(selectedRegNos.map(r => String(r).trim().toUpperCase()));
+          const keepFn = b => {
+            if (!b) return false;
+            if (b.id != null && selIdStrSet.has(String(b.id))) return false;
+            if (b.billRegisterNo && selRegUpperSet.has(String(b.billRegisterNo).trim().toUpperCase())) return false;
+            return true;
+          };
 
           // Instantly purge from React state
-          setBills(prev => prev.filter(b => !selectedBills.has(b.id)));
-          setAllBills(prev => prev.filter(b => !selectedBills.has(b.id)));
-          setPaidBills(prev => prev.filter(b => !selectedBills.has(b.id)));
-          setForwardedBills(prev => prev.filter(b => !selectedBills.has(b.id)));
+          setBills(prev => prev.filter(keepFn));
+          setAllBills(prev => prev.filter(keepFn));
+          setPaidBills(prev => prev.filter(keepFn));
+          setForwardedBills(prev => prev.filter(keepFn));
+          setReceivedFilteredBills(prev => Array.isArray(prev) ? prev.filter(keepFn) : prev);
           setSelectedBills(new Set());
 
-          // Save to localStorage deleted cache
-          try {
-            let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
-            let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
-            let deletedObjs = JSON.parse(localStorage.getItem('ghvdm_deleted_bills_objects') || '[]');
+          const asstEndpoint = purgeFromLocalAssistantCaches(selectedIds, selectedRegNos);
 
-            selectedRegNos.forEach(r => {
-              const reg = r.trim();
-              if (reg && !deletedRegs.includes(reg)) deletedRegs.push(reg);
-            });
-            selectedIds.forEach(id => {
-              const strId = String(id);
-              if (strId && !deletedIds.includes(strId)) deletedIds.push(strId);
-            });
-            newDeletedEntries.forEach(entry => {
-              deletedObjs = deletedObjs.filter(x => (x.id !== entry.id || !entry.id) && (x.billRegisterNo !== entry.billRegisterNo || !entry.billRegisterNo));
-              deletedObjs.unshift(entry);
-            });
+          await Promise.allSettled([
+            fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/bulk-delete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                ids: selectedIds,
+                regNos: selectedRegNos
+              })
+            }),
+            fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                ids: selectedIds,
+                regNos: selectedRegNos,
+                deletedBy: assistantName || assistantType,
+                deletedFromStage: assistantType,
+                deleteReason: 'Bulk Permanently Deleted from ' + assistantType
+              })
+            }),
+            selectedRegNos.length > 0 ? fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(selectedRegNos)
+            }) : Promise.resolve()
+          ]);
 
-            localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(deletedRegs));
-            localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
-            localStorage.setItem('ghvdm_deleted_bills_objects', JSON.stringify(deletedObjs));
-          } catch (e) {}
-
-          const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              ids: selectedIds,
-              regNos: selectedRegNos,
-              deletedBy: assistantName || assistantType,
-              deletedFromStage: assistantType,
-              deleteReason: 'Bulk Deleted from ' + assistantType
-            })
-          });
-          const data = await res.json();
-          setSuccessModal({ isOpen: true, message: 'Selected bills deleted successfully.' });
+          setSuccessModal({ isOpen: true, message: `${selectedIds.length} selected bill(s) permanently deleted.` });
           fetchBills();
-          fetchDeletedBills();
           if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
             fetchJaoDetailedPipelineStats();
           }
@@ -6661,98 +6639,58 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
     setConfirmModal({
       isOpen: true,
-      title: 'Clear All Dashboard Bills',
-      message: `Are you sure you want to clear and delete all ${currentList.length} bill(s) from this dashboard? The total bills count will become 0 and all bills will be safely archived.`,
+      title: 'Delete All Bills Permanently',
+      message: `Are you sure you want to permanently remove all ${currentList.length} bill(s) from this dashboard? Total bills will become 0.`,
       onConfirm: async () => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
         setLoading(true);
         try {
-          const newDeletedEntries = currentList.map(b => ({
-            ...b,
-            id: b.id || (Date.now() + Math.floor(Math.random() * 1000)),
-            billRegisterNo: b.billRegisterNo || '',
-            companyNameAndAddress: b.companyNameAndAddress || b.companyName || '',
-            companyName: b.companyName || (b.companyNameAndAddress ? b.companyNameAndAddress.split(',')[0].trim() : ''),
-            invoiceNo: b.invoiceNo || '',
-            invoiceDate: b.invoiceDate || '',
-            amount: parseFloat(b.amount || b.billNetAmount || 0) || 0,
-            receivedDate: b.receivedDate || '',
-            supplyOrderNo: b.supplyOrderNo || '',
-            supplyOrderDate: b.supplyOrderDate || '',
-            supplyTo: b.supplyTo || '',
-            detailHead: b.detailHead || getDetailHead(b),
-            deletedAt: new Date().toISOString(),
-            deletedBy: assistantName || assistantType,
-            deletedFromStage: assistantType,
-            deleteReason: 'Clear All Dashboard - Reset to 0'
-          }));
-
-          setDeletedBills(prev => {
-            const combined = [...newDeletedEntries, ...prev];
-            const seen = new Set();
-            const unique = [];
-            for (const item of combined) {
-              const key = (item.id != null) ? `id_${item.id}` : `reg_${item.billRegisterNo}`;
-              if (!seen.has(key)) {
-                seen.add(key);
-                unique.push(item);
-              }
-            }
-            const totalAmt = unique.reduce((sum, x) => sum + (parseFloat(x.amount) || 0), 0);
-            setDeletedBillsCount(unique.length);
-            setDeletedBillsStats({ count: unique.length, totalAmount: totalAmt });
-            return unique;
-          });
-
           // Instantly clear React state so counts become 0 immediately!
           setBills([]);
           setAllBills([]);
           setPaidBills([]);
           setForwardedBills([]);
+          setReceivedFilteredBills(null);
           setSelectedBills(new Set());
 
-          // Save to localStorage deleted cache
-          try {
-            let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
-            let deletedIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
-            let deletedObjs = JSON.parse(localStorage.getItem('ghvdm_deleted_bills_objects') || '[]');
+          const asstEndpoint = purgeFromLocalAssistantCaches(allIds, allRegNos);
 
-            allRegNos.forEach(r => {
-              const reg = r.trim();
-              if (reg && !deletedRegs.includes(reg)) deletedRegs.push(reg);
-            });
-            allIds.forEach(id => {
-              const strId = String(id);
-              if (strId && !deletedIds.includes(strId)) deletedIds.push(strId);
-            });
-            newDeletedEntries.forEach(entry => {
-              deletedObjs = deletedObjs.filter(x => (x.id !== entry.id || !entry.id) && (x.billRegisterNo !== entry.billRegisterNo || !entry.billRegisterNo));
-              deletedObjs.unshift(entry);
-            });
+          await Promise.allSettled([
+            fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/clear-all`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' }
+            }),
+            fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/bulk-delete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                ids: allIds,
+                regNos: allRegNos
+              })
+            }),
+            fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                ids: allIds,
+                regNos: allRegNos,
+                deletedBy: assistantName || assistantType,
+                deletedFromStage: assistantType,
+                deleteReason: 'Clear All Dashboard - Permanent Delete'
+              })
+            }),
+            allRegNos.length > 0 ? fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(allRegNos)
+            }) : Promise.resolve()
+          ]);
 
-            localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(deletedRegs));
-            localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
-            localStorage.setItem('ghvdm_deleted_bills_objects', JSON.stringify(deletedObjs));
-          } catch (e) {}
-
-          const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              ids: allIds,
-              regNos: allRegNos,
-              deletedBy: assistantName || assistantType,
-              deletedFromStage: assistantType,
-              deleteReason: 'Clear All Dashboard - Reset to 0'
-            })
-          });
-          const data = await res.json();
           setSuccessModal({ 
             isOpen: true, 
-            message: 'All bills have been cleared and the total count has been reset to 0.' 
+            message: `All ${currentList.length} bill(s) have been permanently removed and the count is now 0.` 
           });
           fetchBills();
-          fetchDeletedBills();
           if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
             fetchJaoDetailedPipelineStats();
           }
@@ -8966,27 +8904,53 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     </button>
                   )}
 
-                  {isJao && (
-                    <button
-                      onClick={handleBulkDelete}
-                      disabled={selectedBills.size === 0}
-                      style={{ 
-                        backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#cbd5e1', 
-                        color: 'white', 
-                        padding: '0.4rem 0.85rem', 
-                        borderRadius: '0.35rem', 
-                        border: 'none', 
-                        fontWeight: '700', 
-                        cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
-                        display: 'flex', 
-                        alignItems: 'center', 
-                        gap: '0.35rem',
-                        fontSize: '0.85rem'
-                      }}
-                    >
-                      <Trash2 size={15} />
-                      Delete ({selectedBills.size})
-                    </button>
+                  {!isSuperintendent && (
+                    <>
+                      <button
+                        onClick={handleBulkDelete}
+                        disabled={selectedBills.size === 0}
+                        style={{ 
+                          backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#cbd5e1', 
+                          color: 'white', 
+                          padding: '0.4rem 0.85rem', 
+                          borderRadius: '0.35rem', 
+                          border: 'none', 
+                          fontWeight: '700', 
+                          cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed', 
+                          display: 'flex', 
+                          alignItems: 'center', 
+                          gap: '0.35rem',
+                          fontSize: '0.85rem'
+                        }}
+                        title="Permanently delete selected bills"
+                      >
+                        <Trash2 size={15} />
+                        DELETE SELECTED ({selectedBills.size})
+                      </button>
+
+                      {filteredBills.length > 0 && (
+                        <button
+                          onClick={handleClearAllDashboardBills}
+                          style={{ 
+                            backgroundColor: '#991b1b', 
+                            color: 'white', 
+                            padding: '0.4rem 0.85rem', 
+                            borderRadius: '0.35rem', 
+                            border: 'none', 
+                            fontWeight: '700', 
+                            cursor: 'pointer', 
+                            display: 'flex', 
+                            alignItems: 'center', 
+                            gap: '0.35rem',
+                            fontSize: '0.85rem'
+                          }}
+                          title="Permanently delete all bills in this dashboard"
+                        >
+                          <Trash2 size={15} />
+                          DELETE ALL ({filteredBills.length})
+                        </button>
+                      )}
+                    </>
                   )}
 
                   {selectedBills.size > 0 && (
@@ -10027,7 +9991,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               </div>
             ) : (
-              <div style={{ backgroundColor: '#fdf2f8', padding: '0.65rem 1rem', borderRadius: '0.5rem', marginBottom: '0.6rem', border: '1.5px solid #fbcfe8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ backgroundColor: '#fdf2f8', padding: '0.65rem 1rem', borderRadius: '0.5rem', marginBottom: '0.6rem', border: '1.5px solid #fbcfe8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                   <div style={{ backgroundColor: '#be185d', color: 'white', padding: '0.35rem', borderRadius: '0.35rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <FileText size={18} />
@@ -10041,6 +10005,53 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     </h3>
                   </div>
                 </div>
+                {!isSuperintendent && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button
+                      onClick={handleBulkDelete}
+                      disabled={selectedBills.size === 0}
+                      style={{
+                        backgroundColor: selectedBills.size > 0 ? '#dc2626' : '#f1f5f9',
+                        color: selectedBills.size > 0 ? '#ffffff' : '#94a3b8',
+                        border: selectedBills.size > 0 ? '1px solid #b91c1c' : '1px solid #cbd5e1',
+                        padding: '0.35rem 0.75rem',
+                        borderRadius: '0.35rem',
+                        fontWeight: '700',
+                        fontSize: '0.8rem',
+                        cursor: selectedBills.size > 0 ? 'pointer' : 'not-allowed',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.3rem'
+                      }}
+                      title="Permanently delete selected bills"
+                    >
+                      <Trash2 size={14} />
+                      Delete Selected ({selectedBills.size})
+                    </button>
+                    {filteredBills.length > 0 && (
+                      <button
+                        onClick={handleClearAllDashboardBills}
+                        style={{
+                          backgroundColor: '#991b1b',
+                          color: '#ffffff',
+                          border: '1px solid #7f1d1d',
+                          padding: '0.35rem 0.75rem',
+                          borderRadius: '0.35rem',
+                          fontWeight: '700',
+                          fontSize: '0.8rem',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.3rem'
+                        }}
+                        title="Permanently remove all bills from this list"
+                      >
+                        <Trash2 size={14} />
+                        Remove All ({filteredBills.length})
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -10294,22 +10305,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               </button>
                             </>
                           )}
-                          {bBatchNo ? (
-                            <span 
-                              style={{ padding: '0.3rem 0.55rem', fontSize: '0.74rem', backgroundColor: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '0.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontWeight: '700', whiteSpace: 'nowrap' }}
-                              title="Bills assigned to a Batch cannot be deleted individually (Batch Locked)"
-                            >
-                              🔒 In Batch
-                            </span>
-                          ) : (
-                            <button 
-                              onClick={() => handleDeleteBill(bill)}
-                              style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem', backgroundColor: '#fee2e2', color: '#dc2626', border: '1px solid #fca5a5', borderRadius: '0.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', fontWeight: '700', whiteSpace: 'nowrap' }}
-                              title="Delete this bill"
-                            >
-                              <Trash2 size={12} /> Delete
-                            </button>
-                          )}
+                          <button 
+                            onClick={() => handleDeleteBill(bill)}
+                            style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem', backgroundColor: '#fee2e2', color: '#dc2626', border: '1px solid #fca5a5', borderRadius: '0.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', fontWeight: '700', whiteSpace: 'nowrap' }}
+                            title="Permanently delete this bill"
+                          >
+                            <Trash2 size={12} /> Delete
+                          </button>
                         </div>
                       </td>
 
