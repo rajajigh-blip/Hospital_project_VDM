@@ -521,13 +521,44 @@ public class AssistantTableController {
                         if (upper.equals("PAID_CLOSED") || "Paid".equalsIgnoreCase(b.getPendingPaid()) || upper.contains("JAO")) {
                             continue;
                         }
-                        if (!upper.contains("RETURNED") && (upper.contains("DISTRIBUTE") || upper.contains("OS") || upper.contains("SUPERINTENDENT")) && hasValidSectionBatchNo(b, "A1")) {
-                            continue;
-                        }
                     }
                     b.setAssistantTypeSource("A1");
                     String key = !regUpper.isEmpty() ? regUpper : "ID_" + b.getId();
                     uniqueA1.putIfAbsent(key, b);
+                }
+                if (uniqueA1.isEmpty()) {
+                    for (NewBillDetail nb : newBillDetailRepository.findAll()) {
+                        if (nb == null || nb.getBillRegisterNo() == null || nb.getBillRegisterNo().isBlank()) continue;
+                        String regUpper = nb.getBillRegisterNo().trim().toUpperCase();
+                        if (PURGED_LEGACY_REGS.contains(regUpper) || paidOrDeletedRegs.contains(regUpper)) continue;
+                        String st = nb.getBillStatus() != null ? nb.getBillStatus().toUpperCase() : "";
+                        String stg = nb.getCurrentStage() != null ? nb.getCurrentStage().toUpperCase() : "";
+                        if ("PAID_CLOSED".equals(st) || "PAID_CLOSED".equals(stg) || "Paid".equalsIgnoreCase(nb.getPendingPaid()) || st.contains("JAO") || stg.contains("JAO")) continue;
+                        boolean isOtherAsst = nb.getB2ReceivedAt() != null || nb.getB3ReceivedAt() != null || nb.getCmchisReceivedAt() != null
+                            || "A2".equals(stg) || "A3".equals(stg) || "A4".equals(stg) || "CMCHIS".equals(stg);
+                        boolean isInEntry = ("REGISTERING".equals(stg) || "BILLING_ENTRY".equals(stg) || "STOCK_OFFICER".equals(stg)) && nb.getB1ReceivedAt() == null && nb.getRecordClerkReceivedAt() == null && nb.getStockBookName() == null;
+                        if (!isOtherAsst && !isInEntry) {
+                            A1 restored = new A1();
+                            restored.setBillRegisterNo(nb.getBillRegisterNo());
+                            restored.setReceivedDate(nb.getReceivedDate());
+                            restored.setCompanyNameAndAddress(nb.getCompanyNameAndAddress());
+                            restored.setInvoiceNo(nb.getInvoiceNo());
+                            restored.setInvoiceDate(nb.getInvoiceDate());
+                            restored.setAmount(nb.getAmount());
+                            restored.setSupplyOrderNo(nb.getSupplyOrderNo());
+                            restored.setSupplyOrderDate(nb.getSupplyOrderDate());
+                            restored.setSupplyTo(nb.getSupplyTo());
+                            restored.setStockBookName(nb.getStockBookName());
+                            restored.setStockBookPageNo(nb.getStockBookPageNo());
+                            restored.setB1ReceivedAt(nb.getB1ReceivedAt());
+                            restored.setRecordClerkReceivedAt(nb.getRecordClerkReceivedAt());
+                            restored.setPendingPaid("Process");
+                            restored.setStatus(nb.getB1ReceivedAt() != null ? "FORWARDED_TO_A1" : "PENDING");
+                            restored.setAssistantTypeSource("A1");
+                            A1 saved = a1Repository.save(restored);
+                            uniqueA1.putIfAbsent(regUpper, saved);
+                        }
+                    }
                 }
                 return ResponseEntity.ok(new java.util.ArrayList<>(uniqueA1.values()));
             } else if ("A2".equalsIgnoreCase(assistantType)) {

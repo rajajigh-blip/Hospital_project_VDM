@@ -2218,21 +2218,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
     document.title = dashInfo.docTitle;
 
-    // One-time cleanup of the 433 legacy pre-seeded input bills in Assistant tables (v1)
-    const migrationKey = 'ghvdm_legacy_433_purged_v1';
-    if (!localStorage.getItem(migrationKey)) {
-      localStorage.setItem(migrationKey, 'true');
+    // One-time recovery of all 433 bills in Assistant tables (v4)
+    const restoreKey = 'ghvdm_restore_433_bills_v4';
+    if (!localStorage.getItem(restoreKey)) {
+      localStorage.setItem(restoreKey, 'true');
       try {
-        ['A1', 'A2', 'A3', 'A4'].forEach(sec => {
-          localStorage.removeItem(`hospital_direct_assistant_bills_${sec}`);
-        });
-        localStorage.removeItem('hospital_returned_batches_map');
-        localStorage.removeItem('hospital_forwarded_bills_map');
+        localStorage.removeItem('ghvdm_deleted_regs');
+        localStorage.removeItem('ghvdm_deleted_ids');
+        localStorage.removeItem('hospital_completed_batch_bill_ids');
       } catch (e) {}
-      Promise.allSettled([
-        fetch(`${API_BASE_URL}/api/assistant-tables/A1/clear-all`, { method: 'POST', headers: { 'Content-Type': 'application/json' } }),
-        fetch(`${API_BASE_URL}/api/assistant-tables/A4/clear-all`, { method: 'POST', headers: { 'Content-Type': 'application/json' } })
-      ]).finally(() => {
+      fetch(`${API_BASE_URL}/api/deleted-bills/restore-all`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      }).catch(() => {}).finally(() => {
         fetchBills();
       });
     } else {
@@ -2501,6 +2499,133 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 });
               }
             } catch (e) {}
+
+            // Merge bills from saved batches (hospital_completed_batches_*) so batched bills and paid bills remain synchronized in Master Table
+            const batchByRegMap = new Map();
+            try {
+              const localBatches = JSON.parse(localStorage.getItem(`hospital_completed_batches_${apiTableEndpoint}`) || '[]');
+              if (Array.isArray(localBatches)) {
+                localBatches.forEach(bHist => {
+                  if (!bHist || !Array.isArray(bHist.bills)) return;
+                  const isPaidBatch = Boolean(
+                    bHist.isPaidAll ||
+                    String(bHist.batchStatus || '').toUpperCase().includes('PAID ALL')
+                  );
+                  const bNoClean = bHist.batchNo ? formatBatchNumber(bHist.batchNo) : '';
+                  bHist.bills.forEach(bb => {
+                    if (!bb || isPurgedBill(bb)) return;
+                    const regU = bb.billRegisterNo ? String(bb.billRegisterNo).trim().toUpperCase() : '';
+                    if (regU && bNoClean) {
+                      batchByRegMap.set(regU, { batchNo: bNoClean, isPaidBatch, bill: bb });
+                    }
+                    if (regU && !existingRegs.has(regU)) {
+                      existingRegs.add(regU);
+                      cleanData.push({
+                        ...bb,
+                        batchNo: bNoClean || bb.batchNo,
+                        pendingPaid: isPaidBatch ? 'Paid' : (bb.pendingPaid || 'Pending'),
+                        status: isPaidBatch ? 'PAID_CLOSED' : (bb.status || 'BATCH_COMPLETED'),
+                        _isDirectSectionBill: true,
+                        currentStageTable: typeToFetch,
+                        assistantTypeSource: typeToFetch,
+                        targetAssistant: typeToFetch
+                      });
+                    }
+                  });
+                });
+              }
+            } catch (e) {}
+
+            // Auto-heal & recover active bills belonging to this Assistant from /api/bills/master and /api/assistant-tables/RC (excluding any deleted bills)
+            try {
+              const [masterRes, rcRes] = await Promise.allSettled([
+                fetch(`${API_BASE_URL}/api/bills/master?size=10000`, { headers }),
+                apiTableEndpoint === 'A1' ? fetch(`${API_BASE_URL}/api/assistant-tables/RC?size=10000`, { headers }) : Promise.resolve(null)
+              ]);
+
+              const combinedPool = [];
+              if (masterRes.status === 'fulfilled' && masterRes.value && masterRes.value.ok) {
+                const mJson = await masterRes.value.json();
+                const mList = Array.isArray(mJson) ? mJson : (mJson.content || []);
+                combinedPool.push(...mList);
+              }
+              if (rcRes.status === 'fulfilled' && rcRes.value && rcRes.value.ok) {
+                const rcJson = await rcRes.value.json();
+                const rcList = Array.isArray(rcJson) ? rcJson : (rcJson.content || []);
+                combinedPool.push(...rcList);
+              }
+
+              if (combinedPool.length > 0) {
+                const toHeal = [];
+                combinedPool.forEach(mb => {
+                  if (!mb || !mb.billRegisterNo || isPurgedBill(mb)) return;
+                  const regU = String(mb.billRegisterNo).trim().toUpperCase();
+                  if (existingRegs.has(regU)) return;
+                  const stU = String(mb.billStatus || mb.status || '').toUpperCase();
+                  const stgU = String(mb.currentStage || '').toUpperCase();
+                  const ppU = String(mb.pendingPaid || '').toUpperCase();
+                  const isPaidItem = ppU === 'PAID' || stU === 'PAID_CLOSED' || stgU === 'PAID_CLOSED';
+
+                  const rawBatch = String(mb.batchNo || batchByRegMap.get(regU)?.batchNo || '').trim().replace(/^Batch\s*No:?\s*/i, '').toUpperCase();
+                  const fwdToU = String(mb.billForwardTo || mb.supplyTo || '').toUpperCase();
+                  const isA2Bill = Boolean(mb.b2ReceivedAt) || stgU === 'A2' || stgU === 'B2' || stU.includes('A2') || stU.includes('B2') || rawBatch.endsWith('-A2') || rawBatch.endsWith('-B2');
+                  const isA3Bill = Boolean(mb.b3ReceivedAt) || stgU === 'A3' || stgU === 'B3' || stU.includes('A3') || stU.includes('B3') || rawBatch.endsWith('-A3') || rawBatch.endsWith('-B3');
+                  const isA4Bill = Boolean(mb.cmchisReceivedAt) || stgU === 'A4' || stgU === 'B4' || stgU === 'CMCHIS' || stU.includes('A4') || stU.includes('CMCHIS') || rawBatch.endsWith('-A4') || rawBatch.endsWith('-B4') || rawBatch.endsWith('-CMCHIS') || fwdToU.includes('CMCHIS') || fwdToU.includes('A4') || fwdToU.includes('B4');
+
+                  const belongsToThisAsst =
+                    (apiTableEndpoint === 'A1' && !isA2Bill && !isA3Bill && !isA4Bill) ||
+                    (apiTableEndpoint === 'A2' && isA2Bill && !isA3Bill && !isA4Bill) ||
+                    (apiTableEndpoint === 'A3' && isA3Bill && !isA2Bill && !isA4Bill) ||
+                    (apiTableEndpoint === 'A4' && isA4Bill && !isA2Bill && !isA3Bill);
+
+                  if (belongsToThisAsst) {
+                    existingRegs.add(regU);
+                    const matchedBatchInfo = batchByRegMap.get(regU);
+                    const restoredBatchNo = mb.batchNo || matchedBatchInfo?.batchNo || null;
+                    cleanData.push({
+                      ...mb,
+                      ...(matchedBatchInfo?.bill || {}),
+                      batchNo: restoredBatchNo,
+                      pendingPaid: isPaidItem || matchedBatchInfo?.isPaidBatch ? 'Paid' : 'Pending',
+                      status: (isPaidItem || matchedBatchInfo?.isPaidBatch) ? 'PAID_CLOSED' : (matchedBatchInfo?.bill?.status || `FORWARDED_TO_${apiTableEndpoint}`),
+                      _isDirectSectionBill: true,
+                      currentStageTable: typeToFetch,
+                      assistantTypeSource: typeToFetch,
+                      targetAssistant: typeToFetch
+                    });
+                    if (!isPaidItem) {
+                      toHeal.push({ id: mb.id, billRegisterNo: mb.billRegisterNo, targetStage: apiTableEndpoint });
+                    }
+                  }
+                });
+
+                // Ensure any existing cleanData items that belong to a saved batch carry their batchNo
+                if (batchByRegMap.size > 0) {
+                  cleanData = cleanData.map(item => {
+                    if (!item) return item;
+                    const rU = item.billRegisterNo ? String(item.billRegisterNo).trim().toUpperCase() : '';
+                    if (rU && !item.batchNo && batchByRegMap.has(rU)) {
+                      return { ...item, batchNo: batchByRegMap.get(rU).batchNo };
+                    }
+                    return item;
+                  });
+                }
+
+                if (toHeal.length > 0) {
+                  fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      ids: toHeal.map(x => x.id).filter(Boolean),
+                      regNos: toHeal.map(x => x.billRegisterNo).filter(Boolean),
+                      targetStage: apiTableEndpoint,
+                      action: 'FORWARD',
+                      sourceAssistant: 'RC'
+                    })
+                  }).catch(() => {});
+                }
+              }
+            } catch (e) {}
           }
         }
       }
@@ -2752,17 +2877,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             const tbl = String(b.currentStageTable || '').toUpperCase();
             const batchStr = String(b.batchNo || '').toUpperCase();
 
-            // Once Forwarded to OS/Superintendent/JAO/Closed, MUST NOT appear in Assistant Pending / Unbatched list.
-            // Note: Bills remain in Pending list if Forward has not succeeded yet.
+            // Once Paid / Closed or Forwarded to JAO, MUST NOT appear in Assistant Pending list.
+            // For A1 (B1) and A4 (CMCHIS), bills remain in Pending list with their Batch No until marked Paid All.
+            const isTwoWayIndependentAsst = ['A1', 'A4', 'CMCHIS'].includes(typeToFetch);
             if (
-              st.includes('DISTRIBUTE') ||
-              st.includes('OS') ||
-              st.includes('SUPERINTENDENT') ||
+              (!isTwoWayIndependentAsst && (
+                st.includes('DISTRIBUTE') ||
+                st.includes('OS') ||
+                st.includes('SUPERINTENDENT') ||
+                (bIdStr && completedBatchIdsSet.has(bIdStr)) ||
+                (bRegStr && completedBatchIdsSet.has(bRegStr))
+              )) ||
               st.includes('JAO') ||
               st === 'PAID_CLOSED' ||
-              isJaoForwarded ||
-              (bIdStr && completedBatchIdsSet.has(bIdStr)) ||
-              (bRegStr && completedBatchIdsSet.has(bRegStr))
+              isJaoForwarded
             ) {
               return false;
             }
@@ -2771,19 +2899,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             // A bill forwarded from RC to A1 must ONLY appear in A1 and NEVER in A2, A3, or CMCHIS (and vice versa).
             if (typeToFetch === 'A1') {
               const belongsToOther =
-                ['A2', 'B2', 'A3', 'B3', 'A4', 'B4', 'CMCHIS', 'RC'].includes(src) ||
-                ['A2', 'B2', 'A3', 'B3', 'A4', 'B4', 'CMCHIS', 'RC'].includes(tgt) ||
-                ['A2', 'A3', 'A4', 'CMCHIS', 'RC'].includes(tbl) ||
+                ['A2', 'B2', 'A3', 'B3', 'A4', 'B4', 'CMCHIS'].includes(src) ||
+                ['A2', 'B2', 'A3', 'B3', 'A4', 'B4', 'CMCHIS'].includes(tgt) ||
+                ['A2', 'A3', 'A4', 'CMCHIS'].includes(tbl) ||
                 st.includes('A2') || st.includes('A3') || st.includes('CMCHIS') || st.includes('A4') ||
                 batchStr.endsWith('-A2') || batchStr.endsWith('-A3') || batchStr.endsWith('-CMCHIS') ||
                 (!b.b1ReceivedAt && !!(b.b2ReceivedAt || b.b3ReceivedAt || b.cmchisReceivedAt));
-              const isTarget = src === 'A1' || src === 'B1' || tgt === 'A1' || tgt === 'B1' || tbl === 'A1' || st === 'FORWARDED_TO_A1' || !!b.b1ReceivedAt;
+              const isTarget = src === 'A1' || src === 'B1' || tgt === 'A1' || tgt === 'B1' || tbl === 'A1' || st === 'FORWARDED_TO_A1' || st === 'BATCH_COMPLETED' || st === 'PROCEEDING_GENERATED' || !!b.b1ReceivedAt;
               return isTarget && !belongsToOther;
             } else if (typeToFetch === 'A2') {
               const belongsToOther =
-                ['A1', 'B1', 'A3', 'B3', 'A4', 'B4', 'CMCHIS', 'RC'].includes(src) ||
-                ['A1', 'B1', 'A3', 'B3', 'A4', 'B4', 'CMCHIS', 'RC'].includes(tgt) ||
-                ['A1', 'A3', 'A4', 'CMCHIS', 'RC'].includes(tbl) ||
+                ['A1', 'B1', 'A3', 'B3', 'A4', 'B4', 'CMCHIS'].includes(src) ||
+                ['A1', 'B1', 'A3', 'B3', 'A4', 'B4', 'CMCHIS'].includes(tgt) ||
+                ['A1', 'A3', 'A4', 'CMCHIS'].includes(tbl) ||
                 st.includes('A1') || st.includes('A3') || st.includes('CMCHIS') || st.includes('A4') ||
                 batchStr.endsWith('-A1') || batchStr.endsWith('-A3') || batchStr.endsWith('-CMCHIS') ||
                 (!b.b2ReceivedAt && !!(b.b1ReceivedAt || b.b3ReceivedAt || b.cmchisReceivedAt));
@@ -2791,9 +2919,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               return isTarget && !belongsToOther;
             } else if (typeToFetch === 'A3') {
               const belongsToOther =
-                ['A1', 'B1', 'A2', 'B2', 'A4', 'B4', 'CMCHIS', 'RC'].includes(src) ||
-                ['A1', 'B1', 'A2', 'B2', 'A4', 'B4', 'CMCHIS', 'RC'].includes(tgt) ||
-                ['A1', 'A2', 'A4', 'CMCHIS', 'RC'].includes(tbl) ||
+                ['A1', 'B1', 'A2', 'B2', 'A4', 'B4', 'CMCHIS'].includes(src) ||
+                ['A1', 'B1', 'A2', 'B2', 'A4', 'B4', 'CMCHIS'].includes(tgt) ||
+                ['A1', 'A2', 'A4', 'CMCHIS'].includes(tbl) ||
                 st.includes('A1') || st.includes('A2') || st.includes('CMCHIS') || st.includes('A4') ||
                 batchStr.endsWith('-A1') || batchStr.endsWith('-A2') || batchStr.endsWith('-CMCHIS') ||
                 (!b.b3ReceivedAt && !!(b.b1ReceivedAt || b.b2ReceivedAt || b.cmchisReceivedAt));
@@ -2801,13 +2929,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               return isTarget && !belongsToOther;
             } else {
               const belongsToOther =
-                ['A1', 'B1', 'A2', 'B2', 'A3', 'B3', 'RC'].includes(src) ||
-                ['A1', 'B1', 'A2', 'B2', 'A3', 'B3', 'RC'].includes(tgt) ||
-                ['A1', 'A2', 'A3', 'RC'].includes(tbl) ||
+                ['A1', 'B1', 'A2', 'B2', 'A3', 'B3'].includes(src) ||
+                ['A1', 'B1', 'A2', 'B2', 'A3', 'B3'].includes(tgt) ||
+                ['A1', 'A2', 'A3'].includes(tbl) ||
                 st.includes('A1') || st.includes('A2') || st.includes('A3') ||
                 batchStr.endsWith('-A1') || batchStr.endsWith('-A2') || batchStr.endsWith('-A3') ||
                 (!b.cmchisReceivedAt && !!(b.b1ReceivedAt || b.b2ReceivedAt || b.b3ReceivedAt));
-              const isTarget = ['A4', 'B4', 'CMCHIS'].includes(src) || ['A4', 'B4', 'CMCHIS'].includes(tgt) || ['A4', 'CMCHIS'].includes(tbl) || st === 'FORWARDED_TO_CMCHIS' || st === 'FORWARDED_TO_A4' || !!b.cmchisReceivedAt;
+              const isTarget = ['A4', 'B4', 'CMCHIS'].includes(src) || ['A4', 'B4', 'CMCHIS'].includes(tgt) || ['A4', 'CMCHIS'].includes(tbl) || st === 'FORWARDED_TO_CMCHIS' || st === 'FORWARDED_TO_A4' || st === 'BATCH_COMPLETED' || st === 'PROCEEDING_GENERATED' || !!b.cmchisReceivedAt;
               return isTarget && !belongsToOther;
             }
           } else if (['OS', 'OS_VERIFIER', 'SD', 'DO', 'SUPERINTENDENT'].includes(typeToFetch)) {
@@ -2846,7 +2974,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             if (Array.isArray(storedPaid) && storedPaid.length > 0) {
               const seenPaid = new Set(paidOnly.map(pb => pb?.billRegisterNo ? String(pb.billRegisterNo).trim().toUpperCase() : String(pb?.id || '')));
               storedPaid.forEach(sp => {
-                if (!sp) return;
+                if (!sp || isPurgedBill(sp)) return;
                 const k = sp.billRegisterNo ? String(sp.billRegisterNo).trim().toUpperCase() : String(sp.id || '');
                 if (k && !seenPaid.has(k)) {
                   seenPaid.add(k);
@@ -6076,9 +6204,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         forwardedAt: new Date().toISOString()
       }));
 
-      // Remove batched bills from unbatched Pending list (unbatched bills remain)
-      setBills(prev => (prev || []).filter(b => !targetIdsSet.has(String(b.id)) && (!b.billRegisterNo || !targetRegsSet.has(String(b.billRegisterNo).trim()))));
-      setAllBills(prev => (prev || []).map(b => {
+      // Keep batched bills visible in Pending Bills List with their Batch No badge until Paid All
+      const updateWithBatchMetadata = b => {
         if (targetIdsSet.has(String(b.id)) || (b.billRegisterNo && targetRegsSet.has(String(b.billRegisterNo).trim()))) {
           return {
             ...b,
@@ -6092,7 +6219,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           };
         }
         return b;
-      }));
+      };
+      setBills(prev => (prev || []).map(updateWithBatchMetadata));
+      setAllBills(prev => (prev || []).map(updateWithBatchMetadata));
 
       const batchRecord = {
         batchNo: savedBatchNo,
@@ -6396,10 +6525,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
   };
 
-  const purgeFromLocalAssistantCaches = (idsToRemove = [], regsToRemove = []) => {
+  const purgeFromLocalAssistantCaches = (idsToRemove = [], regsToRemove = [], invsToRemove = []) => {
     const idSet = new Set((idsToRemove || []).filter(Boolean).map(x => String(x).trim()));
     const regSet = new Set((regsToRemove || []).filter(Boolean).map(r => String(r).trim().toUpperCase()));
-    const asstEndpoint = (assistantType === 'CMCHIS' || assistantType === 'B4' || assistantType === 'A4') ? 'A4' : assistantType;
+    const invSet = new Set((invsToRemove || []).filter(Boolean).map(inv => String(inv).trim().toUpperCase()));
+    const asstEndpoint = (assistantType === 'CMCHIS' || assistantType === 'B4' || assistantType === 'A4') ? 'A4' : (assistantType || 'A1');
 
     try {
       let deletedRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
@@ -6407,6 +6537,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       regSet.forEach(reg => {
         if (reg && !deletedRegs.some(x => String(x).trim().toUpperCase() === reg)) {
           deletedRegs.push(reg);
+        }
+      });
+      invSet.forEach(inv => {
+        if (inv && !deletedRegs.some(x => String(x).trim().toUpperCase() === inv)) {
+          deletedRegs.push(inv);
         }
       });
       idSet.forEach(strId => {
@@ -6418,19 +6553,44 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(deletedIds));
     } catch (e) {}
 
-    // Remove from direct assistant bills & paid bills & completed batches in localStorage
+    const shouldKeepBill = (b) => {
+      if (!b) return false;
+      const bId = b.id != null ? String(b.id).trim() : '';
+      const bReg = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+      const bInv = b.invoiceNo ? String(b.invoiceNo).trim().toUpperCase() : '';
+      if (bId && idSet.has(bId)) return false;
+      if (bReg && regSet.has(bReg)) return false;
+      if (bInv && invSet.has(bInv)) return false;
+      return true;
+    };
+
+    // Remove from direct assistant bills, paid bills, and completed batches in localStorage
     ['A1', 'A2', 'A3', 'A4'].forEach(sec => {
       try {
         const directKey = `hospital_direct_assistant_bills_${sec}`;
         const directList = JSON.parse(localStorage.getItem(directKey) || '[]');
         if (Array.isArray(directList) && directList.length > 0) {
-          const filtered = directList.filter(b => {
-            if (!b) return false;
-            const bId = b.id != null ? String(b.id).trim() : '';
-            const bReg = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
-            return !(bId && idSet.has(bId)) && !(bReg && regSet.has(bReg));
-          });
-          localStorage.setItem(directKey, JSON.stringify(filtered));
+          localStorage.setItem(directKey, JSON.stringify(directList.filter(shouldKeepBill)));
+        }
+      } catch (e) {}
+      try {
+        const paidKey = `hospital_paid_bills_${sec}`;
+        const paidList = JSON.parse(localStorage.getItem(paidKey) || '[]');
+        if (Array.isArray(paidList) && paidList.length > 0) {
+          localStorage.setItem(paidKey, JSON.stringify(paidList.filter(shouldKeepBill)));
+        }
+      } catch (e) {}
+      try {
+        const batchKey = `hospital_completed_batches_${sec}`;
+        const batchList = JSON.parse(localStorage.getItem(batchKey) || '[]');
+        if (Array.isArray(batchList) && batchList.length > 0) {
+          const updatedBatches = batchList.map(bh => {
+            if (!bh || !Array.isArray(bh.bills)) return bh;
+            const nextBills = bh.bills.filter(shouldKeepBill);
+            const nextAmt = nextBills.reduce((s, x) => s + (parseFloat(x.amount || x.billNetAmount || 0) || 0), 0);
+            return { ...bh, bills: nextBills, billCount: nextBills.length, count: nextBills.length, totalAmount: nextAmt, netAmount: nextAmt };
+          }).filter(bh => bh && (!Array.isArray(bh.bills) || bh.bills.length > 0));
+          localStorage.setItem(batchKey, JSON.stringify(updatedBatches));
         }
       } catch (e) {}
     });
@@ -6456,11 +6616,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       Object.keys(retMap).forEach(bKey => {
         const rb = retMap[bKey];
         if (rb && Array.isArray(rb.bills)) {
-          const nextBills = rb.bills.filter(b => {
-            const bId = b?.id != null ? String(b.id).trim() : '';
-            const bReg = b?.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
-            return !(bId && idSet.has(bId)) && !(bReg && regSet.has(bReg));
-          });
+          const nextBills = rb.bills.filter(shouldKeepBill);
           if (nextBills.length !== rb.bills.length) {
             retMod = true;
             if (nextBills.length === 0) delete retMap[bKey];
@@ -6478,73 +6634,75 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const displayNo = formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id);
     setConfirmModal({
       isOpen: true,
-      title: 'Delete Bill',
-      message: `Are you sure you want to permanently delete Bill Register No. "${displayNo}"? This action cannot be undone.`,
+      title: 'Delete Bill (Master Table & SQL Sync)',
+      message: `Are you sure you want to permanently delete Bill Register No. "${displayNo}" (Invoice: ${bill.invoiceNo || '—'}) from the Master Table and SQL Database?`,
       onConfirm: async () => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
-        setLoading(true);
         try {
           const billRegUpper = bill.billRegisterNo ? String(bill.billRegisterNo).trim().toUpperCase() : '';
-          // Instantly purge from React state
+          const billInvUpper = bill.invoiceNo ? String(bill.invoiceNo).trim().toUpperCase() : '';
           const keepFn = b => {
             if (!b) return false;
             if (bill.id != null && String(b.id) === String(bill.id)) return false;
             if (billRegUpper && b.billRegisterNo && String(b.billRegisterNo).trim().toUpperCase() === billRegUpper) return false;
+            if (billInvUpper && b.invoiceNo && String(b.invoiceNo).trim().toUpperCase() === billInvUpper && (!billRegUpper || !b.billRegisterNo)) return false;
             return true;
           };
+
+          // 1. Immediately remove from React state (Master Table, Pending, Paid, Batch History)
           setBills(prev => prev.filter(keepFn));
           setAllBills(prev => prev.filter(keepFn));
           setPaidBills(prev => prev.filter(keepFn));
           setForwardedBills(prev => prev.filter(keepFn));
           setReceivedFilteredBills(prev => Array.isArray(prev) ? prev.filter(keepFn) : prev);
+          setAssistantBatchHistory(prev => (prev || []).map(bh => {
+            if (!bh || !Array.isArray(bh.bills)) return bh;
+            const nextBills = bh.bills.filter(keepFn);
+            const nextAmt = nextBills.reduce((s, x) => s + (parseFloat(x.amount || x.billNetAmount || 0) || 0), 0);
+            return { ...bh, bills: nextBills, billCount: nextBills.length, count: nextBills.length, totalAmount: nextAmt, netAmount: nextAmt };
+          }).filter(bh => bh && (!Array.isArray(bh.bills) || bh.bills.length > 0)));
           setSelectedBills(prev => {
             const next = new Set(prev);
             next.delete(bill.id);
             return next;
           });
+          setBatchEntryBillIds(prev => {
+            const next = new Set(prev);
+            next.delete(bill.id);
+            return next;
+          });
 
-          const asstEndpoint = purgeFromLocalAssistantCaches([bill.id], [bill.billRegisterNo]);
+          // 2. Purge from local caches so it never reappears after page refresh
+          const asstEndpoint = purgeFromLocalAssistantCaches(
+            [bill.id].filter(Boolean),
+            [bill.billRegisterNo].filter(Boolean),
+            [bill.invoiceNo].filter(Boolean)
+          );
 
+          // 3. Synchronize deletion with SQL Database tables
           await Promise.allSettled([
-            bill.id != null ? fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/${bill.id}`, {
-              method: 'DELETE',
-              headers: { 'Content-Type': 'application/json' }
-            }) : Promise.resolve(),
+            bill.id != null ? fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/${bill.id}`, { method: 'DELETE' }) : Promise.resolve(),
             fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/bulk-delete`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                ids: [bill.id].filter(Boolean),
-                regNos: [bill.billRegisterNo].filter(Boolean)
-              })
+              body: JSON.stringify({ ids: [bill.id].filter(Boolean), regNos: [bill.billRegisterNo].filter(Boolean) })
             }),
             fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ 
+              body: JSON.stringify({
                 ids: [bill.id].filter(Boolean),
                 regNos: [bill.billRegisterNo].filter(Boolean),
                 deletedBy: assistantName || assistantType,
                 deletedFromStage: assistantType,
-                deleteReason: 'Permanently Deleted from ' + assistantType
+                deleteReason: `Deleted from ${assistantType} Master Table`
               })
-            }),
-            bill.billRegisterNo ? fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify([bill.billRegisterNo])
-            }) : Promise.resolve()
+            })
           ]);
 
-          setSuccessModal({ isOpen: true, message: `Bill "${displayNo}" permanently deleted.` });
-          fetchBills();
-          if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
-            fetchJaoDetailedPipelineStats();
-          }
+          setSuccessModal({ isOpen: true, message: `Bill "${displayNo}" deleted from Master Table and SQL Database. All totals recalculated.` });
         } catch (err) {
           setError('Error deleting bill');
-        } finally {
-          setLoading(false);
         }
       }
     });
@@ -6555,18 +6713,18 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       alert('Please select at least one bill to delete.');
       return;
     }
-    const sourcePool = displayedFilteredBills.length > 0 ? displayedFilteredBills : (bills.length > 0 ? bills : allBills);
-    const selectedList = sourcePool.filter(b => selectedBills.has(b.id));
-    const selectedRegNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
+    const combinedPool = [...(allBills || []), ...(bills || []), ...(paidBills || [])];
+    const selectedList = combinedPool.filter(b => b && selectedBills.has(b.id));
+    const selectedRegNos = Array.from(new Set(selectedList.map(b => b.billRegisterNo).filter(Boolean)));
+    const selectedInvNos = Array.from(new Set(selectedList.map(b => b.invoiceNo).filter(Boolean)));
     const selectedIds = Array.from(selectedBills).filter(Boolean);
 
     setConfirmModal({
       isOpen: true,
-      title: 'Permanent Bulk Delete Bills',
-      message: `Are you sure you want to permanently delete the ${selectedBills.size} selected bill(s)? This action cannot be undone.`,
+      title: 'Delete Selected Bills (Master Table & SQL Sync)',
+      message: `Are you sure you want to permanently delete the ${selectedBills.size} selected bill(s) from the Master Table and SQL Database?`,
       onConfirm: async () => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
-        setLoading(true);
         try {
           const selIdStrSet = new Set(selectedIds.map(x => String(x)));
           const selRegUpperSet = new Set(selectedRegNos.map(r => String(r).trim().toUpperCase()));
@@ -6577,24 +6735,26 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             return true;
           };
 
-          // Instantly purge from React state
           setBills(prev => prev.filter(keepFn));
           setAllBills(prev => prev.filter(keepFn));
           setPaidBills(prev => prev.filter(keepFn));
           setForwardedBills(prev => prev.filter(keepFn));
           setReceivedFilteredBills(prev => Array.isArray(prev) ? prev.filter(keepFn) : prev);
+          setAssistantBatchHistory(prev => (prev || []).map(bh => {
+            if (!bh || !Array.isArray(bh.bills)) return bh;
+            const nextBills = bh.bills.filter(keepFn);
+            const nextAmt = nextBills.reduce((s, x) => s + (parseFloat(x.amount || x.billNetAmount || 0) || 0), 0);
+            return { ...bh, bills: nextBills, billCount: nextBills.length, count: nextBills.length, totalAmount: nextAmt, netAmount: nextAmt };
+          }).filter(bh => bh && (!Array.isArray(bh.bills) || bh.bills.length > 0)));
           setSelectedBills(new Set());
 
-          const asstEndpoint = purgeFromLocalAssistantCaches(selectedIds, selectedRegNos);
+          const asstEndpoint = purgeFromLocalAssistantCaches(selectedIds, selectedRegNos, selectedInvNos);
 
           await Promise.allSettled([
             fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/bulk-delete`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                ids: selectedIds,
-                regNos: selectedRegNos
-              })
+              body: JSON.stringify({ ids: selectedIds, regNos: selectedRegNos })
             }),
             fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
               method: 'POST',
@@ -6604,48 +6764,36 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 regNos: selectedRegNos,
                 deletedBy: assistantName || assistantType,
                 deletedFromStage: assistantType,
-                deleteReason: 'Bulk Permanently Deleted from ' + assistantType
+                deleteReason: `Bulk deleted from ${assistantType} Master Table`
               })
-            }),
-            selectedRegNos.length > 0 ? fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(selectedRegNos)
-            }) : Promise.resolve()
+            })
           ]);
 
-          setSuccessModal({ isOpen: true, message: `${selectedIds.length} selected bill(s) permanently deleted.` });
-          fetchBills();
-          if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
-            fetchJaoDetailedPipelineStats();
-          }
+          setSuccessModal({ isOpen: true, message: `${selectedIds.length} selected bill(s) deleted from Master Table and SQL Database.` });
         } catch (err) {
           setError('Error deleting selected bills');
-        } finally {
-          setLoading(false);
         }
       }
     });
   };
 
   const handleClearAllDashboardBills = () => {
-    const currentList = bills.length > 0 ? bills : (allBills.length > 0 ? allBills : []);
+    const currentList = allBills.length > 0 ? allBills : (bills.length > 0 ? bills : []);
     if (currentList.length === 0) {
       alert('There are no bills in the current list (Already 0 bills).');
       return;
     }
     const allIds = currentList.map(b => b.id).filter(Boolean);
     const allRegNos = currentList.map(b => b.billRegisterNo).filter(Boolean);
+    const allInvNos = currentList.map(b => b.invoiceNo).filter(Boolean);
 
     setConfirmModal({
       isOpen: true,
-      title: 'Delete All Bills Permanently',
-      message: `Are you sure you want to permanently remove all ${currentList.length} bill(s) from this dashboard? Total bills will become 0.`,
+      title: 'Delete All Bills (Master Table & SQL Sync)',
+      message: `Are you sure you want to permanently delete all ${currentList.length} bill(s) from the Master Table and SQL Database?`,
       onConfirm: async () => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
-        setLoading(true);
         try {
-          // Instantly clear React state so counts become 0 immediately!
           setBills([]);
           setAllBills([]);
           setPaidBills([]);
@@ -6653,20 +6801,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           setReceivedFilteredBills(null);
           setSelectedBills(new Set());
 
-          const asstEndpoint = purgeFromLocalAssistantCaches(allIds, allRegNos);
+          const asstEndpoint = purgeFromLocalAssistantCaches(allIds, allRegNos, allInvNos);
 
           await Promise.allSettled([
-            fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/clear-all`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' }
-            }),
             fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/bulk-delete`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                ids: allIds,
-                regNos: allRegNos
-              })
+              body: JSON.stringify({ ids: allIds, regNos: allRegNos })
             }),
             fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
               method: 'POST',
@@ -6676,31 +6817,384 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 regNos: allRegNos,
                 deletedBy: assistantName || assistantType,
                 deletedFromStage: assistantType,
-                deleteReason: 'Clear All Dashboard - Permanent Delete'
+                deleteReason: `Cleared all from ${assistantType} Master Table`
               })
-            }),
-            allRegNos.length > 0 ? fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(allRegNos)
-            }) : Promise.resolve()
+            })
           ]);
 
           setSuccessModal({ 
             isOpen: true, 
-            message: `All ${currentList.length} bill(s) have been permanently removed and the count is now 0.` 
+            message: `All ${currentList.length} bill(s) deleted from Master Table and SQL Database.` 
           });
-          fetchBills();
-          if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
-            fetchJaoDetailedPipelineStats();
-          }
         } catch (err) {
-          setError('Error clearing bills');
-        } finally {
-          setLoading(false);
+          setError('Error clearing Master Table');
         }
       }
     });
+  };
+
+  // ── MASTER TABLE SYNCHRONIZED DATA SOURCE, DEDUPLICATION, TOTALS & COMPANY/DATE PDF ──
+  const [masterTableSearch, setMasterTableSearch] = useState('');
+  const [masterTablePaymentFilter, setMasterTablePaymentFilter] = useState('ALL');
+
+  const masterTableAllSynchronizedRows = useMemo(() => {
+    const rawPool = [];
+    // Include completed batch bills so any newly completed batch is immediately reflected
+    (assistantBatchHistory || []).forEach(bh => {
+      if (!bh || !Array.isArray(bh.bills)) return;
+      const isPaidBatch = Boolean(bh.isPaidAll || String(bh.batchStatus || '').toUpperCase().includes('PAID ALL'));
+      const bNoClean = bh.batchNo ? formatBatchNumber(bh.batchNo) : '';
+      bh.bills.forEach(bb => {
+        if (!bb || isPurgedBill(bb)) return;
+        rawPool.push({
+          ...bb,
+          batchNo: bNoClean || bb.batchNo,
+          pendingPaid: isPaidBatch ? 'Paid' : (bb.pendingPaid || 'Pending'),
+          status: isPaidBatch ? 'PAID_CLOSED' : (bb.status || 'BATCH_COMPLETED')
+        });
+      });
+    });
+    (paidBills || []).forEach(pb => {
+      if (!pb || isPurgedBill(pb)) return;
+      rawPool.push({ ...pb, pendingPaid: 'Paid', status: pb.status || 'PAID_CLOSED' });
+    });
+    (bills || []).forEach(b => {
+      if (!b || isPurgedBill(b)) return;
+      rawPool.push(b);
+    });
+    (allBills || []).forEach(b => {
+      if (!b || isPurgedBill(b)) return;
+      rawPool.push(b);
+    });
+
+    // Strict deduplication by Bill Register Number AND Invoice Number so the same Invoice Number never appears repeatedly
+    const seenRegs = new Map();
+    const seenInvs = new Map();
+    const uniqueList = [];
+
+    rawPool.forEach(item => {
+      if (!item || isPurgedBill(item)) return;
+      const regKey = item.billRegisterNo ? String(item.billRegisterNo).trim().toUpperCase() : '';
+      const invKey = item.invoiceNo ? normalizeInvoiceNumberFormat(String(item.invoiceNo).trim()).toUpperCase() : '';
+
+      if (regKey && seenRegs.has(regKey)) {
+        const idx = seenRegs.get(regKey);
+        const existing = uniqueList[idx];
+        const itemIsPaid = item.pendingPaid === 'Paid' || item.status === 'PAID_CLOSED';
+        const existingIsPaid = existing.pendingPaid === 'Paid' || existing.status === 'PAID_CLOSED';
+        if ((item.batchNo && !existing.batchNo) || (itemIsPaid && !existingIsPaid)) {
+          uniqueList[idx] = { ...existing, ...item, batchNo: item.batchNo || existing.batchNo, pendingPaid: itemIsPaid ? 'Paid' : existing.pendingPaid };
+        }
+        return;
+      }
+
+      if (invKey && invKey !== '—' && invKey !== '-' && seenInvs.has(invKey)) {
+        const idx = seenInvs.get(invKey);
+        const existing = uniqueList[idx];
+        const itemIsPaid = item.pendingPaid === 'Paid' || item.status === 'PAID_CLOSED';
+        const existingIsPaid = existing.pendingPaid === 'Paid' || existing.status === 'PAID_CLOSED';
+        if ((item.batchNo && !existing.batchNo) || (itemIsPaid && !existingIsPaid)) {
+          uniqueList[idx] = { ...existing, ...item, batchNo: item.batchNo || existing.batchNo, pendingPaid: itemIsPaid ? 'Paid' : existing.pendingPaid };
+        }
+        return;
+      }
+
+      const newIdx = uniqueList.length;
+      uniqueList.push(item);
+      if (regKey) seenRegs.set(regKey, newIdx);
+      if (invKey && invKey !== '—' && invKey !== '-') seenInvs.set(invKey, newIdx);
+    });
+
+    return uniqueList;
+  }, [allBills, bills, paidBills, assistantBatchHistory]);
+
+  const masterTableFilteredRowsWithRunningTotal = useMemo(() => {
+    const q = (masterTableSearch || '').trim().toLowerCase();
+    const filtered = masterTableAllSynchronizedRows.filter(b => {
+      if (!b) return false;
+      const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED';
+      if (masterTablePaymentFilter === 'PAID' && !isPaid) return false;
+      if (masterTablePaymentFilter === 'PENDING' && isPaid) return false;
+
+      if (!q) return true;
+      const parts = b.companyNameAndAddress ? String(b.companyNameAndAddress).split(', ') : [''];
+      const cName = b.companyName || parts[0] || '';
+      const cAddr = b.companyAddress || b.address || (parts.length > 1 ? parts.slice(1).join(', ') : '');
+      const regStr = formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id) || '';
+      const batchStr = b.batchNo ? formatBatchNumber(b.batchNo) : '';
+      return (
+        String(regStr).toLowerCase().includes(q) ||
+        String(cName).toLowerCase().includes(q) ||
+        String(cAddr).toLowerCase().includes(q) ||
+        String(b.invoiceNo || '').toLowerCase().includes(q) ||
+        String(b.invoiceDate || '').toLowerCase().includes(q) ||
+        String(b.amount || '').toLowerCase().includes(q) ||
+        String(batchStr || '').toLowerCase().includes(q)
+      );
+    });
+
+    let runningSum = 0;
+    return filtered.map((b, idx) => {
+      const amt = parseFloat(b.amount ?? b.billNetAmount ?? 0) || 0;
+      runningSum += amt;
+      const parts = b.companyNameAndAddress ? String(b.companyNameAndAddress).split(', ') : [''];
+      const cName = (b.companyName || parts[0] || '—').trim();
+      const cAddr = (b.companyAddress || b.address || (parts.length > 1 ? parts.slice(1).join(', ') : '—')).trim();
+      const isPaid = b.pendingPaid === 'Paid' || b.pendingPaid === 'paid' || b.status === 'PAID_CLOSED';
+
+      // Calculate Number of Days Pending
+      const baseDateStr = b.invoiceDate || b.receivedDate;
+      let baseDate = null;
+      if (baseDateStr) {
+        if (typeof baseDateStr === 'string' && /^\d{2}[-/.]\d{2}[-/.]\d{4}$/.test(baseDateStr.trim())) {
+          const dp = baseDateStr.trim().split(/[-/.]/);
+          baseDate = new Date(`${dp[2]}-${dp[1]}-${dp[0]}`);
+        } else {
+          baseDate = new Date(baseDateStr);
+        }
+        if (isNaN(baseDate.getTime())) baseDate = null;
+      }
+      let daysPending = '0 days';
+      if (baseDate) {
+        const endDate = isPaid && b.paidDate ? new Date(b.paidDate) : new Date();
+        baseDate.setHours(0, 0, 0, 0);
+        endDate.setHours(0, 0, 0, 0);
+        const diffTime = Math.max(0, endDate.getTime() - baseDate.getTime());
+        daysPending = `${Math.floor(diffTime / (1000 * 60 * 60 * 24))} days`;
+      }
+
+      return {
+        ...b,
+        serialNo: idx + 1,
+        cleanCompanyName: cName || '—',
+        cleanCompanyAddress: cAddr || '—',
+        invoiceAmountNum: amt,
+        runningTotal: runningSum,
+        daysPending,
+        isPaidStatus: isPaid
+      };
+    });
+  }, [masterTableAllSynchronizedRows, masterTableSearch, masterTablePaymentFilter]);
+
+  const masterTableTotals = useMemo(() => {
+    const totalBills = masterTableFilteredRowsWithRunningTotal.length;
+    let totalInvoiceAmount = 0;
+    let paidBillsCount = 0;
+    let pendingBillsCount = 0;
+    masterTableFilteredRowsWithRunningTotal.forEach(r => {
+      totalInvoiceAmount += (r.invoiceAmountNum || 0);
+      if (r.isPaidStatus) paidBillsCount += 1;
+      else pendingBillsCount += 1;
+    });
+    const runningTotal = masterTableFilteredRowsWithRunningTotal.length > 0
+      ? masterTableFilteredRowsWithRunningTotal[masterTableFilteredRowsWithRunningTotal.length - 1].runningTotal
+      : 0;
+    return {
+      totalBills,
+      totalInvoiceAmount,
+      runningTotal,
+      paidBillsCount,
+      pendingBillsCount
+    };
+  }, [masterTableFilteredRowsWithRunningTotal]);
+
+  const parseInvoiceDateForSort = (dateStr) => {
+    if (!dateStr) return Number.MAX_SAFE_INTEGER;
+    const s = String(dateStr).trim();
+    if (!s || s === '—' || s === '-') return Number.MAX_SAFE_INTEGER;
+    // Match YYYY-MM-DD
+    const isoMatch = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (isoMatch) {
+      const t = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3])).getTime();
+      return isNaN(t) ? Number.MAX_SAFE_INTEGER : t;
+    }
+    // Match DD-MM-YYYY or DD/MM/YYYY or DD.MM.YYYY
+    const dmyMatch = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+    if (dmyMatch) {
+      const t = new Date(Number(dmyMatch[3]), Number(dmyMatch[2]) - 1, Number(dmyMatch[1])).getTime();
+      return isNaN(t) ? Number.MAX_SAFE_INTEGER : t;
+    }
+    const fallback = new Date(s).getTime();
+    return isNaN(fallback) ? Number.MAX_SAFE_INTEGER : fallback;
+  };
+
+  const formatInvoiceDateDisplay = (dateStr) => {
+    if (!dateStr) return '—';
+    const s = String(dateStr).trim();
+    const isoMatch = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (isoMatch) {
+      return `${isoMatch[3].padStart(2, '0')}/${isoMatch[2].padStart(2, '0')}/${isoMatch[1]}`;
+    }
+    const dmyMatch = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+    if (dmyMatch) {
+      return `${dmyMatch[1].padStart(2, '0')}/${dmyMatch[2].padStart(2, '0')}/${dmyMatch[3]}`;
+    }
+    return s;
+  };
+
+  const handleDownloadMasterTableCompanyDatePDF = () => {
+    const sourceRows = selectedBills.size > 0
+      ? masterTableFilteredRowsWithRunningTotal.filter(b => selectedBills.has(b.id))
+      : masterTableFilteredRowsWithRunningTotal;
+
+    if (!sourceRows || sourceRows.length === 0) {
+      alert('No bills available in the Master Table to download PDF.');
+      return;
+    }
+
+    // 1. Group bills by Company Name
+    const companyGroupsMap = new Map();
+    sourceRows.forEach(bill => {
+      const parts = bill.companyNameAndAddress ? String(bill.companyNameAndAddress).split(', ') : [''];
+      const compName = (bill.cleanCompanyName || bill.companyName || parts[0] || 'UNKNOWN COMPANY').trim().toUpperCase();
+      const compAddr = (bill.cleanCompanyAddress || bill.companyAddress || bill.address || (parts.length > 1 ? parts.slice(1).join(', ') : '—')).trim();
+      if (!companyGroupsMap.has(compName)) {
+        companyGroupsMap.set(compName, {
+          companyName: compName,
+          companyAddress: compAddr || '—',
+          bills: []
+        });
+      }
+      const grp = companyGroupsMap.get(compName);
+      if ((!grp.companyAddress || grp.companyAddress === '—' || grp.companyAddress === '-') && compAddr && compAddr !== '—') {
+        grp.companyAddress = compAddr;
+      }
+      grp.bills.push(bill);
+    });
+
+    // Sort companies alphabetically, and within each company sort bills by Invoice Date in ASCENDING order (oldest first, latest last)
+    const sortedCompanyGroups = Array.from(companyGroupsMap.values()).sort((a, b) =>
+      a.companyName.localeCompare(b.companyName)
+    );
+
+    sortedCompanyGroups.forEach(grp => {
+      grp.bills.sort((a, b) => {
+        const tA = parseInvoiceDateForSort(a.invoiceDate);
+        const tB = parseInvoiceDateForSort(b.invoiceDate);
+        if (tA !== tB) return tA - tB;
+        return String(a.invoiceNo || '').localeCompare(String(b.invoiceNo || ''));
+      });
+    });
+
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const todayStr = new Date().toLocaleDateString('en-IN');
+
+    // Main Report Header
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.setTextColor(30, 41, 59);
+    doc.text('GOVERNMENT HOSPITAL VIRUDHACHALAM', pageWidth / 2, 13, { align: 'center' });
+
+    doc.setFontSize(10.5);
+    doc.setTextColor(79, 70, 229);
+    doc.text(`${getDashboardDisplayName(assistantType)} — MASTER TABLE REPORT (COMPANY-WISE & DATE-WISE ASCENDING)`, pageWidth / 2, 19, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Generated Date: ${todayStr}  |  Total Companies: ${sortedCompanyGroups.length}  |  Total Bills: ${sourceRows.length}`, pageWidth / 2, 24.5, { align: 'center' });
+
+    let currentY = 30;
+    let grandTotalAmount = 0;
+    let grandTotalBills = 0;
+
+    sortedCompanyGroups.forEach((grp, grpIdx) => {
+      if (currentY > pageHeight - 42) {
+        doc.addPage();
+        currentY = 16;
+      }
+
+      // Company Section Heading Box
+      doc.setFillColor(238, 242, 255);
+      doc.setDrawColor(199, 210, 254);
+      doc.roundedRect(14, currentY, pageWidth - 28, 13, 1.5, 1.5, 'FD');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(30, 58, 138);
+      doc.text(`${grpIdx + 1}. COMPANY NAME: ${grp.companyName}`, 17, currentY + 5.2);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`Company Address: ${grp.companyAddress}`, 17, currentY + 10.4);
+
+      currentY += 14.5;
+
+      let companyTotal = 0;
+      const tableBody = grp.bills.map((b, idx) => {
+        const amt = parseFloat(b.amount ?? b.billNetAmount ?? 0) || 0;
+        companyTotal += amt;
+        grandTotalAmount += amt;
+        grandTotalBills += 1;
+        return [
+          String(idx + 1),
+          formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id) || '—',
+          b.invoiceNo || '—',
+          formatInvoiceDateDisplay(b.invoiceDate),
+          `Rs. ${Math.round(amt).toLocaleString('en-IN')}`
+        ];
+      });
+
+      autoTable(doc, {
+        startY: currentY,
+        margin: { left: 14, right: 14 },
+        head: [['Sl.No', 'Bill Register No.', 'Invoice No.', 'Invoice Date', 'Amount']],
+        body: tableBody,
+        foot: [[
+          { content: `Company-wise Total (${grp.bills.length} Bills)`, colSpan: 4, styles: { halign: 'right', fontStyle: 'bold', fillColor: [241, 245, 249], textColor: [15, 23, 42] } },
+          { content: `Rs. ${Math.round(companyTotal).toLocaleString('en-IN')}`, styles: { halign: 'right', fontStyle: 'bold', fillColor: [241, 245, 249], textColor: [21, 128, 61] } }
+        ]],
+        theme: 'grid',
+        styles: {
+          fontSize: 8.5,
+          cellPadding: 2.3,
+          textColor: [30, 41, 59],
+          lineColor: [203, 213, 225],
+          lineWidth: 0.2
+        },
+        headStyles: {
+          fillColor: [51, 65, 85],
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+          halign: 'center'
+        },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 16 },
+          1: { halign: 'center', cellWidth: 38, fontStyle: 'bold' },
+          2: { halign: 'center', cellWidth: 48 },
+          3: { halign: 'center', cellWidth: 36 },
+          4: { halign: 'right', cellWidth: 44, fontStyle: 'bold' }
+        }
+      });
+
+      currentY = (doc.lastAutoTable?.finalY || currentY + 20) + 7;
+    });
+
+    // Grand Total Summary Box at the end
+    if (currentY > pageHeight - 30) {
+      doc.addPage();
+      currentY = 20;
+    }
+
+    doc.setFillColor(220, 252, 231);
+    doc.setDrawColor(22, 163, 74);
+    doc.roundedRect(14, currentY, pageWidth - 28, 14, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(20, 83, 45);
+    doc.text(
+      `GRAND TOTAL (${sortedCompanyGroups.length} Companies • ${grandTotalBills} Bills):   Rs. ${Math.round(grandTotalAmount).toLocaleString('en-IN')}`,
+      pageWidth - 18,
+      currentY + 9,
+      { align: 'right' }
+    );
+
+    const safeDash = String(assistantType || 'B1').replace(/[^a-zA-Z0-9_-]/g, '_');
+    doc.save(`${safeDash}_Master_Table_Company_Date_Ascending_Report.pdf`);
   };
 
   const handleSystemResetAllToZero = async () => {
@@ -6859,9 +7353,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   }
 
   return (
-    <div className={isUnifiedView ? "unified-view-container" : "stock-dashboard-wrapper"}>
-      {!isUnifiedView && (
-        <aside className="stock-sidebar">
+    <div className="stock-dashboard-wrapper" style={{ display: 'flex', minHeight: '100vh', width: '100%' }}>
+      <aside className="stock-sidebar" style={{ flexShrink: 0 }}>
           <div className="stock-sidebar-header">
             <div className="stock-brand-icon" style={{ color: '#be185d' }}>
               <Users size={28} />
@@ -6879,7 +7372,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           </div>
 
-          <div className="stock-sidebar-nav" style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+          <div className="stock-sidebar-nav" style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
             {isJao ? (
               <>
                 <button 
@@ -6971,11 +7464,111 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <Database size={18} />
                   <span>DATABASE BACKUP (db_backup)</span>
                 </button>
-
-
               </>
             ) : (
               <>
+                {/* 1. EXISTING BATCH ENTRY BUTTON AT TOP OF LEFT VERTICAL SIDEBAR (100% UNCHANGED WORKFLOW) */}
+                {canCreateBatch && (
+                  <button
+                    type="button"
+                    className="stock-nav-item"
+                    onClick={() => handleOpenBatchEntryWorkflow()}
+                    style={{
+                      backgroundColor: '#547A9D',
+                      color: '#FFFFFF',
+                      fontWeight: '800',
+                      borderRadius: '0.5rem',
+                      border: '1.5px solid #334155',
+                      boxShadow: '0 2px 6px rgba(84, 122, 157, 0.25)',
+                      marginBottom: '0.2rem'
+                    }}
+                    title="Open Existing 3-Step Batch Entry Workflow"
+                  >
+                    <FileText size={18} />
+                    <span>BATCH ENTRY {activeBatchBillsForPreview.length > 0 ? `(${activeBatchBillsForPreview.length})` : ''}</span>
+                  </button>
+                )}
+
+                {/* 2. NEW MASTER TABLE BUTTON – OPENS SEPARATE 15-COLUMN MASTER TABLE WINDOW */}
+                {['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'CMCHIS', 'IEA'].includes(assistantType) && (
+                  <button
+                    type="button"
+                    className={`stock-nav-item ${activeTab === 'master_table' ? 'active' : ''}`}
+                    onClick={() => { setActiveTab('master_table'); setSelectedBills(new Set()); }}
+                    style={{
+                      backgroundColor: activeTab === 'master_table' ? '#1e3a8a' : '#eff6ff',
+                      color: activeTab === 'master_table' ? '#ffffff' : '#1e3a8a',
+                      fontWeight: '800',
+                      borderRadius: '0.5rem',
+                      border: activeTab === 'master_table' ? '2px solid #1e3a8a' : '1.5px solid #93c5fd',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between'
+                    }}
+                    title="Open Separate Synchronized 15-Column Master Table Window"
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <Layers size={18} />
+                      <span>MASTER TABLE</span>
+                    </div>
+                    <span style={{
+                      backgroundColor: activeTab === 'master_table' ? '#ffffff' : '#1e3a8a',
+                      color: activeTab === 'master_table' ? '#1e3a8a' : '#ffffff',
+                      fontSize: '0.72rem',
+                      padding: '0.1rem 0.5rem',
+                      borderRadius: '9999px',
+                      fontWeight: '800'
+                    }}>
+                      {masterTableAllSynchronizedRows.length}
+                    </span>
+                  </button>
+                )}
+
+                {/* 3. PENDING BILLS WINDOW */}
+                <button 
+                  className={`stock-nav-item ${(activeTab === 'pending' || activeTab === 'tasks') ? 'active' : ''}`}
+                  onClick={() => { setActiveTab('pending'); setSelectedBills(new Set()); }}
+                  style={{
+                    color: (activeTab === 'pending' || activeTab === 'tasks') ? '#be185d' : '#831843',
+                    fontWeight: (activeTab === 'pending' || activeTab === 'tasks') ? '800' : '600',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <FileText size={18} />
+                    <span>Pending Bills</span>
+                  </div>
+                  <span style={{ backgroundColor: '#fef3c7', color: '#92400e', fontSize: '0.72rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '800' }}>
+                    {bills.length}
+                  </span>
+                </button>
+
+                {/* 4. PAID / COMPLETED BILLS WINDOW */}
+                {assistantType !== 'RC' && (
+                  <button 
+                    className={`stock-nav-item ${activeTab === 'paid' ? 'active' : ''}`}
+                    onClick={() => { setActiveTab('paid'); setSelectedBills(new Set()); }}
+                    style={{
+                      color: activeTab === 'paid' ? '#047857' : '#831843',
+                      fontWeight: activeTab === 'paid' ? '800' : '600',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <CheckCircle size={18} />
+                      <span>Paid Bills</span>
+                    </div>
+                    <span style={{ backgroundColor: '#dcfce7', color: '#166534', fontSize: '0.72rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '800' }}>
+                      {paidBills.length}
+                    </span>
+                  </button>
+                )}
+
+                {/* 5. MASTER FILE */}
                 {['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'CMCHIS', 'IEA'].includes(assistantType) && (
                   <button 
                     className={`stock-nav-item ${activeTab === 'master' ? 'active' : ''}`}
@@ -6987,34 +7580,58 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </button>
                 )}
 
-                <button 
-                  className={`stock-nav-item ${activeTab === 'tasks' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('tasks')}
+                {/* 6. PENDING REPORT */}
+                <button
+                  type="button"
+                  className="stock-nav-item"
+                  onClick={() => setShowPendingReportModal(true)}
+                  style={{ color: '#831843', fontWeight: '700' }}
                 >
-                  <ClipboardCheck size={18} />
-                  <span>My Tasks</span>
+                  <ClipboardList size={18} />
+                  <span>Pending Report</span>
                 </button>
 
-                <button 
-                  className={`stock-nav-item ${activeTab === 'pending' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('pending')}
-                  style={{ color: activeTab === 'pending' ? '#be185d' : '#831843', fontWeight: activeTab === 'pending' ? '700' : '600' }}
-                >
-                  <FileText size={18} />
-                  <span>Pending list</span>
-                </button>
-
+                {/* 7. DOWNLOAD PDF (COMPANY-WISE & DATE-WISE ASCENDING) */}
                 {assistantType !== 'RC' && (
-                  <button 
-                    className={`stock-nav-item ${activeTab === 'paid' ? 'active' : ''}`}
-                    onClick={() => setActiveTab('paid')}
-                    style={{ color: activeTab === 'paid' ? '#be185d' : '#831843', fontWeight: activeTab === 'paid' ? '700' : '600' }}
+                  <button
+                    type="button"
+                    className="stock-nav-item"
+                    onClick={handleDownloadMasterTableCompanyDatePDF}
+                    style={{
+                      backgroundColor: '#fdf2f8',
+                      color: '#be185d',
+                      border: '1px solid #fbcfe8',
+                      borderRadius: '0.5rem',
+                      fontWeight: '800'
+                    }}
+                    title="Download Company-wise & Date-wise Ascending PDF Report"
                   >
-                    <CheckCircle size={18} />
-                    <span>Paid/closed bill list</span>
+                    <FileDown size={18} />
+                    <span>Download PDF</span>
                   </button>
                 )}
 
+                {/* 8. DOWNLOAD EXCEL (EXISTING EXCEL EXPORT UNCHANGED) */}
+                {assistantType !== 'RC' && (
+                  <button
+                    type="button"
+                    className="stock-nav-item"
+                    onClick={handleExportExcel}
+                    style={{
+                      backgroundColor: '#ecfdf5',
+                      color: '#059669',
+                      border: '1px solid #a7f3d0',
+                      borderRadius: '0.5rem',
+                      fontWeight: '800'
+                    }}
+                    title="Export Excel (.xlsx)"
+                  >
+                    <Download size={18} />
+                    <span>Download Excel</span>
+                  </button>
+                )}
+
+                {/* 9. RECYCLE BIN */}
                 <button 
                   className={`stock-nav-item ${activeTab === 'deleted' ? 'active' : ''}`}
                   onClick={() => { setActiveTab('deleted'); setSelectedBills(new Set()); }}
@@ -7060,26 +7677,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 )}
               </>
             )}
-
-            <div style={{ marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid #f1f5f9' }}>
-              <div style={{ padding: '0.3rem 0.75rem', fontSize: '0.85rem', fontWeight: '800', color: '#be185d', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <FileText size={16} /> Report
-              </div>
-              <button 
-                onClick={() => setShowPendingReportModal(true)}
-                style={{ background: 'none', border: 'none', padding: '0.4rem 0.75rem 0.4rem 1.75rem', fontSize: '0.85rem', color: '#831843', fontWeight: '600', cursor: 'pointer', display: 'block', textAlign: 'left', width: '100%' }}
-              >
-                • Pending list
-              </button>
-              {assistantType !== 'RC' && (
-                <button 
-                  onClick={handleExportExcel}
-                  style={{ background: 'none', border: 'none', padding: '0.4rem 0.75rem 0.4rem 1.75rem', fontSize: '0.85rem', color: '#831843', fontWeight: '600', cursor: 'pointer', display: 'block', textAlign: 'left', width: '100%' }}
-                >
-                  • Paid list
-                </button>
-              )}
-            </div>
           </div>
           
           <div className="stock-sidebar-footer">
@@ -7088,10 +7685,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </button>
           </div>
         </aside>
-      )}
 
-      <main className="stock-main-content" style={isUnifiedView ? { margin: 0, padding: 0 } : {}}>
-        <header className="stock-topbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <main className="stock-main-content" style={{ flex: 1, minWidth: 0 }}>
+        <header className="stock-topbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
           <div style={{ display: 'flex', alignItems: 'center' }}>
             {isUnifiedView && onBackToDash && (
               <button className="btn btn-outline" onClick={onBackToDash} style={{ marginRight: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem' }}>
@@ -7102,7 +7698,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               {dashInfo.dashboardTitle}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
             {/* Recycle Bin Topbar Button (JAO only) */}
             {isJao && (
               <button
@@ -7118,8 +7714,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 )}
               </button>
             )}
-
-
 
             <button
               onClick={() => setShowDuplicateCheckModal(true)}
@@ -7185,6 +7779,25 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             {canCreateBatch && (
               <>
                 <button
+                  onClick={() => { setActiveTab('master_table'); setSelectedBills(new Set()); }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    padding: '0.52rem 1.05rem',
+                    borderRadius: '0.45rem',
+                    border: activeTab === 'master_table' ? '2px solid #1e3a8a' : '1.5px solid #2563eb',
+                    backgroundColor: activeTab === 'master_table' ? '#1e3a8a' : '#eff6ff',
+                    color: activeTab === 'master_table' ? '#FFFFFF' : '#1e3a8a',
+                    cursor: 'pointer',
+                    fontWeight: '800',
+                    fontSize: '0.88rem'
+                  }}
+                  title="Open Separate 15-Column Master Table Window"
+                >
+                  <Layers size={16} /> MASTER TABLE ({masterTableAllSynchronizedRows.length})
+                </button>
+                <button
                   onClick={() => handleOpenBatchEntryWorkflow()}
                   style={{
                     display: 'flex',
@@ -7227,13 +7840,22 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             )}
 
             {assistantType !== 'RC' && (
-              <button
-                onClick={handleExportExcel}
-                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #10b981', backgroundColor: '#ecfdf5', color: '#059669', cursor: 'pointer', fontWeight: '800', fontSize: '0.86rem' }}
-                title="Export Current Batch & Bill List to Excel (.xlsx)"
-              >
-                <Download size={16} /> EXPORT EXCEL
-              </button>
+              <>
+                <button
+                  onClick={handleDownloadMasterTableCompanyDatePDF}
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #be185d', backgroundColor: '#fdf2f8', color: '#be185d', cursor: 'pointer', fontWeight: '800', fontSize: '0.86rem' }}
+                  title="Download PDF (Company-wise & Date-wise Ascending Order)"
+                >
+                  <FileDown size={16} /> DOWNLOAD PDF
+                </button>
+                <button
+                  onClick={handleExportExcel}
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #10b981', backgroundColor: '#ecfdf5', color: '#059669', cursor: 'pointer', fontWeight: '800', fontSize: '0.86rem' }}
+                  title="Export Current Batch & Bill List to Excel (.xlsx)"
+                >
+                  <Download size={16} /> EXPORT EXCEL
+                </button>
+              </>
             )}
 
             <button
@@ -7247,6 +7869,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         </header>
 
         <div className="stock-content-area">
+          {activeTab !== 'master_table' && (
+            <>
           <div className="stock-page-header">
             <h1>{dashInfo.dashboardTitle}</h1>
             {(assistantType === 'JAO' || assistantType === 'JAO_APPROVER') && (
@@ -9193,9 +9817,525 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               })()}
             </div>
           )}
+            </>
+          )}
 
+          {activeTab === 'master_table' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '2rem' }}>
+              {/* MASTER TABLE HEADER BANNER */}
+              <div style={{
+                backgroundColor: '#1e3a8a',
+                color: '#ffffff',
+                padding: '1.15rem 1.4rem',
+                borderRadius: '0.75rem',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '1rem',
+                boxShadow: '0 4px 12px rgba(30, 58, 138, 0.2)'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                  <div style={{
+                    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+                    padding: '0.65rem',
+                    borderRadius: '0.55rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center'
+                  }}>
+                    <Layers size={26} color="#ffffff" />
+                  </div>
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: '1.35rem', fontWeight: '900', letterSpacing: '0.4px', color: '#ffffff' }}>
+                      MASTER TABLE — {getDashboardDisplayName(assistantType)}
+                    </h2>
+                    <div style={{ fontSize: '0.82rem', color: '#dbeafe', fontWeight: '600', marginTop: '0.2rem' }}>
+                      Synchronized with Application Register &amp; SQL Database • Automatic Batch Entry Reflection • Deduplicated Invoices
+                    </div>
+                  </div>
+                </div>
 
-          {activeTab === 'company_approvals' ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={handleDownloadMasterTableCompanyDatePDF}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      padding: '0.55rem 1.1rem',
+                      borderRadius: '0.45rem',
+                      border: '1.5px solid #fda4af',
+                      backgroundColor: '#be185d',
+                      color: '#ffffff',
+                      fontWeight: '800',
+                      fontSize: '0.88rem',
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 6px rgba(190, 24, 93, 0.35)'
+                    }}
+                    title="Download PDF Grouped by Company Name & Sorted by Invoice Date (Ascending)"
+                  >
+                    <FileDown size={17} />
+                    <span>DOWNLOAD PDF</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportExcel}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      padding: '0.55rem 1.1rem',
+                      borderRadius: '0.45rem',
+                      border: '1.5px solid #6ee7b7',
+                      backgroundColor: '#059669',
+                      color: '#ffffff',
+                      fontWeight: '800',
+                      fontSize: '0.88rem',
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 6px rgba(5, 150, 105, 0.35)'
+                    }}
+                    title="Export Master Table to Excel (.xlsx)"
+                  >
+                    <Download size={17} />
+                    <span>DOWNLOAD EXCEL</span>
+                  </button>
+
+                  {selectedBills.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleBulkDelete}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.4rem',
+                        padding: '0.55rem 1rem',
+                        borderRadius: '0.45rem',
+                        border: '1.5px solid #fca5a5',
+                        backgroundColor: '#dc2626',
+                        color: '#ffffff',
+                        fontWeight: '800',
+                        fontSize: '0.86rem',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Trash2 size={16} />
+                      <span>Delete Selected ({selectedBills.size})</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* 5 AUTOMATIC TOTAL CALCULATION CARDS */}
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                gap: '0.85rem'
+              }}>
+                {/* 1. Total Number of Bills */}
+                <div style={{
+                  backgroundColor: '#ffffff',
+                  border: '1.5px solid #cbd5e1',
+                  borderLeft: '5px solid #1e3a8a',
+                  borderRadius: '0.65rem',
+                  padding: '0.85rem 1.1rem',
+                  boxShadow: '0 2px 4px rgba(0,0,0,0.04)'
+                }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                    Total Number of Bills
+                  </div>
+                  <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#1e3a8a', marginTop: '0.2rem', lineHeight: 1.1 }}>
+                    {masterTableTotals.totalBills}
+                  </div>
+                </div>
+
+                {/* 2. Total Invoice Amount */}
+                <div style={{
+                  backgroundColor: '#ffffff',
+                  border: '1.5px solid #bfdbfe',
+                  borderLeft: '5px solid #2563eb',
+                  borderRadius: '0.65rem',
+                  padding: '0.85rem 1.1rem',
+                  boxShadow: '0 2px 4px rgba(0,0,0,0.04)'
+                }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                    Total Invoice Amount
+                  </div>
+                  <div style={{ fontSize: '1.55rem', fontWeight: '900', color: '#2563eb', marginTop: '0.2rem', lineHeight: 1.1 }}>
+                    {formatCurrency(masterTableTotals.totalInvoiceAmount)}
+                  </div>
+                </div>
+
+                {/* 3. Running Total */}
+                <div style={{
+                  backgroundColor: '#ffffff',
+                  border: '1.5px solid #ddd6fe',
+                  borderLeft: '5px solid #4f46e5',
+                  borderRadius: '0.65rem',
+                  padding: '0.85rem 1.1rem',
+                  boxShadow: '0 2px 4px rgba(0,0,0,0.04)'
+                }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                    Running Total
+                  </div>
+                  <div style={{ fontSize: '1.55rem', fontWeight: '900', color: '#4f46e5', marginTop: '0.2rem', lineHeight: 1.1 }}>
+                    {formatCurrency(masterTableTotals.runningTotal)}
+                  </div>
+                </div>
+
+                {/* 4. Paid Bills Count */}
+                <div style={{
+                  backgroundColor: '#f0fdf4',
+                  border: '1.5px solid #bbf7d0',
+                  borderLeft: '5px solid #16a34a',
+                  borderRadius: '0.65rem',
+                  padding: '0.85rem 1.1rem',
+                  boxShadow: '0 2px 4px rgba(0,0,0,0.04)'
+                }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: '800', color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                    Paid Bills Count
+                  </div>
+                  <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#15803d', marginTop: '0.2rem', lineHeight: 1.1 }}>
+                    {masterTableTotals.paidBillsCount}
+                  </div>
+                </div>
+
+                {/* 5. Pending Bills Count */}
+                <div style={{
+                  backgroundColor: '#fffbeb',
+                  border: '1.5px solid #fde68a',
+                  borderLeft: '5px solid #d97706',
+                  borderRadius: '0.65rem',
+                  padding: '0.85rem 1.1rem',
+                  boxShadow: '0 2px 4px rgba(0,0,0,0.04)'
+                }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: '800', color: '#92400e', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                    Pending Bills Count
+                  </div>
+                  <div style={{ fontSize: '1.65rem', fontWeight: '900', color: '#b45309', marginTop: '0.2rem', lineHeight: 1.1 }}>
+                    {masterTableTotals.pendingBillsCount}
+                  </div>
+                </div>
+              </div>
+
+              {/* SEARCH & FILTER BAR (CONTROLLED DISPLAY REGISTER ONLY — NO ADD BILL OR START ENTRY BUTTON) */}
+              <div style={{
+                backgroundColor: '#ffffff',
+                borderRadius: '0.65rem',
+                border: '1px solid #cbd5e1',
+                padding: '0.75rem 1rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '0.75rem',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.04)'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flex: '1 1 320px', maxWidth: '540px', position: 'relative' }}>
+                  <Search size={16} color="#64748b" style={{ position: 'absolute', left: '0.75rem' }} />
+                  <input
+                    type="text"
+                    placeholder="Search Master Table by Bill Reg No, Company Name, Address, Invoice No, Date..."
+                    value={masterTableSearch}
+                    onChange={(e) => setMasterTableSearch(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '0.5rem 2rem 0.5rem 2.25rem',
+                      borderRadius: '0.45rem',
+                      border: '1.5px solid #cbd5e1',
+                      fontSize: '0.86rem',
+                      outline: 'none'
+                    }}
+                  />
+                  {masterTableSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setMasterTableSearch('')}
+                      style={{
+                        position: 'absolute',
+                        right: '0.55rem',
+                        background: 'none',
+                        border: 'none',
+                        color: '#64748b',
+                        cursor: 'pointer',
+                        fontWeight: '800'
+                      }}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  {[
+                    { key: 'ALL', label: `All Bills (${masterTableAllSynchronizedRows.length})` },
+                    { key: 'PENDING', label: `Pending (${masterTableAllSynchronizedRows.filter(x => !(x.pendingPaid === 'Paid' || x.pendingPaid === 'paid' || x.status === 'PAID_CLOSED')).length})` },
+                    { key: 'PAID', label: `Paid (${masterTableAllSynchronizedRows.filter(x => (x.pendingPaid === 'Paid' || x.pendingPaid === 'paid' || x.status === 'PAID_CLOSED')).length})` }
+                  ].map(tab => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setMasterTablePaymentFilter(tab.key)}
+                      style={{
+                        padding: '0.42rem 0.85rem',
+                        borderRadius: '0.4rem',
+                        border: masterTablePaymentFilter === tab.key ? '1.5px solid #1e3a8a' : '1px solid #cbd5e1',
+                        backgroundColor: masterTablePaymentFilter === tab.key ? '#1e3a8a' : '#f8fafc',
+                        color: masterTablePaymentFilter === tab.key ? '#ffffff' : '#334155',
+                        fontWeight: '800',
+                        fontSize: '0.82rem',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 15-COLUMN SYNCHRONIZED MASTER TABLE */}
+              <div style={{
+                backgroundColor: '#ffffff',
+                borderRadius: '0.75rem',
+                border: '1.5px solid #cbd5e1',
+                boxShadow: '0 4px 10px rgba(0, 0, 0, 0.05)',
+                overflowX: 'auto'
+              }}>
+                <table className="table table-bordered table-hover" style={{ width: 'max-content', minWidth: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                  <thead style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #94a3b8' }}>
+                    <tr>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem', textAlign: 'center' }}>1. Serial Number</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem' }}>2. Bill Register Number</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem' }}>3. Bill Status</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem' }}>4. Received Status</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem' }}>5. Received Date</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem' }}>6. Company Name</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem' }}>7. Company Address</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem' }}>8. Invoice Number</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem' }}>9. Invoice Date</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '800', fontSize: '0.82rem', textAlign: 'right' }}>10. Invoice Amount</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '800', fontSize: '0.82rem', textAlign: 'right' }}>11. Running Total</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#9f1239', backgroundColor: '#fff1f2', fontWeight: '800', fontSize: '0.82rem', textAlign: 'center' }}>12. Number of Days Pending</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#047857', backgroundColor: '#ecfdf5', fontWeight: '800', fontSize: '0.82rem', textAlign: 'center' }}>13. Payment Status</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#991b1b', backgroundColor: '#fef2f2', fontWeight: '800', fontSize: '0.82rem', textAlign: 'center' }}>14. Action – Delete</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem', textAlign: 'center' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}>
+                          <input
+                            type="checkbox"
+                            checked={masterTableFilteredRowsWithRunningTotal.length > 0 && masterTableFilteredRowsWithRunningTotal.every(r => selectedBills.has(r.id))}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedBills(new Set(masterTableFilteredRowsWithRunningTotal.map(r => r.id)));
+                              } else {
+                                setSelectedBills(new Set());
+                              }
+                            }}
+                            style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#1e3a8a' }}
+                            title="Select / Deselect All Master Table Rows"
+                          />
+                          <span>15. Select</span>
+                        </div>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {masterTableFilteredRowsWithRunningTotal.length === 0 ? (
+                      <tr>
+                        <td colSpan="15" style={{ padding: '3rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
+                          No bill records found in the Master Table.
+                        </td>
+                      </tr>
+                    ) : (
+                      masterTableFilteredRowsWithRunningTotal.map((bill) => {
+                        const bBatchNo = (bill.batchNo && String(bill.batchNo).trim())
+                          ? formatBatchNumber(String(bill.batchNo).trim())
+                          : null;
+                        const recDateDisplay = formatDateDisplay(getDashboardReceivedDate(bill, assistantType)) || bill.receivedDate || '—';
+                        const isRowSelected = selectedBills.has(bill.id);
+
+                        return (
+                          <tr
+                            key={bill.id || `${bill.billRegisterNo}_${bill.invoiceNo}`}
+                            style={{
+                              borderBottom: '1px solid #e2e8f0',
+                              fontSize: '0.86rem',
+                              backgroundColor: isRowSelected ? '#eff6ff' : '#ffffff'
+                            }}
+                          >
+                            {/* 1. Serial Number */}
+                            <td style={{ padding: '0.65rem', textAlign: 'center', fontWeight: '800', color: '#334155' }}>
+                              {bill.serialNo}
+                            </td>
+
+                            {/* 2. Bill Register Number */}
+                            <td style={{ padding: '0.65rem', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                              {formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id)}
+                            </td>
+
+                            {/* 3. Bill Status */}
+                            <td style={{ padding: '0.65rem', whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                                {bBatchNo ? (
+                                  <span style={{
+                                    backgroundColor: '#eff6ff',
+                                    color: '#1e40af',
+                                    padding: '0.2rem 0.55rem',
+                                    borderRadius: '0.35rem',
+                                    fontSize: '0.76rem',
+                                    fontWeight: '800',
+                                    border: '1px solid #bfdbfe',
+                                    width: 'fit-content'
+                                  }}>
+                                    🏷️ {bBatchNo.startsWith('Batch No:') ? bBatchNo : `Batch No: ${bBatchNo}`}
+                                  </span>
+                                ) : null}
+                                <span style={{
+                                  backgroundColor: '#f1f5f9',
+                                  color: '#0f172a',
+                                  border: '1px solid #cbd5e1',
+                                  padding: '0.2rem 0.5rem',
+                                  borderRadius: '0.35rem',
+                                  fontSize: '0.76rem',
+                                  fontWeight: '700',
+                                  width: 'fit-content',
+                                  fontFamily: 'monospace'
+                                }}>
+                                  {formatStatusRdDate(bill)}
+                                </span>
+                              </div>
+                            </td>
+
+                            {/* 4. Received Status */}
+                            <td style={{ padding: '0.65rem', whiteSpace: 'nowrap' }}>
+                              <span style={{
+                                backgroundColor: '#f0fdf4',
+                                color: '#166534',
+                                border: '1px solid #bbf7d0',
+                                padding: '0.22rem 0.55rem',
+                                borderRadius: '9999px',
+                                fontSize: '0.75rem',
+                                fontWeight: '800'
+                              }}>
+                                {getBillRdBadge(bill, assistantType === 'B1' ? 'A1' : (assistantType === 'B2' ? 'A2' : (assistantType === 'B3' ? 'A3' : (assistantType === 'B4' ? 'CMCHIS' : assistantType))))}
+                              </span>
+                            </td>
+
+                            {/* 5. Received Date */}
+                            <td style={{ padding: '0.65rem', whiteSpace: 'nowrap', fontWeight: '700', color: '#1e40af' }}>
+                              {recDateDisplay}
+                            </td>
+
+                            {/* 6. Company Name */}
+                            <td style={{ padding: '0.65rem', fontWeight: '700', color: '#0f172a', maxWidth: '200px' }}>
+                              {bill.cleanCompanyName}
+                            </td>
+
+                            {/* 7. Company Address */}
+                            <td style={{ padding: '0.65rem', color: '#475569', maxWidth: '220px' }}>
+                              {bill.cleanCompanyAddress}
+                            </td>
+
+                            {/* 8. Invoice Number */}
+                            <td style={{ padding: '0.65rem', fontWeight: '700', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                              {bill.invoiceNo || '—'}
+                            </td>
+
+                            {/* 9. Invoice Date */}
+                            <td style={{ padding: '0.65rem', whiteSpace: 'nowrap', color: '#334155', fontWeight: '600' }}>
+                              {bill.invoiceDate || '—'}
+                            </td>
+
+                            {/* 10. Invoice Amount */}
+                            <td style={{ padding: '0.65rem', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                              {formatCurrency(bill.invoiceAmountNum)}
+                            </td>
+
+                            {/* 11. Running Total */}
+                            <td style={{ padding: '0.65rem', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                              {formatCurrency(bill.runningTotal)}
+                            </td>
+
+                            {/* 12. Number of Days Pending */}
+                            <td style={{ padding: '0.65rem', fontWeight: '800', color: '#9f1239', backgroundColor: '#fff1f2', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              📅 {bill.daysPending}
+                            </td>
+
+                            {/* 13. Payment Status – Paid / Pending */}
+                            <td style={{ padding: '0.65rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <span style={{
+                                backgroundColor: bill.isPaidStatus ? '#dcfce7' : '#fef3c7',
+                                color: bill.isPaidStatus ? '#15803d' : '#92400e',
+                                border: bill.isPaidStatus ? '1px solid #86efac' : '1px solid #fde68a',
+                                padding: '0.25rem 0.65rem',
+                                borderRadius: '9999px',
+                                fontSize: '0.76rem',
+                                fontWeight: '800'
+                              }}>
+                                {bill.isPaidStatus ? 'Paid' : 'Pending'}
+                              </span>
+                            </td>
+
+                            {/* 14. Action – Delete */}
+                            <td style={{ padding: '0.65rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteBill(bill)}
+                                style={{
+                                  backgroundColor: '#fee2e2',
+                                  color: '#b91c1c',
+                                  border: '1px solid #fca5a5',
+                                  padding: '0.32rem 0.65rem',
+                                  borderRadius: '0.35rem',
+                                  fontWeight: '800',
+                                  fontSize: '0.78rem',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.3rem'
+                                }}
+                                title="Delete Bill from Master Table & SQL Database"
+                              >
+                                <Trash2 size={13} />
+                                <span>Delete</span>
+                              </button>
+                            </td>
+
+                            {/* 15. Checkbox – Select */}
+                            <td style={{ padding: '0.65rem', textAlign: 'center' }}>
+                              <input
+                                type="checkbox"
+                                checked={isRowSelected}
+                                onChange={() => handleSelectBill(bill.id)}
+                                style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#1e3a8a' }}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                  {masterTableFilteredRowsWithRunningTotal.length > 0 && (
+                    <tfoot style={{ backgroundColor: '#f8fafc', borderTop: '2px solid #94a3b8' }}>
+                      <tr>
+                        <td colSpan="9" style={{ padding: '0.8rem 1rem', textAlign: 'right', fontWeight: '900', color: '#0f172a', fontSize: '0.9rem' }}>
+                          MASTER TABLE TOTAL ({masterTableTotals.totalBills} Bills • Paid: {masterTableTotals.paidBillsCount} • Pending: {masterTableTotals.pendingBillsCount}):
+                        </td>
+                        <td style={{ padding: '0.8rem 0.65rem', textAlign: 'right', fontWeight: '900', color: '#1e3a8a', backgroundColor: '#dbeafe', fontSize: '0.92rem' }}>
+                          {formatCurrency(masterTableTotals.totalInvoiceAmount)}
+                        </td>
+                        <td style={{ padding: '0.8rem 0.65rem', textAlign: 'right', fontWeight: '900', color: '#4f46e5', backgroundColor: '#e0e7ff', fontSize: '0.92rem' }}>
+                          {formatCurrency(masterTableTotals.runningTotal)}
+                        </td>
+                        <td colSpan="4" style={{ padding: '0.8rem 0.65rem' }}></td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            </div>
+          ) : activeTab === 'company_approvals' ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginBottom: '2rem' }}>
               {/* Header Banner */}
               <div style={{ backgroundColor: '#fdf2f8', padding: '1.25rem 1.5rem', borderRadius: '0.8rem', border: '2px solid #fbcfe8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
@@ -10305,13 +11445,22 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               </button>
                             </>
                           )}
-                          <button 
-                            onClick={() => handleDeleteBill(bill)}
-                            style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem', backgroundColor: '#fee2e2', color: '#dc2626', border: '1px solid #fca5a5', borderRadius: '0.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', fontWeight: '700', whiteSpace: 'nowrap' }}
-                            title="Permanently delete this bill"
-                          >
-                            <Trash2 size={12} /> Delete
-                          </button>
+                          {bBatchNo ? (
+                            <span 
+                              style={{ padding: '0.3rem 0.55rem', fontSize: '0.74rem', backgroundColor: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '0.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontWeight: '700', whiteSpace: 'nowrap' }}
+                              title="Bills assigned to a Batch cannot be deleted individually (Batch Locked)"
+                            >
+                              🔒 In Batch
+                            </span>
+                          ) : (
+                            <button 
+                              onClick={() => handleDeleteBill(bill)}
+                              style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem', backgroundColor: '#fee2e2', color: '#dc2626', border: '1px solid #fca5a5', borderRadius: '0.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer', fontWeight: '700', whiteSpace: 'nowrap' }}
+                              title="Permanently delete this bill"
+                            >
+                              <Trash2 size={12} /> Delete
+                            </button>
+                          )}
                         </div>
                       </td>
 
