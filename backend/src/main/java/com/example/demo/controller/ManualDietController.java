@@ -93,86 +93,132 @@ public class ManualDietController {
         if (date == null || date.trim().isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Date is required"));
         }
+        date = date.trim();
 
         String dataJson = (String) payload.get("dataJson");
         Number totalDiet = (Number) payload.get("totalDiet");
         Number totalSelfFood = (Number) payload.get("totalSelfFood");
         Number totalEgg = (Number) payload.get("totalEgg");
+        boolean isNewEntryAttempt = payload.get("isNewEntryAttempt") != null
+                && Boolean.parseBoolean(payload.get("isNewEntryAttempt").toString());
 
         int computedTotalDiet = totalDiet != null ? Math.max(0, totalDiet.intValue()) : 0;
         int computedTotalSelfFood = totalSelfFood != null ? Math.max(0, totalSelfFood.intValue()) : 0;
         int computedTotalEgg = totalEgg != null ? Math.max(0, totalEgg.intValue()) : 0;
 
+        Optional<ManualDietRecord> existingOpt = manualDietRepository.findById(date);
+        Map<String, Object> existingJsonMap = new LinkedHashMap<>();
+        boolean existingIsLocked = false;
+        if (existingOpt.isPresent() && existingOpt.get().getDataJson() != null) {
+            try {
+                if (objectMapper == null) objectMapper = new ObjectMapper();
+                Map<String, Object> parsedExisting = objectMapper.readValue(
+                        existingOpt.get().getDataJson(),
+                        new TypeReference<Map<String, Object>>() {}
+                );
+                if (parsedExisting != null) {
+                    existingJsonMap.putAll(parsedExisting);
+                    if (parsedExisting.get("isLocked") != null) {
+                        existingIsLocked = Boolean.parseBoolean(parsedExisting.get("isLocked").toString());
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        // Duplicate Date Entry Prevention at Database API Level
+        if (existingOpt.isPresent() && existingIsLocked && isNewEntryAttempt) {
+            return ResponseEntity.status(409).body(Map.of(
+                    "error", "Manual Diet Entry already exists for this date. Only one entry per day is allowed.",
+                    "duplicateDate", true,
+                    "date", date
+            ));
+        }
+
         if (dataJson != null && !dataJson.trim().isEmpty()) {
             try {
                 if (objectMapper == null) objectMapper = new ObjectMapper();
                 Map<String, Object> parsedObj = objectMapper.readValue(dataJson, new TypeReference<Map<String, Object>>() {});
-                Object rowsObj = parsedObj != null ? parsedObj.get("rows") : null;
-                if (rowsObj instanceof List<?>) {
-                    @SuppressWarnings("unchecked")
-                    List<Map<String, Object>> rowsList = (List<Map<String, Object>>) rowsObj;
-                    int sumDiet = 0;
-                    int sumSelfFood = 0;
-                    int sumEgg = 0;
-                    String[] dateParts = date.trim().split("-");
-                    String displayDate = dateParts.length == 3
-                            ? (dateParts[2] + "-" + dateParts[1] + "-" + dateParts[0])
-                            : date;
+                if (parsedObj != null) {
+                    // Merge existing step fields so partial step saves never lose other steps' data
+                    Map<String, Object> mergedObj = new LinkedHashMap<>(existingJsonMap);
+                    mergedObj.putAll(parsedObj);
+                    parsedObj = mergedObj;
 
-                    Set<String> seenWardIds = new HashSet<>();
-                    for (int idx = 0; idx < rowsList.size(); idx++) {
-                        Map<String, Object> rowMap = rowsList.get(idx);
-                        if (rowMap == null) continue;
-                        rowMap.put("isLocked", false);
+                    boolean reqLocked = parsedObj.get("isLocked") != null
+                            && Boolean.parseBoolean(parsedObj.get("isLocked").toString());
+                    String calcMethod = parsedObj.get("calculationMethod") != null
+                            ? parsedObj.get("calculationMethod").toString()
+                            : "WARD_AUTO";
 
-                        String wardName = rowMap.get("wardName") != null ? rowMap.get("wardName").toString().trim() : ("Ward-" + (idx + 1));
-                        String wardCode = rowMap.get("wardCode") != null ? rowMap.get("wardCode").toString().trim() : "";
-                        if (wardCode.isEmpty()) {
-                            wardCode = wardName.contains(" - ") ? wardName.split(" - ")[0].trim() : wardName;
+                    Object rowsObj = parsedObj.get("rows");
+                    if (rowsObj instanceof List<?>) {
+                        @SuppressWarnings("unchecked")
+                        List<Map<String, Object>> rowsList = (List<Map<String, Object>>) rowsObj;
+                        int sumDiet = 0;
+                        int sumSelfFood = 0;
+                        int sumEgg = 0;
+                        String[] dateParts = date.split("-");
+                        String displayDate = dateParts.length == 3
+                                ? (dateParts[2] + "-" + dateParts[1] + "-" + dateParts[0])
+                                : date;
+
+                        Set<String> seenWardIds = new HashSet<>();
+                        for (int idx = 0; idx < rowsList.size(); idx++) {
+                            Map<String, Object> rowMap = rowsList.get(idx);
+                            if (rowMap == null) continue;
+                            rowMap.put("isLocked", reqLocked);
+
+                            String wardName = rowMap.get("wardName") != null ? rowMap.get("wardName").toString().trim() : ("Ward-" + (idx + 1));
+                            String wardCode = rowMap.get("wardCode") != null ? rowMap.get("wardCode").toString().trim() : "";
+                            if (wardCode.isEmpty()) {
+                                wardCode = wardName.contains(" - ") ? wardName.split(" - ")[0].trim() : wardName;
+                            }
+                            String uniqueWardKey = seenWardIds.contains(wardCode) ? (wardCode + "#" + (idx + 1)) : wardCode;
+                            seenWardIds.add(uniqueWardKey);
+
+                            int dCount = 0;
+                            int sCount = 0;
+                            int eCount = 0;
+                            try { if (rowMap.get("dietCount") != null) dCount = Math.max(0, Integer.parseInt(rowMap.get("dietCount").toString())); } catch (Exception ignored) {}
+                            try { if (rowMap.get("selfFoodCount") != null) sCount = Math.max(0, Integer.parseInt(rowMap.get("selfFoodCount").toString())); } catch (Exception ignored) {}
+                            try { if (rowMap.get("eggCount") != null) eCount = Math.max(0, Integer.parseInt(rowMap.get("eggCount").toString())); } catch (Exception ignored) {}
+                            String remarks = rowMap.get("remarks") != null ? rowMap.get("remarks").toString() : "";
+
+                            sumDiet += dCount;
+                            sumSelfFood += sCount;
+                            sumEgg += eCount;
+
+                            if (dailyWardDietEntryRepository != null) {
+                                DailyWardDietEntry entry = dailyWardDietEntryRepository
+                                        .findByDietDateAndWardId(date, uniqueWardKey)
+                                        .orElse(new DailyWardDietEntry());
+                                entry.setDietDate(date);
+                                entry.setDisplayDate(displayDate);
+                                entry.setWardId(uniqueWardKey);
+                                entry.setWardName(wardName);
+                                entry.setDietCount(dCount);
+                                entry.setSelfFoodCount(sCount);
+                                entry.setEggCount(eCount);
+                                entry.setRemarks(remarks);
+                                entry.setUpdatedAt(LocalDateTime.now());
+                                dailyWardDietEntryRepository.save(entry);
+                            }
                         }
-                        String uniqueWardKey = seenWardIds.contains(wardCode) ? (wardCode + "#" + (idx + 1)) : wardCode;
-                        seenWardIds.add(uniqueWardKey);
-
-                        int dCount = 0;
-                        int sCount = 0;
-                        int eCount = 0;
-                        try { if (rowMap.get("dietCount") != null) dCount = Math.max(0, Integer.parseInt(rowMap.get("dietCount").toString())); } catch (Exception ignored) {}
-                        try { if (rowMap.get("selfFoodCount") != null) sCount = Math.max(0, Integer.parseInt(rowMap.get("selfFoodCount").toString())); } catch (Exception ignored) {}
-                        try { if (rowMap.get("eggCount") != null) eCount = Math.max(0, Integer.parseInt(rowMap.get("eggCount").toString())); } catch (Exception ignored) {}
-                        String remarks = rowMap.get("remarks") != null ? rowMap.get("remarks").toString() : "";
-
-                        sumDiet += dCount;
-                        sumSelfFood += sCount;
-                        sumEgg += eCount;
-
-                        if (dailyWardDietEntryRepository != null) {
-                            DailyWardDietEntry entry = dailyWardDietEntryRepository
-                                    .findByDietDateAndWardId(date, uniqueWardKey)
-                                    .orElse(new DailyWardDietEntry());
-                            entry.setDietDate(date);
-                            entry.setDisplayDate(displayDate);
-                            entry.setWardId(uniqueWardKey);
-                            entry.setWardName(wardName);
-                            entry.setDietCount(dCount);
-                            entry.setSelfFoodCount(sCount);
-                            entry.setEggCount(eCount);
-                            entry.setRemarks(remarks);
-                            entry.setUpdatedAt(LocalDateTime.now());
-                            dailyWardDietEntryRepository.save(entry);
+                        parsedObj.put("isLocked", reqLocked);
+                        if (!"DIRECT_TOTAL".equalsIgnoreCase(calcMethod) && (sumDiet > 0 || sumSelfFood > 0 || sumEgg > 0 || computedTotalDiet == 0)) {
+                            computedTotalDiet = sumDiet;
+                            computedTotalSelfFood = sumSelfFood;
+                            computedTotalEgg = sumEgg;
                         }
                     }
-                    parsedObj.put("isLocked", false);
                     dataJson = objectMapper.writeValueAsString(parsedObj);
-                    computedTotalDiet = sumDiet;
-                    computedTotalSelfFood = sumSelfFood;
-                    computedTotalEgg = sumEgg;
                 }
             } catch (Exception e) {
                 System.err.println("Warning syncing daily_ward_diet_entries: " + e.getMessage());
             }
         }
 
-        ManualDietRecord record = manualDietRepository.findById(date).orElse(new ManualDietRecord());
+        ManualDietRecord record = existingOpt.orElse(new ManualDietRecord());
         record.setDietDate(date);
         record.setDataJson(dataJson);
         record.setTotalDiet(computedTotalDiet);

@@ -265,6 +265,37 @@ const saveStoredChilliKg = (dateStr, kgVal) => {
   } catch (e) {}
 };
 
+const getStoredEmailChoice = (dateStr) => {
+  try {
+    const v = localStorage.getItem(`gh_diet_email_choice_${dateStr}`);
+    if (v === 'YES' || v === 'NO') return v;
+  } catch (e) {}
+  return 'YES';
+};
+
+const saveStoredEmailChoice = (dateStr, choice) => {
+  try {
+    localStorage.setItem(`gh_diet_email_choice_${dateStr}`, choice === 'NO' ? 'NO' : 'YES');
+  } catch (e) {}
+};
+
+const getStoredUnlockAuditLogs = (dateStr) => {
+  try {
+    const raw = localStorage.getItem(`gh_diet_unlock_audit_${dateStr}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {}
+  return [];
+};
+
+const saveStoredUnlockAuditLogs = (dateStr, logs) => {
+  try {
+    localStorage.setItem(`gh_diet_unlock_audit_${dateStr}`, JSON.stringify(Array.isArray(logs) ? logs : []));
+  } catch (e) {}
+};
+
 const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePatient }) => {
   const datePickerRef = useRef(null);
   const [selectedDate, setSelectedDate] = useState(() => {
@@ -284,7 +315,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const [chilliKgInput, setChilliKgInput] = useState(() => getStoredChilliKg(selectedDate, getStoredChilliGrindingSets(selectedDate)));
   const [calculationMethod, setCalculationMethod] = useState(() => getStoredCalculationMethod(selectedDate));
   const [showAllThreeStep4Tables, setShowAllThreeStep4Tables] = useState(false);
-  const [sendEmailChoice, setSendEmailChoice] = useState('YES');
+  const [sendEmailChoice, setSendEmailChoice] = useState(() => getStoredEmailChoice(selectedDate));
+  const [unlockAuditLogs, setUnlockAuditLogs] = useState(() => getStoredUnlockAuditLogs(selectedDate));
 
   const [manualRows, setManualRows] = useState(() => {
     const today = new Date();
@@ -559,12 +591,11 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     return () => { isMounted = false; };
   }, []);
 
-  // Date-wise loading from LocalStorage and Backend Database
+  // Date-wise loading from LocalStorage and Backend Database (Instant non-blocking load)
   useEffect(() => {
     let isMounted = true;
     const loadDateData = async () => {
-      setIsLoading(true);
-      // 1. Instant check from localStorage
+      // 1. Instant synchronous restore from localStorage (Zero UI delay)
       const localData = getStoredManualDiet(selectedDate);
       const localExcluded = getStoredExcludedItems(selectedDate);
       const localDietLock = getStoredManualDietLock(selectedDate);
@@ -573,6 +604,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       const localPoriyalSelection = getStoredPoriyalSelection(selectedDate);
       const localPoriyalLock = getStoredPoriyalLock(selectedDate);
       const localCalcMethod = getStoredCalculationMethod(selectedDate);
+      const localSavedSteps = getStoredSavedWorkflowSteps(selectedDate);
+      const localEmailChoice = getStoredEmailChoice(selectedDate);
+      const localAuditLogs = getStoredUnlockAuditLogs(selectedDate);
       if (isMounted) {
         const initRows = localData
           ? localData.map(r => ({ ...r, isLocked: localDietLock }))
@@ -581,16 +615,18 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         setExcludedItemIds(localExcluded);
         setIsDietLocked(localDietLock);
         setCalculationMethod(localCalcMethod);
-        setSavedWorkflowSteps(getStoredSavedWorkflowSteps(selectedDate));
+        setSavedWorkflowSteps(localSavedSteps);
         setChilliKgInput(getStoredChilliKg(selectedDate, localChilliSets));
         setDirectTotals(getStoredDirectTotals(selectedDate, initRows));
         setChilliSetCount(localChilliSets);
         setIsChilliLocked(localChilliLock);
         setPoriyalSelection(localPoriyalSelection);
         setIsPoriyalLocked(localPoriyalLock);
+        setSendEmailChoice(localEmailChoice);
+        setUnlockAuditLogs(localAuditLogs);
       }
 
-      // 2. Fetch from backend API
+      // 2. Background sync from backend API (Never blocks UI)
       try {
         const res = await fetch(`${API_BASE_URL}/api/diet/manual?date=${selectedDate}`);
         if (res.ok) {
@@ -638,6 +674,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   const cCount = Number(parsedBackend.chilliSetCount) || 0;
                   setChilliSetCount(cCount);
                   saveStoredChilliGrindingSets(selectedDate, cCount);
+                  const cKg = Number((cCount * 22.063).toFixed(3));
+                  setChilliKgInput(cKg);
+                  saveStoredChilliKg(selectedDate, cKg);
                 }
                 if (parsedBackend.isChilliLocked !== undefined) {
                   const cLock = !!parsedBackend.isChilliLocked;
@@ -658,35 +697,36 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 } else {
                   setIsPoriyalLocked(localPoriyalLock);
                 }
+                if (parsedBackend.savedWorkflowSteps && typeof parsedBackend.savedWorkflowSteps === 'object') {
+                  const mergedSteps = { ...localSavedSteps, ...parsedBackend.savedWorkflowSteps };
+                  setSavedWorkflowSteps(mergedSteps);
+                  saveStoredSavedWorkflowSteps(selectedDate, mergedSteps);
+                }
+                if (parsedBackend.sendEmailChoice === 'YES' || parsedBackend.sendEmailChoice === 'NO') {
+                  setSendEmailChoice(parsedBackend.sendEmailChoice);
+                  saveStoredEmailChoice(selectedDate, parsedBackend.sendEmailChoice);
+                }
+                if (parsedBackend.reportEmailStatuses && typeof parsedBackend.reportEmailStatuses === 'object') {
+                  setReportEmailStatuses(prev => {
+                    const merged = { ...prev, ...parsedBackend.reportEmailStatuses };
+                    try {
+                      localStorage.setItem(`gh_diet_report_email_status_v1_${selectedDate}`, JSON.stringify(merged));
+                    } catch (e) {}
+                    return merged;
+                  });
+                }
+                if (Array.isArray(parsedBackend.unlockAuditLogs)) {
+                  setUnlockAuditLogs(parsedBackend.unlockAuditLogs);
+                  saveStoredUnlockAuditLogs(selectedDate, parsedBackend.unlockAuditLogs);
+                }
               }
             } catch (err) {
               console.error('Failed to parse backend dataJson', err);
             }
-          } else if (!localData && isMounted) {
-            setManualRows(buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate));
-            setIsDietLocked(localDietLock);
-            setChilliSetCount(localChilliSets);
-            setIsChilliLocked(localChilliLock);
-            setIsPoriyalLocked(localPoriyalLock);
           }
-        } else if (!localData && isMounted) {
-          setManualRows(buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate));
-          setIsDietLocked(localDietLock);
-          setChilliSetCount(localChilliSets);
-          setIsChilliLocked(localChilliLock);
-          setIsPoriyalLocked(localPoriyalLock);
         }
       } catch (e) {
         console.error('Error fetching manual diet from backend', e);
-        if (!localData && isMounted) {
-          setManualRows(buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate));
-          setIsDietLocked(localDietLock);
-          setChilliSetCount(localChilliSets);
-          setIsChilliLocked(localChilliLock);
-          setIsPoriyalLocked(localPoriyalLock);
-        }
-      } finally {
-        if (isMounted) setIsLoading(false);
       }
     };
 
@@ -805,7 +845,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     };
   }) : [];
 
-  // Dynamic Consolidated Vegetable calculation (Item Name: காய்கறி - 0.100 Kg / 100g per Active Diet Patient)
+  // Dynamic Consolidated Vegetable calculation (Item Name in Tamil: காய்கறி (<Tamil Vegetable Name>) - 0.100 Kg / 100g per Active Diet Patient)
   const poriyalSupply = calculatePoriyalSupplies(totalDietPatientsCount, selectedDate, poriyalSelection);
   const poriyalCalculatedItem = {
     slNo: 998,
@@ -814,8 +854,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     contractorId: poriyalSupply.contractorCode,
     contractorCode: poriyalSupply.contractorCode,
     contractorName: poriyalSupply.contractorName,
-    itemName: 'காய்கறி',
+    itemName: poriyalSupply.vegetableName ? `காய்கறி - ${poriyalSupply.vegetableName}` : 'காய்கறி',
     itemNameEn: 'Vegetables',
+    vegetableName: poriyalSupply.vegetableName,
     head: 'காய்கறி',
     perPersonQty: '0.100 Kg (100g)',
     wastageRate: 0.0,
@@ -840,6 +881,173 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   };
 
   const calculatedItems = [...baseCalculatedItems, ...chilliCalculatedItems, poriyalCalculatedItem];
+
+  // Unified Full-Workflow Database Persistence Helper (Steps 1/7 through 7/7)
+  const persistFullWorkflowStateToDatabase = async (overrides = {}) => {
+    const targetDate = overrides.date || selectedDate;
+    const rowsToSave = overrides.rows || manualRows;
+    const calcMethodToSave = overrides.calculationMethod || calculationMethod;
+    const directTotalsToSave = overrides.directTotals || directTotals;
+    const excludedToSave = overrides.excludedItemIds || excludedItemIds;
+    const lockedToSave = overrides.isLocked !== undefined ? !!overrides.isLocked : isDietLocked;
+    const chilliSetsToSave = overrides.chilliSetCount !== undefined ? Number(overrides.chilliSetCount) : chilliSetCount;
+    const chilliLockToSave = overrides.isChilliLocked !== undefined ? !!overrides.isChilliLocked : isChilliLocked;
+    const poriyalSelToSave = overrides.poriyalSelection || poriyalSelection;
+    const poriyalLockToSave = overrides.isPoriyalLocked !== undefined ? !!overrides.isPoriyalLocked : isPoriyalLocked;
+    const stepsToSave = overrides.savedWorkflowSteps || savedWorkflowSteps;
+    const emailChoiceToSave = overrides.sendEmailChoice || sendEmailChoice;
+    const emailStatusesToSave = overrides.reportEmailStatuses || reportEmailStatuses;
+    const auditLogsToSave = overrides.unlockAuditLogs || unlockAuditLogs;
+
+    const effTotalDiet = overrides.totalDiet !== undefined
+      ? overrides.totalDiet
+      : (calcMethodToSave === 'DIRECT_TOTAL'
+          ? (parseInt(directTotalsToSave?.totalPatients, 10) || 0)
+          : rowsToSave.reduce((s, r) => s + (parseInt(r.dietCount, 10) || 0), 0));
+    const effTotalEgg = overrides.totalEgg !== undefined
+      ? overrides.totalEgg
+      : (calcMethodToSave === 'DIRECT_TOTAL'
+          ? (parseInt(directTotalsToSave?.totalEgg, 10) || 0)
+          : rowsToSave.reduce((s, r) => s + (parseInt(r.eggCount, 10) || 0), 0));
+    const effTotalSelf = overrides.totalSelfFood !== undefined
+      ? overrides.totalSelfFood
+      : (calcMethodToSave === 'DIRECT_TOTAL'
+          ? (parseInt(directTotalsToSave?.totalSelfFood, 10) || 0)
+          : rowsToSave.reduce((s, r) => s + (parseInt(r.selfFoodCount, 10) || 0), 0));
+
+    // Save to localStorage first so entered data is never lost
+    saveStoredManualDiet(targetDate, rowsToSave);
+    saveStoredCalculationMethod(targetDate, calcMethodToSave);
+    saveStoredDirectTotals(targetDate, directTotalsToSave);
+    saveStoredExcludedItems(targetDate, excludedToSave);
+    saveStoredManualDietLock(targetDate, lockedToSave);
+    saveStoredChilliGrindingSets(targetDate, chilliSetsToSave);
+    saveStoredChilliGrindingLock(targetDate, chilliLockToSave);
+    saveStoredPoriyalSelection(targetDate, poriyalSelToSave);
+    saveStoredPoriyalLock(targetDate, poriyalLockToSave);
+    saveStoredSavedWorkflowSteps(targetDate, stepsToSave);
+    saveStoredEmailChoice(targetDate, emailChoiceToSave);
+    saveStoredUnlockAuditLogs(targetDate, auditLogsToSave);
+
+    const payload = {
+      date: targetDate,
+      isNewEntryAttempt: !!overrides.isNewEntryAttempt,
+      dataJson: JSON.stringify({
+        batchNo: 'BTH/2026/00125',
+        rows: rowsToSave,
+        calculationMethod: calcMethodToSave,
+        directTotals: directTotalsToSave,
+        excludedItemIds: excludedToSave,
+        isLocked: lockedToSave,
+        chilliSetCount: chilliSetsToSave,
+        isChilliLocked: chilliLockToSave,
+        poriyalSelection: poriyalSelToSave,
+        isPoriyalLocked: poriyalLockToSave,
+        savedWorkflowSteps: stepsToSave,
+        sendEmailChoice: emailChoiceToSave,
+        reportEmailStatuses: emailStatusesToSave,
+        unlockAuditLogs: auditLogsToSave,
+        calculatedItems: calculatedItems.map(it => ({
+          itemId: it.itemId,
+          itemName: it.itemName,
+          itemNameEn: it.itemNameEn || '',
+          contractorId: it.contractorId || it.contractorCode,
+          contractorName: it.contractorName,
+          unit: it.unit,
+          perPersonQty: it.perPersonQty,
+          wastageRate: it.wastageRate,
+          supplyVal: it.supplyVal || parseFloat(it.supplyFormatted) || 0,
+          supplyFormatted: it.supplyFormatted || '',
+          totalQty: it.totalQty || it.supplyFormatted || '',
+          totalRequiredQty: it.totalRequiredQty || it.supplyFormatted || '',
+          roundedQty: it.roundedQty || it.supplyFormatted || '',
+          requiredVal: it.requiredVal || it.supplyVal || 0,
+          requiredFormatted: it.requiredFormatted || it.supplyFormatted || '',
+          requiredQty: it.requiredQty || it.requiredFormatted || '',
+          wastageVal: it.wastageVal || parseFloat(it.wastageFormatted) || 0,
+          wastageFormatted: it.wastageFormatted || '',
+          wastageQty: it.wastageQty || it.wastageFormatted || '',
+          approvedRate: parseFloat(it.approvedRate || it.rate || 0) || 0,
+          rate: parseFloat(it.rate || it.approvedRate || 0) || 0,
+          isEgg: it.isEgg || false,
+          isPoriyal: it.isPoriyal || false,
+          isChilliGrinding: it.isChilliGrinding || false,
+          head: it.head || '',
+          slNo: it.slNo,
+          serialNo: it.serialNo
+        }))
+      }),
+      totalDiet: effTotalDiet,
+      totalSelfFood: effTotalSelf,
+      totalEgg: effTotalEgg
+    };
+
+    const res = await fetch(`${API_BASE_URL}/api/diet/manual`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    if (res.status === 409) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.message || 'Manual Diet Entry already exists for this date. Only one entry per day is allowed.');
+    }
+    if (!res.ok) {
+      throw new Error(`Server returned status ${res.status}`);
+    }
+    return true;
+  };
+
+  const persistManualDietToBackend = async (rowsOverride = null, extraOverrides = {}) => {
+    return persistFullWorkflowStateToDatabase({
+      rows: rowsOverride || manualRows,
+      ...extraOverrides
+    });
+  };
+
+  const handleSaveAndLockStep5 = async () => {
+    const displayDateDmy = (selectedDate || '').split('-').reverse().join('/');
+    const nowIso = new Date().toISOString();
+    const baseRows = calculationMethod === 'WARD_AUTO' ? autoDietRows : manualRows;
+    const lockedRows = baseRows.map(r => ({
+      ...r,
+      wardCode: r.wardCode || mapToCanonicalWard(r.wardName),
+      dietCount: Math.max(0, parseInt(r.dietCount, 10) || 0),
+      selfFoodCount: Math.max(0, parseInt(r.selfFoodCount, 10) || 0),
+      eggCount: r.manualEggOverride
+        ? Math.max(0, parseInt(r.eggCount, 10) || 0)
+        : (isEggEligibleWard(r.wardName) ? Math.max(0, parseInt(r.dietCount, 10) || 0) : 0),
+      isLocked: true,
+      userSaved: true,
+      dietDate: selectedDate,
+      displayDate: displayDateDmy,
+      savedAt: nowIso
+    }));
+    setManualRows(lockedRows);
+    setIsDietLocked(true);
+    setIsPoriyalLocked(true);
+    setIsChilliLocked(true);
+    const nextSteps = { ...savedWorkflowSteps, 6: true };
+    setSavedWorkflowSteps(nextSteps);
+    await persistFullWorkflowStateToDatabase({
+      rows: lockedRows,
+      isLocked: true,
+      isPoriyalLocked: true,
+      isChilliLocked: true,
+      savedWorkflowSteps: nextSteps
+    });
+  };
+
+  const handleEmailChoiceChange = async (choice) => {
+    const cleanChoice = choice === 'NO' ? 'NO' : 'YES';
+    setSendEmailChoice(cleanChoice);
+    saveStoredEmailChoice(selectedDate, cleanChoice);
+    try {
+      await persistFullWorkflowStateToDatabase({ sendEmailChoice: cleanChoice });
+    } catch (e) {
+      console.warn('Backend sync warning on email choice update', e);
+    }
+  };
 
   const handleUpdateChilliSetCount = async (count) => {
     const safeCount = Math.max(0, parseInt(count, 10) || 0);
@@ -1621,15 +1829,27 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             console.warn('Backend sync warning on poriyal unlock', e);
           }
         } else if (otpUnlockTarget === 'ALL') {
-          // Unlock all rows and workflow steps
+          // Unlock all rows and workflow steps + Record Audit Log
           const unlocked = manualRows.map(r => ({ ...r, isLocked: false }));
+          const newAuditEntry = {
+            id: Date.now().toString(),
+            date: selectedDate,
+            unlockedBy: 'rajaji.gh@gmail.com (Authorised Officer OTP)',
+            unlockedAt: new Date().toLocaleString('en-GB'),
+            target: 'ALL_STEPS_AND_WARDS'
+          };
+          const updatedLogs = [newAuditEntry, ...unlockAuditLogs];
+          setUnlockAuditLogs(updatedLogs);
+          saveStoredUnlockAuditLogs(selectedDate, updatedLogs);
           setManualRows(unlocked);
           setIsDietLocked(false);
           setIsPoriyalLocked(false);
+          setIsChilliLocked(false);
           saveStoredManualDiet(selectedDate, unlocked);
           saveStoredManualDietLock(selectedDate, false);
           saveStoredPoriyalLock(selectedDate, false);
-          setSaveSuccessMsg('🔓 Authorisation verified! Diet workflow & ward records unlocked for editing.');
+          saveStoredChilliGrindingLock(selectedDate, false);
+          setSaveSuccessMsg('🔓 Authorisation verified! Diet workflow & ward records unlocked for editing (Audit Log recorded).');
 
           try {
             const payload = {
@@ -1860,27 +2080,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         format: 'a4'
       });
 
-      const formattedDate = selectedDate.split('-').reverse().join('-');
-
-      const tableHeaders = [['Sl.No', 'Ward Name', 'Diet Count', 'Self Food', 'Egg Required', 'Remarks']];
-      
-      const tableBody = manualRows.map((r, idx) => [
-        idx + 1,
-        r.wardName || `Ward ${idx + 1}`,
-        r.dietCount ?? 0,
-        r.selfFoodCount ?? 0,
-        r.eggCount ?? 0,
-        r.remarks || ''
-      ]);
-
-      tableBody.push([
-        'Total',
-        '',
-        manualTotalDiet,
-        manualTotalSelfFood,
-        manualTotalEgg,
-        ''
-      ]);
+      const formattedDate = selectedDate.split('-').reverse().join('/');
+      const fileDate = selectedDate.split('-').reverse().join('-');
 
       const callAutoTable = (options) => {
         if (typeof autoTable === 'function') {
@@ -1890,65 +2091,98 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         }
       };
 
-      const renderOneCopy = (startY) => {
-        // 1. Hospital Header Banner
-        doc.setFillColor(15, 59, 140); // #0f3b8c
-        doc.rect(8, startY, 194, 12.5, 'F');
+      // Official Header Banner (Font Size 16pt as required)
+      doc.setFillColor(15, 59, 140); // #0f3b8c
+      doc.rect(10, 8, 190, 26, 'F');
 
-        // Title
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(11);
-        doc.setTextColor(255, 255, 255);
-        doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 105, startY + 5.2, { align: 'center' });
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(16);
+      doc.setTextColor(255, 255, 255);
+      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 105, 15.5, { align: 'center' });
 
-        // Subtitle
-        doc.setFontSize(7.5);
-        doc.setFont('helvetica', 'normal');
-        doc.text(`WARD WISE DIET DETAILS (MANUAL ENTRY)   |   Date: ${formattedDate} (As of 4:00 PM)`, 105, startY + 9.8, { align: 'center' });
+      doc.setFontSize(11.5);
+      doc.text('CUDDALORE DISTRICT', 105, 21.2, { align: 'center' });
 
-        // Top Summary Bar
-        doc.setFillColor(10, 42, 102); // #0a2a66
-        doc.rect(8, startY + 12.5, 194, 5.2, 'F');
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8);
-        doc.setTextColor(255, 255, 255);
-        doc.text(`TOTAL DIET: ${manualTotalDiet}       |       TOTAL SELF FOOD: ${manualTotalSelfFood}       |       TOTAL EGGS: ${manualTotalEgg}`, 105, startY + 16.2, { align: 'center' });
+      doc.setFontSize(11);
+      doc.text('MANUAL DIET - DAILY FOOD ITEM REQUIREMENT REPORT', 105, 26.8, { align: 'center' });
 
-        // 2. Table
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.text(`Date: ${formattedDate}   |   Batch No: BTH/2026/00125`, 105, 32.2, { align: 'center' });
+
+      // Summary Bar
+      doc.setFillColor(10, 42, 102);
+      doc.rect(10, 34.5, 190, 7, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(255, 255, 255);
+      doc.text(
+        `TOTAL DIET PATIENTS: ${manualTotalDiet}     |     TOTAL EGG COUNT: ${manualTotalEgg}     |     TOTAL SELF FOOD: ${manualTotalSelfFood}     |     CHILLI GRINDING: ${chilliSetCount > 0 ? `${chilliSetCount} Set (${(chilliSetCount * 22.063).toFixed(3)} Kg)` : '0'}`,
+        105,
+        39.2,
+        { align: 'center' }
+      );
+
+      // Filter out zero-value ward rows (Requirement 11: Hide Zero-Value Rows)
+      const sourceWardRows = calculationMethod === 'WARD_AUTO' ? autoDietRows : manualRows;
+      const nonZeroWardRows = sourceWardRows.filter(r => {
+        const d = parseInt(r.dietCount, 10) || 0;
+        const s = parseInt(r.selfFoodCount, 10) || 0;
+        const e = parseInt(r.eggCount, 10) || 0;
+        return d > 0 || s > 0 || e > 0;
+      });
+
+      let currentY = 44;
+
+      if (calculationMethod !== 'DIRECT_TOTAL' && nonZeroWardRows.length > 0) {
+        const wardHeaders = [['Sl.No', 'Ward Name', 'Diet Patients', 'Egg Count', 'Self Food', 'Remarks']];
+        const wardBody = nonZeroWardRows.map((r, idx) => [
+          idx + 1,
+          r.wardName || `Ward ${idx + 1}`,
+          parseInt(r.dietCount, 10) || 0,
+          parseInt(r.eggCount, 10) || 0,
+          parseInt(r.selfFoodCount, 10) || 0,
+          r.remarks || ''
+        ]);
+        wardBody.push([
+          'TOTAL',
+          'Non-Zero Active Wards',
+          manualTotalDiet,
+          manualTotalEgg,
+          manualTotalSelfFood,
+          ''
+        ]);
+
         callAutoTable({
-          startY: startY + 18.2,
-          margin: { left: 8, right: 8 },
-          head: tableHeaders,
-          body: tableBody,
+          startY: currentY,
+          margin: { left: 10, right: 10 },
+          head: wardHeaders,
+          body: wardBody,
           theme: 'grid',
-          pageBreak: 'avoid',
           headStyles: {
-            fillColor: [241, 245, 249],
-            textColor: [15, 59, 140],
+            fillColor: [15, 59, 140],
+            textColor: [255, 255, 255],
             fontStyle: 'bold',
-            fontSize: 7.2,
-            halign: 'center',
-            lineColor: [203, 213, 225],
-            lineWidth: 0.15,
-            cellPadding: 1.0
+            fontSize: 8.5,
+            halign: 'center'
           },
           styles: {
-            fontSize: 6.8,
-            cellPadding: 0.85,
-            lineColor: [203, 213, 225],
-            lineWidth: 0.15,
+            fontSize: 8,
+            cellPadding: 1.5,
+            lineColor: [148, 163, 184],
+            lineWidth: 0.2,
             valign: 'middle'
           },
           columnStyles: {
-            0: { cellWidth: 12, halign: 'center' },
-            1: { cellWidth: 54, halign: 'left' },
-            2: { cellWidth: 26, halign: 'center', fontStyle: 'bold' },
-            3: { cellWidth: 26, halign: 'center' },
-            4: { cellWidth: 26, halign: 'center' },
-            5: { cellWidth: 50, halign: 'left' }
+            0: { cellWidth: 14, halign: 'center' },
+            1: { cellWidth: 62, halign: 'left' },
+            2: { cellWidth: 26, halign: 'right', fontStyle: 'bold' },
+            3: { cellWidth: 26, halign: 'right' },
+            4: { cellWidth: 26, halign: 'right' },
+            5: { cellWidth: 36, halign: 'left' }
           },
           didParseCell: function(data) {
-            if (data.row.index === tableBody.length - 1) {
+            if (data.row.index === wardBody.length - 1) {
               data.cell.styles.fontStyle = 'bold';
               data.cell.styles.fillColor = [238, 242, 255];
               data.cell.styles.textColor = [15, 59, 140];
@@ -1956,61 +2190,128 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           }
         });
 
-        // 3. Official 3-Designation Signature Block in Red with Dedicated Signing Space matching Image 2
-        let sigY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : startY + 80) + 8.5;
+        currentY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : currentY + 50) + 6;
+      }
+
+      // Daily Food Item Requirement Table (Strictly Non-Zero Rows Only: Quantity > 0)
+      const nonZeroFoodItems = calculatedItems.filter(it => {
+        const qty = parseFloat(it.supplyVal || it.supplyFormatted || 0);
+        return !isNaN(qty) && qty > 0.00001;
+      });
+
+      if (nonZeroFoodItems.length > 0) {
+        const itemHeaders = [['Sl.No', 'Food Item (English / Category)', 'Contractor', 'Unit', 'Required Qty', 'Wastage', 'Total Supply Qty', 'Rate (Rs.)', 'Amount (Rs.)']];
+        let grandTotalAmount = 0;
+        const itemBody = nonZeroFoodItems.map((it, idx) => {
+          const qty = parseFloat(it.supplyVal || it.supplyFormatted || 0) || 0;
+          const rate = parseFloat(it.approvedRate || it.rate || 0) || 0;
+          const amt = qty * rate;
+          grandTotalAmount += amt;
+          const cCode = (it.contractorId === 2 || String(it.contractorId) === '2') ? 2 : 1;
+          const cName = cCode === 2 ? 'C2 - Jamunali JM' : 'C1 - Srinivasan B';
+          const displayItemLabel = it.isPoriyal
+            ? `Vegetables (${poriyalSupply.vegetableNameEn || 'Poriyal'})`
+            : (it.itemNameEn || cleanTamilName(it.itemName) || `Item #${idx + 1}`);
+          return [
+            idx + 1,
+            displayItemLabel,
+            cName,
+            formatUnitDisplay(it.unit),
+            formatQty(it.requiredFormatted || it.requiredVal),
+            it.wastageFormatted && parseFloat(it.wastageFormatted) > 0 ? formatQty(it.wastageFormatted) : '-',
+            formatQty(qty),
+            rate > 0 ? rate.toFixed(2) : '-',
+            amt > 0 ? amt.toFixed(2) : '-'
+          ];
+        });
+
+        itemBody.push([
+          'TOTAL',
+          `Active Non-Zero Items: ${nonZeroFoodItems.length}`,
+          '',
+          '',
+          '',
+          '',
+          '',
+          'Total Rs.',
+          grandTotalAmount > 0 ? grandTotalAmount.toFixed(2) : '-'
+        ]);
+
+        callAutoTable({
+          startY: currentY,
+          margin: { left: 10, right: 10 },
+          head: itemHeaders,
+          body: itemBody,
+          theme: 'grid',
+          headStyles: {
+            fillColor: [30, 58, 138],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 8,
+            halign: 'center'
+          },
+          styles: {
+            fontSize: 7.5,
+            cellPadding: 1.35,
+            lineColor: [148, 163, 184],
+            lineWidth: 0.2,
+            valign: 'middle'
+          },
+          columnStyles: {
+            0: { cellWidth: 11, halign: 'center' },
+            1: { cellWidth: 45, halign: 'left', fontStyle: 'bold' },
+            2: { cellWidth: 30, halign: 'left' },
+            3: { cellWidth: 12, halign: 'center' },
+            4: { cellWidth: 20, halign: 'right' },
+            5: { cellWidth: 16, halign: 'right' },
+            6: { cellWidth: 22, halign: 'right', fontStyle: 'bold' },
+            7: { cellWidth: 16, halign: 'right' },
+            8: { cellWidth: 18, halign: 'right', fontStyle: 'bold' }
+          },
+          didParseCell: function(data) {
+            if (data.row.index === itemBody.length - 1) {
+              data.cell.styles.fontStyle = 'bold';
+              data.cell.styles.fillColor = [220, 252, 231];
+              data.cell.styles.textColor = [20, 83, 45];
+            }
+          }
+        });
+      }
+
+      // Signature Block
+      let sigY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : currentY + 40) + 14;
+      if (sigY > 272) {
+        doc.addPage();
+        sigY = 28;
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(220, 38, 38);
+      doc.setDrawColor(220, 38, 38);
+      const sigWidth = 40;
+      doc.line(18, sigY, 18 + sigWidth, sigY);
+      doc.text('RC', 18 + sigWidth / 2, sigY + 5, { align: 'center' });
+      doc.line(85, sigY, 85 + sigWidth, sigY);
+      doc.text('OS', 85 + sigWidth / 2, sigY + 5, { align: 'center' });
+      doc.line(146, sigY, 146 + sigWidth + 6, sigY);
+      doc.text('JAO   (or)   CMO', 146 + (sigWidth + 6) / 2, sigY + 5, { align: 'center' });
+
+      // Page Numbers on all pages
+      const pageCount = doc.internal.getNumberOfPages();
+      for (let i = 1; i <= pageCount; i++) {
+        doc.setPage(i);
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9);
-        doc.setTextColor(220, 38, 38); // #dc2626 RED!
-
-        const sigWidth = 38;
-        doc.setDrawColor(220, 38, 38);
-        if (typeof doc.setLineDashPattern === 'function') {
-          doc.setLineDashPattern([1.5, 1.5], 0);
-        }
-
-        // RC
-        doc.line(16, sigY, 16 + sigWidth, sigY);
-        doc.text('RC', 16 + sigWidth / 2, sigY + 4.5, { align: 'center' });
-
-        // OS
-        doc.line(84, sigY, 84 + sigWidth, sigY);
-        doc.text('OS', 84 + sigWidth / 2, sigY + 4.5, { align: 'center' });
-
-        // JAO (or) CMO
-        doc.line(148, sigY, 148 + sigWidth + 6, sigY);
-        doc.text('JAO   (or)   CMO', 148 + (sigWidth + 6) / 2, sigY + 4.5, { align: 'center' });
-
-        if (typeof doc.setLineDashPattern === 'function') {
-          doc.setLineDashPattern([], 0); // reset dash pattern
-        }
-      };
-
-      // TOP HALF COPY (Starts at Y = 7mm)
-      renderOneCopy(7);
-
-      // MIDDLE SEPARATION / CUTTING LINE AT Y = 148.5mm
-      doc.setDrawColor(180, 180, 180);
-      if (typeof doc.setLineDashPattern === 'function') {
-        doc.setLineDashPattern([2, 2], 0);
-      }
-      doc.line(8, 148.5, 202, 148.5);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.5);
-      doc.setTextColor(140, 140, 140);
-      doc.text('- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - ✂ Cut Here ✂ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -', 105, 147.8, { align: 'center' });
-      if (typeof doc.setLineDashPattern === 'function') {
-        doc.setLineDashPattern([], 0);
+        doc.setFontSize(8.5);
+        doc.setTextColor(71, 85, 105);
+        doc.text(
+          `GOVERNMENT HOSPITAL, VIRUDHACHALAM  |  Date: ${formattedDate}  |  Page ${i} of ${pageCount}`,
+          105,
+          291,
+          { align: 'center' }
+        );
       }
 
-      // BOTTOM HALF COPY (Starts at Y = 153mm)
-      renderOneCopy(153);
-
-      // Guarantee single A4 page
-      while (doc.internal.getNumberOfPages() > 1) {
-        doc.deletePage(doc.internal.getNumberOfPages());
-      }
-
-      doc.save(`Hospital-Ward-Diet-2in1-${formattedDate}.pdf`);
+      doc.save(`GH-Virudhachalam-Manual-Diet-Report-${fileDate}.pdf`);
     } catch (err) {
       alert('Error generating PDF: ' + err.message);
     }
@@ -2300,6 +2601,11 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
     setIsPreparingEmailPreview(true);
     try {
+      if (!activeContractorModal || String(contractorModalTab).toUpperCase() !== activeTab) {
+        setContractorModalTab(activeTab);
+        setActiveContractorModal(activeTab);
+        await new Promise(resolve => setTimeout(resolve, 180));
+      }
       const bundle = await generateReportPdfBundle(activeTab);
       setEmailConfirmModalData({
         reportType: activeTab,
@@ -2718,17 +3024,48 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     }
   };
 
+  // Listen for Left Main Menu actions dispatched from DietDashboard.jsx
+  useEffect(() => {
+    const handleMainMenuAction = (e) => {
+      const action = e?.detail?.action;
+      if (!action) return;
+      if (action === 'MONTHLY_SHEET') {
+        setShowMonthlySheetModal(true);
+      } else if (action === 'FOOD_SUPPLIER') {
+        setSupplierModalTab('assignment');
+        setShowSupplierModal(true);
+      } else if (action === 'CONTRACTOR_CODE') {
+        setSupplierModalTab('contractors');
+        setShowSupplierModal(true);
+      } else if (action === 'DB_BACKUP') {
+        setShowDbBackupModal(true);
+      } else if (action === 'SQL_TABLE') {
+        handleDownloadDatabaseSQL();
+      } else if (action === 'DB_EXCEL') {
+        handleDownloadDatabaseExcel();
+      } else if (action === 'GENERATE_DIET') {
+        handleSaveAndGenerateManualDiet();
+      } else if (action === 'DOWNLOAD_PDF') {
+        handleDownloadDietPdf();
+      } else if (action === 'PRINT_LIST') {
+        handlePrint();
+      }
+    };
+    window.addEventListener('gh_diet_main_menu_action', handleMainMenuAction);
+    return () => window.removeEventListener('gh_diet_main_menu_action', handleMainMenuAction);
+  });
+
   const formattedSelectedDate = selectedDate.split('-').reverse().join('-');
 
   return (
     <div style={{ padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0', width: '100%', boxSizing: 'border-box' }} className="diet-list-section">
       
       {/* =========================================================================================
-          HOSPITAL DIET MODULE — 7 SEPARATE FULL-SCREEN WIDTH WINDOWS (ENGLISH ONLY)
-          • Every step opens as its own dedicated 100% Full-Screen Width Window (Window 1/7 .. Window 7/7)
-          • Step 1 -> Click "NEXT ➔" -> Opens Step 2 -> ... -> Step 7
-          • NO Sidebar & NO 7-steps-together view
+          HOSPITAL DIET MODULE — 7 SEPARATE FULL-SCREEN WIDTH WINDOWS
           • All button labels, messages, navigation text, alerts, confirmations, errors & tooltips in English ONLY
+          • Step 4/7 Vegetable List Box displays ONLY Tamil Vegetable Names (from Master Database)
+          • Every step 1/7..7/7 permanently saves to localStorage & Database; NEXT is gated until current step is saved
+          • Duplicate Date Entry Prevention + Step 6/7 Save & Lock + Step 7/7 Email & Report Generation Status Table
       ========================================================================================= */}
       {(() => {
         const [yyyy, mm, dd] = (selectedDate || '').split('-');
@@ -2741,7 +3078,15 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         );
         const selectedVegId = poriyalSelection?.id || poriyalSelection?.vegId || poriyalConfig.defaultVegetable.id;
         const selectedVegObj = uniqueDatabaseVegetables.find(v => v.id === selectedVegId) || poriyalConfig.defaultVegetable;
-        const selectedVegEnglishName = selectedVegObj?.nameEn || poriyalSelection?.nameEn || poriyalSelection?.vegNameEn || 'Broad Beans';
+        // Strictly Tamil vegetable name for Step 4/7 & Vegetable display
+        const selectedVegTamilName = selectedVegObj?.name || poriyalSelection?.name || poriyalSelection?.vegName || 'அவரைக்காய்';
+        const selectedVegContractorCode = poriyalSelection?.contractorCode === 1 || poriyalSelection?.contractorCode === 2
+          ? Number(poriyalSelection.contractorCode)
+          : poriyalConfig.contractorCode;
+        const selectedVegContractorName = selectedVegContractorCode === 1 ? 'Srinivasan B' : 'Jamunali JM';
+        const selectedVegRate = poriyalSelection?.rate !== undefined && !isNaN(parseFloat(poriyalSelection.rate)) && parseFloat(poriyalSelection.rate) > 0
+          ? parseFloat(poriyalSelection.rate)
+          : poriyalSupply.rate;
 
         const c1Obj = contractorsList.find(c => c.code === 1) || { code: 1, name: 'Srinivasan B', email: 'srinivasanbalu23@gmail.com' };
         const c2Obj = contractorsList.find(c => c.code === 2) || { code: 2, name: 'Jamunali JM', email: 'jamoonali7@gmail.com' };
@@ -2759,6 +3104,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           {
             key: 'BOTH',
             label: '2-in-1 Both (Contractor 1 & 2)',
+            description: '(Srinivasan B + Jamunali JM)',
             subLabel: `${c1Obj.name || 'Srinivasan B'} & ${c2Obj.name || 'Jamunali JM'}`,
             count: totalActiveItemsCount,
             bgColor: '#0f3b8c',
@@ -2768,6 +3114,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           {
             key: '1',
             label: `Contractor 1 – ${c1Obj.name || 'Srinivasan B'}`,
+            description: '(Contractor-wise Diet Requirement)',
             subLabel: c1Obj.email || 'srinivasanbalu23@gmail.com',
             count: c1ActiveItemsCount,
             bgColor: '#1d4ed8',
@@ -2777,6 +3124,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           {
             key: '2',
             label: `Contractor 2 – ${c2Obj.name || 'Jamunali JM'}`,
+            description: '(Contractor-wise Diet Requirement)',
             subLabel: c2Obj.email || 'jamoonali7@gmail.com',
             count: c2ActiveItemsCount,
             bgColor: '#0284c7',
@@ -2786,6 +3134,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           {
             key: 'ALL',
             label: 'All Items Combined',
+            description: '(Total Diet Requirement)',
             subLabel: 'viruthachalamgh@gmail.com, rajaji.gh@gmail.com',
             count: totalActiveItemsCount,
             bgColor: '#334155',
@@ -2796,27 +3145,13 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
         const getStatusBadgeStyle = (status) => {
           if (status === 'Sent Successfully') {
-            return { bg: '#dcfce7', text: '#166534', border: '#86efac', icon: '✅' };
+            return { bg: '#dcfce7', text: '#166534', border: '#86efac', icon: '✅', label: 'Sent Successfully' };
           }
           if (status === 'Failed') {
-            return { bg: '#fee2e2', text: '#991b1b', border: '#fca5a5', icon: '❌' };
+            return { bg: '#fee2e2', text: '#991b1b', border: '#fca5a5', icon: '❌', label: 'Failed' };
           }
-          if (status === 'Ready to Send') {
-            return { bg: '#dbeafe', text: '#1e40af', border: '#93c5fd', icon: '📬' };
-          }
-          return { bg: '#fef3c7', text: '#92400e', border: '#fde68a', icon: '⏳' };
+          return { bg: '#dcfce7', text: '#15803d', border: '#86efac', icon: '✅', label: 'Ready' };
         };
-
-        // 1. Ward-wise Auto Rows
-        const autoDietRows = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate);
-        const autoTotalDiet = autoDietRows.reduce((sum, r) => sum + (parseInt(r.dietCount, 10) || 0), 0);
-        const autoTotalEgg = autoDietRows.reduce((sum, r) => sum + (parseInt(r.eggCount, 10) || 0), 0);
-        const autoTotalSelfFood = autoDietRows.reduce((sum, r) => sum + (parseInt(r.selfFoodCount, 10) || 0), 0);
-
-        // 2. Ward-wise Manual Rows Totals
-        const wardManualTotalDiet = manualRows.reduce((sum, r) => sum + (parseInt(r.dietCount, 10) || 0), 0);
-        const wardManualTotalEgg = manualRows.reduce((sum, r) => sum + (parseInt(r.eggCount, 10) || 0), 0);
-        const wardManualTotalSelfFood = manualRows.reduce((sum, r) => sum + (parseInt(r.selfFoodCount, 10) || 0), 0);
 
         const applyTypedDate = (rawVal, inputEl) => {
           const val = (rawVal || '').trim();
@@ -2860,6 +3195,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
         // Set Options for Window 3/7 List Box (1 Set = 22.063 Kg Multi-Supplier Split)
         const CHILLI_SET_LISTBOX_OPTIONS = [
+          { sets: 0, label: '0 Sets (0.000 Kg) — Not Required' },
           { sets: 1, label: '1 Set (22.063 Kg)' },
           { sets: 2, label: '2 Sets (44.126 Kg)' },
           { sets: 3, label: '3 Sets (66.189 Kg)' },
@@ -2867,111 +3203,145 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           { sets: 5, label: '5 Sets (110.315 Kg)' }
         ];
 
-        // Save & Dim handler for each of the 7 Windows (English notifications only)
+        // Save & Dim handler for each of the 7 Windows (Saves permanently to localStorage & PostgreSQL Database)
         const handleSaveStepAndDim = async (stepNum) => {
-          if (stepNum === 1) {
-            localStorage.setItem('gh_diet_selected_date', selectedDate);
-            appendSingleBatchStepLog(1, `Date: ${displayDateSlash}`);
-            const nextSteps = { ...savedWorkflowSteps, 1: true };
+          if (isSaving) return;
+          // Duplicate Date Prevention on Step 1/7 if record is already locked
+          if (stepNum === 1 && isDietLocked) {
+            alert('Manual Diet Entry already exists for this date. Only one entry per day is allowed.');
+            return;
+          }
+
+          setIsSaving(true);
+          try {
+            const nextSteps = { ...savedWorkflowSteps, [stepNum]: true };
             setSavedWorkflowSteps(nextSteps);
             saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
-            setSaveSuccessMsg(`✅ [${singleBatchNo}] Step 1 / 7 Saved! (Date: ${displayDateSlash}) — This step is now dimmed.`);
-            setTimeout(() => setSaveSuccessMsg(''), 4000);
-          } else if (stepNum === 2) {
-            saveStoredCalculationMethod(selectedDate, calculationMethod);
-            if (calculationMethod === 'WARD_AUTO') {
-              const synced = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate).map(r => ({
-                ...r,
-                isLocked: false,
-                userSaved: true
-              }));
-              setManualRows(synced);
-              saveStoredManualDiet(selectedDate, synced);
-            }
-            appendSingleBatchStepLog(2, `Calculation Method: ${calculationMethod}`);
-            const nextSteps = { ...savedWorkflowSteps, 2: true };
-            setSavedWorkflowSteps(nextSteps);
-            saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
-            setSaveSuccessMsg(`✅ [${singleBatchNo}] Step 2 / 7 Saved! (Calculation Method saved and dimmed).`);
-            setTimeout(() => setSaveSuccessMsg(''), 4000);
-          } else if (stepNum === 3) {
-            // Window 3/7: Chilli Grinding (Chilli Preparation - Set List Box)
-            const totalKgStr = (chilliSetCount * 22.063).toFixed(3);
-            saveStoredChilliKg(selectedDate, parseFloat(totalKgStr));
-            await handleSaveChilliGrinding(chilliSetCount);
-            appendSingleBatchStepLog(3, chilliSetCount > 0 ? `${chilliSetCount} Set (${totalKgStr} Kg)` : 'No (0 Set)');
-            const nextSteps = { ...savedWorkflowSteps, 3: true };
-            setSavedWorkflowSteps(nextSteps);
-            saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
-            setSaveSuccessMsg(`✅ [${singleBatchNo}] Step 3 / 7 Saved! (Chilli Grinding: ${chilliSetCount > 0 ? `${chilliSetCount} ${chilliSetCount === 1 ? 'Set' : 'Sets'} (${totalKgStr} Kg)` : 'No (0.000 Kg)'}) — This step is now dimmed.`);
-            setTimeout(() => setSaveSuccessMsg(''), 4000);
-          } else if (stepNum === 4) {
-            // Window 4/7: Vegetable Selection
-            saveStoredPoriyalSelection(selectedDate, poriyalSelection);
-            await persistManualDietToBackend(manualRows);
-            appendSingleBatchStepLog(4, `Vegetable: ${selectedVegEnglishName}`);
-            const nextSteps = { ...savedWorkflowSteps, 4: true };
-            setSavedWorkflowSteps(nextSteps);
-            saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
-            setSaveSuccessMsg(`✅ [${singleBatchNo}] Step 4 / 7 Saved! (Vegetable Type: ${selectedVegEnglishName}) — This step is now dimmed.`);
-            setTimeout(() => setSaveSuccessMsg(''), 4000);
-          } else if (stepNum === 5) {
-            // Window 5/7: Ward-wise Diet Entry
-            let rowsToSave = manualRows;
-            if (calculationMethod === 'WARD_AUTO') {
-              rowsToSave = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate).map(r => ({
-                ...r,
-                isLocked: isDietLocked,
-                userSaved: true
-              }));
-              setManualRows(rowsToSave);
-            }
-            saveStoredManualDiet(selectedDate, rowsToSave);
-            saveStoredDirectTotals(selectedDate, directTotals);
-            saveStoredCalculationMethod(selectedDate, calculationMethod);
-            await persistManualDietToBackend(rowsToSave);
-            appendSingleBatchStepLog(5, `Diet: ${manualTotalDiet}, Egg: ${manualTotalEgg}, SelfFood: ${manualTotalSelfFood}`);
-            const nextSteps = { ...savedWorkflowSteps, 5: true };
-            setSavedWorkflowSteps(nextSteps);
-            saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
-            setSaveSuccessMsg(`✅ [${singleBatchNo}] Step 5 / 7 Saved! (Total Diet: ${manualTotalDiet} | Egg Count: ${manualTotalEgg} | Self Food: ${manualTotalSelfFood}) — This step is now dimmed.`);
-            setTimeout(() => setSaveSuccessMsg(''), 4000);
-          } else if (stepNum === 6) {
-            // Window 6/7: Save & Lock
-            if (!isDietLocked) {
+
+            if (stepNum === 1) {
+              localStorage.setItem('gh_diet_selected_date', selectedDate);
+              appendSingleBatchStepLog(1, `Date: ${displayDateSlash}`);
+              await persistFullWorkflowStateToDatabase({ savedWorkflowSteps: nextSteps });
+              setSaveSuccessMsg(`✅ Data saved successfully. [Step 1 / 7 — Date: ${displayDateSlash}]`);
+            } else if (stepNum === 2) {
+              saveStoredCalculationMethod(selectedDate, calculationMethod);
+              let rowsForStep2 = manualRows;
               if (calculationMethod === 'WARD_AUTO') {
-                const synced = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate).map(r => ({
+                rowsForStep2 = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate).map(r => ({
                   ...r,
-                  isLocked: true,
+                  isLocked: false,
                   userSaved: true
                 }));
-                setManualRows(synced);
-                saveStoredManualDiet(selectedDate, synced);
+                setManualRows(rowsForStep2);
+                saveStoredManualDiet(selectedDate, rowsForStep2);
+              }
+              appendSingleBatchStepLog(2, `Calculation Method: ${calculationMethod}`);
+              await persistFullWorkflowStateToDatabase({
+                rows: rowsForStep2,
+                calculationMethod,
+                directTotals,
+                savedWorkflowSteps: nextSteps
+              });
+              setSaveSuccessMsg(`✅ Data saved successfully. [Step 2 / 7 — Calculation Method: ${calculationMethod}]`);
+            } else if (stepNum === 3) {
+              // Window 3/7: Chilli Grinding
+              const totalKgStr = (chilliSetCount * 22.063).toFixed(3);
+              saveStoredChilliKg(selectedDate, parseFloat(totalKgStr));
+              saveStoredChilliGrindingSets(selectedDate, chilliSetCount);
+              saveStoredChilliGrindingLock(selectedDate, true);
+              setIsChilliLocked(true);
+              appendSingleBatchStepLog(3, chilliSetCount > 0 ? `${chilliSetCount} Set (${totalKgStr} Kg)` : 'No (0 Set)');
+              await persistFullWorkflowStateToDatabase({
+                chilliSetCount,
+                isChilliLocked: true,
+                savedWorkflowSteps: nextSteps
+              });
+              setSaveSuccessMsg(`✅ Data saved successfully. [Step 3 / 7 — Chilli Grinding: ${chilliSetCount > 0 ? `${chilliSetCount} ${chilliSetCount === 1 ? 'Set' : 'Sets'} (${totalKgStr} Kg)` : 'No (0.000 Kg)'}]`);
+            } else if (stepNum === 4) {
+              // Window 4/7: Vegetable Selection (Tamil Name + Contractor + Rate + Quantity)
+              const updatedPoriyal = {
+                ...poriyalSelection,
+                vegId: selectedVegObj.id,
+                id: selectedVegObj.id,
+                vegName: selectedVegTamilName,
+                name: selectedVegTamilName,
+                vegNameEn: selectedVegObj.nameEn,
+                nameEn: selectedVegObj.nameEn,
+                contractorCode: selectedVegContractorCode,
+                contractorName: selectedVegContractorName,
+                rate: selectedVegRate,
+                savedQty: poriyalSupply.totalQty
+              };
+              setPoriyalSelection(updatedPoriyal);
+              saveStoredPoriyalSelection(selectedDate, updatedPoriyal);
+              appendSingleBatchStepLog(4, `Vegetable: ${selectedVegTamilName} | Contractor ${selectedVegContractorCode} (${selectedVegContractorName}) | Rate: Rs.${selectedVegRate} | Qty: ${poriyalSupply.totalQtyFormatted} Kg`);
+              await persistFullWorkflowStateToDatabase({
+                poriyalSelection: updatedPoriyal,
+                savedWorkflowSteps: nextSteps
+              });
+              setSaveSuccessMsg(`✅ Data saved successfully. [Step 4 / 7 — Contractor ${selectedVegContractorCode} (${selectedVegContractorName}) • Rate: ₹${selectedVegRate}/Kg • Qty: ${poriyalSupply.totalQtyFormatted} Kg]`);
+            } else if (stepNum === 5) {
+              // Window 5/7: Ward-wise Diet Entry & Chilli Grinding Calculation Verification
+              let rowsToSave = manualRows;
+              if (calculationMethod === 'WARD_AUTO') {
+                rowsToSave = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate).map(r => ({
+                  ...r,
+                  isLocked: isDietLocked,
+                  userSaved: true
+                }));
+                setManualRows(rowsToSave);
+              }
+              saveStoredManualDiet(selectedDate, rowsToSave);
+              saveStoredDirectTotals(selectedDate, directTotals);
+              saveStoredCalculationMethod(selectedDate, calculationMethod);
+              appendSingleBatchStepLog(5, `Diet: ${manualTotalDiet}, Egg: ${manualTotalEgg}, SelfFood: ${manualTotalSelfFood}, ChilliSets: ${chilliSetCount}`);
+              await persistFullWorkflowStateToDatabase({
+                rows: rowsToSave,
+                calculationMethod,
+                directTotals,
+                chilliSetCount,
+                poriyalSelection,
+                savedWorkflowSteps: nextSteps
+              });
+              setSaveSuccessMsg(`✅ Data saved successfully. [Step 5 / 7 — Total Diet: ${manualTotalDiet} | Egg Count: ${manualTotalEgg} | Self Food: ${manualTotalSelfFood} | Chilli Grinding: ${chilliSetCount} Set (${(chilliSetCount * 22.063).toFixed(3)} Kg)]`);
+            } else if (stepNum === 6) {
+              // Window 6/7: Summary Record (Save & Lock)
+              if (manualTotalDiet < 0 || manualTotalEgg < 0 || manualTotalSelfFood < 0) {
+                alert('Invalid input: Patient counts cannot be negative.');
+                return;
               }
               await handleSaveAndLockStep5();
+              appendSingleBatchStepLog(6, 'All Diet details verified, saved, and LOCKED');
+              setSaveSuccessMsg('✅ All Diet details have been verified and saved. Record has been LOCKED.');
+            } else if (stepNum === 7) {
+              // Window 7/7: Final Save & Report Generation
+              saveStoredEmailChoice(selectedDate, sendEmailChoice);
+              const allStepsSaved = { 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true };
+              setSavedWorkflowSteps(allStepsSaved);
+              saveStoredSavedWorkflowSteps(selectedDate, allStepsSaved);
+              setIsDietLocked(true);
+              saveStoredManualDietLock(selectedDate, true);
+              appendSingleBatchStepLog(7, `Final Save & Lock | Email Choice: ${sendEmailChoice}`);
+              await persistFullWorkflowStateToDatabase({
+                isLocked: true,
+                savedWorkflowSteps: allStepsSaved,
+                sendEmailChoice,
+                reportEmailStatuses
+              });
+              setSaveSuccessMsg('✅ Data saved successfully. All Diet details have been verified and saved. Record has been LOCKED.');
             }
-            appendSingleBatchStepLog(6, 'Saved & Locked');
-            const nextSteps = { ...savedWorkflowSteps, 6: true };
-            setSavedWorkflowSteps(nextSteps);
-            saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
-            setSaveSuccessMsg(`✅ [${singleBatchNo}] Step 6 / 7 Saved & Locked! — This step is now dimmed.`);
-            setTimeout(() => setSaveSuccessMsg(''), 4000);
-          } else if (stepNum === 7) {
-            // Window 7/7: Final Save & Report Generation
-            try {
-              localStorage.setItem(`gh_diet_email_choice_${selectedDate}`, sendEmailChoice);
-            } catch (_) {}
-            appendSingleBatchStepLog(7, `Email Choice: ${sendEmailChoice}`);
-            const nextSteps = { ...savedWorkflowSteps, 7: true };
-            setSavedWorkflowSteps(nextSteps);
-            saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
-            setSaveSuccessMsg(`✅ [${singleBatchNo}] Step 7 / 7 Saved! (Final Save & Report Generation) — This step is now dimmed.`);
-            setTimeout(() => setSaveSuccessMsg(''), 4000);
+            setTimeout(() => setSaveSuccessMsg(''), 4500);
+          } catch (err) {
+            console.error('Error saving workflow step:', err);
+            setSaveSuccessMsg('⚠️ Failed to save data. Please try again. Entered data has not been lost.');
+            setTimeout(() => setSaveSuccessMsg(''), 6000);
+          } finally {
+            setIsSaving(false);
           }
         };
 
         const handleUnDimStep = (stepNum) => {
-          if (isDietLocked && (stepNum === 2 || stepNum === 4 || stepNum === 5 || stepNum === 6)) {
+          if (isDietLocked) {
             setOtpUnlockTarget('ALL');
             setShowUnlockOtpModal(true);
             return;
@@ -2985,8 +3355,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
         };
 
-        // Navigation Rule: Next & Previous Buttons are ALWAYS ENABLED
-        const goNextSlide = () => setActiveWorkflowStep(prev => (prev < 7 ? prev + 1 : 7));
+        // Navigation Rule: NEXT button requires current step to be SAVED first!
+        const goNextSlide = () => {
+          if (!savedWorkflowSteps[activeWorkflowStep] && !isDietLocked) {
+            alert(`Please click SAVE to save Step ${activeWorkflowStep} / 7 data before proceeding to NEXT.`);
+            return;
+          }
+          setActiveWorkflowStep(prev => (prev < 7 ? prev + 1 : 7));
+        };
         const goPrevSlide = () => setActiveWorkflowStep(prev => (prev > 1 ? prev - 1 : 1));
 
         // Reusable Dimmed Status Banner for each of the 7 Windows (English Only)
@@ -3011,7 +3387,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
                 <span>✅</span>
-                <span>Step {stepNum} / 7 Saved &amp; Dimmed (Batch: {singleBatchNo})</span>
+                <span>Step {stepNum} / 7 Saved &amp; Verified (Batch: {singleBatchNo})</span>
               </div>
               <button
                 type="button"
@@ -3028,7 +3404,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   cursor: 'pointer'
                 }}
               >
-                ✏️ EDIT STEP {stepNum}
+                {isDietLocked ? '🔒 LOCKED (OTP REQUIRED TO EDIT)' : `✏️ EDIT STEP ${stepNum}`}
               </button>
             </div>
           );
@@ -3037,22 +3413,27 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         // Reusable Glossy Green Save Button (Mandatory on every Window 1..7, English Only)
         const renderMandatoryStepSaveButton = (stepNum, customLabel = null) => {
           const isStepSaved = !!savedWorkflowSteps[stepNum];
+          const isDuplicateBlocked = stepNum === 1 && isDietLocked;
           return (
             <button
               type="button"
+              disabled={isSaving || isDuplicateBlocked}
               onClick={() => handleSaveStepAndDim(stepNum)}
-              title={`Save Step ${stepNum} to Batch ${singleBatchNo}`}
+              title={isDuplicateBlocked ? 'Manual Diet Entry already exists for this date' : `Save Step ${stepNum} to Database`}
               style={{
                 padding: '0.85rem 2.4rem',
                 borderRadius: '14px',
                 border: '2.5px solid #065f46',
-                background: isStepSaved
-                  ? 'linear-gradient(180deg, #059669 0%, #047857 100%)'
-                  : 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
+                background: isDuplicateBlocked
+                  ? '#94a3b8'
+                  : isStepSaved
+                    ? 'linear-gradient(180deg, #059669 0%, #047857 100%)'
+                    : 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
                 color: '#ffffff',
                 fontWeight: 900,
                 fontSize: '1.22rem',
-                cursor: 'pointer',
+                cursor: (isSaving || isDuplicateBlocked) ? 'not-allowed' : 'pointer',
+                opacity: isDuplicateBlocked ? 0.6 : 1,
                 boxShadow: '0 6px 14px rgba(21,128,61,0.35)',
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -3060,38 +3441,44 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 letterSpacing: '0.3px'
               }}
             >
-              <span>💾</span>
+              <span>{stepNum === 6 || stepNum === 7 ? '🔒' : '💾'}</span>
               <span>{customLabel || (isStepSaved ? 'SAVED ✓' : 'SAVE')}</span>
             </button>
           );
         };
 
-        // Reusable Extra-Large Glossy Blue NEXT Button (English Only)
-        const renderLargeNextButton = () => (
-          <button
-            type="button"
-            onClick={goNextSlide}
-            title="Proceed to the next workflow window"
-            style={{
-              padding: '0.88rem 2.8rem',
-              borderRadius: '14px',
-              border: '3px solid #1e3a8a',
-              background: 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 55%, #1e40af 100%)',
-              color: '#ffffff',
-              fontWeight: 900,
-              fontSize: '1.38rem',
-              letterSpacing: '1px',
-              cursor: 'pointer',
-              boxShadow: '0 6px 16px rgba(29, 78, 216, 0.45)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.65rem'
-            }}
-          >
-            <span>NEXT</span>
-            <span style={{ fontSize: '1.45rem', lineHeight: 1 }}>➔</span>
-          </button>
-        );
+        // Reusable Extra-Large Glossy Blue NEXT Button (Gated until current step is saved)
+        const renderLargeNextButton = () => {
+          const canAdvance = !!savedWorkflowSteps[activeWorkflowStep] || isDietLocked;
+          return (
+            <button
+              type="button"
+              onClick={goNextSlide}
+              title={canAdvance ? 'Proceed to the next workflow window' : 'Save the current step first to enable NEXT'}
+              style={{
+                padding: '0.88rem 2.8rem',
+                borderRadius: '14px',
+                border: canAdvance ? '3px solid #1e3a8a' : '3px solid #64748b',
+                background: canAdvance
+                  ? 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 55%, #1e40af 100%)'
+                  : 'linear-gradient(180deg, #94a3b8 0%, #64748b 100%)',
+                color: '#ffffff',
+                fontWeight: 900,
+                fontSize: '1.38rem',
+                letterSpacing: '1px',
+                cursor: canAdvance ? 'pointer' : 'not-allowed',
+                opacity: canAdvance ? 1 : 0.72,
+                boxShadow: canAdvance ? '0 6px 16px rgba(29, 78, 216, 0.45)' : 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.65rem'
+              }}
+            >
+              <span>NEXT</span>
+              <span style={{ fontSize: '1.45rem', lineHeight: 1 }}>➔</span>
+            </button>
+          );
+        };
 
         // Reusable Glossy Light-Blue PREVIOUS Button (English Only)
         const renderPreviousButton = () => (
@@ -3124,13 +3511,23 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           const isStepSaved = !!savedWorkflowSteps[stepNum];
           return {
             padding: basePadding,
-            opacity: isStepSaved ? 0.36 : 1,
-            filter: isStepSaved ? 'grayscale(45%)' : 'none',
+            opacity: isStepSaved ? 0.42 : 1,
+            filter: isStepSaved ? 'grayscale(35%)' : 'none',
             pointerEvents: isStepSaved ? 'none' : 'auto',
             backgroundColor: isStepSaved ? '#f1f5f9' : 'transparent',
-            transition: 'all 0.25s ease'
+            transition: 'all 0.2s ease'
           };
         };
+
+        const WORKFLOW_STEPS_META = [
+          { step: 1, title: 'STEP 1/7', sub: 'Diet Date' },
+          { step: 2, title: 'STEP 2/7', sub: 'Patient Count' },
+          { step: 3, title: 'STEP 3/7', sub: 'Diet Requirement' },
+          { step: 4, title: 'STEP 4/7', sub: 'Vegetable Items' },
+          { step: 5, title: 'STEP 5/7', sub: 'Calculation & Verification' },
+          { step: 6, title: 'STEP 6/7', sub: 'Summary Record (Save & Lock)' },
+          { step: 7, title: 'STEP 7/7', sub: 'Final Save / Report & Email' }
+        ];
 
         return (
           <div
@@ -3205,20 +3602,6 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 </div>
                 <div
                   style={{
-                    background: 'linear-gradient(180deg, #fde047 0%, #f59e0b 100%)',
-                    color: '#0f172a',
-                    padding: '0.42rem 1rem',
-                    borderRadius: '999px',
-                    fontWeight: 900,
-                    fontSize: '0.92rem',
-                    border: '2px solid #ffffff',
-                    boxShadow: '0 2px 6px rgba(0,0,0,0.2)'
-                  }}
-                >
-                  🖥️ Window {activeWorkflowStep} / 7 (Full Screen)
-                </div>
-                <div
-                  style={{
                     backgroundColor: '#0c4a6e',
                     border: '2px solid #7dd3fc',
                     color: '#ffffff',
@@ -3237,15 +3620,104 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               </div>
             </div>
 
+            {/* =====================================================================
+                7-STEP PROGRESS STEPPER BAR (MATCHING REFERENCE SCREENSHOT)
+            ===================================================================== */}
+            <div
+              style={{
+                backgroundColor: '#ffffff',
+                padding: '0.75rem 1.25rem',
+                borderBottom: '2px solid #cbd5e1',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.35rem',
+                overflowX: 'auto'
+              }}
+            >
+              {WORKFLOW_STEPS_META.map((item, idx) => {
+                const isCurrent = activeWorkflowStep === item.step;
+                const isDone = !!savedWorkflowSteps[item.step] || isDietLocked;
+                const canClickStep = item.step <= activeWorkflowStep || isDone || !!savedWorkflowSteps[item.step - 1];
+                return (
+                  <React.Fragment key={item.step}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (canClickStep) {
+                          setActiveWorkflowStep(item.step);
+                        } else {
+                          alert(`Please complete and SAVE Step ${activeWorkflowStep} / 7 before jumping ahead.`);
+                        }
+                      }}
+                      title={`${item.title} - ${item.sub}`}
+                      style={{
+                        flex: '1 1 125px',
+                        minWidth: '120px',
+                        padding: '0.48rem 0.65rem',
+                        borderRadius: '12px',
+                        border: isCurrent
+                          ? '2.5px solid #facc15'
+                          : isDone
+                            ? '2px solid #16a34a'
+                            : '1.5px solid #cbd5e1',
+                        background: isCurrent
+                          ? 'linear-gradient(180deg, #312e81 0%, #1e1b4b 100%)'
+                          : isDone
+                            ? 'linear-gradient(180deg, #065f46 0%, #064e3b 100%)'
+                            : '#f1f5f9',
+                        color: (isCurrent || isDone) ? '#ffffff' : '#334155',
+                        cursor: canClickStep ? 'pointer' : 'not-allowed',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.45rem',
+                        textAlign: 'left',
+                        boxShadow: isCurrent ? '0 4px 12px rgba(49, 46, 129, 0.35)' : 'none'
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: '24px',
+                          height: '24px',
+                          borderRadius: '50%',
+                          backgroundColor: isDone ? '#22c55e' : (isCurrent ? '#facc15' : '#cbd5e1'),
+                          color: isCurrent && !isDone ? '#0f172a' : '#ffffff',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontWeight: 900,
+                          fontSize: '0.78rem',
+                          flexShrink: 0
+                        }}
+                      >
+                        {isDone ? '✓' : item.step}
+                      </span>
+                      <div style={{ lineHeight: 1.15 }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 900, color: isCurrent ? '#fde047' : (isDone ? '#a7f3d0' : '#64748b') }}>
+                          {item.title}
+                        </div>
+                        <div style={{ fontSize: '0.78rem', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                          {item.sub}
+                        </div>
+                      </div>
+                    </button>
+                    {idx < WORKFLOW_STEPS_META.length - 1 && (
+                      <span style={{ color: '#0f766e', fontWeight: 900, fontSize: '1rem', flexShrink: 0 }}>➔</span>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </div>
+
             {/* Global Save / Action Notification Banner */}
             {saveSuccessMsg && (
               <div
                 style={{
                   margin: '0.85rem 1.5rem 0 1.5rem',
                   padding: '0.75rem 1.15rem',
-                  backgroundColor: '#ecfdf5',
-                  color: '#065f46',
-                  border: '2px solid #10b981',
+                  backgroundColor: saveSuccessMsg.startsWith('⚠️') ? '#fef2f2' : '#ecfdf5',
+                  color: saveSuccessMsg.startsWith('⚠️') ? '#991b1b' : '#065f46',
+                  border: saveSuccessMsg.startsWith('⚠️') ? '2px solid #ef4444' : '2px solid #10b981',
                   borderRadius: '10px',
                   fontWeight: 900,
                   fontSize: '0.98rem',
@@ -3260,7 +3732,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   type="button"
                   onClick={() => setSaveSuccessMsg('')}
                   title="Dismiss notification"
-                  style={{ background: 'none', border: 'none', color: '#065f46', fontWeight: 900, cursor: 'pointer', fontSize: '1.05rem' }}
+                  style={{ background: 'none', border: 'none', color: 'inherit', fontWeight: 900, cursor: 'pointer', fontSize: '1.05rem' }}
                 >
                   ✕
                 </button>
@@ -3268,13 +3740,12 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             )}
 
             {/* =====================================================================
-                SINGLE ACTIVE FULL-SCREEN WIDTH WINDOW (NO SIDEBAR, NO 7-STEP BAR)
-                Only the current active step window is displayed across 100% width.
+                SINGLE ACTIVE FULL-SCREEN WIDTH WINDOW
             ===================================================================== */}
             <div style={{ padding: '1.25rem 1.5rem', width: '100%', boxSizing: 'border-box' }}>
 
               {/* =====================================================================
-                  WINDOW 1 / 7: DATA INITIATION (SELECT DIET DATE)
+                  WINDOW 1 / 7: DATA INITIATION (SELECT DIET DATE & DUPLICATE CHECK)
               ===================================================================== */}
               {activeWorkflowStep === 1 && (
                 <div
@@ -3349,6 +3820,64 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     </span>
                   </div>
 
+                  {/* Duplicate Date Prevention Alert Banner when selectedDate is already locked */}
+                  {isDietLocked && (
+                    <div
+                      style={{
+                        backgroundColor: '#fef2f2',
+                        borderBottom: '2.5px solid #ef4444',
+                        padding: '0.9rem 1.5rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '0.75rem'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', color: '#991b1b', fontWeight: 900, fontSize: '1.05rem' }}>
+                        <span style={{ fontSize: '1.35rem' }}>🚫</span>
+                        <span>Manual Diet Entry already exists for this date ({displayDateSlash}). Only one entry per day is allowed.</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => setActiveWorkflowStep(6)}
+                          style={{
+                            padding: '0.42rem 0.95rem',
+                            borderRadius: '8px',
+                            border: '1.5px solid #1d4ed8',
+                            backgroundColor: '#eff6ff',
+                            color: '#1e40af',
+                            fontWeight: 800,
+                            fontSize: '0.85rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          👁️ View Locked Summary (Step 6/7)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOtpUnlockTarget('ALL');
+                            setShowUnlockOtpModal(true);
+                          }}
+                          style={{
+                            padding: '0.42rem 0.95rem',
+                            borderRadius: '8px',
+                            border: '1.5px solid #ea580c',
+                            backgroundColor: '#fff7ed',
+                            color: '#9a3412',
+                            fontWeight: 800,
+                            fontSize: '0.85rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          🔓 Authorised OTP Unlock
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {renderStepDimBanner(1)}
 
                   <div style={getDimmedBodyStyle(1, '2rem 2.25rem')}>
@@ -3365,7 +3894,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                         Question :
                       </div>
                       <div style={{ color: '#0f172a', fontWeight: 900, fontSize: '1.35rem' }}>
-                        Which date is the diet required for?
+                        Which date is the diet required for? (One Date = One Diet Entry)
                       </div>
                     </div>
 
@@ -3610,7 +4139,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     </div>
 
                     <div style={{ color: '#14532d', fontWeight: 900, fontSize: '1.08rem', marginBottom: '0.9rem' }}>
-                      Answer : Select one of the calculation modes below.
+                      Answer : Select one of the calculation modes below and click SAVE.
                     </div>
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
@@ -3701,7 +4230,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
               {/* =====================================================================
                   WINDOW 3 / 7: CHILLI GRINDING (CHILLI PREPARATION)
-                  Set List Box: 1 Set (22.063 Kg) .. 5 Sets (110.315 Kg)
+                  Set List Box: 0 Sets .. 5 Sets (1 Set = 22.063 Kg)
               ===================================================================== */}
               {activeWorkflowStep === 3 && (
                 <div
@@ -3799,14 +4328,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     </div>
 
                     <div style={{ color: '#1e3a8a', fontWeight: 900, fontSize: '1.15rem', marginBottom: '0.95rem', textAlign: 'center' }}>
-                      Answer : Please select an option below.
+                      Answer : Please select Yes (1 to 5 Sets) or No (0 Sets) below and click SAVE.
                     </div>
 
                     {/* Yes / No Radio Buttons */}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1.5rem', marginBottom: '1.4rem', flexWrap: 'wrap' }}>
                       <label
                         onClick={() => {
-                          if (!isChilliLocked) {
+                          if (!isDietLocked) {
                             const nextSets = chilliSetCount > 0 ? chilliSetCount : 1;
                             handleUpdateChilliSetCount(nextSets);
                             const nextKg = Number((nextSets * 22.063).toFixed(3));
@@ -3824,7 +4353,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                           background: chilliSetCount > 0
                             ? 'linear-gradient(180deg, #dcfce7 0%, #86efac 100%)'
                             : '#f8fafc',
-                          cursor: isChilliLocked ? 'not-allowed' : 'pointer',
+                          cursor: isDietLocked ? 'not-allowed' : 'pointer',
                           fontWeight: 900,
                           fontSize: '1.25rem',
                           color: '#0f172a',
@@ -3835,7 +4364,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                           type="radio"
                           name="slide3_chilli_yesno"
                           checked={chilliSetCount > 0}
-                          disabled={isChilliLocked}
+                          disabled={isDietLocked}
                           onChange={() => {
                             const nextSets = chilliSetCount > 0 ? chilliSetCount : 1;
                             handleUpdateChilliSetCount(nextSets);
@@ -3845,12 +4374,12 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                           }}
                           style={{ width: '22px', height: '22px', accentColor: '#15803d' }}
                         />
-                        <span>Yes</span>
+                        <span>Yes (Chilli Grinding Required)</span>
                       </label>
 
                       <label
                         onClick={() => {
-                          if (!isChilliLocked) {
+                          if (!isDietLocked) {
                             handleUpdateChilliSetCount(0);
                             setChilliKgInput(0);
                             saveStoredChilliKg(selectedDate, 0);
@@ -3864,7 +4393,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                           borderRadius: '12px',
                           border: chilliSetCount === 0 ? '3px solid #64748b' : '2px solid #cbd5e1',
                           backgroundColor: chilliSetCount === 0 ? '#f1f5f9' : '#ffffff',
-                          cursor: isChilliLocked ? 'not-allowed' : 'pointer',
+                          cursor: isDietLocked ? 'not-allowed' : 'pointer',
                           fontWeight: 900,
                           fontSize: '1.25rem',
                           color: '#0f172a'
@@ -3874,7 +4403,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                           type="radio"
                           name="slide3_chilli_yesno"
                           checked={chilliSetCount === 0}
-                          disabled={isChilliLocked}
+                          disabled={isDietLocked}
                           onChange={() => {
                             handleUpdateChilliSetCount(0);
                             setChilliKgInput(0);
@@ -3882,18 +4411,18 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                           }}
                           style={{ width: '22px', height: '22px', accentColor: '#475569' }}
                         />
-                        <span>No</span>
+                        <span>No (0 Sets)</span>
                       </label>
                     </div>
 
-                    {/* Quantity List Box: 1 Set (22.063 Kg) .. 5 Sets (110.315 Kg) */}
+                    {/* Quantity List Box: 0 Sets .. 5 Sets (110.315 Kg) — Strictly synced with chilliSetCount */}
                     <div
                       style={{
                         border: '3px solid #dc2626',
                         borderRadius: '16px',
                         backgroundColor: '#fff5f5',
                         padding: '1.15rem 1.75rem',
-                        maxWidth: '720px',
+                        maxWidth: '760px',
                         margin: '0 auto 1.15rem auto',
                         display: 'flex',
                         alignItems: 'center',
@@ -3908,18 +4437,18 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                         style={{
                           color: '#991b1b',
                           fontWeight: 900,
-                          fontSize: '1.45rem'
+                          fontSize: '1.35rem'
                         }}
                       >
-                        Quantity :
+                        Chilli Grinding Set Quantity :
                       </label>
 
                       <select
                         id="slide3-chilli-set-listbox"
-                        disabled={isChilliLocked}
-                        value={chilliSetCount > 0 ? chilliSetCount : 1}
+                        disabled={isDietLocked}
+                        value={chilliSetCount}
                         onChange={(e) => {
-                          const setsVal = Math.max(1, parseInt(e.target.value, 10) || 1);
+                          const setsVal = Math.max(0, parseInt(e.target.value, 10) || 0);
                           handleUpdateChilliSetCount(setsVal);
                           const totalKgVal = Number((setsVal * 22.063).toFixed(3));
                           setChilliKgInput(totalKgVal);
@@ -3927,20 +4456,20 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                         }}
                         title="Select Chilli Grinding Set Quantity (1 Set = 22.063 Kg)"
                         style={{
-                          minWidth: '300px',
+                          minWidth: '320px',
                           padding: '0.68rem 1.15rem',
-                          fontSize: '1.3rem',
+                          fontSize: '1.25rem',
                           fontWeight: 900,
                           color: '#0f172a',
                           backgroundColor: '#ffffff',
                           border: '3px solid #2563eb',
                           borderRadius: '10px',
-                          cursor: isChilliLocked ? 'not-allowed' : 'pointer',
+                          cursor: isDietLocked ? 'not-allowed' : 'pointer',
                           boxShadow: '0 4px 10px rgba(37, 99, 235, 0.2)'
                         }}
                       >
                         {CHILLI_SET_LISTBOX_OPTIONS.map(opt => (
-                          <option key={opt.sets} value={opt.sets} style={{ fontWeight: 800, fontSize: '1.15rem' }}>
+                          <option key={opt.sets} value={opt.sets} style={{ fontWeight: 800, fontSize: '1.12rem' }}>
                             {opt.label}
                           </option>
                         ))}
@@ -3948,28 +4477,27 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     </div>
 
                     {/* Multi-Supplier Split Info & 6 Ingredients Breakdown Button */}
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', maxWidth: '720px', margin: '0 auto' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', maxWidth: '760px', margin: '0 auto' }}>
                       <div
                         style={{
                           fontSize: '0.95rem',
                           fontWeight: 900,
                           color: '#0f172a',
                           backgroundColor: '#fef9c3',
-                          padding: '0.45rem 1rem',
+                          padding: '0.55rem 1rem',
                           borderRadius: '8px',
                           border: '1.5px solid #facc15',
                           display: 'inline-flex',
                           alignItems: 'center',
-                          gap: '0.45rem'
+                          gap: '0.45rem',
+                          flexWrap: 'wrap'
                         }}
                       >
                         <span>ℹ️</span>
-                        <span>1 Set = 22.063 Kg (Multi-Supplier Split)</span>
-                        {chilliSetCount > 0 && (
-                          <span style={{ color: '#1d4ed8' }}>
-                            • Selected: {chilliSetCount} {chilliSetCount === 1 ? 'Set' : 'Sets'} = {(chilliSetCount * 22.063).toFixed(3)} Kg
-                          </span>
-                        )}
+                        <span>1 Set = 22.063 Kg (C1 Srinivasan B: 20.063 Kg + C2 Jamunali JM: 2.000 Kg)</span>
+                        <span style={{ color: '#1d4ed8' }}>
+                          • Current: {chilliSetCount} {chilliSetCount === 1 ? 'Set' : 'Sets'} = {(chilliSetCount * 22.063).toFixed(3)} Kg
+                        </span>
                       </div>
 
                       <button
@@ -4013,7 +4541,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               )}
 
               {/* =====================================================================
-                  WINDOW 4 / 7: VEGETABLE ITEMS (SELECT DAILY VEGETABLE TYPE)
+                  WINDOW 4 / 7: VEGETABLE ITEMS (VEGETABLE NAMES IN TAMIL ONLY)
+                  • Vegetable List Box shows ONLY Tamil Vegetable Names
+                  • Saves Vegetable Name, Contractor Selection, Rate, and Quantity
               ===================================================================== */}
               {activeWorkflowStep === 4 && (
                 <div
@@ -4089,89 +4619,226 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
                   {renderStepDimBanner(4)}
 
-                  <div style={getDimmedBodyStyle(4, '1.85rem 2.25rem')}>
+                  <div style={getDimmedBodyStyle(4, '1.65rem 2.25rem')}>
                     <div
                       style={{
                         backgroundColor: '#fffbeb',
                         border: '2px solid #fcd34d',
                         borderRadius: '12px',
-                        padding: '0.95rem 1.35rem',
+                        padding: '0.9rem 1.35rem',
+                        marginBottom: '1.1rem'
+                      }}
+                    >
+                      <div style={{ color: '#991b1b', fontWeight: 900, fontSize: '1.05rem', marginBottom: '0.2rem' }}>
+                        Question :
+                      </div>
+                      <div style={{ color: '#0f172a', fontWeight: 900, fontSize: '1.25rem' }}>
+                        Which vegetable item should be supplied today? (Select Vegetable, Contractor, Rate &amp; Quantity)
+                      </div>
+                    </div>
+
+                    {/* Grid of 4 Saved Fields: 1. Vegetable List Box (Tamil Only), 2. Contractor Selection, 3. Rate (Rs/Kg), 4. Quantity (Kg) */}
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                        gap: '1rem',
                         marginBottom: '1.15rem'
                       }}
                     >
-                      <div style={{ color: '#991b1b', fontWeight: 900, fontSize: '1.08rem', marginBottom: '0.25rem' }}>
-                        Question :
+                      {/* 1. Vegetable Name List Box (TAMIL ONLY as required) */}
+                      <div style={{ backgroundColor: '#f5f3ff', border: '2px solid #8b5cf6', borderRadius: '12px', padding: '0.9rem 1.1rem' }}>
+                        <label style={{ display: 'block', fontWeight: 900, fontSize: '0.95rem', color: '#4c1d95', marginBottom: '0.45rem' }}>
+                          1. Vegetable Name (Tamil Only) :
+                        </label>
+                        <select
+                          disabled={isDietLocked}
+                          value={selectedVegId}
+                          onChange={(e) => {
+                            const picked = uniqueDatabaseVegetables.find(v => v.id === e.target.value);
+                            if (picked) {
+                              const updatedSel = {
+                                ...poriyalSelection,
+                                vegId: picked.id,
+                                id: picked.id,
+                                vegName: picked.name,
+                                name: picked.name,
+                                vegNameEn: picked.nameEn,
+                                nameEn: picked.nameEn,
+                                rate: selectedVegRate,
+                                contractorCode: selectedVegContractorCode,
+                                contractorName: selectedVegContractorName
+                              };
+                              setPoriyalSelection(updatedSel);
+                              saveStoredPoriyalSelection(selectedDate, updatedSel);
+                            }
+                          }}
+                          title="Select Daily Vegetable Item (Tamil Only)"
+                          style={{
+                            width: '100%',
+                            padding: '0.72rem 0.95rem',
+                            fontSize: '1.18rem',
+                            fontWeight: 900,
+                            color: '#0f172a',
+                            backgroundColor: '#ffffff',
+                            border: '2.5px solid #7c3aed',
+                            borderRadius: '10px',
+                            cursor: isDietLocked ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          {uniqueDatabaseVegetables.map((veg) => (
+                            <option key={veg.id} value={veg.id}>
+                              {veg.name}
+                            </option>
+                          ))}
+                        </select>
                       </div>
-                      <div style={{ color: '#0f172a', fontWeight: 900, fontSize: '1.3rem' }}>
-                        Which vegetable item should be supplied today?
-                      </div>
-                    </div>
 
-                    <div style={{ color: '#4c1d95', fontWeight: 900, fontSize: '1.08rem', marginBottom: '0.85rem' }}>
-                      Answer : Please select a vegetable item from the list below.
-                    </div>
-
-                    <div style={{ marginBottom: '1.25rem', maxWidth: '680px' }}>
-                      <select
-                        disabled={isDietLocked}
-                        value={selectedVegId}
-                        onChange={(e) => {
-                          const picked = uniqueDatabaseVegetables.find(v => v.id === e.target.value);
-                          if (picked) {
+                      {/* 2. Contractor Selection */}
+                      <div style={{ backgroundColor: '#eff6ff', border: '2px solid #3b82f6', borderRadius: '12px', padding: '0.9rem 1.1rem' }}>
+                        <label style={{ display: 'block', fontWeight: 900, fontSize: '0.95rem', color: '#1e3a8a', marginBottom: '0.45rem' }}>
+                          2. Contractor Selection :
+                        </label>
+                        <select
+                          disabled={isDietLocked}
+                          value={selectedVegContractorCode}
+                          onChange={(e) => {
+                            const nextCode = Number(e.target.value) === 1 ? 1 : 2;
+                            const nextName = nextCode === 1 ? 'Srinivasan B' : 'Jamunali JM';
                             const updatedSel = {
-                              vegId: picked.id,
-                              id: picked.id,
-                              vegName: picked.name,
-                              name: picked.name,
-                              vegNameEn: picked.nameEn,
-                              nameEn: picked.nameEn,
-                              rate: picked.rate,
-                              contractorCode: poriyalConfig.contractorCode,
-                              contractorName: poriyalConfig.contractorName
+                              ...poriyalSelection,
+                              vegId: selectedVegObj.id,
+                              id: selectedVegObj.id,
+                              vegName: selectedVegTamilName,
+                              name: selectedVegTamilName,
+                              vegNameEn: selectedVegObj.nameEn,
+                              nameEn: selectedVegObj.nameEn,
+                              rate: selectedVegRate,
+                              contractorCode: nextCode,
+                              contractorName: nextName
                             };
                             setPoriyalSelection(updatedSel);
                             saveStoredPoriyalSelection(selectedDate, updatedSel);
-                          }
-                        }}
-                        title="Select Daily Vegetable Item"
-                        style={{
-                          width: '100%',
-                          padding: '0.85rem 1.15rem',
-                          fontSize: '1.22rem',
-                          fontWeight: 900,
-                          color: '#0f172a',
-                          backgroundColor: '#f5f3ff',
-                          border: '2.5px solid #7c3aed',
-                          borderRadius: '12px',
-                          cursor: isDietLocked ? 'not-allowed' : 'pointer'
-                        }}
-                      >
-                        {uniqueDatabaseVegetables.map((veg) => (
-                          <option key={veg.id} value={veg.id}>
-                            🥗 {veg.nameEn || 'Vegetables'}
-                          </option>
-                        ))}
-                      </select>
+                          }}
+                          title="Select Vegetable Contractor"
+                          style={{
+                            width: '100%',
+                            padding: '0.72rem 0.95rem',
+                            fontSize: '1.08rem',
+                            fontWeight: 900,
+                            color: '#0f172a',
+                            backgroundColor: '#ffffff',
+                            border: '2.5px solid #2563eb',
+                            borderRadius: '10px',
+                            cursor: isDietLocked ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          <option value={1}>Contractor 1 – Srinivasan B (Days 16–End)</option>
+                          <option value={2}>Contractor 2 – Jamunali JM (Days 1–15)</option>
+                        </select>
+                      </div>
+
+                      {/* 3. Approved Rate (Rs / Kg) & 4. Calculated Quantity (Kg) */}
+                      <div style={{ backgroundColor: '#f0fdf4', border: '2px solid #22c55e', borderRadius: '12px', padding: '0.9rem 1.1rem', display: 'flex', gap: '0.75rem' }}>
+                        <div style={{ flex: 1 }}>
+                          <label style={{ display: 'block', fontWeight: 900, fontSize: '0.9rem', color: '#14532d', marginBottom: '0.45rem' }}>
+                            3. Rate (₹ / Kg) :
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            step="0.5"
+                            disabled={isDietLocked}
+                            value={selectedVegRate}
+                            onChange={(e) => {
+                              const nextRate = Math.max(1, parseFloat(e.target.value) || 19);
+                              const updatedSel = {
+                                ...poriyalSelection,
+                                vegId: selectedVegObj.id,
+                                id: selectedVegObj.id,
+                                vegName: selectedVegTamilName,
+                                name: selectedVegTamilName,
+                                contractorCode: selectedVegContractorCode,
+                                contractorName: selectedVegContractorName,
+                                rate: nextRate
+                              };
+                              setPoriyalSelection(updatedSel);
+                              saveStoredPoriyalSelection(selectedDate, updatedSel);
+                            }}
+                            style={{
+                              width: '100%',
+                              padding: '0.68rem',
+                              fontSize: '1.12rem',
+                              fontWeight: 900,
+                              color: '#14532d',
+                              backgroundColor: '#ffffff',
+                              border: '2px solid #16a34a',
+                              borderRadius: '8px',
+                              textAlign: 'center',
+                              boxSizing: 'border-box'
+                            }}
+                          />
+                        </div>
+                        <div style={{ flex: 1 }}>
+                          <label style={{ display: 'block', fontWeight: 900, fontSize: '0.9rem', color: '#14532d', marginBottom: '0.45rem' }}>
+                            4. Quantity (Kg) :
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.100"
+                            disabled={isDietLocked}
+                            value={poriyalSupply.totalQty}
+                            onChange={(e) => {
+                              const rawVal = e.target.value;
+                              const customQtyVal = rawVal === '' ? null : Math.max(0, parseFloat(rawVal) || 0);
+                              const updatedSel = {
+                                ...poriyalSelection,
+                                vegId: selectedVegObj.id,
+                                id: selectedVegObj.id,
+                                vegName: selectedVegTamilName,
+                                name: selectedVegTamilName,
+                                contractorCode: selectedVegContractorCode,
+                                contractorName: selectedVegContractorName,
+                                rate: selectedVegRate,
+                                customQty: customQtyVal
+                              };
+                              setPoriyalSelection(updatedSel);
+                              saveStoredPoriyalSelection(selectedDate, updatedSel);
+                            }}
+                            style={{
+                              width: '100%',
+                              padding: '0.68rem',
+                              fontSize: '1.12rem',
+                              fontWeight: 900,
+                              color: '#1e3a8a',
+                              backgroundColor: '#ffffff',
+                              border: '2px solid #2563eb',
+                              borderRadius: '8px',
+                              textAlign: 'center',
+                              boxSizing: 'border-box'
+                            }}
+                          />
+                        </div>
+                      </div>
                     </div>
 
+                    {/* Clarification of Poriyal Vegetable Calculation & Contractor Mapping (Requirement 4) */}
                     <div
                       style={{
                         backgroundColor: '#fef9c3',
                         border: '2px solid #eab308',
                         borderRadius: '12px',
-                        padding: '1rem 1.25rem',
-                        textAlign: 'center',
-                        maxWidth: '680px'
+                        padding: '0.95rem 1.25rem'
                       }}
                     >
-                      <div style={{ fontWeight: 900, fontSize: '1.12rem', color: '#854d0e', marginBottom: '4px' }}>
-                        ✅ List already added, 2 method
+                      <div style={{ fontWeight: 900, fontSize: '1.02rem', color: '#854d0e', marginBottom: '6px' }}>
+                        ✅ Poriyal Vegetable Calculation &amp; Contractor Schedule Mapping:
                       </div>
-                      <div style={{ fontSize: '0.96rem', fontWeight: 800, color: '#0f172a' }}>
-                        Already added in the Consolidated Vegetable List (Rate &amp; Quantity auto-linked).
-                      </div>
-                      <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#4c1d95', marginTop: '6px' }}>
-                        Selected: {selectedVegEnglishName} • Contractor {poriyalConfig.contractorCode} ({poriyalConfig.contractorName}) • ₹{poriyalSupply.rate}/Kg • Qty: {poriyalSupply.totalQtyFormatted} Kg
+                      <div style={{ fontSize: '0.9rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.55 }}>
+                        • <strong>Formula:</strong> Total Diet Patients ({manualTotalDiet}) × 0.100 Kg (100g per patient) = <strong>{poriyalSupply.totalQtyFormatted} Kg</strong> × ₹{selectedVegRate}/Kg = <strong>₹{poriyalSupply.totalAmountFormatted}</strong><br />
+                        • <strong>Contractor Schedule:</strong> Days 1 to 15 of month ➔ <strong>Contractor 2 – Jamunali JM</strong> &nbsp;|&nbsp; Days 16 to End of month ({poriyalConfig.lastDayOfMonth}) ➔ <strong>Contractor 1 – Srinivasan B</strong><br />
+                        • <strong>Current Saved Selection:</strong> <span style={{ color: '#4c1d95', fontWeight: 900 }}>{selectedVegTamilName}</span> • <strong>Contractor {selectedVegContractorCode} – {selectedVegContractorName}</strong> • Rate: <strong>₹{selectedVegRate}/Kg</strong> • Quantity: <strong>{poriyalSupply.totalQtyFormatted} Kg</strong>
                       </div>
                     </div>
                   </div>
@@ -4196,7 +4863,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               )}
 
               {/* =====================================================================
-                  WINDOW 5 / 7: WARD-WISE DIET ENTRY (CONFIRM DIET DETAILS)
+                  WINDOW 5 / 7: WARD-WISE DIET ENTRY & CHILLI GRINDING CALCULATION
               ===================================================================== */}
               {activeWorkflowStep === 5 && (
                 <div
@@ -4252,7 +4919,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                         STEP 5 / 7
                       </span>
                       <span style={{ fontWeight: 900, fontSize: '1.35rem', color: '#ffffff' }}>
-                        — CONFIRMATION (Ward-wise Diet Entry)
+                        — CONFIRMATION (Ward-wise Diet Entry &amp; Calculation Verification)
                       </span>
                     </div>
                     <span
@@ -4273,6 +4940,71 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   {renderStepDimBanner(5)}
 
                   <div style={getDimmedBodyStyle(5, '1.25rem 1.75rem')}>
+                    {/* Live Totals + Chilli Grinding Calculation & Poriyal Verification Banner (Requirement 5) */}
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                        gap: '0.75rem',
+                        marginBottom: '1rem',
+                        padding: '0.85rem 1rem',
+                        backgroundColor: '#f8fafc',
+                        border: '2px solid #93c5fd',
+                        borderRadius: '12px'
+                      }}
+                    >
+                      <div style={{ backgroundColor: '#dbeafe', border: '1.5px solid #3b82f6', borderRadius: '10px', padding: '0.6rem 0.85rem' }}>
+                        <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#1e3a8a' }}>LIVE PATIENT TOTALS</div>
+                        <div style={{ fontSize: '0.96rem', fontWeight: 900, color: '#0f172a', marginTop: '3px' }}>
+                          Total Diet Patients : <span style={{ color: '#1d4ed8', fontSize: '1.1rem' }}>{manualTotalDiet}</span>
+                        </div>
+                        <div style={{ fontSize: '0.86rem', fontWeight: 800, color: '#334155', marginTop: '2px' }}>
+                          Total Egg Count : <strong>{manualTotalEgg}</strong> &nbsp;|&nbsp; Self Food : <strong>{manualTotalSelfFood}</strong>
+                        </div>
+                      </div>
+
+                      <div style={{ backgroundColor: '#fff1f2', border: '1.5px solid #f43f5e', borderRadius: '10px', padding: '0.6rem 0.85rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
+                          <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#9f1239' }}>🌶️ CHILLI GRINDING CALCULATION</span>
+                          <select
+                            disabled={isDietLocked}
+                            value={chilliSetCount}
+                            onChange={(e) => {
+                              const setsVal = Math.max(0, parseInt(e.target.value, 10) || 0);
+                              handleUpdateChilliSetCount(setsVal);
+                              const totalKgVal = Number((setsVal * 22.063).toFixed(3));
+                              setChilliKgInput(totalKgVal);
+                              saveStoredChilliKg(selectedDate, totalKgVal);
+                            }}
+                            title="Adjust Chilli Grinding Sets"
+                            style={{ padding: '2px 6px', borderRadius: '6px', border: '1.5px solid #e11d48', fontWeight: 900, fontSize: '0.8rem', backgroundColor: '#ffffff', cursor: isDietLocked ? 'not-allowed' : 'pointer' }}
+                          >
+                            {[0, 1, 2, 3, 4, 5].map(s => (
+                              <option key={s} value={s}>{s} {s === 1 ? 'Set' : 'Sets'}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#881337', marginTop: '3px' }}>
+                          {chilliSetCount > 0
+                            ? `${chilliSetCount} ${chilliSetCount === 1 ? 'Set' : 'Sets'} × 22.063 Kg = ${(chilliSetCount * 22.063).toFixed(3)} Kg`
+                            : '0 Sets (0.000 Kg) — Select Set above if required'}
+                        </div>
+                        <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#9f1239', marginTop: '2px' }}>
+                          C1 (Srinivasan B): {(chilliSetCount * 20.063).toFixed(3)} Kg | C2 (Jamunali JM): {(chilliSetCount * 2.000).toFixed(3)} Kg
+                        </div>
+                      </div>
+
+                      <div style={{ backgroundColor: '#f5f3ff', border: '1.5px solid #8b5cf6', borderRadius: '10px', padding: '0.6rem 0.85rem' }}>
+                        <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#5b21b6' }}>🥗 PORIYAL VEGETABLE CALCULATION</div>
+                        <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#2e1065', marginTop: '3px' }}>
+                          {selectedVegTamilName} — {poriyalSupply.totalQtyFormatted} Kg (₹{poriyalSupply.totalAmountFormatted})
+                        </div>
+                        <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#4c1d95', marginTop: '2px' }}>
+                          Contractor {selectedVegContractorCode}: {selectedVegContractorName} @ ₹{selectedVegRate}/Kg
+                        </div>
+                      </div>
+                    </div>
+
                     {/* 3 Mode Pill Tabs */}
                     <div
                       style={{
@@ -4519,7 +5251,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               )}
 
               {/* =====================================================================
-                  WINDOW 6 / 7: SAVE & LOCK (SUMMARY CONFIRMATION)
+                  WINDOW 6 / 7: SUMMARY RECORD (SAVE & LOCK) + AUDIT LOG
               ===================================================================== */}
               {activeWorkflowStep === 6 && (
                 <div
@@ -4595,71 +5327,134 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
                   {renderStepDimBanner(6)}
 
-                  <div style={getDimmedBodyStyle(6, '2rem 2.25rem')}>
+                  <div style={{ padding: '1.5rem 2rem' }}>
                     <div
                       style={{
-                        backgroundColor: '#f0fdf4',
-                        border: '2.5px solid #4ade80',
+                        backgroundColor: isDietLocked ? '#f0fdf4' : '#fffbeb',
+                        border: isDietLocked ? '2.5px solid #22c55e' : '2.5px solid #f59e0b',
                         borderRadius: '14px',
-                        padding: '1.35rem 1.75rem',
+                        padding: '1.15rem 1.5rem',
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
                         gap: '1rem',
                         marginBottom: '1.25rem'
                       }}
                     >
-                      <span
-                        style={{
-                          width: '50px',
-                          height: '50px',
-                          borderRadius: '50%',
-                          backgroundColor: '#16a34a',
-                          color: '#ffffff',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '1.65rem',
-                          fontWeight: 900,
-                          flexShrink: 0
-                        }}
-                      >
-                        ✓
-                      </span>
-                      <div style={{ textAlign: 'left' }}>
-                        <div style={{ fontWeight: 900, fontSize: '1.32rem', color: '#14532d' }}>
-                          {isDietLocked
-                            ? 'Diet details have been saved and locked successfully.'
-                            : 'Diet details are ready — Click "SAVE & LOCK" below to save and lock.'}
-                        </div>
-                        <div style={{ fontSize: '0.96rem', fontWeight: 800, color: '#166534', marginTop: '6px' }}>
-                          Date: {displayDateSlash} &nbsp;|&nbsp; Total Diet: {manualTotalDiet} &nbsp;|&nbsp; Egg Count: {manualTotalEgg} &nbsp;|&nbsp; Self Food: {manualTotalSelfFood} &nbsp;|&nbsp; Chilli Grinding: {chilliSetCount > 0 ? `${chilliSetCount} ${chilliSetCount === 1 ? 'Set' : 'Sets'} (${(chilliSetCount * 22.063).toFixed(3)} Kg)` : 'No'}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem' }}>
+                        <span
+                          style={{
+                            width: '48px',
+                            height: '48px',
+                            borderRadius: '50%',
+                            backgroundColor: isDietLocked ? '#16a34a' : '#d97706',
+                            color: '#ffffff',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '1.5rem',
+                            fontWeight: 900,
+                            flexShrink: 0
+                          }}
+                        >
+                          {isDietLocked ? '🔒' : '✓'}
+                        </span>
+                        <div>
+                          <div style={{ fontWeight: 900, fontSize: '1.22rem', color: isDietLocked ? '#14532d' : '#92400e' }}>
+                            {isDietLocked
+                              ? 'All Diet details have been verified and saved. Record has been LOCKED.'
+                              : 'Verify the complete Summary Record below and click "SAVE & LOCK".'}
+                          </div>
+                          <div style={{ fontSize: '0.9rem', fontWeight: 800, color: '#334155', marginTop: '4px' }}>
+                            Batch No: {singleBatchNo} &nbsp;|&nbsp; Diet Date: {displayDateSlash} &nbsp;|&nbsp; Status: {isDietLocked ? 'LOCKED (Read-Only)' : 'Pending Lock'}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    {isDietLocked && (
-                      <div style={{ textAlign: 'center' }}>
+                      {isDietLocked && (
                         <button
                           type="button"
                           onClick={() => {
                             setOtpUnlockTarget('ALL');
                             setShowUnlockOtpModal(true);
                           }}
-                          title="Unlock all ward diet records via Authorised OTP"
+                          title="Unlock all ward diet records via Authorised Officer OTP"
                           style={{
-                            padding: '0.55rem 1.35rem',
+                            padding: '0.55rem 1.25rem',
                             borderRadius: '8px',
                             border: '2px solid #ea580c',
                             backgroundColor: '#fff7ed',
                             color: '#9a3412',
                             fontWeight: 900,
-                            fontSize: '0.95rem',
+                            fontSize: '0.92rem',
                             cursor: 'pointer'
                           }}
                         >
                           🔓 Authorised OTP Unlock
                         </button>
+                      )}
+                    </div>
+
+                    {/* Complete Summary Verification Grid (Steps 1/7 to 5/7) */}
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                        gap: '0.85rem',
+                        marginBottom: '1rem'
+                      }}
+                    >
+                      <div style={{ border: '1.5px solid #cbd5e1', borderRadius: '10px', padding: '0.75rem 1rem', backgroundColor: '#f8fafc' }}>
+                        <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#64748b' }}>STEP 1/7 &amp; STEP 2/7 — DATE &amp; MODE</div>
+                        <div style={{ fontSize: '1rem', fontWeight: 900, color: '#0f172a', marginTop: '4px' }}>Date: {displayDateSlash}</div>
+                        <div style={{ fontSize: '0.86rem', fontWeight: 800, color: '#1e40af', marginTop: '2px' }}>
+                          Mode: {calculationMethod === 'WARD_AUTO' ? 'Ward-wise (Auto)' : (calculationMethod === 'DIRECT_TOTAL' ? 'Direct Manual Total' : 'Ward-wise (Manual)')}
+                        </div>
+                      </div>
+
+                      <div style={{ border: '1.5px solid #93c5fd', borderRadius: '10px', padding: '0.75rem 1rem', backgroundColor: '#eff6ff' }}>
+                        <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#1e3a8a' }}>STEP 5/7 — PATIENT &amp; EGG TOTALS</div>
+                        <div style={{ fontSize: '1rem', fontWeight: 900, color: '#0f172a', marginTop: '4px' }}>
+                          Total Diet Patients: <span style={{ color: '#1d4ed8' }}>{manualTotalDiet}</span>
+                        </div>
+                        <div style={{ fontSize: '0.86rem', fontWeight: 800, color: '#334155', marginTop: '2px' }}>
+                          Egg Count: <strong>{manualTotalEgg}</strong> &nbsp;|&nbsp; Self Food: <strong>{manualTotalSelfFood}</strong>
+                        </div>
+                      </div>
+
+                      <div style={{ border: '1.5px solid #fda4af', borderRadius: '10px', padding: '0.75rem 1rem', backgroundColor: '#fff1f2' }}>
+                        <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#9f1239' }}>STEP 3/7 — CHILLI GRINDING</div>
+                        <div style={{ fontSize: '1rem', fontWeight: 900, color: '#881337', marginTop: '4px' }}>
+                          {chilliSetCount > 0 ? `${chilliSetCount} ${chilliSetCount === 1 ? 'Set' : 'Sets'} (${(chilliSetCount * 22.063).toFixed(3)} Kg)` : '0 Sets (0.000 Kg)'}
+                        </div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#9f1239', marginTop: '2px' }}>
+                          C1: {(chilliSetCount * 20.063).toFixed(3)} Kg | C2: {(chilliSetCount * 2.000).toFixed(3)} Kg
+                        </div>
+                      </div>
+
+                      <div style={{ border: '1.5px solid #c4b5fd', borderRadius: '10px', padding: '0.75rem 1rem', backgroundColor: '#f5f3ff' }}>
+                        <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#5b21b6' }}>STEP 4/7 — VEGETABLE (TAMIL)</div>
+                        <div style={{ fontSize: '1rem', fontWeight: 900, color: '#2e1065', marginTop: '4px' }}>
+                          {selectedVegTamilName} ({poriyalSupply.totalQtyFormatted} Kg)
+                        </div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#4c1d95', marginTop: '2px' }}>
+                          Contractor {selectedVegContractorCode}: {selectedVegContractorName} @ ₹{selectedVegRate}/Kg
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Unlock Audit Log (if any OTP Unlocks occurred on this date) */}
+                    {unlockAuditLogs.length > 0 && (
+                      <div style={{ border: '1.5px solid #fdba74', borderRadius: '10px', padding: '0.75rem 1rem', backgroundColor: '#fff7ed', marginTop: '0.75rem' }}>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 900, color: '#9a3412', marginBottom: '4px' }}>
+                          🛡️ Authorised Officer Unlock Audit Log ({unlockAuditLogs.length}):
+                        </div>
+                        {unlockAuditLogs.slice(0, 3).map((log, i) => (
+                          <div key={log.id || i} style={{ fontSize: '0.8rem', fontWeight: 700, color: '#7c2d12' }}>
+                            • Unlocked at <strong>{log.unlockedAt}</strong> by <strong>{log.unlockedBy}</strong> (Target: {log.target})
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
@@ -4685,6 +5480,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
               {/* =====================================================================
                   WINDOW 7 / 7: FINAL SAVE / REPORT GENERATION & EMAIL DISPATCH
+                  Matches uploaded screenshot media_1794350054240_7a2d4bf7.jpg
               ===================================================================== */}
               {activeWorkflowStep === 7 && (
                 <div
@@ -4701,7 +5497,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   <div
                     style={{
                       background: 'linear-gradient(90deg, #1e3a8a 0%, #1d4ed8 55%, #dbeafe 100%)',
-                      padding: '0.9rem 1.5rem',
+                      padding: '0.85rem 1.5rem',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
@@ -4713,78 +5509,150 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
                       <span
                         style={{
-                          width: '44px',
-                          height: '44px',
+                          width: '42px',
+                          height: '42px',
                           borderRadius: '50%',
                           backgroundColor: '#1e40af',
                           border: '2.5px solid #ffffff',
                           display: 'inline-flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          fontSize: '1.35rem'
+                          fontSize: '1.25rem'
                         }}
                       >
                         ✉️
                       </span>
-                      <span
-                        style={{
-                          backgroundColor: '#0f296b',
-                          color: '#ffffff',
-                          padding: '0.32rem 1.15rem',
-                          borderRadius: '999px',
-                          fontWeight: 900,
-                          fontSize: '1.15rem',
-                          border: '2px solid #93c5fd'
-                        }}
-                      >
-                        STEP 7 / 7
-                      </span>
-                      <span style={{ fontWeight: 900, fontSize: '1.35rem', color: '#ffffff' }}>
-                        — FINAL SAVE / REPORT GENERATION (Send Diet Requirement Email)
+                      <span style={{ fontWeight: 900, fontSize: '1.25rem', color: '#ffffff' }}>
+                        STEP 7 / 7 — FINAL SAVE / REPORT GENERATION (Send Diet Requirement Email)
                       </span>
                     </div>
-                    <span
+                    <button
+                      type="button"
+                      onClick={() => setShowEmailHistoryModal(true)}
+                      title="View Email Dispatch History Log"
                       style={{
+                        padding: '0.35rem 0.85rem',
+                        borderRadius: '8px',
+                        border: '1.5px solid #93c5fd',
                         backgroundColor: '#0f296b',
-                        color: '#bae6fd',
-                        padding: '0.32rem 0.95rem',
-                        borderRadius: '999px',
-                        fontWeight: 900,
-                        fontSize: '0.88rem',
-                        border: '1.5px solid #93c5fd'
+                        color: '#ffffff',
+                        fontWeight: 800,
+                        fontSize: '0.82rem',
+                        cursor: 'pointer'
                       }}
                     >
-                      Window 7 / 7 • Full Screen
-                    </span>
+                      📋 Email History ({emailHistoryList.length})
+                    </button>
                   </div>
 
-                  {renderStepDimBanner(7)}
-
-                  <div style={getDimmedBodyStyle(7, '1.65rem 2.25rem')}>
+                  <div style={{ padding: '1.35rem 1.75rem' }}>
+                    {/* Two Side-by-Side Verification Cards matching screenshot */}
                     <div
                       style={{
                         display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-                        gap: '1.15rem',
-                        alignItems: 'center',
-                        marginBottom: '1.25rem'
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                        gap: '1rem',
+                        marginBottom: '1.1rem'
                       }}
                     >
-                      {/* Yes / Send vs No / Skip */}
-                      <div style={{ display: 'flex', gap: '0.85rem', flexWrap: 'wrap' }}>
+                      {/* Left Green Card: Diet Entry Completed Successfully! */}
+                      <div
+                        style={{
+                          backgroundColor: '#f0fdf4',
+                          border: '2px solid #4ade80',
+                          borderRadius: '14px',
+                          padding: '1rem 1.25rem',
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: '0.9rem'
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: '44px',
+                            height: '44px',
+                            borderRadius: '50%',
+                            backgroundColor: '#16a34a',
+                            color: '#ffffff',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '1.45rem',
+                            fontWeight: 900,
+                            flexShrink: 0
+                          }}
+                        >
+                          ✓
+                        </span>
+                        <div style={{ lineHeight: 1.55 }}>
+                          <div style={{ fontWeight: 900, fontSize: '1.15rem', color: '#14532d' }}>
+                            Diet Entry Completed Successfully!
+                          </div>
+                          <div style={{ fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>
+                            Batch No : <strong>{singleBatchNo}</strong> &nbsp;|&nbsp; Diet Date : <strong>{displayDateSlash}</strong>
+                          </div>
+                          <div style={{ fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>
+                            Total Diet : <strong>{manualTotalDiet}</strong> &nbsp;|&nbsp; Egg Count : <strong>{manualTotalEgg}</strong> &nbsp;|&nbsp; Self Food : <strong>{manualTotalSelfFood}</strong>
+                          </div>
+                          <div style={{ fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>
+                            Chilli Grinding : <strong>{chilliSetCount}</strong> ({(chilliSetCount * 22.063).toFixed(3)} Kg) &nbsp;|&nbsp; Vegetable : <strong>{selectedVegTamilName}</strong> ({poriyalSupply.totalQtyFormatted} Kg)
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Right Green Card: Calculation Verified */}
+                      <div
+                        style={{
+                          backgroundColor: '#f0fdf4',
+                          border: '2px solid #4ade80',
+                          borderRadius: '14px',
+                          padding: '1rem 1.25rem'
+                        }}
+                      >
+                        <div style={{ fontWeight: 900, fontSize: '1.12rem', color: '#14532d', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                          <span>🧮</span>
+                          <span>Calculation Verified</span>
+                        </div>
+                        <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.6 }}>
+                          <div><span style={{ color: '#16a34a' }}>✔</span> No Zero Value Items (0 quantity items are skipped).</div>
+                          <div><span style={{ color: '#16a34a' }}>✔</span> Contractor Selection : <strong>Srinivasan B &amp; Jamunali JM</strong></div>
+                          <div><span style={{ color: '#16a34a' }}>✔</span> Duplicate Date Check : <strong>Passed (Only One Entry Allowed).</strong></div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Email / Skip Option Selector */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '0.75rem',
+                        marginBottom: '0.9rem',
+                        padding: '0.6rem 1rem',
+                        backgroundColor: '#f8fafc',
+                        borderRadius: '10px',
+                        border: '1.5px solid #cbd5e1'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 900, fontSize: '0.95rem', color: '#1e3a8a' }}>
+                          Send Diet Requirement Email :
+                        </span>
                         <label
                           onClick={() => handleEmailChoiceChange('YES')}
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '0.55rem',
-                            padding: '0.75rem 1.4rem',
-                            borderRadius: '12px',
-                            border: sendEmailChoice === 'YES' ? '2.5px solid #16a34a' : '2px solid #cbd5e1',
-                            backgroundColor: sendEmailChoice === 'YES' ? '#dcfce7' : '#f8fafc',
+                            gap: '0.45rem',
+                            padding: '0.42rem 1rem',
+                            borderRadius: '8px',
+                            border: sendEmailChoice === 'YES' ? '2px solid #16a34a' : '1.5px solid #cbd5e1',
+                            backgroundColor: sendEmailChoice === 'YES' ? '#dcfce7' : '#ffffff',
                             cursor: 'pointer',
                             fontWeight: 900,
-                            fontSize: '1.08rem',
+                            fontSize: '0.92rem',
                             color: '#14532d'
                           }}
                         >
@@ -4793,7 +5661,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                             name="slide7_email_choice"
                             checked={sendEmailChoice === 'YES'}
                             onChange={() => handleEmailChoiceChange('YES')}
-                            style={{ width: '20px', height: '20px', accentColor: '#16a34a' }}
+                            style={{ width: '17px', height: '17px', accentColor: '#16a34a' }}
                           />
                           <span>Yes / Send Email</span>
                         </label>
@@ -4803,14 +5671,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '0.55rem',
-                            padding: '0.75rem 1.4rem',
-                            borderRadius: '12px',
-                            border: sendEmailChoice === 'NO' ? '2.5px solid #64748b' : '2px solid #cbd5e1',
-                            backgroundColor: sendEmailChoice === 'NO' ? '#f1f5f9' : '#ffffff',
+                            gap: '0.45rem',
+                            padding: '0.42rem 1rem',
+                            borderRadius: '8px',
+                            border: sendEmailChoice === 'NO' ? '2px solid #64748b' : '1.5px solid #cbd5e1',
+                            backgroundColor: sendEmailChoice === 'NO' ? '#e2e8f0' : '#ffffff',
                             cursor: 'pointer',
                             fontWeight: 900,
-                            fontSize: '1.08rem',
+                            fontSize: '0.92rem',
                             color: '#334155'
                           }}
                         >
@@ -4819,817 +5687,657 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                             name="slide7_email_choice"
                             checked={sendEmailChoice === 'NO'}
                             onChange={() => handleEmailChoiceChange('NO')}
-                            style={{ width: '20px', height: '20px', accentColor: '#475569' }}
+                            style={{ width: '17px', height: '17px', accentColor: '#475569' }}
                           />
-                          <span>No / Skip</span>
+                          <span>No / Skip (Complete Without Email)</span>
                         </label>
                       </div>
 
-                      {/* Official Email Recipients Box */}
-                      <div
-                        style={{
-                          backgroundColor: '#f8fafc',
-                          border: '2px solid #93c5fd',
-                          borderRadius: '12px',
-                          padding: '0.85rem 1.15rem'
-                        }}
-                      >
-                        <div style={{ fontWeight: 900, fontSize: '0.96rem', color: '#1e3a8a', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <span>✉️ Official Email Recipients :</span>
-                          <button
-                            type="button"
-                            onClick={() => setShowEmailHistoryModal(true)}
-                            title="View Email Dispatch History Log"
-                            style={{
-                              padding: '0.22rem 0.65rem',
-                              borderRadius: '6px',
-                              border: '1px solid #2563eb',
-                              backgroundColor: '#eff6ff',
-                              color: '#1d4ed8',
-                              fontWeight: 800,
-                              fontSize: '0.78rem',
-                              cursor: 'pointer'
-                            }}
-                          >
-                            📋 Email History ({emailHistoryList.length})
-                          </button>
-                        </div>
-                        <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '2px' }}>
-                          <span>✅</span>
-                          <span>viruthachalamgh@gmail.com</span>
-                        </div>
-                        <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                          <span>✅</span>
-                          <span>rajaji.gh@gmail.com</span>
-                        </div>
+                      <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#0f172a' }}>
+                        Official Recipients: <span style={{ color: '#1d4ed8' }}>viruthachalamgh@gmail.com, rajaji.gh@gmail.com</span>
                       </div>
                     </div>
 
-                    {/* 4 Contractor Report Buttons when YES is selected */}
-                    {sendEmailChoice === 'YES' && (
+                    {/* Email / Report Generation Status Table (Immediate) matching screenshot */}
+                    <div
+                      style={{
+                        border: '2px solid #1e3a8a',
+                        borderRadius: '12px',
+                        overflow: 'hidden',
+                        marginBottom: '1rem'
+                      }}
+                    >
                       <div
                         style={{
-                          display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
-                          gap: '0.75rem'
+                          background: 'linear-gradient(90deg, #0f296b 0%, #1d4ed8 100%)',
+                          color: '#ffffff',
+                          padding: '0.6rem 1.15rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: '0.5rem'
                         }}
                       >
-                        {reportButtons.map((btn, idx) => {
-                          const stObj = reportEmailStatuses[btn.key] || { status: 'Pending' };
-                          const badge = getStatusBadgeStyle(stObj.status);
-                          return (
-                            <div
-                              key={btn.key}
-                              style={{
-                                border: `2px solid ${btn.borderColor}`,
-                                borderRadius: '10px',
-                                padding: '0.65rem 0.85rem',
-                                backgroundColor: '#f8fafc',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                justifyContent: 'space-between',
-                                gap: '0.45rem'
-                              }}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => handlePrintContractor(btn.key)}
-                                title={`Open ${btn.label} Report Preview & Send Email`}
-                                style={{
-                                  width: '100%',
-                                  padding: '0.55rem 0.75rem',
-                                  borderRadius: '8px',
-                                  border: 'none',
-                                  backgroundColor: btn.bgColor,
-                                  color: '#ffffff',
-                                  fontWeight: 800,
-                                  fontSize: '0.88rem',
-                                  cursor: 'pointer',
-                                  textAlign: 'left',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'space-between'
-                                }}
-                              >
-                                <span>{idx + 1}. {btn.icon} {btn.label}</span>
-                                <span style={{ backgroundColor: 'rgba(255,255,255,0.2)', padding: '2px 7px', borderRadius: '999px', fontSize: '0.76rem' }}>
-                                  {btn.count}
-                                </span>
-                              </button>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem' }}>
-                                <span style={{ color: '#475569', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                  To: {btn.subLabel}
-                                </span>
-                                <span style={{ backgroundColor: badge.bg, color: badge.text, border: `1px solid ${badge.border}`, padding: '1px 6px', borderRadius: '999px', fontWeight: 800 }}>
-                                  {badge.icon} {stObj.status || 'Pending'}
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })}
+                        <div style={{ fontWeight: 900, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <span>✉️</span>
+                          <span>Email / Report Generation Status (Immediate)</span>
+                        </div>
+                        <span
+                          style={{
+                            backgroundColor: '#dcfce7',
+                            color: '#14532d',
+                            padding: '0.2rem 0.75rem',
+                            borderRadius: '999px',
+                            fontWeight: 900,
+                            fontSize: '0.8rem',
+                            border: '1.5px solid #86efac'
+                          }}
+                        >
+                          ⚡ Calculation Completed : Instant
+                        </span>
                       </div>
-                    )}
+
+                      <div style={{ overflowX: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.92rem' }}>
+                          <thead>
+                            <tr style={{ backgroundColor: '#1e293b', color: '#ffffff' }}>
+                              <th style={{ padding: '0.55rem 0.6rem', textAlign: 'center', width: '60px', borderRight: '1px solid #334155' }}>Sl.No</th>
+                              <th style={{ padding: '0.55rem 0.85rem', textAlign: 'left', borderRight: '1px solid #334155' }}>Report Type / Description</th>
+                              <th style={{ padding: '0.55rem 0.85rem', textAlign: 'left', borderRight: '1px solid #334155' }}>To (Email Address)</th>
+                              <th style={{ padding: '0.55rem 0.6rem', textAlign: 'center', width: '90px', borderRight: '1px solid #334155' }}>Items</th>
+                              <th style={{ padding: '0.55rem 0.6rem', textAlign: 'center', width: '130px', borderRight: '1px solid #334155' }}>Status</th>
+                              <th style={{ padding: '0.55rem 0.85rem', textAlign: 'center', width: '185px' }}>Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {reportButtons.map((btn, idx) => {
+                              const stObj = reportEmailStatuses[btn.key] || { status: 'Ready' };
+                              const badge = getStatusBadgeStyle(stObj.status);
+                              return (
+                                <tr key={btn.key} style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                  <td style={{ padding: '0.6rem', textAlign: 'center', fontWeight: 900, color: '#0f172a', borderRight: '1px solid #e2e8f0' }}>
+                                    {idx + 1}
+                                  </td>
+                                  <td style={{ padding: '0.6rem 0.85rem', borderRight: '1px solid #e2e8f0' }}>
+                                    <div style={{ fontWeight: 900, color: '#0f172a' }}>{btn.icon} {btn.label}</div>
+                                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#64748b' }}>{btn.description}</div>
+                                  </td>
+                                  <td style={{ padding: '0.6rem 0.85rem', fontWeight: 800, color: '#1e293b', borderRight: '1px solid #e2e8f0' }}>
+                                    {btn.subLabel}
+                                  </td>
+                                  <td style={{ padding: '0.6rem', textAlign: 'center', borderRight: '1px solid #e2e8f0' }}>
+                                    <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', border: '1.5px solid #93c5fd', padding: '3px 12px', borderRadius: '8px', fontWeight: 900 }}>
+                                      {btn.count}
+                                    </span>
+                                  </td>
+                                  <td style={{ padding: '0.6rem', textAlign: 'center', borderRight: '1px solid #e2e8f0' }}>
+                                    <span style={{ backgroundColor: badge.bg, color: badge.text, border: `1.5px solid ${badge.border}`, padding: '3px 10px', borderRadius: '999px', fontWeight: 900, fontSize: '0.82rem' }}>
+                                      {badge.icon} {badge.label}
+                                    </span>
+                                  </td>
+                                  <td style={{ padding: '0.6rem 0.75rem', textAlign: 'center' }}>
+                                    <div style={{ display: 'inline-flex', gap: '0.4rem' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => handlePrintContractor(btn.key)}
+                                        title={`View ${btn.label} Report`}
+                                        style={{
+                                          padding: '0.35rem 0.75rem',
+                                          borderRadius: '999px',
+                                          border: '1.5px solid #2563eb',
+                                          backgroundColor: '#eff6ff',
+                                          color: '#1d4ed8',
+                                          fontWeight: 900,
+                                          fontSize: '0.8rem',
+                                          cursor: 'pointer'
+                                        }}
+                                      >
+                                        👁️ View
+                                      </button>
+                                      {sendEmailChoice === 'YES' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleSendContractorEmails(btn.key)}
+                                          title={`Send Email for ${btn.label}`}
+                                          style={{
+                                            padding: '0.35rem 0.75rem',
+                                            borderRadius: '999px',
+                                            border: '1.5px solid #059669',
+                                            backgroundColor: '#ecfdf5',
+                                            color: '#047857',
+                                            fontWeight: 900,
+                                            fontSize: '0.8rem',
+                                            cursor: 'pointer'
+                                          }}
+                                        >
+                                          📧 Send
+                                        </button>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
                   </div>
 
+                  {/* Window 7/7 Footer matching screenshot: PREVIOUS | SAVE & LOCK (Final Save) | SEND EMAIL NOW | CLOSE */}
                   <div
                     style={{
                       backgroundColor: '#f1f5f9',
                       borderTop: '2px solid #cbd5e1',
-                      padding: '1.1rem 2rem',
+                      padding: '1rem 1.75rem',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       flexWrap: 'wrap',
-                      gap: '1rem'
+                      gap: '0.85rem'
                     }}
                   >
                     {renderPreviousButton()}
-                    {renderMandatoryStepSaveButton(7)}
-                    {renderLargeNextButton()}
+
+                    {renderMandatoryStepSaveButton(7, 'SAVE & LOCK (Final Save)')}
+
+                    {sendEmailChoice === 'YES' && (
+                      <button
+                        type="button"
+                        onClick={() => handleSendContractorEmails('BOTH')}
+                        disabled={isSendingEmail || isPreparingEmailPreview}
+                        title="Send Diet Requirement Email Reports"
+                        style={{
+                          padding: '0.82rem 1.8rem',
+                          borderRadius: '14px',
+                          border: '2.5px solid #2563eb',
+                          background: 'linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%)',
+                          color: '#1e3a8a',
+                          fontWeight: 900,
+                          fontSize: '1.08rem',
+                          cursor: (isSendingEmail || isPreparingEmailPreview) ? 'wait' : 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.55rem',
+                          boxShadow: '0 4px 10px rgba(37, 99, 235, 0.2)'
+                        }}
+                      >
+                        <span>✉️</span>
+                        <span>SEND EMAIL NOW (All Reports)</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveWorkflowStep(1)}
+                      title="Close Final Step and return to Step 1/7"
+                      style={{
+                        padding: '0.85rem 2.1rem',
+                        borderRadius: '14px',
+                        border: '2.5px solid #0f172a',
+                        background: 'linear-gradient(180deg, #1e3a8a 0%, #0f172a 100%)',
+                        color: '#ffffff',
+                        fontWeight: 900,
+                        fontSize: '1.15rem',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.5rem'
+                      }}
+                    >
+                      <span>✔</span>
+                      <span>CLOSE</span>
+                    </button>
                   </div>
                 </div>
               )}
 
-            </div>
-
-            {/* =====================================================================
-                BOTTOM SUMMARY TOOLBAR (E: SUMMARY TOOLBAR — ENGLISH ONLY)
-            ===================================================================== */}
-            <div
-              style={{
-                backgroundColor: '#ffffff',
-                borderTop: '2.5px solid #cbd5e1',
-                padding: '1rem 1.5rem 1.25rem 1.5rem',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '0.95rem'
-              }}
-            >
-              {/* Row 1: Large Summary Badges & Quick Tool Buttons */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))',
-                  gap: '0.65rem',
-                  alignItems: 'stretch'
-                }}
-              >
-                <div style={{ backgroundColor: '#dbeafe', color: '#0f172a', border: '2px solid #60a5fa', borderRadius: '12px', padding: '0.7rem 0.9rem', fontWeight: 900, fontSize: '1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 6px rgba(59,130,246,0.15)' }}>
-                  Total Diet: {manualTotalDiet}
-                </div>
-
-                <div style={{ backgroundColor: '#fef3c7', color: '#0f172a', border: '2px solid #fbbf24', borderRadius: '12px', padding: '0.7rem 0.9rem', fontWeight: 900, fontSize: '1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 6px rgba(251,191,36,0.15)' }}>
-                  Egg Count: {manualTotalEgg}
-                </div>
-
-                <div style={{ backgroundColor: '#f1f5f9', color: '#0f172a', border: '2px solid #cbd5e1', borderRadius: '12px', padding: '0.7rem 0.9rem', fontWeight: 900, fontSize: '1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  Self Food: {manualTotalSelfFood}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowMonthlySheetModal(true)}
-                  title="Open Monthly Diet Sheet"
-                  style={{ backgroundColor: '#ffffff', color: '#dc2626', border: '2.5px solid #ef4444', borderRadius: '12px', padding: '0.65rem 0.9rem', fontWeight: 900, fontSize: '1.02rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', boxShadow: '0 2px 6px rgba(239,68,68,0.12)' }}
-                >
-                  📅 Monthly Sheet
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSupplierModalTab('assignment');
-                    setShowSupplierModal(true);
-                  }}
-                  title="Open Food Items Supplier Assignment"
-                  style={{ backgroundColor: '#ffffff', color: '#dc2626', border: '2.5px solid #ef4444', borderRadius: '12px', padding: '0.65rem 0.9rem', fontWeight: 900, fontSize: '1.02rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', boxShadow: '0 2px 6px rgba(239,68,68,0.12)' }}
-                >
-                  🍲 Food Items Supplier
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSupplierModalTab('contractors');
-                    setShowSupplierModal(true);
-                  }}
-                  title="Open Contractor Code Details"
-                  style={{ backgroundColor: '#ffffff', color: '#dc2626', border: '2.5px solid #ef4444', borderRadius: '12px', padding: '0.65rem 0.9rem', fontWeight: 900, fontSize: '1.02rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', boxShadow: '0 2px 6px rgba(239,68,68,0.12)' }}
-                >
-                  🏷️ Contractor Code
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowDbBackupModal(true)}
-                  title="Open Hospital Diet Database Backup"
-                  style={{ background: 'linear-gradient(180deg, #10b981 0%, #059669 100%)', color: '#ffffff', border: '2px solid #047857', borderRadius: '12px', padding: '0.65rem 0.9rem', fontWeight: 900, fontSize: '0.98rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', boxShadow: '0 3px 8px rgba(5,150,105,0.25)' }}
-                >
-                  🛢️ hospitalDiet_db_backup
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleDownloadDatabaseSQL}
-                  title="Download SQL Table Backup (.sql)"
-                  style={{ background: 'linear-gradient(180deg, #0ea5e9 0%, #0284c7 100%)', color: '#ffffff', border: '2px solid #0369a1', borderRadius: '12px', padding: '0.65rem 0.9rem', fontWeight: 900, fontSize: '0.98rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', boxShadow: '0 3px 8px rgba(2,132,199,0.25)' }}
-                >
-                  🛢️ SQL Table (.sql)
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleDownloadDatabaseExcel}
-                  title="Download Database Excel (.xlsx)"
-                  style={{ background: 'linear-gradient(180deg, #22c55e 0%, #16a34a 100%)', color: '#ffffff', border: '2px solid #15803d', borderRadius: '12px', padding: '0.65rem 0.9rem', fontWeight: 900, fontSize: '0.98rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', boxShadow: '0 3px 8px rgba(22,163,74,0.25)' }}
-                >
-                  📊 Database Excel (.xlsx)
-                </button>
-              </div>
-
-              {/* Row 2: 3 Extra-Large Primary Action Buttons */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-                  gap: '1rem'
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={handleSaveAndGenerateManualDiet}
-                  disabled={isSaving}
-                  title="Save and Generate Manual Diet Requirement"
-                  style={{
-                    padding: '0.95rem 1.5rem',
-                    borderRadius: '14px',
-                    border: '2.5px solid #1e3a8a',
-                    background: 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)',
-                    color: '#ffffff',
-                    fontWeight: 900,
-                    fontSize: '1.35rem',
-                    cursor: isSaving ? 'wait' : 'pointer',
-                    boxShadow: '0 6px 14px rgba(29, 78, 216, 0.3)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.65rem'
-                  }}
-                >
-                  <span>✔</span>
-                  <span>{isSaving ? 'Saving...' : 'Generate Manual Diet'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleDownloadDietPdf}
-                  title="Download Ward-wise Diet PDF Report"
-                  style={{
-                    padding: '0.95rem 1.5rem',
-                    borderRadius: '14px',
-                    border: '2.5px solid #065f46',
-                    background: 'linear-gradient(180deg, #16a34a 0%, #059669 100%)',
-                    color: '#ffffff',
-                    fontWeight: 900,
-                    fontSize: '1.35rem',
-                    cursor: 'pointer',
-                    boxShadow: '0 6px 14px rgba(5, 150, 105, 0.3)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.65rem'
-                  }}
-                >
-                  <span>📥</span>
-                  <span>Download PDF Report</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handlePrint}
-                  title="Print Patient Diet List"
-                  style={{
-                    padding: '0.95rem 1.5rem',
-                    borderRadius: '14px',
-                    border: '2.5px solid #1e293b',
-                    background: 'linear-gradient(180deg, #475569 0%, #334155 100%)',
-                    color: '#ffffff',
-                    fontWeight: 900,
-                    fontSize: '1.35rem',
-                    cursor: 'pointer',
-                    boxShadow: '0 6px 14px rgba(51, 65, 85, 0.3)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.65rem'
-                  }}
-                >
-                  <span>🖨️</span>
-                  <span>Print Patient List</span>
-                </button>
-              </div>
             </div>
           </div>
         );
       })()}
 
-      {isLoading ? (
-        <div style={{ textAlign: 'center', padding: '3rem', fontSize: '1.2rem', color: '#64748b' }}>Loading diet data...</div>
-      ) : (
-        <div className="printable-diet-area">
-          <div style={{ position: 'relative', backgroundColor: '#0f3b8c', color: 'white', padding: '1.25rem', borderRadius: '8px 8px 0 0', textAlign: 'center', border: '1.5px solid #0f3b8c' }}>
-            {/* Top Right Action Buttons: PDF & EXCEL matching user image */}
-            <div className="no-print" style={{ position: 'absolute', top: '12px', right: '14px', display: 'flex', gap: '0.5rem', zIndex: 10 }}>
-              <button
-                type="button"
-                onClick={handleDownloadDietPdf}
-                style={{
-                  padding: '0.42rem 0.85rem',
-                  borderRadius: '6px',
-                  backgroundColor: '#dc2626',
-                  color: '#ffffff',
-                  border: '2px solid #ffffff',
-                  fontWeight: 800,
-                  fontSize: '0.85rem',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.3rem',
-                  boxShadow: '0 2px 4px rgba(0,0,0,0.25)',
-                  transition: 'all 0.15s ease'
-                }}
-                title="Download Ward Wise Diet PDF"
-              >
-                📄 PDF
-              </button>
-              <button
-                type="button"
-                onClick={handleExportWardDietExcel}
-                style={{
-                  padding: '0.42rem 0.85rem',
-                  borderRadius: '6px',
-                  backgroundColor: '#16a34a',
-                  color: '#ffffff',
-                  border: '2px solid #ffffff',
-                  fontWeight: 800,
-                  fontSize: '0.85rem',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.3rem',
-                  boxShadow: '0 2px 4px rgba(0,0,0,0.25)',
-                  transition: 'all 0.15s ease'
-                }}
-                title="Export Ward Wise Diet Table to Excel (.xlsx)"
-              >
-                📊 EXCEL
-              </button>
-            </div>
-
-            <h2 style={{ color: '#ffffff', fontSize: '1.5rem', margin: '0 0 0.4rem 0', fontWeight: 'bold', letterSpacing: '0.5px' }}>
-              GOVERNMENT HOSPITAL, VIRUDHACHALAM
-            </h2>
-            <div style={{ color: '#e0e7ff', fontSize: '1.1rem', fontWeight: '600', marginBottom: '0.5rem' }}>
-              {calculationMethod === 'DIRECT_TOTAL'
-                ? 'DIRECT MANUAL TOTAL DIET ENTRY'
-                : calculationMethod === 'WARD_AUTO'
-                  ? 'WARD WISE DIET DETAILS (AUTOMATIC CALCULATION FROM ACTIVE PATIENTS)'
-                  : 'WARD WISE DIET DETAILS (MANUAL ENTRY)'}
-            </div>
-            <div style={{ color: '#ffffff', display: 'flex', justifyContent: 'center', gap: '2rem', fontSize: '0.95rem', fontWeight: '500', opacity: 0.95, flexWrap: 'wrap' }}>
-              <span>Date: <strong>{formattedSelectedDate}</strong> (As of 4:00 PM)</span>
-              <span>Hospital: Government Hospital, Virudhachalam</span>
-            </div>
-            {/* Top Summary Banner */}
-            <div style={{ marginTop: '0.75rem', padding: '0.5rem', backgroundColor: '#0a2a66', borderRadius: '6px', fontWeight: 'bold', fontSize: '1.05rem', letterSpacing: '0.5px', color: '#ffffff', display: 'flex', justifyContent: 'space-around', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <span>TOTAL DIET: {manualTotalDiet}</span>
-              <span>TOTAL SELF FOOD: {manualTotalSelfFood}</span>
-              <span>TOTAL EGGS: {manualTotalEgg}</span>
-            </div>
+      {/* =========================================================================================
+          PRINTABLE A4 / LETTER DIET REPORT AREA (FONT SIZE 16PT HEADING, ZERO-VALUE ROWS HIDDEN)
+      ========================================================================================= */}
+      <div className="printable-diet-area">
+        <div style={{ position: 'relative', backgroundColor: '#0f3b8c', color: 'white', padding: '1.25rem', borderRadius: '8px 8px 0 0', textAlign: 'center', border: '1.5px solid #0f3b8c' }}>
+          <h2 style={{ color: '#ffffff', fontSize: '16pt', margin: '0 0 0.25rem 0', fontWeight: 'bold', letterSpacing: '0.5px' }}>
+            GOVERNMENT HOSPITAL, VIRUDHACHALAM
+          </h2>
+          <div style={{ color: '#bae6fd', fontSize: '12pt', fontWeight: '800', marginBottom: '0.25rem' }}>
+            CUDDALORE DISTRICT
           </div>
+          <div style={{ color: '#fde047', fontSize: '12pt', fontWeight: '800', marginBottom: '0.45rem' }}>
+            MANUAL DIET – DAILY FOOD ITEM REQUIREMENT REPORT
+          </div>
+          <div style={{ color: '#ffffff', display: 'flex', justifyContent: 'center', gap: '2rem', fontSize: '10.5pt', fontWeight: '700', flexWrap: 'wrap' }}>
+            <span>Date: <strong>{selectedDate.split('-').reverse().join('/')}</strong></span>
+            <span>Batch No: <strong>BTH/2026/00125</strong></span>
+          </div>
+          {/* Top Summary Banner */}
+          <div style={{ marginTop: '0.75rem', padding: '0.5rem', backgroundColor: '#0a2a66', borderRadius: '6px', fontWeight: 'bold', fontSize: '1.02rem', letterSpacing: '0.4px', color: '#ffffff', display: 'flex', justifyContent: 'space-around', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <span>TOTAL DIET: {manualTotalDiet}</span>
+            <span>TOTAL EGGS: {manualTotalEgg}</span>
+            <span>TOTAL SELF FOOD: {manualTotalSelfFood}</span>
+            <span>CHILLI GRINDING: {chilliSetCount > 0 ? `${chilliSetCount} Set (${(chilliSetCount * 22.063).toFixed(3)} Kg)` : '0'}</span>
+          </div>
+        </div>
 
-          {calculationMethod === 'DIRECT_TOTAL' ? (
-            /* Direct Manual Total Entry: Ward-wise Table is strictly hidden */
-            <div style={{ border: '1.5px solid #0f3b8c', borderTop: 'none', backgroundColor: '#ffffff', padding: '1.25rem', borderRadius: '0 0 8px 8px' }}>
-              <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '8px', padding: '0.65rem 1rem', marginBottom: '1rem', fontWeight: 800, color: '#14532d', fontSize: '0.92rem' }}>
-                🧮 Note: Direct Manual Total Entry mode is selected, so the individual ward-wise table is hidden.
-              </div>
-              <table style={{ width: '100%', maxWidth: '680px', margin: '0 auto', borderCollapse: 'collapse', fontSize: '1rem', border: '2px solid #0f3b8c' }}>
-                <thead>
-                  <tr style={{ backgroundColor: '#0f3b8c', color: '#ffffff' }}>
-                    <th style={{ padding: '0.75rem 1rem', border: '1px solid #3b82f6', textAlign: 'left' }}>Particulars</th>
-                    <th style={{ padding: '0.75rem 1rem', border: '1px solid #3b82f6', textAlign: 'center', width: '180px' }}>Count</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr style={{ borderBottom: '1px solid #cbd5e1' }}>
-                    <td style={{ padding: '0.85rem 1rem', fontWeight: 900, color: '#0f172a' }}>👥 Total Diet Patients</td>
-                    <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        disabled={isDietLocked}
-                        value={directTotals.totalPatients}
-                        onChange={(e) => handleDirectTotalChange('totalPatients', e.target.value)}
-                        style={{ width: '120px', padding: '0.45rem', textAlign: 'center', fontWeight: 900, fontSize: '1.1rem', color: '#1e40af', backgroundColor: isDietLocked ? '#f1f5f9' : '#eff6ff', border: '2px solid #3b82f6', borderRadius: '6px' }}
-                      />
-                    </td>
-                  </tr>
-                  <tr style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: '#f8fafc' }}>
-                    <td style={{ padding: '0.85rem 1rem', fontWeight: 900, color: '#0f172a' }}>🥚 Total Egg Count</td>
-                    <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        disabled={isDietLocked}
-                        value={directTotals.totalEgg}
-                        onChange={(e) => handleDirectTotalChange('totalEgg', e.target.value)}
-                        style={{ width: '120px', padding: '0.45rem', textAlign: 'center', fontWeight: 900, fontSize: '1.1rem', color: '#92400e', backgroundColor: isDietLocked ? '#f1f5f9' : '#fffbeb', border: '2px solid #f59e0b', borderRadius: '6px' }}
-                      />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td style={{ padding: '0.85rem 1rem', fontWeight: 900, color: '#0f172a' }}>🍲 Total Self Food</td>
-                    <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        disabled={isDietLocked}
-                        value={directTotals.totalSelfFood}
-                        onChange={(e) => handleDirectTotalChange('totalSelfFood', e.target.value)}
-                        style={{ width: '120px', padding: '0.45rem', textAlign: 'center', fontWeight: 900, fontSize: '1.1rem', color: '#334155', backgroundColor: isDietLocked ? '#f1f5f9' : '#ffffff', border: '2px solid #94a3b8', borderRadius: '6px' }}
-                      />
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+        {calculationMethod === 'DIRECT_TOTAL' ? (
+          <div style={{ border: '1.5px solid #0f3b8c', borderTop: 'none', backgroundColor: '#ffffff', padding: '1.25rem', borderRadius: '0 0 8px 8px' }}>
+            <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '8px', padding: '0.65rem 1rem', marginBottom: '1rem', fontWeight: 800, color: '#14532d', fontSize: '0.92rem' }}>
+              🧮 Note: Direct Manual Total Entry mode is selected, so the individual ward-wise table is hidden.
             </div>
-          ) : (
-            <>
-          <div style={{ overflowX: 'auto', border: '1.5px solid #0f3b8c', borderTop: 'none', backgroundColor: 'white' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem' }}>
+            <table style={{ width: '100%', maxWidth: '680px', margin: '0 auto', borderCollapse: 'collapse', fontSize: '1rem', border: '2px solid #0f3b8c' }}>
               <thead>
-                <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #0f3b8c' }}>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem 0.5rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '50px' }}>Sl.No</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold', minWidth: '190px' }}>Ward Name</th>
-                  {/* Dedicated Save Column (Lock buttons removed as per instructions) */}
-                  <th className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.75rem 0.4rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '110px' }}>Save</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '120px' }}>Diet Count</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '120px' }}>Self Food Count</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '135px' }}>Egg Required Count</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Remarks</th>
-                  <th className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '60px' }}>Action</th>
+                <tr style={{ backgroundColor: '#0f3b8c', color: '#ffffff' }}>
+                  <th style={{ padding: '0.75rem 1rem', border: '1px solid #3b82f6', textAlign: 'left' }}>Particulars</th>
+                  <th style={{ padding: '0.75rem 1rem', border: '1px solid #3b82f6', textAlign: 'center', width: '180px' }}>Count</th>
                 </tr>
               </thead>
               <tbody>
-                {(calculationMethod === 'WARD_AUTO' ? autoDietRows : manualRows).map((row, idx) => {
-                  const rowLocked = isDietLocked || calculationMethod === 'WARD_AUTO';
-                  return (
-                    <tr
-                      key={row.id || idx}
-                      style={{
-                        borderBottom: '1px solid #cbd5e1',
-                        backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
-                        transition: 'background-color 0.15s ease'
-                      }}
-                    >
-                      <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.5rem', textAlign: 'center', fontWeight: 'bold', color: '#334155' }}>
-                        {idx + 1}
-                      </td>
-
-                      {/* Ward Name Dropdown */}
-                      <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem 0.75rem' }}>
-                        <select
-                          disabled={rowLocked}
-                          value={row.wardName}
-                          onChange={(e) => handleCellChange(idx, 'wardName', e.target.value)}
-                          style={{
-                            width: '100%',
-                            padding: '0.45rem 0.5rem',
-                            borderRadius: '4px',
-                            border: '1px solid #cbd5e1',
-                            fontWeight: 600,
-                            fontSize: '0.92rem',
-                            color: '#1e293b',
-                            backgroundColor: '#ffffff',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          {WARD_OPTIONS.map((w) => (
-                            <option key={w} value={w}>{w}</option>
-                          ))}
-                          {!WARD_OPTIONS.includes(row.wardName) && (
-                            <option value={row.wardName}>{row.wardName}</option>
-                          )}
-                        </select>
-                      </td>
-
-                      {/* Dedicated Save Cell (Individual Row Lock removed) */}
-                      <td className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.45rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
-                          {/* SAVE BUTTON (Red box matching reference screen) */}
-                          <button
-                            type="button"
-                            disabled={rowLocked}
-                            onClick={() => handleSaveWardRow(idx)}
-                            style={{
-                              padding: '0.35rem 0.75rem',
-                              borderRadius: '6px',
-                              border: '1.5px solid #ef4444',
-                              backgroundColor: '#ffffff',
-                              color: '#dc2626',
-                              fontWeight: 800,
-                              fontSize: '0.825rem',
-                              cursor: rowLocked ? 'not-allowed' : 'pointer',
-                              opacity: rowLocked ? 0.5 : 1,
-                              boxShadow: '0 1px 2px rgba(239,68,68,0.15)',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.25rem'
-                            }}
-                            title="Save this ward row to the SQL database for the selected date"
-                          >
-                            💾 SAVE
-                          </button>
-                        </div>
-                      </td>
-
-                      {/* Diet Count Input */}
-                      <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
-                        <input
-                          type="number"
-                          min="0"
-                          disabled={rowLocked}
-                          value={row.dietCount === '' ? '' : row.dietCount}
-                          onChange={(e) => handleCellChange(idx, 'dietCount', e.target.value)}
-                          style={{
-                            width: '100%',
-                            padding: '0.45rem',
-                            borderRadius: '4px',
-                            border: rowLocked ? '1px solid #cbd5e1' : '1.5px solid #94a3b8',
-                            textAlign: 'center',
-                            fontWeight: 700,
-                            fontSize: '1rem',
-                            color: rowLocked ? '#475569' : '#1e40af',
-                            backgroundColor: rowLocked ? '#f1f5f9' : '#eff6ff',
-                            cursor: rowLocked ? 'not-allowed' : 'text'
-                          }}
-                        />
-                      </td>
-
-                      {/* Self Food Count Input */}
-                      <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
-                        <input
-                          type="number"
-                          min="0"
-                          disabled={rowLocked}
-                          value={row.selfFoodCount === '' ? '' : row.selfFoodCount}
-                          onChange={(e) => handleCellChange(idx, 'selfFoodCount', e.target.value)}
-                          style={{
-                            width: '100%',
-                            padding: '0.45rem',
-                            borderRadius: '4px',
-                            border: rowLocked ? '1px solid #cbd5e1' : '1.5px solid #94a3b8',
-                            textAlign: 'center',
-                            fontWeight: 600,
-                            fontSize: '1rem',
-                            color: '#475569',
-                            backgroundColor: rowLocked ? '#f1f5f9' : '#ffffff',
-                            cursor: rowLocked ? 'not-allowed' : 'text'
-                          }}
-                        />
-                      </td>
-
-                      {/* Egg Required Count Input */}
-                      <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
-                        <input
-                          type="number"
-                          min="0"
-                          disabled={rowLocked}
-                          value={row.eggCount === '' ? '' : row.eggCount}
-                          onChange={(e) => handleCellChange(idx, 'eggCount', e.target.value)}
-                          style={{
-                            width: '100%',
-                            padding: '0.45rem',
-                            borderRadius: '4px',
-                            border: rowLocked ? '1px solid #cbd5e1' : '1.5px solid #94a3b8',
-                            textAlign: 'center',
-                            fontWeight: 700,
-                            fontSize: '1rem',
-                            color: rowLocked ? '#64748b' : '#b45309',
-                            backgroundColor: rowLocked ? '#f1f5f9' : '#fffbeb',
-                            cursor: rowLocked ? 'not-allowed' : 'text'
-                          }}
-                        />
-                      </td>
-
-                      {/* Remarks Input */}
-                      <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
-                        <input
-                          type="text"
-                          disabled={rowLocked}
-                          value={row.remarks || ''}
-                          onChange={(e) => handleCellChange(idx, 'remarks', e.target.value)}
-                          placeholder="Remarks..."
-                          style={{
-                            width: '100%',
-                            padding: '0.45rem',
-                            borderRadius: '4px',
-                            border: '1px solid #cbd5e1',
-                            fontSize: '0.9rem',
-                            color: rowLocked ? '#64748b' : '#334155',
-                            backgroundColor: rowLocked ? '#f1f5f9' : '#ffffff',
-                            cursor: rowLocked ? 'not-allowed' : 'text'
-                          }}
-                        />
-                      </td>
-
-                      {/* Delete Button */}
-                      <td className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.5rem', textAlign: 'center' }}>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteRow(idx)}
-                          disabled={rowLocked}
-                          style={{
-                            background: 'transparent',
-                            border: 'none',
-                            cursor: rowLocked ? 'not-allowed' : 'pointer',
-                            fontSize: '1.1rem',
-                            color: rowLocked ? '#cbd5e1' : '#ef4444',
-                            padding: '4px',
-                            opacity: rowLocked ? 0.4 : 1
-                          }}
-                          title={rowLocked ? "Row is locked" : "Delete Ward Row"}
-                        >
-                          🗑️
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr style={{ backgroundColor: '#eff6ff', fontWeight: 'bold', borderTop: '2.5px solid #0f3b8c', fontSize: '1.05rem' }}>
-                  <td colSpan="3" style={{ border: '1px solid #cbd5e1', padding: '0.85rem 1rem', textAlign: 'right', color: '#0f3b8c' }}>
-                    TOTAL:
+                <tr style={{ borderBottom: '1px solid #cbd5e1' }}>
+                  <td style={{ padding: '0.85rem 1rem', fontWeight: 900, color: '#0f172a' }}>👥 Total Diet Patients</td>
+                  <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      disabled={isDietLocked}
+                      value={directTotals.totalPatients}
+                      onChange={(e) => handleDirectTotalChange('totalPatients', e.target.value)}
+                      style={{ width: '120px', padding: '0.45rem', textAlign: 'center', fontWeight: 900, fontSize: '1.1rem', color: '#1e40af', backgroundColor: isDietLocked ? '#f1f5f9' : '#eff6ff', border: '2px solid #3b82f6', borderRadius: '6px' }}
+                    />
                   </td>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '0.85rem', textAlign: 'center', color: '#1d4ed8', fontSize: '1.15rem' }}>
-                    {manualTotalDiet}
-                  </td>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '0.85rem', textAlign: 'center', color: '#475569', fontSize: '1.15rem' }}>
-                    {manualTotalSelfFood}
-                  </td>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '0.85rem', textAlign: 'center', color: '#b45309', fontSize: '1.15rem' }}>
-                    {manualTotalEgg}
-                  </td>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '0.85rem', color: '#64748b', fontSize: '0.85rem' }}>
-                    (Live dynamic total)
-                  </td>
-                  <td className="no-print" style={{ border: '1px solid #cbd5e1' }}></td>
                 </tr>
-              </tfoot>
+                <tr style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: '#f8fafc' }}>
+                  <td style={{ padding: '0.85rem 1rem', fontWeight: 900, color: '#0f172a' }}>🥚 Total Egg Count</td>
+                  <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      disabled={isDietLocked}
+                      value={directTotals.totalEgg}
+                      onChange={(e) => handleDirectTotalChange('totalEgg', e.target.value)}
+                      style={{ width: '120px', padding: '0.45rem', textAlign: 'center', fontWeight: 900, fontSize: '1.1rem', color: '#92400e', backgroundColor: isDietLocked ? '#f1f5f9' : '#fffbeb', border: '2px solid #f59e0b', borderRadius: '6px' }}
+                    />
+                  </td>
+                </tr>
+                <tr>
+                  <td style={{ padding: '0.85rem 1rem', fontWeight: 900, color: '#0f172a' }}>🍲 Total Self Food</td>
+                  <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      disabled={isDietLocked}
+                      value={directTotals.totalSelfFood}
+                      onChange={(e) => handleDirectTotalChange('totalSelfFood', e.target.value)}
+                      style={{ width: '120px', padding: '0.45rem', textAlign: 'center', fontWeight: 900, fontSize: '1.1rem', color: '#334155', backgroundColor: isDietLocked ? '#f1f5f9' : '#ffffff', border: '2px solid #94a3b8', borderRadius: '6px' }}
+                    />
+                  </td>
+                </tr>
+              </tbody>
             </table>
           </div>
+        ) : (
+          <>
+            <div style={{ overflowX: 'auto', border: '1.5px solid #0f3b8c', borderTop: 'none', backgroundColor: 'white' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #0f3b8c' }}>
+                    <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem 0.5rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '50px' }}>Sl.No</th>
+                    <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold', minWidth: '190px' }}>Ward Name</th>
+                    <th className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.75rem 0.4rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '110px' }}>Save</th>
+                    <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '120px' }}>Diet Count</th>
+                    <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '120px' }}>Self Food Count</th>
+                    <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '135px' }}>Egg Required Count</th>
+                    <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'left', color: '#0f3b8c', fontWeight: 'bold' }}>Remarks</th>
+                    <th className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', color: '#0f3b8c', fontWeight: 'bold', width: '60px' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(calculationMethod === 'WARD_AUTO' ? autoDietRows : manualRows).map((row, idx) => {
+                    const rowLocked = isDietLocked || calculationMethod === 'WARD_AUTO';
+                    const dVal = parseInt(row.dietCount, 10) || 0;
+                    const sVal = parseInt(row.selfFoodCount, 10) || 0;
+                    const eVal = parseInt(row.eggCount, 10) || 0;
+                    const isZeroWardRow = dVal === 0 && sVal === 0 && eVal === 0;
+                    return (
+                      <tr
+                        key={row.id || idx}
+                        className={isZeroWardRow ? 'no-print' : ''}
+                        style={{
+                          borderBottom: '1px solid #cbd5e1',
+                          backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                          transition: 'background-color 0.15s ease'
+                        }}
+                      >
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem 0.5rem', textAlign: 'center', fontWeight: 'bold', color: '#334155' }}>
+                          {idx + 1}
+                        </td>
 
-          {/* Add Row, Save All, Clear All (Ward-wise Manual only) & Reset Buttons (hidden on print) */}
-          <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.85rem 1rem', backgroundColor: '#f8fafc', border: '1.5px solid #0f3b8c', borderTop: 'none', borderRadius: '0 0 8px 8px', flexWrap: 'wrap', gap: '0.65rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                disabled={isDietLocked || calculationMethod === 'WARD_AUTO'}
-                onClick={handleAddRow}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  backgroundColor: (isDietLocked || calculationMethod === 'WARD_AUTO') ? '#94a3b8' : '#2563eb',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '6px',
-                  padding: '0.52rem 1rem',
-                  fontWeight: 600,
-                  fontSize: '0.9rem',
-                  cursor: (isDietLocked || calculationMethod === 'WARD_AUTO') ? 'not-allowed' : 'pointer',
-                  boxShadow: '0 1px 3px rgba(37,99,235,0.2)'
-                }}
-              >
-                ➕ Add Ward Row
-              </button>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem 0.75rem' }}>
+                          <select
+                            disabled={rowLocked}
+                            value={row.wardName}
+                            onChange={(e) => handleCellChange(idx, 'wardName', e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '0.45rem 0.5rem',
+                              borderRadius: '4px',
+                              border: '1px solid #cbd5e1',
+                              fontWeight: 600,
+                              fontSize: '0.92rem',
+                              color: '#1e293b',
+                              backgroundColor: '#ffffff',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {WARD_OPTIONS.map((w) => (
+                              <option key={w} value={w}>{w}</option>
+                            ))}
+                            {!WARD_OPTIONS.includes(row.wardName) && (
+                              <option value={row.wardName}>{row.wardName}</option>
+                            )}
+                          </select>
+                        </td>
 
-              {/* Save All Button */}
-              <button
-                type="button"
-                onClick={handleSaveAllWards}
-                disabled={isSaving || isDietLocked}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.35rem',
-                  backgroundColor: '#ffffff',
-                  color: '#dc2626',
-                  border: '2px solid #ef4444',
-                  borderRadius: '8px',
-                  padding: '0.48rem 1.15rem',
-                  fontWeight: 800,
-                  fontSize: '0.92rem',
-                  cursor: (isSaving || isDietLocked) ? 'not-allowed' : 'pointer',
-                  opacity: isDietLocked ? 0.5 : 1,
-                  boxShadow: '0 1px 3px rgba(239,68,68,0.2)',
-                  transition: 'all 0.15s ease'
-                }}
-                title="Save all ward entries for the selected date to the SQL database"
-              >
-                💾 Save All
-              </button>
+                        <td className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.45rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              disabled={rowLocked}
+                              onClick={() => handleSaveWardRow(idx)}
+                              style={{
+                                padding: '0.35rem 0.75rem',
+                                borderRadius: '6px',
+                                border: '1.5px solid #ef4444',
+                                backgroundColor: '#ffffff',
+                                color: '#dc2626',
+                                fontWeight: 800,
+                                fontSize: '0.825rem',
+                                cursor: rowLocked ? 'not-allowed' : 'pointer',
+                                opacity: rowLocked ? 0.5 : 1,
+                                boxShadow: '0 1px 2px rgba(239,68,68,0.15)',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.25rem'
+                              }}
+                              title="Save this ward row to the SQL database for the selected date"
+                            >
+                              💾 SAVE
+                            </button>
+                          </div>
+                        </td>
 
-              {/* Mandatory Rule: "அனைத்தையும் அழிக்க (Clear All)" Button provided ONLY in Ward-wise Manual method */}
-              {calculationMethod === 'WARD_MANUAL' && (
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
+                          <input
+                            type="number"
+                            min="0"
+                            disabled={rowLocked}
+                            value={row.dietCount === '' ? '' : row.dietCount}
+                            onChange={(e) => handleCellChange(idx, 'dietCount', e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '0.45rem',
+                              borderRadius: '4px',
+                              border: rowLocked ? '1px solid #cbd5e1' : '1.5px solid #94a3b8',
+                              textAlign: 'center',
+                              fontWeight: 700,
+                              fontSize: '1rem',
+                              color: rowLocked ? '#475569' : '#1e40af',
+                              backgroundColor: rowLocked ? '#f1f5f9' : '#eff6ff',
+                              cursor: rowLocked ? 'not-allowed' : 'text'
+                            }}
+                          />
+                        </td>
+
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
+                          <input
+                            type="number"
+                            min="0"
+                            disabled={rowLocked}
+                            value={row.selfFoodCount === '' ? '' : row.selfFoodCount}
+                            onChange={(e) => handleCellChange(idx, 'selfFoodCount', e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '0.45rem',
+                              borderRadius: '4px',
+                              border: rowLocked ? '1px solid #cbd5e1' : '1.5px solid #94a3b8',
+                              textAlign: 'center',
+                              fontWeight: 600,
+                              fontSize: '1rem',
+                              color: '#475569',
+                              backgroundColor: rowLocked ? '#f1f5f9' : '#ffffff',
+                              cursor: rowLocked ? 'not-allowed' : 'text'
+                            }}
+                          />
+                        </td>
+
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
+                          <input
+                            type="number"
+                            min="0"
+                            disabled={rowLocked}
+                            value={row.eggCount === '' ? '' : row.eggCount}
+                            onChange={(e) => handleCellChange(idx, 'eggCount', e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '0.45rem',
+                              borderRadius: '4px',
+                              border: rowLocked ? '1px solid #cbd5e1' : '1.5px solid #94a3b8',
+                              textAlign: 'center',
+                              fontWeight: 700,
+                              fontSize: '1rem',
+                              color: rowLocked ? '#64748b' : '#b45309',
+                              backgroundColor: rowLocked ? '#f1f5f9' : '#fffbeb',
+                              cursor: rowLocked ? 'not-allowed' : 'text'
+                            }}
+                          />
+                        </td>
+
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem' }}>
+                          <input
+                            type="text"
+                            disabled={rowLocked}
+                            value={row.remarks || ''}
+                            onChange={(e) => handleCellChange(idx, 'remarks', e.target.value)}
+                            placeholder="Remarks..."
+                            style={{
+                              width: '100%',
+                              padding: '0.45rem',
+                              borderRadius: '4px',
+                              border: '1px solid #cbd5e1',
+                              fontSize: '0.9rem',
+                              color: rowLocked ? '#64748b' : '#334155',
+                              backgroundColor: rowLocked ? '#f1f5f9' : '#ffffff',
+                              cursor: rowLocked ? 'not-allowed' : 'text'
+                            }}
+                          />
+                        </td>
+
+                        <td className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.5rem', textAlign: 'center' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRow(idx)}
+                            disabled={rowLocked}
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              cursor: rowLocked ? 'not-allowed' : 'pointer',
+                              fontSize: '1.1rem',
+                              color: rowLocked ? '#cbd5e1' : '#ef4444',
+                              padding: '4px',
+                              opacity: rowLocked ? 0.4 : 1
+                            }}
+                            title={rowLocked ? 'Row is locked' : 'Delete Ward Row'}
+                          >
+                            🗑️
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr style={{ backgroundColor: '#eff6ff', fontWeight: 'bold', borderTop: '2.5px solid #0f3b8c', fontSize: '1.05rem' }}>
+                    <td colSpan="3" style={{ border: '1px solid #cbd5e1', padding: '0.85rem 1rem', textAlign: 'right', color: '#0f3b8c' }}>
+                      TOTAL:
+                    </td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.85rem', textAlign: 'center', color: '#1d4ed8', fontSize: '1.15rem' }}>
+                      {manualTotalDiet}
+                    </td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.85rem', textAlign: 'center', color: '#475569', fontSize: '1.15rem' }}>
+                      {manualTotalSelfFood}
+                    </td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.85rem', textAlign: 'center', color: '#b45309', fontSize: '1.15rem' }}>
+                      {manualTotalEgg}
+                    </td>
+                    <td style={{ border: '1px solid #cbd5e1', padding: '0.85rem', color: '#64748b', fontSize: '0.85rem' }}>
+                      (Non-zero rows printed)
+                    </td>
+                    <td className="no-print" style={{ border: '1px solid #cbd5e1' }}></td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.85rem 1rem', backgroundColor: '#f8fafc', border: '1.5px solid #0f3b8c', borderTop: 'none', borderRadius: '0 0 8px 8px', flexWrap: 'wrap', gap: '0.65rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
                 <button
                   type="button"
-                  disabled={isDietLocked}
-                  onClick={handleClearAllManualWards}
+                  disabled={isDietLocked || calculationMethod === 'WARD_AUTO'}
+                  onClick={handleAddRow}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    backgroundColor: (isDietLocked || calculationMethod === 'WARD_AUTO') ? '#94a3b8' : '#2563eb',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '6px',
+                    padding: '0.52rem 1rem',
+                    fontWeight: 600,
+                    fontSize: '0.9rem',
+                    cursor: (isDietLocked || calculationMethod === 'WARD_AUTO') ? 'not-allowed' : 'pointer',
+                    boxShadow: '0 1px 3px rgba(37,99,235,0.2)'
+                  }}
+                >
+                  ➕ Add Ward Row
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSaveAllWards}
+                  disabled={isSaving || isDietLocked}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '0.35rem',
-                    backgroundColor: '#fef2f2',
-                    color: '#b91c1c',
-                    border: '2px solid #dc2626',
+                    backgroundColor: '#ffffff',
+                    color: '#dc2626',
+                    border: '2px solid #ef4444',
                     borderRadius: '8px',
-                    padding: '0.48rem 1.1rem',
+                    padding: '0.48rem 1.15rem',
                     fontWeight: 800,
-                    fontSize: '0.9rem',
-                    cursor: isDietLocked ? 'not-allowed' : 'pointer',
-                    opacity: isDietLocked ? 0.5 : 1
+                    fontSize: '0.92rem',
+                    cursor: (isSaving || isDietLocked) ? 'not-allowed' : 'pointer',
+                    opacity: isDietLocked ? 0.5 : 1,
+                    boxShadow: '0 1px 3px rgba(239,68,68,0.2)',
+                    transition: 'all 0.15s ease'
                   }}
-                  title="Clear all manual ward counts to 0"
+                  title="Save all ward entries for the selected date to the SQL database"
                 >
-                  🧹 Clear All
+                  💾 Save All
                 </button>
-              )}
+
+                {calculationMethod === 'WARD_MANUAL' && (
+                  <button
+                    type="button"
+                    disabled={isDietLocked}
+                    onClick={handleClearAllManualWards}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      backgroundColor: '#fef2f2',
+                      color: '#b91c1c',
+                      border: '2px solid #dc2626',
+                      borderRadius: '8px',
+                      padding: '0.48rem 1.1rem',
+                      fontWeight: 800,
+                      fontSize: '0.9rem',
+                      cursor: isDietLocked ? 'not-allowed' : 'pointer',
+                      opacity: isDietLocked ? 0.5 : 1
+                    }}
+                    title="Clear all manual ward counts to 0"
+                  >
+                    🧹 Clear All
+                  </button>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={handleResetDefault}
+                  disabled={isDietLocked}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    backgroundColor: '#ffffff',
+                    color: isDietLocked ? '#94a3b8' : '#64748b',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '6px',
+                    padding: '0.5rem 0.85rem',
+                    fontWeight: 600,
+                    fontSize: '0.85rem',
+                    cursor: isDietLocked ? 'not-allowed' : 'pointer'
+                  }}
+                  title="Sync 14 wards from Active Patients table"
+                >
+                  ↺ Sync 14 Wards (Active Patients)
+                </button>
+              </div>
             </div>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <button
-                type="button"
-                onClick={handleResetDefault}
-                disabled={isDietLocked}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  backgroundColor: '#ffffff',
-                  color: isDietLocked ? '#94a3b8' : '#64748b',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '6px',
-                  padding: '0.5rem 0.85rem',
-                  fontWeight: 600,
-                  fontSize: '0.85rem',
-                  cursor: isDietLocked ? 'not-allowed' : 'pointer'
-                }}
-                title="Sync 14 wards from Active Patients table"
-              >
-                ↺ Sync 14 Wards (Active Patients)
-              </button>
+          </>
+        )}
+
+        {/* Official 3-Designation Signature Block in Red with Dedicated Signing Space */}
+        <div style={{ marginTop: '2.5rem', marginBottom: '1.5rem', padding: '0 1rem', pageBreakInside: 'avoid' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '0.5rem' }}>
+            <div style={{ textAlign: 'center', width: '22%' }}>
+              <div style={{ borderBottom: '1.5px dotted #dc2626', height: '42px', marginBottom: '6px' }}></div>
+            </div>
+            <div style={{ textAlign: 'center', width: '22%' }}>
+              <div style={{ borderBottom: '1.5px dotted #dc2626', height: '42px', marginBottom: '6px' }}></div>
+            </div>
+            <div style={{ textAlign: 'center', width: '38%' }}>
+              <div style={{ borderBottom: '1.5px dotted #dc2626', height: '42px', marginBottom: '6px' }}></div>
             </div>
           </div>
-            </>
-          )}
 
-          {/* Official 3-Designation Signature Block in Red with Dedicated Signing Space */}
-          <div style={{ marginTop: '2.5rem', marginBottom: '1.5rem', padding: '0 1rem', pageBreakInside: 'avoid' }}>
-            {/* Dedicated blank signature space with dotted guide lines */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '0.5rem' }}>
-              <div style={{ textAlign: 'center', width: '22%' }}>
-                <div style={{ borderBottom: '1.5px dotted #dc2626', height: '42px', marginBottom: '6px' }}></div>
-              </div>
-              <div style={{ textAlign: 'center', width: '22%' }}>
-                <div style={{ borderBottom: '1.5px dotted #dc2626', height: '42px', marginBottom: '6px' }}></div>
-              </div>
-              <div style={{ textAlign: 'center', width: '38%' }}>
-                <div style={{ borderBottom: '1.5px dotted #dc2626', height: '42px', marginBottom: '6px' }}></div>
-              </div>
-            </div>
-
-            {/* Red Designation Labels matching Image 2 with wide spacing */}
-            <div style={{ 
-              display: 'flex', 
-              justifyContent: 'space-between', 
-              alignItems: 'center', 
-              color: '#dc2626', 
-              fontWeight: 800, 
-              fontSize: '1.15rem', 
-              letterSpacing: '1px' 
-            }}>
-              <div style={{ textAlign: 'center', width: '22%' }}>RC</div>
-              <div style={{ textAlign: 'center', width: '22%' }}>OS</div>
-              <div style={{ textAlign: 'center', width: '38%' }}>JAO &nbsp;&nbsp;&nbsp;&nbsp; (or) &nbsp;&nbsp;&nbsp;&nbsp; CMO</div>
-            </div>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              color: '#dc2626',
+              fontWeight: 800,
+              fontSize: '1.15rem',
+              letterSpacing: '1px'
+            }}
+          >
+            <div style={{ textAlign: 'center', width: '22%' }}>RC</div>
+            <div style={{ textAlign: 'center', width: '22%' }}>OS</div>
+            <div style={{ textAlign: 'center', width: '38%' }}>JAO &nbsp;&nbsp;&nbsp;&nbsp; (or) &nbsp;&nbsp;&nbsp;&nbsp; CMO</div>
           </div>
         </div>
-      )}
+      </div>
 
       {/* Contractor A4 Print Modal */}
       {activeContractorModal && (() => {

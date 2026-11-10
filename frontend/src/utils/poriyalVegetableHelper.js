@@ -172,23 +172,38 @@ export const getStoredPoriyalSelection = (dateStr) => {
     const raw = localStorage.getItem(`gh_poriyal_veg_${dateStr}`);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && parsed.vegId) {
-        const match = config.availableVegetables.find(v => v.id === parsed.vegId);
-        if (match) {
-          return {
-            ...match,
-            // Enforce uniform ₹19/Kg rate and date-based contractor schedule (1–15 Jamunali, 16–End Srinivasan)
-            rate: PORIYAL_UNIFORM_RATE,
-            isCustomOverride: match.id !== def.id,
-            dayNameTamil: config.dayNameTamil,
-            dayNameEn: config.dayNameEn,
-            contractorCode: config.contractorCode,
-            contractorName: config.contractorName,
-            contractorNameTamil: config.contractorNameTamil,
-            schedulePeriodLabel: config.schedulePeriodLabel,
-            perPersonQty: PORIYAL_PER_PERSON_QTY
-          };
-        }
+      if (parsed && (parsed.vegId || parsed.id)) {
+        const targetId = parsed.vegId || parsed.id;
+        const match = config.availableVegetables.find(v => v.id === targetId) || def;
+        const savedContractorCode = parsed.contractorCode === 1 || parsed.contractorCode === 2
+          ? parsed.contractorCode
+          : config.contractorCode;
+        const savedContractorName = savedContractorCode === 1 ? 'Srinivasan B' : 'Jamunali JM';
+        const savedRate = parsed.rate !== undefined && !isNaN(parseFloat(parsed.rate)) && parseFloat(parsed.rate) > 0
+          ? parseFloat(parsed.rate)
+          : PORIYAL_UNIFORM_RATE;
+        const savedCustomQty = parsed.customQty !== undefined && parsed.customQty !== null && parsed.customQty !== '' && !isNaN(parseFloat(parsed.customQty))
+          ? parseFloat(parsed.customQty)
+          : null;
+        return {
+          ...match,
+          vegId: match.id,
+          id: match.id,
+          vegName: match.name,
+          name: match.name,
+          vegNameEn: match.nameEn,
+          nameEn: match.nameEn,
+          rate: savedRate,
+          customQty: savedCustomQty,
+          isCustomOverride: match.id !== def.id || savedContractorCode !== config.contractorCode,
+          dayNameTamil: config.dayNameTamil,
+          dayNameEn: config.dayNameEn,
+          contractorCode: savedContractorCode,
+          contractorName: savedContractorName,
+          contractorNameTamil: savedContractorCode === 2 ? 'திரு. ஜாமூனாளி' : 'திரு. பி. சீனிவாசன்',
+          schedulePeriodLabel: config.schedulePeriodLabel,
+          perPersonQty: PORIYAL_PER_PERSON_QTY
+        };
       }
     }
   } catch (e) {
@@ -197,7 +212,14 @@ export const getStoredPoriyalSelection = (dateStr) => {
 
   return {
     ...def,
+    vegId: def.id,
+    id: def.id,
+    vegName: def.name,
+    name: def.name,
+    vegNameEn: def.nameEn,
+    nameEn: def.nameEn,
     rate: PORIYAL_UNIFORM_RATE,
+    customQty: null,
     isCustomOverride: false,
     dayNameTamil: config.dayNameTamil,
     dayNameEn: config.dayNameEn,
@@ -215,15 +237,32 @@ export const getStoredPoriyalSelection = (dateStr) => {
 export const saveStoredPoriyalSelection = (dateStr, selection) => {
   try {
     const config = getPoriyalConfigForDate(dateStr);
+    const targetId = selection?.vegId || selection?.id || config.defaultVegetable.id;
+    const match = config.availableVegetables.find(v => v.id === targetId) || config.defaultVegetable;
+    const savedContractorCode = selection?.contractorCode === 1 || selection?.contractorCode === 2 || String(selection?.contractorCode) === '1' || String(selection?.contractorCode) === '2'
+      ? Number(selection.contractorCode)
+      : config.contractorCode;
+    const savedContractorName = savedContractorCode === 1 ? 'Srinivasan B' : 'Jamunali JM';
+    const savedRate = selection?.rate !== undefined && !isNaN(parseFloat(selection.rate)) && parseFloat(selection.rate) > 0
+      ? parseFloat(selection.rate)
+      : PORIYAL_UNIFORM_RATE;
+    const savedCustomQty = selection?.customQty !== undefined && selection?.customQty !== null && selection?.customQty !== '' && !isNaN(parseFloat(selection.customQty))
+      ? parseFloat(selection.customQty)
+      : null;
+
     const payload = {
       date: dateStr,
-      vegId: selection.vegId || selection.id,
-      vegName: selection.vegName || selection.name,
-      vegNameEn: selection.vegNameEn || selection.nameEn,
-      rate: PORIYAL_UNIFORM_RATE,
-      contractorCode: config.contractorCode,
-      contractorName: config.contractorName,
-      isCustomOverride: !!selection.isCustomOverride,
+      vegId: match.id,
+      id: match.id,
+      vegName: match.name,
+      name: match.name,
+      vegNameEn: match.nameEn,
+      nameEn: match.nameEn,
+      rate: savedRate,
+      customQty: savedCustomQty,
+      contractorCode: savedContractorCode,
+      contractorName: savedContractorName,
+      isCustomOverride: match.id !== config.defaultVegetable.id || savedContractorCode !== config.contractorCode,
       updatedAt: new Date().toISOString()
     };
     localStorage.setItem(`gh_poriyal_veg_${dateStr}`, JSON.stringify(payload));
@@ -265,28 +304,39 @@ export const calculatePoriyalSupplies = (totalDietPatients, dateStr, currentSele
   const rawSelected = currentSelection || getStoredPoriyalSelection(dateStr);
   const matchedVeg = config.availableVegetables.find(v => v.id === (rawSelected?.id || rawSelected?.vegId)) || config.defaultVegetable;
 
+  const contractorCode = rawSelected?.contractorCode === 1 || rawSelected?.contractorCode === 2 || String(rawSelected?.contractorCode) === '1' || String(rawSelected?.contractorCode) === '2'
+    ? Number(rawSelected.contractorCode)
+    : config.contractorCode;
+  const contractorName = contractorCode === 1 ? 'Srinivasan B' : 'Jamunali JM';
+  const contractorNameTamil = contractorCode === 2 ? 'திரு. ஜாமூனாளி' : 'திரு. பி. சீனிவாசன்';
+
   const patientCount = Math.max(0, parseInt(totalDietPatients, 10) || 0);
-  const totalQty = parseFloat((patientCount * PORIYAL_PER_PERSON_QTY).toFixed(3));
-  const rate = PORIYAL_UNIFORM_RATE;
+  const autoQty = parseFloat((patientCount * PORIYAL_PER_PERSON_QTY).toFixed(3));
+  const hasCustomQty = rawSelected?.customQty !== undefined && rawSelected?.customQty !== null && rawSelected?.customQty !== '' && !isNaN(parseFloat(rawSelected.customQty)) && parseFloat(rawSelected.customQty) >= 0;
+  const totalQty = hasCustomQty ? parseFloat(parseFloat(rawSelected.customQty).toFixed(3)) : autoQty;
+  const rate = rawSelected?.rate !== undefined && !isNaN(parseFloat(rawSelected.rate)) && parseFloat(rawSelected.rate) > 0
+    ? parseFloat(rawSelected.rate)
+    : PORIYAL_UNIFORM_RATE;
   const totalAmount = parseFloat((totalQty * rate).toFixed(2));
 
   return {
     itemId: 998,
     serialNo: 98,
     head: 'காய்கறி',
-    itemName: 'காய்கறி',
+    itemName: matchedVeg.name ? `காய்கறி (${matchedVeg.name})` : 'காய்கறி',
     itemNameEn: 'Vegetables',
     vegetableId: matchedVeg.id,
     vegetableName: matchedVeg.name,
     vegetableNameEn: matchedVeg.nameEn,
-    contractorCode: config.contractorCode,
-    contractorName: config.contractorName,
-    contractorNameTamil: config.contractorNameTamil,
+    contractorCode: contractorCode,
+    contractorName: contractorName,
+    contractorNameTamil: contractorNameTamil,
     schedulePeriodLabel: config.schedulePeriodLabel,
     perPersonQty: PORIYAL_PER_PERSON_QTY,
     perPersonQtyFormatted: `${PORIYAL_PER_PERSON_QTY.toFixed(3)} Kg (100g)`,
     unit: 'Kg',
     rate: rate,
+    autoQty: autoQty,
     totalQty: totalQty,
     totalQtyFormatted: totalQty.toFixed(3),
     totalAmount: totalAmount,

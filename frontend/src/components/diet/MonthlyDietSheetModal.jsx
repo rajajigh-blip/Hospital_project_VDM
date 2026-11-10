@@ -353,7 +353,7 @@ export default function MonthlyDietSheetModal({ isOpen, onClose, activePatients 
     XLSX.writeFile(wb, `Monthly_Diet_Sheet_${currentMonthName}_${selectedYear}.xlsx`);
   };
 
-  // PDF Export
+  // PDF Export (A4 / Letter Size, 16pt Official Heading, Zero-Value Filtering, Page Numbers)
   const handleExportPDF = () => {
     const doc = new jsPDF({
       orientation: 'landscape',
@@ -361,23 +361,36 @@ export default function MonthlyDietSheetModal({ isOpen, onClose, activePatients 
       format: 'a4'
     });
 
+    const formattedCurrentDate = currentSelectedDate
+      ? currentSelectedDate.split('-').reverse().join('/')
+      : new Date().toLocaleDateString('en-GB');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(16);
+    doc.setTextColor(15, 59, 140);
+    doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 148.5, 11, { align: 'center' });
+
     doc.setFontSize(13);
-    doc.setTextColor(3, 70, 148);
-    doc.text('Monthly Diet Sheet (Sample Format) / மாதாந்திர உணவு விவரத் தாள் (மாதிரி வடிவம்)', 14, 11);
-    
-    doc.setFontSize(9);
+    doc.setTextColor(30, 58, 138);
+    doc.text('CUDDALORE DISTRICT', 148.5, 17, { align: 'center' });
+
+    doc.setFontSize(14);
+    doc.setTextColor(15, 23, 42);
+    doc.text('MANUAL DIET - DAILY FOOD ITEM REQUIREMENT REPORT', 148.5, 23.5, { align: 'center' });
+
+    doc.setFontSize(11);
     doc.setTextColor(51, 65, 85);
-    doc.text(`Month: ${currentMonthName}    Year: ${selectedYear}    Hospital: Government Hospital, Virudhachalam`, 14, 16);
+    doc.text(`Date: ${formattedCurrentDate}    |    Month: ${currentMonthName} ${selectedYear}`, 148.5, 29, { align: 'center' });
 
     const head = [
       [
         { content: 'S.No', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } },
         { content: 'Date', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } },
         { content: 'No.of Diet', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } },
-        { content: 'Other Items (பிற பொருட்கள்)', colSpan: 6, styles: { halign: 'center', fillColor: [254, 243, 199] } },
-        { content: 'Vegetables (காய்கறி)', colSpan: 3, styles: { halign: 'center', fillColor: [220, 252, 231] } },
-        { content: 'Onion (வெங்காயம்)', colSpan: 3, styles: { halign: 'center', fillColor: [254, 249, 195] } },
-        { content: 'Tomato (தக்காளி)', colSpan: 3, styles: { halign: 'center', fillColor: [254, 226, 226] } }
+        { content: 'Other Items', colSpan: 6, styles: { halign: 'center', fillColor: [254, 243, 199] } },
+        { content: 'Vegetables', colSpan: 3, styles: { halign: 'center', fillColor: [220, 252, 231] } },
+        { content: 'Onion', colSpan: 3, styles: { halign: 'center', fillColor: [254, 249, 195] } },
+        { content: 'Tomato', colSpan: 3, styles: { halign: 'center', fillColor: [254, 226, 226] } }
       ],
       [
         'Egg', 'Curry Lvs', 'B.Gram', 'U.Dal', 'Salt', 'Banana',
@@ -387,10 +400,13 @@ export default function MonthlyDietSheetModal({ isOpen, onClose, activePatients 
       ]
     ];
 
-    const body = dailyData.map(row => {
+    const nonZeroDailyData = dailyData.filter(row => (Number(row.dietCount) || 0) > 0 || (Number(row.eggCount) || 0) > 0);
+    const rowsToRender = nonZeroDailyData.length > 0 ? nonZeroDailyData : dailyData;
+
+    const body = rowsToRender.map((row, idx) => {
       const c = getRowCalculations(row.dietCount, row.eggCount);
       return [
-        row.sNo,
+        idx + 1,
         row.dateStr,
         row.dietCount,
         c.egg,
@@ -438,26 +454,36 @@ export default function MonthlyDietSheetModal({ isOpen, onClose, activePatients 
       head,
       body,
       foot,
-      startY: 20,
+      startY: 33,
+      margin: { left: 8, right: 8, bottom: 14 },
       styles: {
-        fontSize: 7,
-        cellPadding: 1,
+        fontSize: 9.5,
+        cellPadding: 1.5,
         halign: 'center',
         valign: 'middle',
-        lineColor: [148, 163, 184],
-        lineWidth: 0.1
+        lineColor: [100, 116, 139],
+        lineWidth: 0.2
       },
       headStyles: {
         fillColor: [241, 245, 249],
         textColor: [15, 23, 42],
-        fontStyle: 'bold'
+        fontStyle: 'bold',
+        fontSize: 10
       },
       footStyles: {
         fillColor: [226, 232, 240],
         textColor: [15, 23, 42],
-        fontStyle: 'bold'
+        fontStyle: 'bold',
+        fontSize: 10
       },
-      theme: 'grid'
+      theme: 'grid',
+      didDrawPage: () => {
+        const pageCount = doc.internal.getNumberOfPages();
+        const pageCurrent = doc.internal.getCurrentPageInfo().pageNumber;
+        doc.setFontSize(10);
+        doc.setTextColor(71, 85, 105);
+        doc.text(`Page ${pageCurrent} of ${pageCount}`, 285, 203, { align: 'right' });
+      }
     });
 
     doc.save(`Monthly_Diet_Sheet_${currentMonthName}_${selectedYear}.pdf`);
