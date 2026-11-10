@@ -945,36 +945,31 @@ public class NewBillDetailService {
 
     @Transactional
     public List<NewBillDetail> saveBulkBills(List<NewBillDetail> bills) {
-        java.util.Map<Integer, Integer> maxSeqByYear = new java.util.HashMap<>();
+        java.util.Map<Integer, java.util.Set<Integer>> usedSeqsByYear = new java.util.HashMap<>();
         List<NewBillDetail> all = repository.findAll();
         java.util.Set<String> existingDbInvoices = new java.util.HashSet<>();
 
         for (NewBillDetail b : all) {
             int yr = extractYearFromBill(b);
-            String regNo = b.getBillRegisterNo();
-            if (regNo != null) {
-                String numPart = regNo.contains("-") ? regNo.substring(regNo.lastIndexOf("-") + 1) : regNo;
-                try {
-                    int val = Integer.parseInt(numPart.replaceAll("\\D", ""));
-                    if (val > 1000000) val -= 1000000;
-                    maxSeqByYear.put(yr, Math.max(maxSeqByYear.getOrDefault(yr, 0), val));
-                } catch (Exception e) {}
+            int seq = extractSeqFromRegNo(b.getBillRegisterNo(), yr);
+            if (seq != -999999 && seq < 9000) {
+                usedSeqsByYear.computeIfAbsent(yr, k -> new java.util.HashSet<>()).add(seq);
             }
 
             if (b.getInvoiceNo() != null && !b.getInvoiceNo().isBlank()) {
-                String core = getCoreCompanyName(b.getCompanyNameAndAddress()).toLowerCase();
-                String inv = b.getInvoiceNo().trim().toLowerCase();
-                existingDbInvoices.add(core + "|" + inv);
+                String normInv = b.getInvoiceNo().trim().replaceAll("\\s*[|/]\\s*", "-").replaceAll("\\s+", "").toUpperCase();
+                existingDbInvoices.add(normInv);
             }
         }
 
-        // Fetch existing companies to auto-register new companies from bulk upload
+        // Fetch existing registered companies from Company Master
         List<Company> existingCompanies = companyRepository.findAll();
         java.util.Set<String> existingCompanyNames = new java.util.HashSet<>();
         for (Company c : existingCompanies) {
-            if (c.getName() != null) existingCompanyNames.add(c.getName().trim().toUpperCase());
+            if (c.getName() != null) {
+                existingCompanyNames.add(c.getName().trim().replaceAll("\\s+", " ").toUpperCase());
+            }
         }
-        List<Company> newCompaniesToSave = new java.util.ArrayList<>();
 
         java.util.Set<String> batchInvoices = new java.util.HashSet<>();
         List<NewBillDetail> billsToSave = new java.util.ArrayList<>();
@@ -987,58 +982,67 @@ public class NewBillDetailService {
         }
         java.util.Set<String> batchRegNos = new java.util.HashSet<>();
 
+        int rowIndex = 0;
         for (NewBillDetail bill : bills) {
+            rowIndex++;
+            if (bill.getReceivedDate() == null) {
+                bill.setReceivedDate(java.time.LocalDate.now());
+            }
+
+            // Validate Company Name against Registered Company Master (before cleanCompanyAddress mutates string)
+            String rawInputComp = bill.getCompanyNameAndAddress() != null ? bill.getCompanyNameAndAddress().trim() : "";
+            String compNameOnly = rawInputComp.contains(",") ? rawInputComp.substring(0, rawInputComp.indexOf(",")).trim() : rawInputComp;
+            String normCompName = compNameOnly.replaceAll("\\s+", " ").toUpperCase();
+            if (normCompName.isBlank()) {
+                throw new RuntimeException("Row " + rowIndex + ": Company Name is mandatory.");
+            }
+            if (!existingCompanyNames.isEmpty() && !existingCompanyNames.contains(normCompName)) {
+                throw new RuntimeException("Row " + rowIndex + ": Company Name \"" + compNameOnly + "\" does not match Registered Company Master.");
+            }
+
             cleanCompanyAddress(bill);
             int targetYear = extractYearFromBill(bill);
-            
-            String invoiceNo = bill.getInvoiceNo();
-            String companyNameAndAddress = bill.getCompanyNameAndAddress();
-            
-            if (invoiceNo != null && !invoiceNo.isBlank()) {
-                String normalizedInvoice = invoiceNo.trim().toLowerCase();
-                String coreCompany = getCoreCompanyName(companyNameAndAddress).toLowerCase();
-                String batchKey = coreCompany + "|" + normalizedInvoice;
-                
-                // Track invoice without hard crashing large uploads
-                batchInvoices.add(batchKey);
-                existingDbInvoices.add(batchKey);
-            }
 
-            // Auto-register new company in company master
-            if (bill.getCompanyNameAndAddress() != null && !bill.getCompanyNameAndAddress().isBlank()) {
-                String rawComp = bill.getCompanyNameAndAddress().trim();
-                String compName = rawComp.contains(",") ? rawComp.substring(0, rawComp.indexOf(",")).trim() : rawComp.trim();
-                String compAddr = rawComp.contains(",") ? rawComp.substring(rawComp.indexOf(",") + 1).trim() : "";
-                if (!compName.isBlank() && !existingCompanyNames.contains(compName.toUpperCase())) {
-                    Company newComp = new Company();
-                    newComp.setName(compName.toUpperCase());
-                    newComp.setAddress(compAddr.toUpperCase());
-                    newCompaniesToSave.add(newComp);
-                    existingCompanyNames.add(compName.toUpperCase());
-                }
+            // Validate Invoice Date & Invoice No. (YYYY-NO) & Duplicate Invoice Numbers
+            if (bill.getInvoiceDate() == null) {
+                throw new RuntimeException("Row " + rowIndex + ": Invoice Date is mandatory (DD-MM-YYYY).");
             }
+            String invoiceNo = bill.getInvoiceNo() != null ? bill.getInvoiceNo().trim() : "";
+            if (invoiceNo.isBlank() || !invoiceNo.matches("^(19|20)\\d{2}-\\d+$")) {
+                throw new RuntimeException("Row " + rowIndex + ": Invoice No. is mandatory and must be in YYYY-NO format (e.g. 2026-124).");
+            }
+            String normInv = invoiceNo.replaceAll("\\s*[|/]\\s*", "-").replaceAll("\\s+", "").toUpperCase();
+            if (batchInvoices.contains(normInv)) {
+                throw new RuntimeException("Row " + rowIndex + ": Duplicate Invoice No. \"" + invoiceNo + "\" in uploaded file.");
+            }
+            if (existingDbInvoices.contains(normInv)) {
+                throw new RuntimeException("Row " + rowIndex + ": Duplicate Invoice No. \"" + invoiceNo + "\" already exists in database.");
+            }
+            batchInvoices.add(normInv);
+            existingDbInvoices.add(normInv);
 
-            if (bill.getBillRegisterNo() == null || bill.getBillRegisterNo().trim().isEmpty()) {
-                int nextSeq = maxSeqByYear.getOrDefault(targetYear, 0) + 1;
-                maxSeqByYear.put(targetYear, nextSeq);
-                bill.setBillRegisterNo(targetYear + "-" + nextSeq);
+            // Round Invoice Amount to whole Rupees (HALF_UP: < 0.50 down, >= 0.50 up, no paise retained)
+            double rawAmt = bill.getAmount() != null ? bill.getAmount() : 0.0;
+            long roundedWholeRupees = java.math.BigDecimal.valueOf(rawAmt)
+                    .setScale(0, java.math.RoundingMode.HALF_UP)
+                    .longValue();
+            bill.setAmount((double) roundedWholeRupees);
+
+            // Auto-generate Bill Register No. from existing sequence if empty or colliding
+            java.util.Set<Integer> yearSeqs = usedSeqsByYear.computeIfAbsent(targetYear, k -> new java.util.HashSet<>());
+            String candidateReg = bill.getBillRegisterNo() != null ? bill.getBillRegisterNo().trim() : "";
+            if (candidateReg.isEmpty() || batchRegNos.contains(candidateReg.toUpperCase()) || existingDbRegNos.contains(candidateReg.toUpperCase())) {
+                String generatedReg = computeNextSeqForSet(targetYear, yearSeqs);
+                bill.setBillRegisterNo(generatedReg);
+                batchRegNos.add(generatedReg.toUpperCase());
+                existingDbRegNos.add(generatedReg.toUpperCase());
             } else {
-                String regNo = bill.getBillRegisterNo().trim();
-                if (batchRegNos.contains(regNo.toUpperCase()) || existingDbRegNos.contains(regNo.toUpperCase())) {
-                    // Auto-assign next sequence to avoid collision and allow 1000+ upload to succeed
-                    int nextSeq = maxSeqByYear.getOrDefault(targetYear, 0) + 1;
-                    maxSeqByYear.put(targetYear, nextSeq);
-                    bill.setBillRegisterNo(targetYear + "-" + nextSeq);
-                    batchRegNos.add(bill.getBillRegisterNo().toUpperCase());
-                    existingDbRegNos.add(bill.getBillRegisterNo().toUpperCase());
-                } else {
-                    bill.setBillRegisterNo(regNo);
-                    batchRegNos.add(regNo.toUpperCase());
-                    existingDbRegNos.add(regNo.toUpperCase());
-                    int seq = extractSeqFromRegNo(regNo, targetYear);
-                    if (seq > maxSeqByYear.getOrDefault(targetYear, 0)) {
-                        maxSeqByYear.put(targetYear, seq);
-                    }
+                bill.setBillRegisterNo(candidateReg);
+                batchRegNos.add(candidateReg.toUpperCase());
+                existingDbRegNos.add(candidateReg.toUpperCase());
+                int parsedSeq = extractSeqFromRegNo(candidateReg, targetYear);
+                if (parsedSeq != -999999 && parsedSeq < 9000) {
+                    yearSeqs.add(parsedSeq);
                 }
             }
 
@@ -1075,11 +1079,42 @@ public class NewBillDetailService {
             billsToSave.add(bill);
         }
 
-        if (!newCompaniesToSave.isEmpty()) {
-            companyRepository.saveAll(newCompaniesToSave);
-        }
-
         return repository.saveAll(billsToSave);
+    }
+
+    private String computeNextSeqForSet(int targetYear, java.util.Set<Integer> usedSeqs) {
+        boolean hasTestSeqs = false;
+        int maxTest = -999999;
+        for (int s : usedSeqs) {
+            if (s >= -10 && s <= 0) {
+                hasTestSeqs = true;
+                if (s > maxTest) {
+                    maxTest = s;
+                }
+            }
+        }
+        if (!hasTestSeqs) {
+            usedSeqs.add(-10);
+            return targetYear + "--10";
+        } else if (maxTest < 0) {
+            int nextTest = maxTest + 1;
+            usedSeqs.add(nextTest);
+            if (nextTest < 0) {
+                return targetYear + "--" + Math.abs(nextTest);
+            } else {
+                return targetYear + "-0";
+            }
+        } else {
+            int maxPositive = 0;
+            for (int s : usedSeqs) {
+                if (s > maxPositive) {
+                    maxPositive = s;
+                }
+            }
+            int nextPos = maxPositive + 1;
+            usedSeqs.add(nextPos);
+            return targetYear + "-" + nextPos;
+        }
     }
 
     public static String getCoreCompanyName(String name) {

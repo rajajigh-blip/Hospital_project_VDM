@@ -7,21 +7,27 @@ import { formatCompanyName, calculateNoOfDays, exportStandardBillsToExcel } from
  */
 export const toDateKey = (val) => {
   if (!val) return '';
+  if (Array.isArray(val) && val.length >= 3) {
+    const y = String(val[0]).padStart(4, '0');
+    const m = String(val[1]).padStart(2, '0');
+    const d = String(val[2]).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
   const s = String(val).trim();
-  if (s.includes('T')) {
-    return s.split('T')[0];
+  if (!s || s.toUpperCase() === 'NIL' || s.toUpperCase() === 'NULL' || s === '—') return '';
+  const datePart = s.split(/[T\s]/)[0];
+  const ymd = datePart.match(/^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/);
+  if (ymd) {
+    return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
   }
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-    return s.substring(0, 10);
-  }
-  const ddmmyyyy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+  const ddmmyyyy = datePart.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
   if (ddmmyyyy) {
     const day = ddmmyyyy[1].padStart(2, '0');
     const month = ddmmyyyy[2].padStart(2, '0');
     const year = ddmmyyyy[3];
     return `${year}-${month}-${day}`;
   }
-  return s.substring(0, 10);
+  return datePart.substring(0, 10);
 };
 
 /**
@@ -62,8 +68,8 @@ export const getDashboardReceivedDate = (bill, dashboardKey) => {
   if (key === 'RC' || key.includes('RECORD')) {
     return bill.recordClerkReceivedAt || bill.receivedDate || bill.createdAt || '';
   }
-  if (key === 'A1' || key === 'B1') {
-    return bill.b1ReceivedAt || bill.receivedDate || bill.createdAt || '';
+  if (key === 'A1' || key === 'B1' || key.includes('ASSISTANT-1') || key.includes('ASSISTANT_1') || key === 'ASST' || key === 'ASSISTANT') {
+    return bill.b1ReceivedAt || bill.a1Date || bill.assistant1ReceivedAt || bill.assistantRdDate || bill.forwardedAt || bill.updatedAt || bill.receivedDate || bill.createdAt || '';
   }
   if (key === 'A2' || key === 'B2') {
     return bill.b2ReceivedAt || bill.receivedDate || bill.createdAt || '';
@@ -116,7 +122,8 @@ export default function ReceivedBillsSection({
   bills = [],
   dashboardKey = '',
   dashboardTitle = 'Dashboard',
-  onFilteredBillsChange = null
+  onFilteredBillsChange = null,
+  hidePrintButton = false
 }) {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -542,26 +549,28 @@ export default function ReceivedBillsSection({
         </button>
 
         {/* PRINT FILTERED LIST Button */}
-        <button
-          type="button"
-          onClick={handlePrint}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '0.25rem',
-            backgroundColor: '#059669',
-            color: '#ffffff',
-            border: 'none',
-            borderRadius: '4px',
-            padding: '0.3rem 0.6rem',
-            fontSize: '0.76rem',
-            fontWeight: '700',
-            cursor: 'pointer'
-          }}
-        >
-          <Printer size={12} />
-          PRINT FILTERED LIST
-        </button>
+        {!hidePrintButton && (
+          <button
+            type="button"
+            onClick={handlePrint}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.25rem',
+              backgroundColor: '#059669',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '4px',
+              padding: '0.3rem 0.6rem',
+              fontSize: '0.76rem',
+              fontWeight: '700',
+              cursor: 'pointer'
+            }}
+          >
+            <Printer size={12} />
+            PRINT FILTERED LIST
+          </button>
+        )}
 
         {/* EXCEL DOWNLOAD Button */}
         <button

@@ -130,26 +130,53 @@ public class NewBillDetailController {
                 return ResponseEntity.badRequest().body(Map.of("message", "Empty payload", "success", false));
             }
             java.util.List<NewBillDetail> bills = new java.util.ArrayList<>();
+            int rowIdx = 0;
             for (java.util.Map<String, Object> map : rawBills) {
                 if (map == null) continue;
+                rowIdx++;
                 NewBillDetail b = new NewBillDetail();
                 if (map.get("billRegisterNo") != null) b.setBillRegisterNo(map.get("billRegisterNo").toString().trim());
-                if (map.get("companyNameAndAddress") != null) b.setCompanyNameAndAddress(map.get("companyNameAndAddress").toString().trim());
-                if (map.get("invoiceNo") != null) b.setInvoiceNo(map.get("invoiceNo").toString().trim());
+
+                String compAndAddr = map.get("companyNameAndAddress") != null ? map.get("companyNameAndAddress").toString().trim() : "";
+                if (compAndAddr.isEmpty() && map.get("companyName") != null) {
+                    compAndAddr = map.get("companyName").toString().trim();
+                }
+                if (compAndAddr.isEmpty()) {
+                    throw new IllegalArgumentException("Row " + rowIdx + ": Company Name is mandatory.");
+                }
+                b.setCompanyNameAndAddress(compAndAddr);
+
+                String invNo = map.get("invoiceNo") != null ? map.get("invoiceNo").toString().trim() : "";
+                if (invNo.isEmpty() || !invNo.matches("^(19|20)\\d{2}-\\d+$")) {
+                    throw new IllegalArgumentException("Row " + rowIdx + ": Invoice No. is mandatory and must be in YYYY-NO format (e.g. 2026-124).");
+                }
+                b.setInvoiceNo(invNo);
                 if (map.get("invoiceSubNo") != null) b.setInvoiceSubNo(map.get("invoiceSubNo").toString().trim());
-                
-                b.setReceivedDate(parseSafeLocalDate(map.get("receivedDate")));
-                b.setInvoiceDate(parseSafeLocalDate(map.get("invoiceDate")));
+
+                LocalDate recDate = parseSafeLocalDate(map.get("receivedDate"));
+                b.setReceivedDate(recDate != null ? recDate : LocalDate.now());
+
+                LocalDate invDate = parseSafeLocalDate(map.get("invoiceDate"));
+                if (invDate == null) {
+                    throw new IllegalArgumentException("Row " + rowIdx + ": Invoice Date is mandatory and must be in DD-MM-YYYY format.");
+                }
+                b.setInvoiceDate(invDate);
                 b.setSupplyOrderDate(parseSafeLocalDate(map.get("supplyOrderDate")));
-                
-                if (map.get("amount") != null) {
-                    try {
-                        b.setAmount(Double.valueOf(map.get("amount").toString().replaceAll("[^0-9.]", "")));
-                    } catch (Exception e) {
-                        b.setAmount(0.0);
+
+                if (map.get("amount") != null && !map.get("amount").toString().trim().isEmpty()) {
+                    String cleanedAmt = map.get("amount").toString()
+                            .replaceAll("[₹,\\s]", "")
+                            .replaceFirst("(?i)^(Rs\\.?|INR)\\s*", "")
+                            .trim();
+                    if (!cleanedAmt.matches("^\\d+(\\.\\d+)?$")) {
+                        throw new IllegalArgumentException("Row " + rowIdx + ": Invoice Amount (₹) must be a valid non-negative number.");
                     }
+                    long wholeRupees = new java.math.BigDecimal(cleanedAmt)
+                            .setScale(0, java.math.RoundingMode.HALF_UP)
+                            .longValue();
+                    b.setAmount((double) wholeRupees);
                 } else {
-                    b.setAmount(0.0);
+                    throw new IllegalArgumentException("Row " + rowIdx + ": Invoice Amount (₹) is mandatory.");
                 }
                 
                 if (map.get("supplyOrderNo") != null) b.setSupplyOrderNo(map.get("supplyOrderNo").toString().trim());

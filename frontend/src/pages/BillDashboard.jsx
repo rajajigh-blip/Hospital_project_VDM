@@ -5,6 +5,7 @@ import MasterBillsView from './MasterBillsView';
 import CompanyMasterView from './CompanyMasterView';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { LiveReportModal } from '../components/LiveReportModal';
+import { SuccessModal } from '../components/UIComponents';
 import { fetchMasterCompanies, getInitialMasterCompanies } from '../utils/companyMasterIntegration';
 import './BillDashboard.css';
 import * as XLSX from 'xlsx';
@@ -509,6 +510,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [validationSummary, setValidationSummary] = useState(null);
   const [isValidated, setIsValidated] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null);
+  const [showBulkSuccessModal, setShowBulkSuccessModal] = useState(false);
 
   const [isManualBillNo, setIsManualBillNo] = useState(false);
   const [predictedNextId, setPredictedNextId] = useState('Loading...');
@@ -2111,19 +2113,24 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       templateHeaderRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       templateHeaderRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4F46E5' } };
 
-      // 3. Add 8 Sample Rows
+      // 3. Add 8 Sample Rows (Bill Register No. & Received Date auto-generated; Invoice Date DD-MM-YYYY; Invoice No YYYY-NO; Amount rounded to whole Rupees)
       const defaultCompanyName = companiesList[0]?.name || 'SRI RAJAIYAN AGENCIE';
       const defaultAddress = companiesList[0]?.address || 'SRI RAJAIYAN AGENCIES, Trichy - 02';
-      const sampleAmounts = [3900, 4950, 1825, 2744, 3000, 4960, 2700, 4900];
+      const sampleAmounts = [3900, 4950.50, 1825.49, 2744, 3000, 4960, 2700.75, 4900];
+      const sampleYear = new Date().getFullYear();
+      const todayDMY = getCurrentDateDMY();
+
+      ws.getColumn('E').numFmt = '@';
+      ws.getColumn('F').numFmt = '@';
 
       for (let i = 1; i <= 8; i++) {
         ws.addRow({
-          billRegisterNo: `2025-${i}`,
-          receivedDate: '2025-01-09',
+          billRegisterNo: '',
+          receivedDate: '',
           companyName: defaultCompanyName,
           address: defaultAddress,
-          invoiceNo: `SRA-25/10-${i + 7}`,
-          invoiceDate: '2025-01-09',
+          invoiceNo: `${sampleYear}-${123 + i}`,
+          invoiceDate: todayDMY,
           amount: sampleAmounts[i - 1] || 3900,
           supplyOrderNo: '-',
           supplyOrderDate: '-',
@@ -2168,206 +2175,328 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     }
   };
 
-  // Helper: read a cell value trying multiple possible column name variants safely
-  const colVal = (row, ...keys) => {
+  // Helper: read a raw cell object or string trying multiple possible column name variants safely
+  const colRawVal = (row, ...keys) => {
     if (!row) return '';
-    // 1. Direct match
+    const isNonEmpty = (v) => {
+      if (v === undefined || v === null) return false;
+      if (typeof v === 'object' && v.__excelDateDMY) return true;
+      return String(v).trim() !== '';
+    };
     for (const k of keys) {
-      if (row[k] !== undefined && row[k] !== null && String(row[k]).trim() !== '') {
-        return String(row[k]).trim();
-      }
+      if (isNonEmpty(row[k])) return row[k];
     }
-    // 2. Case-insensitive exact match
     const rowKeys = Object.keys(row);
     for (const k of keys) {
       const lowerK = k.toLowerCase().trim();
       const match = rowKeys.find(rk => rk.toLowerCase().trim() === lowerK);
-      if (match && row[match] !== undefined && row[match] !== null && String(row[match]).trim() !== '') {
-        return String(row[match]).trim();
-      }
+      if (match && isNonEmpty(row[match])) return row[match];
     }
-    // 3. Normalized exact alphanumeric match
     for (const k of keys) {
       const normK = k.toLowerCase().replace(/[^a-z0-9]/g, '');
       const match = rowKeys.find(rk => rk.toLowerCase().replace(/[^a-z0-9]/g, '') === normK);
-      if (match && row[match] !== undefined && row[match] !== null && String(row[match]).trim() !== '') {
-        return String(row[match]).trim();
-      }
+      if (match && isNonEmpty(row[match])) return row[match];
     }
     return '';
   };
 
-  const parseBulkDate = (dateVal) => {
-    if (!dateVal) return '';
-    if (dateVal instanceof Date && !isNaN(dateVal.getTime())) {
-      const y = dateVal.getFullYear();
-      const m = String(dateVal.getMonth() + 1).padStart(2, '0');
-      const d = String(dateVal.getDate()).padStart(2, '0');
-      return `${y}-${m}-${d}`;
-    }
-    const str = String(dateVal).trim();
-    if (str === '-' || str === '—' || str === '') return '';
-    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const colVal = (row, ...keys) => {
+    const v = colRawVal(row, ...keys);
+    if (!v) return '';
+    if (typeof v === 'object' && v.__excelDateDMY) return String(v.__excelDateDMY).trim();
+    return String(v).trim();
+  };
 
-    // Excel numeric date serial
-    if (/^\d+(\.\d+)?$/.test(str)) {
-      const serial = parseFloat(str);
-      const date = new Date(Math.round((serial - 25569) * 86400 * 1000));
-      if (!isNaN(date.getTime())) {
-        const y = date.getUTCFullYear();
-        const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-        const d = String(date.getUTCDate()).padStart(2, '0');
-        return `${y}-${m}-${d}`;
+  const isValidCalendarDateDMY = (d, m, y) => {
+    if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+    const dt = new Date(y, m - 1, d);
+    return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+  };
+
+  // Strict DD-MM-YYYY validation for Mandatory Invoice Date (rejects invalid formats like YYYY-MM-DD, slashes, invalid calendar dates)
+  const validateStrictDMYDate = (rawCell) => {
+    if (rawCell === undefined || rawCell === null) return { valid: false, dmy: '', iso: '', rawStr: '' };
+    if (typeof rawCell === 'object' && rawCell.__excelDateDMY) {
+      const m = String(rawCell.__excelDateDMY).match(/^(\d{2})-(\d{2})-(\d{4})$/);
+      if (m) {
+        const d = parseInt(m[1], 10);
+        const mo = parseInt(m[2], 10);
+        const y = parseInt(m[3], 10);
+        if (isValidCalendarDateDMY(d, mo, y)) {
+          const dd = String(d).padStart(2, '0');
+          const mm = String(mo).padStart(2, '0');
+          return { valid: true, dmy: `${dd}-${mm}-${y}`, iso: `${y}-${mm}-${dd}`, rawStr: rawCell.__excelDateDMY };
+        }
       }
+      return { valid: false, dmy: '', iso: '', rawStr: String(rawCell.rawDisplay || rawCell.__excelDateDMY) };
     }
+    const str = String(rawCell).trim();
+    if (!str || str === '-' || str === '—' || str.toUpperCase() === 'NIL' || str.toUpperCase() === 'NULL') {
+      return { valid: false, dmy: '', iso: '', rawStr: '' };
+    }
+    const match = str.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+    if (!match) {
+      return { valid: false, dmy: '', iso: '', rawStr: str };
+    }
+    const d = parseInt(match[1], 10);
+    const m = parseInt(match[2], 10);
+    const y = parseInt(match[3], 10);
+    if (!isValidCalendarDateDMY(d, m, y)) {
+      return { valid: false, dmy: '', iso: '', rawStr: str };
+    }
+    const dd = String(d).padStart(2, '0');
+    const mm = String(m).padStart(2, '0');
+    return { valid: true, dmy: `${dd}-${mm}-${y}`, iso: `${y}-${mm}-${dd}`, rawStr: str };
+  };
 
+  // Optional Supply Order Date parser
+  const parseOptionalDateToISO = (rawCell) => {
+    if (!rawCell) return null;
+    const strict = validateStrictDMYDate(rawCell);
+    if (strict.valid) return strict.iso;
+    const str = String(typeof rawCell === 'object' ? (rawCell.rawDisplay || '') : rawCell).trim();
+    if (!str || str === '-' || str === '—') return null;
     const parts = str.split(/[-/.]/);
     if (parts.length === 3) {
       if (parts[2].length === 4) {
-        const d = parseInt(parts[0], 10);
-        const m = parseInt(parts[1], 10);
-        const y = parseInt(parts[2], 10);
-        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-          return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-        }
+        const d = parseInt(parts[0], 10), m = parseInt(parts[1], 10), y = parseInt(parts[2], 10);
+        if (isValidCalendarDateDMY(d, m, y)) return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       } else if (parts[0].length === 4) {
-        const y = parseInt(parts[0], 10);
-        const m = parseInt(parts[1], 10);
-        const d = parseInt(parts[2], 10);
-        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-          return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-        }
-      } else if (parts[2].length === 2) {
-        const d = parseInt(parts[0], 10);
-        const m = parseInt(parts[1], 10);
-        const y = 2000 + parseInt(parts[2], 10);
-        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-          return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-        }
+        const y = parseInt(parts[0], 10), m = parseInt(parts[1], 10), d = parseInt(parts[2], 10);
+        if (isValidCalendarDateDMY(d, m, y)) return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       }
     }
+    return null;
+  };
 
-    const parsedD = new Date(str);
-    if (!isNaN(parsedD.getTime())) {
-      const y = parsedD.getFullYear();
-      const m = String(parsedD.getMonth() + 1).padStart(2, '0');
-      const d = String(parsedD.getDate()).padStart(2, '0');
-      return `${y}-${m}-${d}`;
+  // Standard Half-Up Whole Rupee Rounding: < 0.50 -> Round Down; >= 0.50 -> Round Up; zero paise retained
+  const parseAndRoundWholeRupee = (amtRaw) => {
+    if (amtRaw === undefined || amtRaw === null) return { valid: false, rounded: 0, uploadedNumeric: NaN };
+    const cleaned = String(amtRaw)
+      .replace(/[₹,\s]/g, '')
+      .replace(/^(Rs\.?|INR)\s*/i, '')
+      .trim();
+    if (!cleaned || cleaned === '-' || cleaned === '—' || !/^\d+(\.\d+)?$/.test(cleaned)) {
+      return { valid: false, rounded: 0, uploadedNumeric: NaN };
     }
-    return '';
+    const uploadedNumeric = parseFloat(cleaned);
+    const [intPartStr, decPartStr = ''] = cleaned.split('.');
+    const intVal = parseInt(intPartStr || '0', 10);
+    if (isNaN(intVal)) return { valid: false, rounded: 0, uploadedNumeric: NaN };
+    let rounded = intVal;
+    if (decPartStr.length > 0) {
+      const firstDecDigit = parseInt(decPartStr[0], 10);
+      if (!isNaN(firstDecDigit) && firstDecDigit >= 5) {
+        rounded = intVal + 1;
+      }
+    }
+    return { valid: true, rounded, uploadedNumeric };
+  };
+
+  // Normalize invoice strings so "2026|124", "2026/124", and "2026-124" compare identically for duplicate checks
+  const normalizeBulkInvoiceForDupCheck = (inv) => {
+    if (!inv) return '';
+    return String(inv).trim().replace(/\s*[|/]\s*/g, '-').replace(/\s+/g, '').toUpperCase();
+  };
+
+  const extractWorksheetRowsPreservingCells = (ws) => {
+    if (!ws || !ws['!ref']) return [];
+    const range = XLSX.utils.decode_range(ws['!ref']);
+    const headers = [];
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const hCell = ws[XLSX.utils.encode_cell({ r: range.s.r, c })];
+      headers.push(hCell ? String(hCell.w ?? hCell.v ?? '').trim() : `COL_${c}`);
+    }
+    const rows = [];
+    for (let r = range.s.r + 1; r <= range.e.r; r++) {
+      const rowObj = {};
+      let hasAnyContent = false;
+      for (let c = range.s.c; c <= range.e.c; c++) {
+        const key = headers[c - range.s.c] || `COL_${c}`;
+        const cell = ws[XLSX.utils.encode_cell({ r, c })];
+        if (!cell || cell.t === 'z') {
+          rowObj[key] = '';
+          continue;
+        }
+        if (cell.t === 'n' && cell.z && XLSX.SSF.is_date(cell.z)) {
+          const formattedW = String(cell.w || '').trim();
+          // Reject if explicitly formatted in Excel as YYYY-MM-DD
+          if (/^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(formattedW)) {
+            rowObj[key] = formattedW;
+            hasAnyContent = true;
+          } else {
+            const dc = XLSX.SSF.parse_date_code(cell.v);
+            if (dc && dc.y && dc.m && dc.d) {
+              const dmyStr = `${String(dc.d).padStart(2, '0')}-${String(dc.m).padStart(2, '0')}-${dc.y}`;
+              rowObj[key] = { __excelDateDMY: dmyStr, rawDisplay: formattedW || dmyStr };
+              hasAnyContent = true;
+            } else {
+              rowObj[key] = formattedW || String(cell.v ?? '');
+              if (rowObj[key]) hasAnyContent = true;
+            }
+          }
+        } else if (cell.t === 'n') {
+          const numStr = String(cell.v ?? '').trim();
+          rowObj[key] = numStr;
+          if (numStr !== '') hasAnyContent = true;
+        } else {
+          const strVal = String(cell.v ?? cell.w ?? '').trim();
+          rowObj[key] = strVal;
+          if (strVal !== '') hasAnyContent = true;
+        }
+      }
+      if (hasAnyContent) {
+        rows.push(rowObj);
+      }
+    }
+    return rows;
   };
 
   const validateBulkRows = (rawJson) => {
-    const existingBillsPool = [...allBills, ...bills];
-    const existingRegNosSet = new Set(existingBillsPool.map(b => (b.billRegisterNo || '').trim().toUpperCase()).filter(Boolean));
+    const existingBillsPool = [...allBills, ...bills].filter(b => b && !isGloballyDeletedBill(b));
+    const runningSeqPool = [...existingBillsPool];
 
-    const seenBatchRegNos = new Set();
+    // Map existing normalized Invoice Numbers -> Bill Register No for duplicate validation
+    const existingInvoiceMap = new Map();
+    existingBillsPool.forEach(b => {
+      const normInv = normalizeBulkInvoiceForDupCheck(b.invoiceNo);
+      if (normInv && normInv !== '-' && normInv !== '—' && !existingInvoiceMap.has(normInv)) {
+        existingInvoiceMap.set(normInv, b.billRegisterNo || 'Existing Record');
+      }
+    });
+
+    const seenFileInvoiceRows = new Map();
     const validated = [];
     const errorList = [];
     let totalValidAmount = 0;
 
-    // Track max sequence for auto-generating missing register numbers
-    let currentYear = new Date().getFullYear();
-    let maxAssignedSeq = 0;
-    existingBillsPool.forEach(b => {
-      if (b && b.billRegisterNo) {
-        const parts = String(b.billRegisterNo).split('-');
-        if (parts.length === 2 && parts[0] === String(currentYear)) {
-          const num = parseInt(parts[1], 10);
-          if (!isNaN(num) && num > maxAssignedSeq) maxAssignedSeq = num;
-        }
-      }
-    });
+    // 2. Bill Received Date: Automatically generated from Current Dashboard Received Date (DD-MM-YYYY)
+    const dashboardReceivedDateDMY = (formData.receivedDate && /^\d{2}-\d{2}-\d{4}$/.test(formData.receivedDate.trim()))
+      ? formData.receivedDate.trim()
+      : getCurrentDateDMY();
+    const recParts = dashboardReceivedDateDMY.split('-');
+    const dashboardReceivedDateISO = `${recParts[2]}-${recParts[1]}-${recParts[0]}`;
+
+    const normalizeCompanyName = (s) => String(s || '').trim().replace(/\s+/g, ' ').toUpperCase();
 
     rawJson.forEach((row, index) => {
-      const rowNum = index + 1;
+      const companyName = colVal(row, 'Company Name', 'CompanyName', 'company_name', 'Company', 'Firm Name', 'Firm', 'Supplier', 'Vendor', 'Name of Company', 'Company Name and Address', 'Company Name & Address');
+      const invoiceDateCell = colRawVal(row, 'Invoice Date', 'InvoiceDate', 'invoice_date', 'Bill Date', 'Inv Date', 'Invoice_Date');
+      const invoiceNoRaw = colVal(row, 'Invoice No.', 'Invoice No', 'Invoice Number', 'InvoiceNo', 'invoice_no', 'Inv No', 'Inv No.', 'Inv. No.', 'Invoice_No', 'Invoice');
+      const amtStr = colVal(row, 'Invoice Amount (₹)', 'Invoice Amount', 'Amount (₹)', 'Amount', 'amount', 'Amount (Rs)', 'Net Amount', 'Total Amount', 'Bill Amount', 'Amount (Rs.)', 'Amt', 'Total');
+
+      // Skip trailing/completely empty template rows where all mandatory input columns are empty
+      if (!companyName && !invoiceDateCell && !invoiceNoRaw && !amtStr) {
+        return;
+      }
+
+      const rowNum = validated.length + 1;
       const errors = [];
 
-      let regNo = colVal(row, 'Bill Register No', 'Bill Register Number', 'BillRegisterNo', 'Register No', 'Register No.', 'Register Number', 'Reg No', 'Reg No.', 'bill_register_no', 'Bill Reg No', 'Register_No');
-      const invoiceDateRaw = colVal(row, 'Invoice Date', 'InvoiceDate', 'invoice_date', 'Bill Date', 'Inv Date', 'Invoice_Date');
-      const invoiceDate = parseBulkDate(invoiceDateRaw) || new Date().toISOString().split('T')[0];
+      // 3. Company Name – Mandatory & must match Registered Company Master
+      const matchedCompany = (Array.isArray(dbCompanyList) ? dbCompanyList : []).find(
+        c => c && c.name && normalizeCompanyName(c.name) === normalizeCompanyName(companyName)
+      );
+      if (!companyName) {
+        errors.push('Company Name is mandatory');
+      } else if (!matchedCompany) {
+        errors.push(`Company Name "${companyName}" does not match Registered Company Master`);
+      }
 
-      const receivedDateRaw = colVal(row, 'Received Date', 'ReceivedDate', 'received_date', 'Date Received', 'Entry Date', 'Rec Date', 'Received_Date');
-      const receivedDate = parseBulkDate(receivedDateRaw) || invoiceDate || new Date().toISOString().split('T')[0];
+      // 4. Invoice Date – Mandatory (DD-MM-YYYY; reject invalid date formats)
+      const invDateCheck = validateStrictDMYDate(invoiceDateCell);
+      if (!invDateCheck.rawStr) {
+        errors.push('Invoice Date is mandatory (Format: DD-MM-YYYY)');
+      } else if (!invDateCheck.valid) {
+        errors.push(`Invalid Invoice Date "${invDateCheck.rawStr}" — Required format: DD-MM-YYYY`);
+      }
 
-      const companyName = colVal(row, 'Company Name', 'CompanyName', 'company_name', 'Company', 'Firm Name', 'Firm', 'Supplier', 'Vendor', 'Name of Company', 'Company Name and Address', 'Company Name & Address');
-      const address = colVal(row, 'Address', 'address', 'addr', 'Company Address', 'Supplier Address', 'Location') || companyName || 'Trichy';
-      const invoiceNo = colVal(row, 'Invoice No', 'Invoice No.', 'Invoice Number', 'InvoiceNo', 'invoice_no', 'Inv No', 'Inv No.', 'Inv. No.', 'Invoice_No', 'Invoice');
+      // 5. Invoice No. – Mandatory (Format: YYYY-NO, e.g. 2026-124; validate Duplicate Invoice Numbers)
+      const cleanInvoiceNo = invoiceNoRaw.trim();
+      if (!cleanInvoiceNo) {
+        errors.push('Invoice No. is mandatory (Format: YYYY-NO, e.g. 2026-124)');
+      } else if (!/^(19|20)\d{2}-\d+$/.test(cleanInvoiceNo)) {
+        errors.push(`Invalid Invoice No. "${cleanInvoiceNo}" — Required format: YYYY-NO (e.g. 2026-124)`);
+      } else {
+        const normInv = normalizeBulkInvoiceForDupCheck(cleanInvoiceNo);
+        if (seenFileInvoiceRows.has(normInv)) {
+          errors.push(`Duplicate Invoice No. "${cleanInvoiceNo}" in uploaded file (matches Row ${seenFileInvoiceRows.get(normInv)})`);
+        } else {
+          seenFileInvoiceRows.set(normInv, rowNum);
+          if (existingInvoiceMap.has(normInv)) {
+            errors.push(`Duplicate Invoice No. "${cleanInvoiceNo}" already exists in Registered Bills (${existingInvoiceMap.get(normInv)})`);
+          }
+        }
+      }
 
-      const amtStr = colVal(row, 'Amount', 'amount', 'Amount (Rs)', 'Amount (₹)', 'Invoice Amount', 'Net Amount', 'Total Amount', 'Bill Amount', 'Amount (Rs.)', 'Amt', 'Total');
-      const cleanAmt = amtStr ? parseFloat(String(amtStr).replace(/[^0-9.]/g, '')) : NaN;
+      // 6. Invoice Amount (₹) – Mandatory, rounded to nearest whole Rupee (< 0.50 down, >= 0.50 up)
+      const amtCheck = parseAndRoundWholeRupee(amtStr);
+      if (!amtCheck.valid) {
+        errors.push('Invoice Amount (₹) is mandatory and must be a valid numeric amount');
+      }
+
+      // 1. Bill Register No. – Always auto-generated from existing Bill Register Number sequence
+      const targetYearForSeq = parseInt(
+        getBillYear(dashboardReceivedDateDMY, invDateCheck.valid ? invDateCheck.dmy : '', ''),
+        10
+      ) || new Date().getFullYear();
+      const autoRegNo = computeNextBillId(targetYearForSeq, runningSeqPool);
+      runningSeqPool.push({
+        billRegisterNo: autoRegNo,
+        receivedDate: dashboardReceivedDateDMY,
+        invoiceDate: invDateCheck.valid ? invDateCheck.dmy : dashboardReceivedDateDMY
+      });
+
+      const addressInput = colVal(row, 'Address', 'address', 'addr', 'Company Address', 'Supplier Address', 'Location');
+      const finalCompanyName = matchedCompany ? matchedCompany.name.trim().toUpperCase() : companyName.trim().toUpperCase();
+      const finalAddress = (matchedCompany && matchedCompany.address) || addressInput || '';
 
       const supplyOrderNo = colVal(row, 'Supply Order No', 'Supply Order No.', 'SupplyOrderNo', 'supply_order_no', 'SO No', 'SO Number', 'Order No', 'Order Number', 'PO No', 'PO Number');
-      const supplyOrderDateRaw = colVal(row, 'Supply Order Date', 'SupplyOrderDate', 'supply_order_date', 'Order Date', 'PO Date');
-      const supplyOrderDate = parseBulkDate(supplyOrderDateRaw);
+      const supplyOrderDateRaw = colRawVal(row, 'Supply Order Date', 'SupplyOrderDate', 'supply_order_date', 'Order Date', 'PO Date');
+      const supplyOrderDateISO = parseOptionalDateToISO(supplyOrderDateRaw);
 
-      const supplyTo = colVal(row, 'Supply To', 'SupplyTo', 'supply_to') || 'Central Medical Store';
+      const supplyTo = colVal(row, 'Supply To', 'SupplyTo', 'supply_to') || 'General | General';
       const expenditureHead = colVal(row, 'Expenditure Head', 'ExpenditureHead', 'expenditure_head') || 'General';
       const subHead = colVal(row, 'Sub Head', 'SubHead', 'sub_head') || 'General';
       const detailHead = colVal(row, 'Detail Head', 'DetailHead', 'detail_head') || 'General';
-      const forwardTo = colVal(row, 'Forward To', 'ForwardTo', 'forward_to', 'Target Stock Officer') || 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer';
+      const forwardTo = colVal(row, 'Forward To', 'ForwardTo', 'forward_to', 'Target Stock Officer') || 'Stock Officer-1';
 
       const gstNumber = colVal(row, 'GST Number', 'GSTNumber', 'gst_number', 'GST');
       const phoneNumber = colVal(row, 'Phone Number', 'PhoneNumber', 'phone_number', 'Phone');
       const bankAccountNumber = colVal(row, 'Bank Account Number', 'BankAccountNumber', 'bank_account_number', 'AccountNo');
       const ifscCode = colVal(row, 'IFSC Code', 'IFSCCode', 'ifsc_code', 'IFSC');
 
-      // 1. Required fields check & Strict Master Company matching (No typing, only select / copy-paste allowed)
-      const matchedCompany = (Array.isArray(dbCompanyList) ? dbCompanyList : []).find(
-        c => c && c.name && c.name.trim().toUpperCase() === companyName.trim().toUpperCase()
-      );
-
-      if (!companyName) {
-        errors.push('Company Name is required');
-      } else if (!matchedCompany) {
-        errors.push(`Unregistered Company "${companyName}" — Not in Company Master. (No direct typing allowed; select or copy-paste from Master List).`);
-      }
-
-      if (!invoiceNo) errors.push('Invoice No is required');
-      if (isNaN(cleanAmt) || cleanAmt <= 0) errors.push('Amount must be a numeric value greater than 0');
-
-      const finalAddress = (matchedCompany && matchedCompany.address) || address;
       const finalGst = (matchedCompany && matchedCompany.gstNumber) || gstNumber;
       const finalPhone = (matchedCompany && matchedCompany.phoneNumber) || phoneNumber;
       const finalBank = (matchedCompany && matchedCompany.bankAccountNumber) || bankAccountNumber;
       const finalIfsc = (matchedCompany && matchedCompany.ifscCode) || ifscCode;
 
-      // Auto-assign or sequence register number
-      if (!regNo) {
-        maxAssignedSeq += 1;
-        regNo = `${currentYear}-${maxAssignedSeq}`;
-      } else {
-        const regUpper = regNo.trim().toUpperCase();
-        if (existingRegNosSet.has(regUpper) || seenBatchRegNos.has(regUpper)) {
-          maxAssignedSeq += 1;
-          regNo = `${currentYear}-${maxAssignedSeq}`;
-        }
-      }
-      seenBatchRegNos.add(regNo.trim().toUpperCase());
-
       const isValid = errors.length === 0;
       if (isValid) {
-        totalValidAmount += cleanAmt;
+        totalValidAmount += amtCheck.rounded;
       } else {
-        errors.forEach(err => errorList.push({ rowNumber: rowNum, regNo: regNo || `Row ${rowNum}`, message: err }));
+        errors.forEach(err => errorList.push({ rowNumber: rowNum, regNo: autoRegNo, message: err }));
       }
 
       validated.push({
         rowNumber: rowNum,
         isValid,
         errors,
+        uploadedAmount: amtCheck.uploadedNumeric,
+        receivedDateDMY: dashboardReceivedDateDMY,
+        invoiceDateDMY: invDateCheck.valid ? invDateCheck.dmy : (invDateCheck.rawStr || '—'),
         data: {
-          billRegisterNo: regNo,
-          receivedDate,
-          companyName: matchedCompany ? matchedCompany.name.toUpperCase() : companyName.toUpperCase(),
+          billRegisterNo: autoRegNo,
+          receivedDate: dashboardReceivedDateISO,
+          companyName: finalCompanyName,
           address: finalAddress,
-          companyNameAndAddress: [matchedCompany ? matchedCompany.name.toUpperCase() : companyName.toUpperCase(), finalAddress].filter(Boolean).join(', '),
-          invoiceNo,
-          invoiceDate,
-          amount: isNaN(cleanAmt) ? 0 : cleanAmt,
+          companyNameAndAddress: [finalCompanyName, finalAddress].filter(Boolean).join(', '),
+          invoiceNo: cleanInvoiceNo,
+          invoiceDate: invDateCheck.valid ? invDateCheck.iso : '',
+          amount: amtCheck.valid ? amtCheck.rounded : 0,
           supplyOrderNo: (supplyOrderNo === '-' || !supplyOrderNo) ? '' : supplyOrderNo,
-          supplyOrderDate: supplyOrderDate || null,
-          supplyTo: supplyTo === '-' ? 'Central Medical Store' : supplyTo,
+          supplyOrderDate: supplyOrderDateISO,
+          supplyTo: supplyTo === '-' ? 'General | General' : supplyTo,
           expenditureHead,
           subHead,
           detailHead,
@@ -2404,29 +2533,51 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         setError("File size exceeds 50 MB limit. Please upload a smaller file.");
         return;
       }
+      const lowerName = (file.name || '').toLowerCase();
+      if (!lowerName.endsWith('.xlsx') && !lowerName.endsWith('.xls') && !lowerName.endsWith('.csv')) {
+        setError("Unsupported file format. Please upload an Excel (.xlsx, .xls) or CSV (.csv) file.");
+        return;
+      }
       setBulkFile(file);
       setError('');
       setSuccessMsg('');
+      const isCsv = lowerName.endsWith('.csv');
       const reader = new FileReader();
       reader.onload = (evt) => {
         try {
-          const bstr = evt.target.result;
-          const wb = XLSX.read(bstr, { type: 'binary', cellDates: true });
+          let wb;
+          if (isCsv) {
+            wb = XLSX.read(evt.target.result, { type: 'string', raw: true });
+          } else {
+            wb = XLSX.read(new Uint8Array(evt.target.result), { type: 'array', cellNF: true, cellDates: false });
+          }
           const wsname = wb.SheetNames[0];
           const ws = wb.Sheets[wsname];
-          const data = XLSX.utils.sheet_to_json(ws, { raw: false, dateNF: 'yyyy-mm-dd' });
+          const data = extractWorksheetRowsPreservingCells(ws);
           setBulkData(data);
-          
+
+          if (data.length === 0) {
+            setValidatedRows([]);
+            setValidationSummary(null);
+            setIsValidated(false);
+            setError("The uploaded file contains no bill records.");
+            return;
+          }
+
           const result = validateBulkRows(data);
           setValidatedRows(result.validatedRows);
           setValidationSummary(result.validationSummary);
           setIsValidated(true);
         } catch (readErr) {
-          setError("Error reading Excel file. Please ensure it is a valid .xlsx or .xls file.");
+          setError("Error reading file. Please ensure it is a valid Excel (.xlsx, .xls) or CSV (.csv) file.");
           console.error(readErr);
         }
       };
-      reader.readAsBinaryString(file);
+      if (isCsv) {
+        reader.readAsText(file, 'UTF-8');
+      } else {
+        reader.readAsArrayBuffer(file);
+      }
     }
   };
 
@@ -2462,8 +2613,18 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   const handleBulkSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
-    const validRowsToSubmit = validatedRows.filter(r => r.isValid);
 
+    // All mandatory fields must be validated before the Bulk Upload is confirmed and saved
+    if (!validationSummary || validationSummary.totalRecords === 0) {
+      setError("No records found to upload. Please choose a valid Excel / CSV file.");
+      return;
+    }
+    if (validationSummary.errorRecords > 0) {
+      setError(`Please resolve all ${validationSummary.errorRecords} validation error(s) in your Excel / CSV file before confirming and saving.`);
+      return;
+    }
+
+    const validRowsToSubmit = validatedRows.filter(r => r.isValid);
     if (validRowsToSubmit.length === 0) {
       setError("No valid records found to import. Please review and fix errors in your file.");
       return;
@@ -2475,7 +2636,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     setUploadProgress({ current: 0, total: validRowsToSubmit.length, percent: 0, chunkIndex: 1, totalChunks: 1 });
 
     try {
-      const payloadData = validRowsToSubmit.map(r => r.data);
+      const payloadData = validRowsToSubmit.map(r => ({
+        ...r.data,
+        amount: Math.round(Number(r.data.amount) || 0)
+      }));
 
       const CHUNK_SIZE = 100;
       const totalChunks = Math.ceil(payloadData.length / CHUNK_SIZE);
@@ -2520,11 +2684,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         });
       }
 
-      setSuccessMsg(`🎉 Successfully imported all ${totalUploaded.toLocaleString()} bills into the billing registry!`);
       clearBulkFile();
-      await fetchBills();
-      fetchNextId();
-      fetchCompanies();
+      // Display success popup ONLY after successful SQL Database insertion
+      setShowBulkSuccessModal(true);
     } catch (err) {
       setError(err.message || 'Could not connect to the server.');
       console.error(err);
@@ -2532,6 +2694,13 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleBulkSuccessGreatClick = async () => {
+    setShowBulkSuccessModal(false);
+    await fetchBills();
+    fetchNextId();
+    fetchCompanies();
   };
 
   return (
@@ -3193,10 +3362,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                         <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.75rem', padding: '1rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
                           <div>
                             <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '800', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                              <FileSpreadsheet size={22} color="#059669" /> Bulk Excel Upload
+                              <FileSpreadsheet size={22} color="#059669" /> Bulk Excel / CSV Upload
                             </h2>
                             <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.82rem', color: '#64748b' }}>
-                              Upload multiple bills using Excel • Maximum file size: 5 MB | .xlsx, .xls only
+                              Upload multiple bills using Excel or CSV • .xlsx, .xls, .csv supported
                             </p>
                           </div>
                           <button 
@@ -3232,19 +3401,19 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           >
                             <UploadCloud size={40} color="#9333ea" style={{ marginBottom: '0.5rem' }} />
                             <h3 style={{ margin: '0 0 0.2rem 0', fontSize: '1.05rem', fontWeight: '700', color: '#581c87' }}>
-                              Choose Excel File
+                              Choose Excel / CSV File
                             </h3>
                             <p style={{ margin: 0, fontSize: '0.82rem', color: '#6b21a8' }}>
-                              Drag & drop or browse to select your completed billing Excel sheet (.xlsx, .xls)
+                              Drag & drop or browse to select your billing file (.xlsx, .xls, .csv)
                             </p>
                             <span style={{ marginTop: '0.6rem', fontSize: '0.75rem', backgroundColor: '#e9d5ff', color: '#6b21a8', padding: '0.2rem 0.5rem', borderRadius: '0.25rem', fontWeight: '600' }}>
-                              Exact 18-Column Template Supported
+                              Bill Register No. &amp; Received Date Auto-Generated • Mandatory: Company Name, Invoice Date (DD-MM-YYYY), Invoice No. (YYYY-NO), Invoice Amount (₹)
                             </span>
                             <input 
                               type="file" 
                               ref={bulkFileInputRef}
                               onChange={handleBulkFileChange}
-                              accept=".xlsx, .xls"
+                              accept=".xlsx, .xls, .csv"
                               style={{ display: 'none' }}
                             />
                           </div>
@@ -3384,15 +3553,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                       <td style={{ padding: '0.45rem 0.7rem', fontWeight: '700', fontFamily: 'monospace' }}>
                                         {r.data.billRegisterNo || '—'}
                                       </td>
-                                      <td style={{ padding: '0.45rem 0.7rem', whiteSpace: 'nowrap' }}>{r.data.receivedDate || '—'}</td>
+                                      <td style={{ padding: '0.45rem 0.7rem', whiteSpace: 'nowrap' }}>{r.receivedDateDMY || formatDateToDMY(r.data.receivedDate) || '—'}</td>
                                       <td style={{ padding: '0.45rem 0.7rem', fontWeight: '600', color: '#1e293b' }}>{r.data.companyName || '—'}</td>
                                       <td style={{ padding: '0.45rem 0.7rem', color: '#64748b', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.data.address}>
                                         {r.data.address || '—'}
                                       </td>
                                       <td style={{ padding: '0.45rem 0.7rem', fontWeight: '600' }}>{r.data.invoiceNo || '—'}</td>
-                                      <td style={{ padding: '0.45rem 0.7rem', whiteSpace: 'nowrap' }}>{r.data.invoiceDate || '—'}</td>
-                                      <td style={{ padding: '0.45rem 0.7rem', fontWeight: '700', color: '#047857', textAlign: 'right' }}>
-                                        ₹{Number(r.data.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                                      <td style={{ padding: '0.45rem 0.7rem', whiteSpace: 'nowrap' }}>{r.invoiceDateDMY || formatDateToDMY(r.data.invoiceDate) || '—'}</td>
+                                      <td style={{ padding: '0.45rem 0.7rem', fontWeight: '700', color: '#047857', textAlign: 'right' }} title={!isNaN(r.uploadedAmount) && r.uploadedAmount !== r.data.amount ? `Uploaded: ₹${r.uploadedAmount} → Rounded: ₹${Number(r.data.amount).toFixed(2)}` : undefined}>
+                                        ₹{Number(r.data.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                       </td>
                                       <td style={{ padding: '0.45rem 0.7rem' }}>{r.data.supplyOrderNo || '—'}</td>
                                       <td style={{ padding: '0.45rem 0.7rem', whiteSpace: 'nowrap' }}>{r.data.supplyOrderDate || '—'}</td>
@@ -3434,15 +3603,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           <button 
                             type="button" 
                             onClick={handleBulkSubmit}
-                            disabled={isSubmitting || !validationSummary || validationSummary.validRecords === 0}
+                            disabled={isSubmitting || !validationSummary || validationSummary.validRecords === 0 || validationSummary.errorRecords > 0}
                             className="btn btn-primary btn-large"
                             style={{ 
                               flex: 1,
                               padding: '0.75rem 1.25rem',
                               fontSize: '0.95rem',
                               fontWeight: '700',
-                              opacity: (isSubmitting || !validationSummary || validationSummary.validRecords === 0) ? 0.6 : 1,
-                              cursor: (isSubmitting || !validationSummary || validationSummary.validRecords === 0) ? 'not-allowed' : 'pointer',
+                              opacity: (isSubmitting || !validationSummary || validationSummary.validRecords === 0 || validationSummary.errorRecords > 0) ? 0.6 : 1,
+                              cursor: (isSubmitting || !validationSummary || validationSummary.validRecords === 0 || validationSummary.errorRecords > 0) ? 'not-allowed' : 'pointer',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -3457,9 +3626,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             ) : (
                               <>
                                 <UploadCloud size={16} />
-                                {validationSummary && validationSummary.validRecords > 0 
-                                  ? `Import ${validationSummary.validRecords} Bills` 
-                                  : 'Import Bills'}
+                                {validationSummary && validationSummary.errorRecords > 0
+                                  ? `Fix ${validationSummary.errorRecords} Error(s) Before Upload`
+                                  : (validationSummary && validationSummary.validRecords > 0
+                                      ? `Confirm & Upload ${validationSummary.validRecords} Bills`
+                                      : 'Import Bills')}
                               </>
                             )}
                           </button>
@@ -4041,6 +4212,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           </div>
         </div>
       )}
+
+      {/* Bulk Bill Upload Success Popup (Appears ONLY after successful SQL Database insertion) */}
+      <SuccessModal
+        isOpen={showBulkSuccessModal}
+        title="Bulk Upload Successful!"
+        message="All bills have been uploaded successfully. All uploaded bills have been saved to the SQL Database."
+        buttonText="Great!"
+        onClose={handleBulkSuccessGreatClick}
+      />
 
       {/* Hospital Live Pipeline Report Modal */}
       <LiveReportModal

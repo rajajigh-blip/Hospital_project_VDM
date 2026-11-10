@@ -38,15 +38,73 @@ const formatCurrency = (amt) => {
 
 const formatDateToDMY = (dateStr) => {
   if (!dateStr) return '';
-  const str = String(dateStr).trim();
+  if (Array.isArray(dateStr) && dateStr.length >= 3) {
+    return `${String(dateStr[2]).padStart(2, '0')}-${String(dateStr[1]).padStart(2, '0')}-${String(dateStr[0]).padStart(4, '0')}`;
+  }
+  const str = String(dateStr).trim().split(/[T\s]/)[0];
   const parts = str.split(/[-/.]/);
   if (parts.length === 3) {
     if (parts[0].length === 4) {
-      return `${parts[2]}-${parts[1]}-${parts[0]}`;
+      return `${parts[2].padStart(2, '0')}-${parts[1].padStart(2, '0')}-${parts[0]}`;
     }
-    return `${parts[0]}-${parts[1]}-${parts[2]}`;
+    return `${parts[0].padStart(2, '0')}-${parts[1].padStart(2, '0')}-${parts[2]}`;
   }
   return str;
+};
+
+const formatDateStrictDMY = (val) => {
+  if (!val) return '—';
+  if (Array.isArray(val) && val.length >= 3) {
+    const y = String(val[0]).padStart(4, '0');
+    const m = String(val[1]).padStart(2, '0');
+    const d = String(val[2]).padStart(2, '0');
+    return `${d}-${m}-${y}`;
+  }
+  const raw = String(val).trim();
+  if (!raw || raw.toUpperCase() === 'NIL' || raw.toUpperCase() === 'NULL' || raw === '—' || raw === '-') {
+    return '—';
+  }
+  const datePart = raw.split(/[T\s]/)[0];
+  const ymd = datePart.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (ymd) {
+    return `${ymd[3].padStart(2, '0')}-${ymd[2].padStart(2, '0')}-${ymd[1]}`;
+  }
+  const dmy = datePart.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (dmy) {
+    return `${dmy[1].padStart(2, '0')}-${dmy[2].padStart(2, '0')}-${dmy[3]}`;
+  }
+  const parsed = new Date(raw);
+  if (!isNaN(parsed.getTime())) {
+    const dd = String(parsed.getDate()).padStart(2, '0');
+    const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+    const yyyy = parsed.getFullYear();
+    return `${dd}-${mm}-${yyyy}`;
+  }
+  return raw;
+};
+
+const getBillRegisterDateDMY = (bill) => {
+  if (!bill) return '—';
+  const candidates = [
+    bill.billRegisterDate,
+    bill.receivedDate,
+    bill.entryDate,
+    bill.createdAt,
+    bill.invoiceDate
+  ];
+  for (const c of candidates) {
+    const formatted = formatDateStrictDMY(c);
+    if (formatted && formatted !== '—') {
+      return formatted;
+    }
+  }
+  return '—';
+};
+
+const getDashboardReceivedDateDMY = (bill, sectionKey) => {
+  if (!bill) return '—';
+  const raw = getDashboardReceivedDate(bill, sectionKey);
+  return formatDateStrictDMY(raw);
 };
 
 const formatDateDot = (dateStr) => {
@@ -545,6 +603,8 @@ export const fetchGlobalBatchSequence = async (asstPrefix, localBills = []) => {
 
 const FILTER_COLUMNS = [
   'Bill Reg No',
+  'BR Date',
+  'Received Date',
   'Company Name',
   'Address',
   'Invoice No',
@@ -1382,6 +1442,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const isSuperintendent = ['OS', 'OS_VERIFIER', 'SD', 'DO', 'SUPERINTENDENT'].includes(assistantType) || (assistantType && assistantType.toUpperCase().includes('SUPERINTENDENT')) || (dashInfo?.docTitle && dashInfo.docTitle.toUpperCase().includes('SUPERINTENDENT'));
   const isRc = assistantType === 'RC' || (assistantType && String(assistantType).toUpperCase().includes('RC')) || (dashInfo?.docTitle && String(dashInfo.docTitle).toUpperCase().includes('RECORD'));
   const canCreateBatch = ['A1', 'A2', 'A3', 'A4', 'CMCHIS', 'ASSISTANT_1', 'ASSISTANT_2', 'ASSISTANT_3', 'ASSISTANT_4', 'B1', 'B2', 'B3', 'B4', 'IEA', 'IEA_DASHBOARD'].includes(String(assistantType || '').toUpperCase()) && !isJao && !isSuperintendent && !isRc;
+  const isB1Dashboard = !isJao && !isSuperintendent && !isRc && (
+    dashInfo?.userType === 'A1' ||
+    ['A1', 'B1', 'ASSISTANT_1', 'ASSISTANT1', 'ASSISTANT 1', 'BILL_SECTION_1', 'ASST', 'ASSISTANT'].includes(String(assistantType || '').trim().toUpperCase())
+  );
 
   // ── Batch Entry, Invoice Verification, Complete Batch & Proceedings State ──
   const batchInvoiceInputRef = useRef(null);
@@ -4139,10 +4203,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         return bNo === selectedSuperintendentBatch;
       });
     }
-    if (receivedFilteredBills) {
-      return receivedFilteredBills;
-    }
-    return source;
+    const finalSource = receivedFilteredBills ? receivedFilteredBills : source;
+    const seenKeys = new Set();
+    const dedupedSource = [];
+    finalSource.forEach((b, idx) => {
+      if (!b) return;
+      const regKey = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+      const uniqKey = regKey ? `reg_${regKey}` : (b.id != null ? `id_${b.id}_${b.invoiceNo || ''}` : `idx_${idx}`);
+      if (!seenKeys.has(uniqKey)) {
+        seenKeys.add(uniqKey);
+        dedupedSource.push(b);
+      }
+    });
+    return dedupedSource;
   }, [activeTab, paidBills, forwardedBills, allBills, bills, isSuperintendent, isJao, selectedSuperintendentBatch, appliedGrossSectionFilter, receivedFilteredBills]);
 
 
@@ -4157,10 +4230,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         return val.toString().toLowerCase().includes(query);
       };
 
+      const brDateFormatted = getBillRegisterDateDMY(bill);
+      const dashReceivedFormatted = getDashboardReceivedDateDMY(bill, assistantType);
+
       if (searchColumn === 'All Columns') {
         return (
           checkMatch(bill.billRegisterNo) ||
+          checkMatch(formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id)) ||
           checkMatch(bill.receivedDate) ||
+          checkMatch(brDateFormatted) ||
+          checkMatch(dashReceivedFormatted) ||
           checkMatch(bill.companyNameAndAddress) ||
           checkMatch(bill.invoiceNo) ||
           checkMatch(bill.invoiceDate) ||
@@ -4175,8 +4254,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
       const valueToCheck = (() => {
         switch (searchColumn) {
-          case 'Bill Reg No': return bill.billRegisterNo;
-          case 'Received Date': return bill.receivedDate;
+          case 'Bill Reg No': return formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id);
+          case 'BR Date': return `${brDateFormatted} ${bill.receivedDate || ''}`;
+          case 'Received Date': return `${dashReceivedFormatted} ${bill.receivedDate || ''}`;
           case 'Company Name': return bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ')[0] : null;
           case 'Address': return bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ').slice(1).join(', ') : null;
           case 'Invoice No': return bill.invoiceNo;
@@ -4233,7 +4313,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const billsWithStats = useMemo(() => {
     let sum = 0;
-    return displayedFilteredBills.map(b => {
+    return displayedFilteredBills.map((b, idx) => {
       sum += (parseFloat(b.amount) || 0);
       const baseDateStr = b.invoiceDate || b.receivedDate;
       let baseDate = null;
@@ -4257,6 +4337,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       }
       return {
         ...b,
+        displaySerialNo: idx + 1,
         runningTotal: sum,
         daysPending
       };
@@ -4334,7 +4415,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const handleSelectAll = (e) => {
     if (e.target.checked) {
-      setSelectedBills(new Set(filteredBills.map(b => b.id)));
+      setSelectedBills(new Set(displayedFilteredBills.map(b => b.id)));
     } else {
       setSelectedBills(new Set());
     }
@@ -4691,7 +4772,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const handleQuickSelectBills = (qty) => {
     const num = parseInt(qty, 10);
     if (isNaN(num) || num <= 0) return;
-    const targetBills = bills.slice(0, num);
+    const targetBills = displayedFilteredBills.slice(0, num);
     const newSet = new Set(targetBills.map(b => b.id));
     setSelectedBills(newSet);
   };
@@ -6643,8 +6724,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           const billInvUpper = bill.invoiceNo ? String(bill.invoiceNo).trim().toUpperCase() : '';
           const keepFn = b => {
             if (!b) return false;
+            if (billRegUpper && b.billRegisterNo) {
+              return String(b.billRegisterNo).trim().toUpperCase() !== billRegUpper;
+            }
             if (bill.id != null && String(b.id) === String(bill.id)) return false;
-            if (billRegUpper && b.billRegisterNo && String(b.billRegisterNo).trim().toUpperCase() === billRegUpper) return false;
             if (billInvUpper && b.invoiceNo && String(b.invoiceNo).trim().toUpperCase() === billInvUpper && (!billRegUpper || !b.billRegisterNo)) return false;
             return true;
           };
@@ -7715,43 +7798,47 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </button>
             )}
 
-            <button
-              onClick={() => setShowDuplicateCheckModal(true)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                padding: '0.5rem 0.95rem',
-                borderRadius: '0.4rem',
-                border: duplicateReport.duplicateGroups.length > 0 ? '2px solid #dc2626' : '1.5px solid #0284c7',
-                backgroundColor: duplicateReport.duplicateGroups.length > 0 ? '#fef2f2' : '#f0f9ff',
-                color: duplicateReport.duplicateGroups.length > 0 ? '#b91c1c' : '#0369a1',
-                cursor: 'pointer',
-                fontWeight: '700',
-                fontSize: '0.88rem'
-              }}
-              title="Duplicate Entry Rule Check & Verification"
-            >
-              <ShieldCheck size={16} />
-              <span>Duplicate Check</span>
-              <span style={{
-                backgroundColor: duplicateReport.duplicateGroups.length > 0 ? '#dc2626' : '#0284c7',
-                color: '#ffffff',
-                fontSize: '0.72rem',
-                padding: '0.1rem 0.45rem',
-                borderRadius: '9999px',
-                fontWeight: '800'
-              }}>
-                {duplicateReport.duplicateGroups.length}
-              </span>
-            </button>
+            {!isB1Dashboard && (
+              <>
+                <button
+                  onClick={() => setShowDuplicateCheckModal(true)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    padding: '0.5rem 0.95rem',
+                    borderRadius: '0.4rem',
+                    border: duplicateReport.duplicateGroups.length > 0 ? '2px solid #dc2626' : '1.5px solid #0284c7',
+                    backgroundColor: duplicateReport.duplicateGroups.length > 0 ? '#fef2f2' : '#f0f9ff',
+                    color: duplicateReport.duplicateGroups.length > 0 ? '#b91c1c' : '#0369a1',
+                    cursor: 'pointer',
+                    fontWeight: '700',
+                    fontSize: '0.88rem'
+                  }}
+                  title="Duplicate Entry Rule Check & Verification"
+                >
+                  <ShieldCheck size={16} />
+                  <span>Duplicate Check</span>
+                  <span style={{
+                    backgroundColor: duplicateReport.duplicateGroups.length > 0 ? '#dc2626' : '#0284c7',
+                    color: '#ffffff',
+                    fontSize: '0.72rem',
+                    padding: '0.1rem 0.45rem',
+                    borderRadius: '9999px',
+                    fontWeight: '800'
+                  }}>
+                    {duplicateReport.duplicateGroups.length}
+                  </span>
+                </button>
 
-            <button
-              onClick={() => setShowPendingReportModal(true)}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #D1D5DB', backgroundColor: '#E5E7EB', color: '#334155', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
-            >
-              <FileText size={16} /> Pending REPORT
-            </button>
+                <button
+                  onClick={() => setShowPendingReportModal(true)}
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #D1D5DB', backgroundColor: '#E5E7EB', color: '#334155', cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem' }}
+                >
+                  <FileText size={16} /> Pending REPORT
+                </button>
+              </>
+            )}
             {isJao && (
               <button
                 onClick={() => setActiveTab('db_backup')}
@@ -7776,7 +7863,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </button>
             )}
 
-            {canCreateBatch && (
+            {canCreateBatch && !isB1Dashboard && (
               <>
                 <button
                   onClick={() => { setActiveTab('master_table'); setSelectedBills(new Set()); }}
@@ -8334,7 +8421,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             </div>
           ) : (
             <>
-            {['A1', 'B1', 'A4', 'B4', 'CMCHIS'].includes(assistantType) && (
+            {!isB1Dashboard && ['A4', 'B4', 'CMCHIS'].includes(assistantType) && (
               <div style={{
                 backgroundColor: (assistantType === 'CMCHIS' || assistantType === 'B4' || assistantType === 'A4') ? '#fdf2f8' : '#eef2ff',
                 border: (assistantType === 'CMCHIS' || assistantType === 'B4' || assistantType === 'A4') ? '1.5px solid #fbcfe8' : '1.5px solid #c7d2fe',
@@ -8635,56 +8722,60 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowBatchEntryModal(true);
-                        setIsBatchModalMinimized(false);
-                        setBatchModalTab('history');
-                        fetchAssistantBatchHistory();
-                      }}
-                      style={{
-                        fontSize: '0.78rem',
-                        fontWeight: '800',
-                        padding: '0.42rem 0.8rem',
-                        borderRadius: '0.4rem',
-                        border: '1.5px solid #D1D5DB',
-                        backgroundColor: '#E5E7EB',
-                        color: '#334155',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.3rem'
-                      }}
-                      title="View Completed & Forwarded Batches History & Re-download Final Proceeding PDF"
-                    >
-                      <CheckCircle2 size={14} /> Batches &amp; Proceedings ({assistantBatchHistory.length})
-                    </button>
-                    {assistantBatchHistory.some(b => !b.isPaidAll && !b.isCompleted) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const nextUnpaid = assistantBatchHistory.find(b => !b.isPaidAll && !b.isCompleted);
-                          if (nextUnpaid) handlePaidAllBatch(nextUnpaid);
-                        }}
-                        style={{
-                          fontSize: '0.78rem',
-                          fontWeight: '900',
-                          padding: '0.42rem 0.9rem',
-                          borderRadius: '0.4rem',
-                          border: '1.5px solid #15803d',
-                          backgroundColor: '#16a34a',
-                          color: '#FFFFFF',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.3rem',
-                          boxShadow: '0 2px 5px rgba(22, 163, 74, 0.25)'
-                        }}
-                        title="Mark prepared batch as Paid All & Completed (பணம் செலுத்துதல் → இறுதி முடிவு)"
-                      >
-                        💰 PAID ALL (பணம் செலுத்துதல்)
-                      </button>
+                    {!isB1Dashboard && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowBatchEntryModal(true);
+                            setIsBatchModalMinimized(false);
+                            setBatchModalTab('history');
+                            fetchAssistantBatchHistory();
+                          }}
+                          style={{
+                            fontSize: '0.78rem',
+                            fontWeight: '800',
+                            padding: '0.42rem 0.8rem',
+                            borderRadius: '0.4rem',
+                            border: '1.5px solid #D1D5DB',
+                            backgroundColor: '#E5E7EB',
+                            color: '#334155',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.3rem'
+                          }}
+                          title="View Completed & Forwarded Batches History & Re-download Final Proceeding PDF"
+                        >
+                          <CheckCircle2 size={14} /> Batches &amp; Proceedings ({assistantBatchHistory.length})
+                        </button>
+                        {assistantBatchHistory.some(b => !b.isPaidAll && !b.isCompleted) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextUnpaid = assistantBatchHistory.find(b => !b.isPaidAll && !b.isCompleted);
+                              if (nextUnpaid) handlePaidAllBatch(nextUnpaid);
+                            }}
+                            style={{
+                              fontSize: '0.78rem',
+                              fontWeight: '900',
+                              padding: '0.42rem 0.9rem',
+                              borderRadius: '0.4rem',
+                              border: '1.5px solid #15803d',
+                              backgroundColor: '#16a34a',
+                              color: '#FFFFFF',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.3rem',
+                              boxShadow: '0 2px 5px rgba(22, 163, 74, 0.25)'
+                            }}
+                            title="Mark prepared batch as Paid All & Completed (பணம் செலுத்துதல் → இறுதி முடிவு)"
+                          >
+                            💰 PAID ALL (பணம் செலுத்துதல்)
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -9234,6 +9325,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               dashboardKey={assistantType}
               dashboardTitle={dashInfo.profileName || dashInfo.dashboardTitle || assistantType}
               onFilteredBillsChange={setReceivedFilteredBills}
+              hidePrintButton={isB1Dashboard}
             />
           )}
 
@@ -9275,11 +9367,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   }}>
                     <input 
                       type="checkbox"
-                      checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length}
+                      checked={displayedFilteredBills.length > 0 && selectedBills.size === displayedFilteredBills.length}
                       onChange={handleSelectAll}
                       style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#be185d' }}
                     />
-                    <span>Select All ({filteredBills.length})</span>
+                    <span>Select All ({displayedFilteredBills.length})</span>
                   </label>
                   
                   {selectedBills.size > 0 && (
@@ -9384,48 +9476,52 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         Selected Bills: <span style={{ color: '#547A9D' }}>{selectedBills.size}</span> | Total Amount: <span style={{ color: '#15803d' }}>₹{selectedBillsSummary.formattedNetSum}</span>
                       </div>
 
-                      <button
-                        onClick={handleClickCompleteBatch}
-                        disabled={selectedBills.size === 0 && batchEntryBillIds.size === 0}
-                        style={{
-                          backgroundColor: (selectedBills.size > 0 || batchEntryBillIds.size > 0) ? '#547A9D' : '#cbd5e1',
-                          color: 'white',
-                          padding: '0.4rem 0.9rem',
-                          borderRadius: '0.35rem',
-                          border: 'none',
-                          fontWeight: '800',
-                          cursor: (selectedBills.size > 0 || batchEntryBillIds.size > 0) ? 'pointer' : 'not-allowed',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.35rem',
-                          fontSize: '0.84rem',
-                          boxShadow: (selectedBills.size > 0 || batchEntryBillIds.size > 0) ? '0 2px 4px rgba(84, 122, 157, 0.3)' : 'none'
-                        }}
-                      >
-                        <CheckCircle2 size={15} />
-                        COMPLETE BATCH & OPEN BULK PAYMENT ({selectedBills.size || batchEntryBillIds.size}) {selectedBillsSummary.netSum > 0 ? `• ₹${selectedBillsSummary.formattedNetSum}` : ''}
-                      </button>
+                      {!isB1Dashboard && (
+                        <>
+                          <button
+                            onClick={handleClickCompleteBatch}
+                            disabled={selectedBills.size === 0 && batchEntryBillIds.size === 0}
+                            style={{
+                              backgroundColor: (selectedBills.size > 0 || batchEntryBillIds.size > 0) ? '#547A9D' : '#cbd5e1',
+                              color: 'white',
+                              padding: '0.4rem 0.9rem',
+                              borderRadius: '0.35rem',
+                              border: 'none',
+                              fontWeight: '800',
+                              cursor: (selectedBills.size > 0 || batchEntryBillIds.size > 0) ? 'pointer' : 'not-allowed',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              fontSize: '0.84rem',
+                              boxShadow: (selectedBills.size > 0 || batchEntryBillIds.size > 0) ? '0 2px 4px rgba(84, 122, 157, 0.3)' : 'none'
+                            }}
+                          >
+                            <CheckCircle2 size={15} />
+                            COMPLETE BATCH & OPEN BULK PAYMENT ({selectedBills.size || batchEntryBillIds.size}) {selectedBillsSummary.netSum > 0 ? `• ₹${selectedBillsSummary.formattedNetSum}` : ''}
+                          </button>
 
-                      <button
-                        onClick={() => handleDownloadProceedingsPDF()}
-                        style={{
-                          backgroundColor: '#E5E7EB',
-                          color: '#334155',
-                          padding: '0.4rem 0.85rem',
-                          borderRadius: '0.35rem',
-                          border: '1.5px solid #D1D5DB',
-                          fontWeight: '800',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.35rem',
-                          fontSize: '0.84rem'
-                        }}
-                        title="Download Proceedings PDF"
-                      >
-                        <FileDown size={15} />
-                        DOWNLOAD PROCEEDING
-                      </button>
+                          <button
+                            onClick={() => handleDownloadProceedingsPDF()}
+                            style={{
+                              backgroundColor: '#E5E7EB',
+                              color: '#334155',
+                              padding: '0.4rem 0.85rem',
+                              borderRadius: '0.35rem',
+                              border: '1.5px solid #D1D5DB',
+                              fontWeight: '800',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              fontSize: '0.84rem'
+                            }}
+                            title="Download Proceedings PDF"
+                          >
+                            <FileDown size={15} />
+                            DOWNLOAD PROCEEDING
+                          </button>
+                        </>
+                      )}
 
                       <button
                         onClick={handleExportExcel}
@@ -9552,7 +9648,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         DELETE SELECTED ({selectedBills.size})
                       </button>
 
-                      {filteredBills.length > 0 && (
+                      {displayedFilteredBills.length > 0 && (
                         <button
                           onClick={handleClearAllDashboardBills}
                           style={{ 
@@ -9571,7 +9667,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                           title="Permanently delete all bills in this dashboard"
                         >
                           <Trash2 size={15} />
-                          DELETE ALL ({filteredBills.length})
+                          DELETE ALL ({displayedFilteredBills.length})
                         </button>
                       )}
                     </>
@@ -11140,7 +11236,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: '800', color: '#831843', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                       Pending Bills List
                       <span style={{ backgroundColor: '#be185d', color: 'white', fontSize: '0.78rem', padding: '0.1rem 0.5rem', borderRadius: '9999px', fontWeight: '700' }}>
-                        {filteredBills.length}
+                        {displayedFilteredBills.length}
                       </span>
                     </h3>
                   </div>
@@ -11168,7 +11264,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <Trash2 size={14} />
                       Delete Selected ({selectedBills.size})
                     </button>
-                    {filteredBills.length > 0 && (
+                    {displayedFilteredBills.length > 0 && (
                       <button
                         onClick={handleClearAllDashboardBills}
                         style={{
@@ -11187,7 +11283,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         title="Permanently remove all bills from this list"
                       >
                         <Trash2 size={14} />
-                        Remove All ({filteredBills.length})
+                        Remove All ({displayedFilteredBills.length})
                       </button>
                     )}
                   </div>
@@ -11224,17 +11320,19 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <th style={{ padding: '0.75rem', width: '40px' }}>
                         <input 
                           type="checkbox" 
-                          checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length}
+                          checked={displayedFilteredBills.length > 0 && selectedBills.size === displayedFilteredBills.length}
                           onChange={handleSelectAll}
                           style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#be185d' }}
                         />
                       </th>
                     )}
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Sl.No</th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '700', fontSize: '0.85rem', textAlign: 'center' }}>Sl.No.</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Bill Register No</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '700', fontSize: '0.85rem' }}>Status / Batch No</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '700', fontSize: '0.85rem' }}>
-                      {!isSuperintendent && !isJao && ['RC', 'A1', 'A2', 'A3', 'A4', 'CMCHIS'].includes(String(assistantType).toUpperCase())
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '700', fontSize: '0.85rem', whiteSpace: 'nowrap' }}>
+                      {isB1Dashboard ? 'BR Date' : 'Status / Batch No'}
+                    </th>
+                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '700', fontSize: '0.85rem', whiteSpace: 'nowrap' }}>
+                      {!isSuperintendent && !isJao && ['RC', 'A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'CMCHIS'].includes(String(assistantType).toUpperCase())
                         ? `Received Date (${dashInfo.userType || assistantType})`
                         : 'Bill Received Date'}
                     </th>
@@ -11265,7 +11363,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {billsWithStats.map((bill, index) => {
+                  {billsWithStats.length === 0 ? (
+                    <tr>
+                      <td colSpan={assistantType !== 'RC' ? 24 : 18} style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
+                        No matching bills found for the selected search or filter.
+                      </td>
+                    </tr>
+                  ) : billsWithStats.map((bill, index) => {
                     const parts = bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ') : [''];
                     const cName = parts[0] || '-';
                     const cAddr = parts.length > 1 ? parts.slice(1).join(', ') : '-';
@@ -11286,8 +11390,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               ? 'CMCHIS (A4)'
                               : (bill.status?.includes('A1') ? 'Bill Section-1 (A1)' : bill.status?.includes('A2') ? 'Bill Section-2 (A2)' : bill.status?.includes('A3') ? 'Bill Section-3 (A3)' : (bill.status?.includes('A4') || bill.status?.includes('CMCHIS')) ? 'CMCHIS (A4)' : (assistantType === 'A1' ? 'Bill Section-1 (A1)' : assistantType === 'A2' ? 'Bill Section-2 (A2)' : assistantType === 'A3' ? 'Bill Section-3 (A3)' : assistantType === 'CMCHIS' ? 'CMCHIS (A4)' : 'Bill Section-1 (A1)'));
 
+                    const displaySlNo = index + 1;
+
                     return (
-                    <tr key={bill.id} style={{ borderBottom: '1px solid #fbcfe8', fontSize: '0.9rem', backgroundColor: selectedBills.has(bill.id) ? '#fdf2f8' : 'transparent' }}>
+                    <tr key={`${bill.billRegisterNo || 'bill'}_${bill.id ?? index}_${index}`} style={{ borderBottom: '1px solid #fbcfe8', fontSize: '0.9rem', backgroundColor: selectedBills.has(bill.id) ? '#fdf2f8' : 'transparent' }}>
                       {!isSuperintendent && !isJao && (
                         <td style={{ padding: '0.75rem' }}>
                           <input 
@@ -11298,9 +11404,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                           />
                         </td>
                       )}
-                      <td style={{ padding: '0.75rem' }}>{index + 1}</td>
-                      <td style={{ padding: '0.75rem', fontWeight: '600' }}>{formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id)}</td>
-                      <td style={{ padding: '0.75rem' }}>
+                      <td style={{ padding: '0.75rem', fontWeight: '700', textAlign: 'center' }}>{displaySlNo}</td>
+                      <td style={{ padding: '0.75rem', fontWeight: '600', whiteSpace: 'nowrap' }}>{formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id)}</td>
+                      <td style={{ padding: '0.75rem', whiteSpace: 'nowrap' }}>
+                        {isB1Dashboard ? (
+                          <span style={{ fontWeight: '700', color: '#0f172a' }}>
+                            {getBillRegisterDateDMY(bill)}
+                          </span>
+                        ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                           {bill.status === 'REJECTED' ? (
                             <span style={{ backgroundColor: '#fee2e2', color: '#991b1b', padding: '0.25rem 0.6rem', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: '700', whiteSpace: 'nowrap', display: 'inline-block', width: 'fit-content' }}>
@@ -11373,11 +11484,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                             {formatStatusRdDate(bill)}
                           </span>
                         </div>
+                        )}
                       </td>
                       <td style={{ padding: '0.75rem', whiteSpace: 'nowrap', fontWeight: '600', color: '#1e40af' }}>
-                        {!isSuperintendent && !isJao && ['RC', 'A1', 'A2', 'A3', 'A4', 'CMCHIS'].includes(String(assistantType).toUpperCase())
-                          ? formatDateDisplay(getDashboardReceivedDate(bill, assistantType))
-                          : ((bill.receivedDate && String(bill.receivedDate).trim() !== '' && String(bill.receivedDate).trim().toUpperCase() !== 'NULL' && String(bill.receivedDate).trim().toUpperCase() !== 'NIL') ? bill.receivedDate : 'NIL')}
+                        {isB1Dashboard
+                          ? getDashboardReceivedDateDMY(bill, assistantType)
+                          : (!isSuperintendent && !isJao && ['RC', 'A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'CMCHIS'].includes(String(assistantType).toUpperCase())
+                              ? formatDateDisplay(getDashboardReceivedDate(bill, assistantType))
+                              : ((bill.receivedDate && String(bill.receivedDate).trim() !== '' && String(bill.receivedDate).trim().toUpperCase() !== 'NULL' && String(bill.receivedDate).trim().toUpperCase() !== 'NIL') ? formatDateStrictDMY(bill.receivedDate) : 'NIL'))}
                       </td>
                       <td style={{ padding: '0.75rem', maxWidth: '130px' }}>{cName?.length > 25 ? cName.substring(0, 25) + '...' : cName}</td>
                       <td style={{ padding: '0.75rem', maxWidth: '180px' }}>{cAddr}</td>
@@ -11842,14 +11956,42 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   {getDashboardDisplayName(assistantType)} • Configure Batch Details & Proceedings Subject Before Adding Bills
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowInitialPaymentModal(false)}
-                style={{ backgroundColor: '#E5E7EB', border: '1px solid #D1D5DB', color: '#334155', cursor: 'pointer', padding: '0.35rem', borderRadius: '0.375rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                title="Close"
-              >
-                <X size={18} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowInitialPaymentModal(false);
+                    setShowBatchEntryModal(true);
+                    setIsBatchModalMinimized(false);
+                    setBatchModalTab('history');
+                    fetchAssistantBatchHistory();
+                  }}
+                  style={{
+                    backgroundColor: '#E5E7EB',
+                    border: '1.5px solid #547A9D',
+                    color: '#334155',
+                    cursor: 'pointer',
+                    padding: '0.35rem 0.7rem',
+                    borderRadius: '0.375rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.3rem',
+                    fontWeight: '800',
+                    fontSize: '0.78rem'
+                  }}
+                  title="View Batches, Proceedings & Paid All History"
+                >
+                  <CheckCircle2 size={14} /> Batches &amp; Proceedings ({assistantBatchHistory.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowInitialPaymentModal(false)}
+                  style={{ backgroundColor: '#E5E7EB', border: '1px solid #D1D5DB', color: '#334155', cursor: 'pointer', padding: '0.35rem', borderRadius: '0.375rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                  title="Close"
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
 
             <form onSubmit={handleSaveInitialPaymentAndContinue} style={{ padding: '1.25rem 1.35rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.95rem', backgroundColor: '#F1F5F9' }}>
