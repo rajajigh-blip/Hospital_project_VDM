@@ -223,6 +223,48 @@ const saveStoredManualDietLock = (dateStr, isLocked) => {
   }
 };
 
+const DIET_SAVED_STEPS_PREFIX = 'gh_diet_saved_steps_v1_';
+
+const getStoredSavedWorkflowSteps = (dateStr) => {
+  try {
+    const raw = localStorage.getItem(`${DIET_SAVED_STEPS_PREFIX}${dateStr}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch (e) {
+    console.error('Failed to read saved workflow steps', e);
+  }
+  return { 1: false, 2: false, 3: false, 4: false, 5: false, 6: false, 7: false };
+};
+
+const saveStoredSavedWorkflowSteps = (dateStr, stepsObj) => {
+  try {
+    localStorage.setItem(`${DIET_SAVED_STEPS_PREFIX}${dateStr}`, JSON.stringify(stepsObj));
+  } catch (e) {
+    console.error('Failed to save workflow steps', e);
+  }
+};
+
+const DIET_CHILLI_KG_PREFIX = 'gh_diet_chilli_kg_v1_';
+
+const getStoredChilliKg = (dateStr, fallbackSets = 0) => {
+  try {
+    const raw = localStorage.getItem(`${DIET_CHILLI_KG_PREFIX}${dateStr}`);
+    if (raw !== null && raw !== undefined && raw !== '') {
+      const num = parseFloat(raw);
+      if (!isNaN(num) && num >= 0) return num;
+    }
+  } catch (e) {}
+  return fallbackSets > 0 ? 50 : 0;
+};
+
+const saveStoredChilliKg = (dateStr, kgVal) => {
+  try {
+    localStorage.setItem(`${DIET_CHILLI_KG_PREFIX}${dateStr}`, String(kgVal ?? 0));
+  } catch (e) {}
+};
+
 const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePatient }) => {
   const datePickerRef = useRef(null);
   const [selectedDate, setSelectedDate] = useState(() => {
@@ -237,6 +279,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
   const [isDietLocked, setIsDietLocked] = useState(() => getStoredManualDietLock(selectedDate));
   const [activeWorkflowStep, setActiveWorkflowStep] = useState(1);
+  const [isWorkflowFullScreen, setIsWorkflowFullScreen] = useState(false);
+  const [savedWorkflowSteps, setSavedWorkflowSteps] = useState(() => getStoredSavedWorkflowSteps(selectedDate));
+  const [chilliKgInput, setChilliKgInput] = useState(() => getStoredChilliKg(selectedDate, getStoredChilliGrindingSets(selectedDate)));
   const [calculationMethod, setCalculationMethod] = useState(() => getStoredCalculationMethod(selectedDate));
   const [showAllThreeStep4Tables, setShowAllThreeStep4Tables] = useState(false);
   const [sendEmailChoice, setSendEmailChoice] = useState('YES');
@@ -536,6 +581,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         setExcludedItemIds(localExcluded);
         setIsDietLocked(localDietLock);
         setCalculationMethod(localCalcMethod);
+        setSavedWorkflowSteps(getStoredSavedWorkflowSteps(selectedDate));
+        setChilliKgInput(getStoredChilliKg(selectedDate, localChilliSets));
         setDirectTotals(getStoredDirectTotals(selectedDate, initRows));
         setChilliSetCount(localChilliSets);
         setIsChilliLocked(localChilliLock);
@@ -849,7 +896,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      setSaveSuccessMsg('சேமிக்கப்பட்டது ,saved');
+      setSaveSuccessMsg('✅ Saved successfully!');
       setTimeout(() => setSaveSuccessMsg(''), 4000);
     } catch (e) {
       console.warn('Backend sync warning on chilli save', e);
@@ -882,11 +929,11 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      setSaveSuccessMsg('சேமிக்கப்பட்டது ,saved');
+      setSaveSuccessMsg('✅ Saved successfully!');
       setTimeout(() => setSaveSuccessMsg(''), 4000);
     } catch (e) {
       console.warn('Backend sync warning on poriyal save', e);
-      setSaveSuccessMsg('சேமிக்கப்பட்டது ,saved');
+      setSaveSuccessMsg('✅ Saved successfully!');
       setTimeout(() => setSaveSuccessMsg(''), 4000);
     }
   };
@@ -907,7 +954,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     // If currently unlocked, clicking LOCK locks it
     setIsPoriyalLocked(true);
     saveStoredPoriyalLock(selectedDate, true);
-    setSaveSuccessMsg('🔒 பொறியல் காய்கறி பூட்டப்பட்டது (Locked)');
+    setSaveSuccessMsg('🔒 Vegetable selection locked successfully.');
     setTimeout(() => setSaveSuccessMsg(''), 3000);
 
     try {
@@ -1238,7 +1285,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const handleClearAllManualWards = () => {
     if (isDietLocked) return;
     if (calculationMethod !== 'WARD_MANUAL') return;
-    if (!window.confirm('வார்டு வாரியாக (Manual) உள்ள அனைத்து எண்ணிக்கைகளையும் 0 என அழிக்கவா? (Clear all manual ward counts to 0?)')) {
+    if (!window.confirm('Are you sure you want to clear all manual ward counts to 0?')) {
       return;
     }
     setManualRows(prev => {
@@ -1254,7 +1301,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       saveStoredManualDiet(selectedDate, cleared);
       return cleared;
     });
-    setSaveSuccessMsg('🧹 வார்டு வாரியாக (Manual) அனைத்து எண்ணிக்கைகளும் அழிக்கப்பட்டன (All manual ward counts cleared to 0).');
+    setSaveSuccessMsg('🧹 All manual ward counts have been cleared to 0.');
     setTimeout(() => setSaveSuccessMsg(''), 3500);
   };
 
@@ -1275,25 +1322,25 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       !Number.isInteger(checkEgg) || checkEgg < 0 ||
       !Number.isInteger(checkSelf) || checkSelf < 0
     ) {
-      alert('⚠️ தவறான உள்ளீடு: நோயாளிகள், முட்டை மற்றும் தனியார் உணவு எண்ணிக்கைகள் 0 அல்லது அதற்கு மேற்பட்ட முழு எண்களாக (Whole Numbers >= 0) இருக்க வேண்டும்.');
+      alert('⚠️ Invalid input: Diet Patients, Egg Count, and Self Food counts must be whole numbers greater than or equal to 0.');
       return;
     }
 
     const displayDateDmy = (selectedDate || '').split('-').reverse().join('/');
     const methodLabel = calculationMethod === 'WARD_AUTO'
-      ? 'வார்டு வாரியாக கணக்கீடு (Auto)'
-      : (calculationMethod === 'DIRECT_TOTAL' ? 'மொத்த எண்ணிக்கை (Direct Manual Total Entry)' : 'மனுவல் பதிவு – வார்டு வாரியாக (Ward-wise Manual)');
+      ? 'Ward-wise Automatic Calculation (Auto)'
+      : (calculationMethod === 'DIRECT_TOTAL' ? 'Direct Manual Total Entry' : 'Ward-wise Manual Entry');
 
     const confirmed = window.confirm(
-      `🔒 சேமித்தல் மற்றும் பூட்டுதல் உறுதிப்படுத்தல் (Save All & Lock Confirmation)\n\n` +
-      `• தேதி (Date): ${displayDateDmy}\n` +
-      `• கணக்கீட்டு முறை (Method): ${methodLabel}\n` +
-      `• காய்கறி வகை (Vegetable): ${poriyalSelection?.name || poriyalConfig.defaultVegetable.name}\n` +
-      `• மொத்த நோயாளிகள் (Total Patients): ${checkDiet}\n` +
-      `• மொத்த முட்டை (Total Egg): ${checkEgg}\n` +
-      `• தனியார் உணவு (Self Food): ${checkSelf}\n\n` +
-      `இந்த உணவு விவரங்களை சேமித்து பூட்டவா (Save All & Lock)?\n` +
-      `(பூட்டிய பிறகு மாற்றம் செய்ய அனுமதி பெற்ற OTP சரிபார்ப்பு அவசியம்)`
+      `🔒 Save All & Lock Confirmation\n\n` +
+      `• Date: ${displayDateDmy}\n` +
+      `• Calculation Method: ${methodLabel}\n` +
+      `• Vegetable Type: ${poriyalSelection?.nameEn || poriyalSelection?.vegNameEn || poriyalConfig.defaultVegetable.nameEn || 'Mixed Vegetables'}\n` +
+      `• Total Diet Patients: ${checkDiet}\n` +
+      `• Total Egg Count: ${checkEgg}\n` +
+      `• Total Self Food: ${checkSelf}\n\n` +
+      `Do you want to Save All & Lock these diet details?\n` +
+      `(Authorised OTP verification is required to edit after locking)`
     );
     if (!confirmed) return;
 
@@ -1355,7 +1402,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       setIsSaving(false);
     }
 
-    setSaveSuccessMsg(`✅ உணவு விவரங்கள் வெற்றிகரமாக சேமிக்கப்பட்டு மற்றும் பூட்டப்பட்டுள்ளது (${displayDateDmy} — நோயாளிகள்: ${checkDiet} | முட்டை: ${checkEgg} | தனியார் உணவு: ${checkSelf}).`);
+    setSaveSuccessMsg(`✅ Diet details saved and locked successfully (${displayDateDmy} — Diet Patients: ${checkDiet} | Egg Count: ${checkEgg} | Self Food: ${checkSelf}).`);
     setTimeout(() => setSaveSuccessMsg(''), 6000);
   };
 
@@ -1439,7 +1486,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       console.warn('Backend sync warning on row save', e);
     }
 
-    setSaveSuccessMsg(`✅ சேமிக்கப்பட்டது (Saved for ${displayDateDmy}): ${savedRow.wardName || ''} — Diet: ${savedRow.dietCount ?? 0} | Self Food: ${savedRow.selfFoodCount ?? 0} | Egg: ${savedRow.eggCount ?? 0}`);
+    setSaveSuccessMsg(`✅ Saved for ${displayDateDmy}: ${savedRow.wardName || ''} — Diet: ${savedRow.dietCount ?? 0} | Self Food: ${savedRow.selfFoodCount ?? 0} | Egg: ${savedRow.eggCount ?? 0}`);
     setTimeout(() => setSaveSuccessMsg(''), 4000);
   };
 
@@ -1491,7 +1538,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      setSaveSuccessMsg(`✅ சேமிக்கப்பட்டது! All Ward Diet Details Saved for ${displayDateDmy} — Total Diet: ${allTotalDiet} | Total Self Food: ${allTotalSelfFood} | Total Eggs: ${allTotalEgg}`);
+      setSaveSuccessMsg(`✅ All Ward Diet Details Saved for ${displayDateDmy} — Total Diet: ${allTotalDiet} | Total Self Food: ${allTotalSelfFood} | Total Eggs: ${allTotalEgg}`);
       setTimeout(() => setSaveSuccessMsg(''), 4500);
     } catch (e) {
       console.warn('Backend sync warning on save all', e);
@@ -1528,7 +1575,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const handleVerifyOtp = async (e) => {
     if (e) e.preventDefault();
     if (!otpInput || otpInput.trim().length === 0) {
-      setOtpError('தயவுசெய்து 6-இலக்க OTP குறியீட்டை உள்ளிடவும் (Please enter OTP)');
+      setOtpError('Please enter the 6-digit OTP code.');
       return;
     }
 
@@ -1546,7 +1593,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           // Unlock Poriyal Vegetable
           setIsPoriyalLocked(false);
           saveStoredPoriyalLock(selectedDate, false);
-          setSaveSuccessMsg('🔓 அனுமதி சரிபார்க்கப்பட்டது! பொறியல் காய்கறி அன்லாக் செய்யப்பட்டது (Poriyal Vegetable unlocked for editing!)');
+          setSaveSuccessMsg('🔓 Authorisation verified! Vegetable selection unlocked for editing.');
 
           // Sync unlocked state to backend
           try {
@@ -1582,7 +1629,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           saveStoredManualDiet(selectedDate, unlocked);
           saveStoredManualDietLock(selectedDate, false);
           saveStoredPoriyalLock(selectedDate, false);
-          setSaveSuccessMsg('🔓 அனுமதி சரிபார்க்கப்பட்டது! உணவு விவரங்கள் அன்லாக் செய்யப்பட்டன! (Diet workflow & ward records unlocked for editing!)');
+          setSaveSuccessMsg('🔓 Authorisation verified! Diet workflow & ward records unlocked for editing.');
 
           try {
             const payload = {
@@ -1623,7 +1670,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             setIsDietLocked(false);
             saveStoredManualDietLock(selectedDate, false);
           }
-          setSaveSuccessMsg(`🔓 அனுமதி சரிபார்க்கப்பட்டது! வார்டு "${targetWard}" மட்டும் அன்லாக் செய்யப்பட்டது! (Ward "${targetWard}" unlocked for editing!)`);
+          setSaveSuccessMsg(`🔓 Authorisation verified! Ward "${targetWard}" unlocked for editing.`);
         }
 
         setShowUnlockOtpModal(false);
@@ -1631,7 +1678,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         setOtpSent(false);
         setTimeout(() => setSaveSuccessMsg(''), 4500);
       } else {
-        setOtpError(data.message || 'தவறான OTP! தயவுசெய்து மீண்டும் முயற்சிக்கவும் (Invalid OTP)');
+        setOtpError(data.message || 'Invalid OTP! Please try again.');
       }
     } catch (err) {
       setOtpError(`Network error: ${err.message || 'Verification failed'}`);
@@ -2225,7 +2272,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     const activeTab = String(tabOverride || contractorModalTab || 'BOTH').toUpperCase();
 
     if (manualTotalDiet <= 0 && manualTotalEgg <= 0 && chilliSetCount <= 0) {
-      alert('⚠️ நோயாளிகள் / முட்டை எண்ணிக்கை 0 ஆக உள்ளது (Value = 0). எனவே மின்னஞ்சல் அனுப்ப முடியாது!\n\n(Diet & Egg counts are 0. Cannot send zero-quantity email report.)');
+      alert('⚠️ Diet & Egg counts are 0. Cannot send a zero-quantity email report.');
       return;
     }
 
@@ -2236,7 +2283,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       : (activeTab === '2' ? c2Items : [...c1Items, ...c2Items]);
 
     if (targetItems.length === 0) {
-      alert('⚠️ இந்த அறிக்கையில் கணக்கிடப்பட்ட உணவுப் பொருட்கள் அளவு 0 ஆக உள்ளதால் (Value = 0) மின்னஞ்சல் அனுப்ப முடியாது!');
+      alert('⚠️ Calculated food item quantities in this report are 0. Cannot send email.');
       return;
     }
 
@@ -2282,7 +2329,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       });
     } catch (err) {
       console.error('Error preparing PDF preview for email:', err);
-      alert('PDF Preview உருவாக்குவதில் பிழை: ' + err.message);
+      alert('Error generating PDF Preview: ' + err.message);
     } finally {
       setIsPreparingEmailPreview(false);
     }
@@ -2312,7 +2359,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     if (isDuplicate && !duplicateConfirmed) {
       setEmailConfirmModalData(prev => ({
         ...prev,
-        errorMsg: '⚠️ இந்த அறிக்கை ஏற்கனவே அனுப்பப்பட்டுள்ளது! மீண்டும் அனுப்ப கீழே உள்ள Duplicate Send உறுதிப்படுத்தல் பெட்டியை (Checkbox) டிக் செய்யவும்.'
+        errorMsg: '⚠️ This report has already been sent! Please check the Duplicate Send confirmation box below to resend.'
       }));
       return;
     }
@@ -2321,7 +2368,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     if (!cleanTo || !cleanTo.includes('@')) {
       setEmailConfirmModalData(prev => ({
         ...prev,
-        errorMsg: '⚠️ செல்லுபடியாகும் To Email Address உள்ளிடவும்!'
+        errorMsg: '⚠️ Please enter a valid To Email Address!'
       }));
       return;
     }
@@ -2397,7 +2444,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           errorMsg: ''
         }));
       } else {
-        const errText = data.error || data.message || 'மின்னஞ்சல் அனுப்புவதில் பிழை ஏற்பட்டது';
+        const errText = data.error || data.message || 'Failed to send email.';
         updateReportEmailStatus(reportType, {
           status: 'Failed',
           reportName
@@ -2432,7 +2479,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       });
       setEmailConfirmModalData(prev => ({
         ...prev,
-        errorMsg: 'மின்னஞ்சல் அனுப்புவதில் பிழை ஏற்பட்டது: ' + err.message
+        errorMsg: 'Error sending email: ' + err.message
       }));
     } finally {
       setIsSendingEmail(false);
@@ -2677,589 +2724,1431 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     <div style={{ padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0', width: '100%', boxSizing: 'border-box' }} className="diet-list-section">
       
       {/* =========================================================================================
-          HOSPITAL DIET MODULE – 6-STEP WORKFLOW & CONTROL DESIGN (படி 1/6 முதல் படி 6/6 வரை)
-          அரசு மருத்துவமனை, விருத்தாசலம் | GOVERNMENT HOSPITAL, VIRUDHACHALAM
+          HOSPITAL DIET MODULE — 7 SEPARATE FULL-SCREEN WIDTH WINDOWS (ENGLISH ONLY)
+          • Every step opens as its own dedicated 100% Full-Screen Width Window (Window 1/7 .. Window 7/7)
+          • Step 1 -> Click "NEXT ➔" -> Opens Step 2 -> ... -> Step 7
+          • NO Sidebar & NO 7-steps-together view
+          • All button labels, messages, navigation text, alerts, confirmations, errors & tooltips in English ONLY
       ========================================================================================= */}
       {(() => {
-        const displayDateSlash = (() => {
-          const parts = (selectedDate || '').split('-');
-          return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : selectedDate;
-        })();
+        const [yyyy, mm, dd] = (selectedDate || '').split('-');
+        const displayDateSlash = dd && mm && yyyy ? `${dd}/${mm}/${yyyy}` : selectedDate;
+        const singleBatchNo = 'BTH/2026/00125';
 
-        // Mandatory Section 2 Rule: Deduplicate existing database Vegetable labels by primary key (id) without modifying label text
+        // Deduplicate database vegetables by primary key (id)
         const uniqueDatabaseVegetables = Array.from(
           new Map((poriyalConfig.availableVegetables || []).map(v => [v.id, v])).values()
         );
         const selectedVegId = poriyalSelection?.id || poriyalSelection?.vegId || poriyalConfig.defaultVegetable.id;
+        const selectedVegObj = uniqueDatabaseVegetables.find(v => v.id === selectedVegId) || poriyalConfig.defaultVegetable;
+        const selectedVegEnglishName = selectedVegObj?.nameEn || poriyalSelection?.nameEn || poriyalSelection?.vegNameEn || 'Broad Beans';
 
-        const applyTypedDate = (raw, inputEl) => {
-          if (isDietLocked) return;
-          const match = (raw || '').trim().match(/^(\d{1,2})[./\-](\d{1,2})[./\-](\d{4})$/);
-          if (match) {
-            const dd = String(match[1]).padStart(2, '0');
-            const mm = String(match[2]).padStart(2, '0');
-            const yyyy = parseInt(match[3], 10);
-            if (yyyy < 2020 || yyyy > 2035) {
-              if (inputEl) {
-                inputEl.style.borderColor = '#dc2626';
-                setTimeout(() => { inputEl.style.borderColor = '#93c5fd'; }, 2000);
-              }
-              return;
-            }
-            const iso = `${yyyy}-${mm}-${dd}`;
-            const d = new Date(iso);
-            if (!isNaN(d.getTime()) && d.getFullYear() === yyyy) {
+        const c1Obj = contractorsList.find(c => c.code === 1) || { code: 1, name: 'Srinivasan B', email: 'srinivasanbalu23@gmail.com' };
+        const c2Obj = contractorsList.find(c => c.code === 2) || { code: 2, name: 'Jamunali JM', email: 'jamoonali7@gmail.com' };
+        const c1ActiveItemsCount = calculatedItems.filter(item => {
+          const cid = (item.contractorId === 2 || String(item.contractorId) === '2') ? 2 : 1;
+          return cid === 1 && isPositiveDietItem(item);
+        }).length;
+        const c2ActiveItemsCount = calculatedItems.filter(item => {
+          const cid = (item.contractorId === 2 || String(item.contractorId) === '2') ? 2 : 1;
+          return cid === 2 && isPositiveDietItem(item);
+        }).length;
+        const totalActiveItemsCount = c1ActiveItemsCount + c2ActiveItemsCount;
+
+        const reportButtons = [
+          {
+            key: 'BOTH',
+            label: '2-in-1 Both (Contractor 1 & 2)',
+            subLabel: `${c1Obj.name || 'Srinivasan B'} & ${c2Obj.name || 'Jamunali JM'}`,
+            count: totalActiveItemsCount,
+            bgColor: '#0f3b8c',
+            borderColor: '#1e40af',
+            icon: '📑'
+          },
+          {
+            key: '1',
+            label: `Contractor 1 – ${c1Obj.name || 'Srinivasan B'}`,
+            subLabel: c1Obj.email || 'srinivasanbalu23@gmail.com',
+            count: c1ActiveItemsCount,
+            bgColor: '#1d4ed8',
+            borderColor: '#2563eb',
+            icon: '📄'
+          },
+          {
+            key: '2',
+            label: `Contractor 2 – ${c2Obj.name || 'Jamunali JM'}`,
+            subLabel: c2Obj.email || 'jamoonali7@gmail.com',
+            count: c2ActiveItemsCount,
+            bgColor: '#0284c7',
+            borderColor: '#0369a1',
+            icon: '📄'
+          },
+          {
+            key: 'ALL',
+            label: 'All Items Combined',
+            subLabel: 'viruthachalamgh@gmail.com, rajaji.gh@gmail.com',
+            count: totalActiveItemsCount,
+            bgColor: '#334155',
+            borderColor: '#475569',
+            icon: '📊'
+          }
+        ];
+
+        const getStatusBadgeStyle = (status) => {
+          if (status === 'Sent Successfully') {
+            return { bg: '#dcfce7', text: '#166534', border: '#86efac', icon: '✅' };
+          }
+          if (status === 'Failed') {
+            return { bg: '#fee2e2', text: '#991b1b', border: '#fca5a5', icon: '❌' };
+          }
+          if (status === 'Ready to Send') {
+            return { bg: '#dbeafe', text: '#1e40af', border: '#93c5fd', icon: '📬' };
+          }
+          return { bg: '#fef3c7', text: '#92400e', border: '#fde68a', icon: '⏳' };
+        };
+
+        // 1. Ward-wise Auto Rows
+        const autoDietRows = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate);
+        const autoTotalDiet = autoDietRows.reduce((sum, r) => sum + (parseInt(r.dietCount, 10) || 0), 0);
+        const autoTotalEgg = autoDietRows.reduce((sum, r) => sum + (parseInt(r.eggCount, 10) || 0), 0);
+        const autoTotalSelfFood = autoDietRows.reduce((sum, r) => sum + (parseInt(r.selfFoodCount, 10) || 0), 0);
+
+        // 2. Ward-wise Manual Rows Totals
+        const wardManualTotalDiet = manualRows.reduce((sum, r) => sum + (parseInt(r.dietCount, 10) || 0), 0);
+        const wardManualTotalEgg = manualRows.reduce((sum, r) => sum + (parseInt(r.eggCount, 10) || 0), 0);
+        const wardManualTotalSelfFood = manualRows.reduce((sum, r) => sum + (parseInt(r.selfFoodCount, 10) || 0), 0);
+
+        const applyTypedDate = (rawVal, inputEl) => {
+          const val = (rawVal || '').trim();
+          const m = val.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+          if (m) {
+            const dStr = String(m[1]).padStart(2, '0');
+            const mStr = String(m[2]).padStart(2, '0');
+            const yStr = m[3];
+            const iso = `${yStr}-${mStr}-${dStr}`;
+            if (!isNaN(new Date(iso).getTime())) {
               setSelectedDate(iso);
               if (inputEl) inputEl.value = '';
+            } else {
+              alert('Please enter a valid date in DD/MM/YYYY format.');
             }
+          } else if (val) {
+            alert('Please enter the date in DD/MM/YYYY format (e.g., 10/11/2026).');
           }
+        };
+
+        // Continuous Single Batch persistence helper (BTH/2026/00125)
+        const appendSingleBatchStepLog = (stepNum, stepSummary) => {
+          try {
+            const raw = localStorage.getItem('gh_diet_single_batch_log_v1');
+            const parsed = raw ? JSON.parse(raw) : { batchNo: singleBatchNo, entries: [] };
+            const entry = {
+              batchNo: singleBatchNo,
+              date: selectedDate,
+              displayDate: displayDateSlash,
+              step: stepNum,
+              summary: stepSummary,
+              savedAt: new Date().toISOString()
+            };
+            const filtered = Array.isArray(parsed.entries)
+              ? parsed.entries.filter(e => !(e.date === selectedDate && e.step === stepNum))
+              : [];
+            parsed.entries = [...filtered, entry];
+            localStorage.setItem('gh_diet_single_batch_log_v1', JSON.stringify(parsed));
+          } catch (e) {}
+        };
+
+        // Set Options for Window 3/7 List Box (1 Set = 22.063 Kg Multi-Supplier Split)
+        const CHILLI_SET_LISTBOX_OPTIONS = [
+          { sets: 1, label: '1 Set (22.063 Kg)' },
+          { sets: 2, label: '2 Sets (44.126 Kg)' },
+          { sets: 3, label: '3 Sets (66.189 Kg)' },
+          { sets: 4, label: '4 Sets (88.252 Kg)' },
+          { sets: 5, label: '5 Sets (110.315 Kg)' }
+        ];
+
+        // Save & Dim handler for each of the 7 Windows (English notifications only)
+        const handleSaveStepAndDim = async (stepNum) => {
+          if (stepNum === 1) {
+            localStorage.setItem('gh_diet_selected_date', selectedDate);
+            appendSingleBatchStepLog(1, `Date: ${displayDateSlash}`);
+            const nextSteps = { ...savedWorkflowSteps, 1: true };
+            setSavedWorkflowSteps(nextSteps);
+            saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
+            setSaveSuccessMsg(`✅ [${singleBatchNo}] Step 1 / 7 Saved! (Date: ${displayDateSlash}) — This step is now dimmed.`);
+            setTimeout(() => setSaveSuccessMsg(''), 4000);
+          } else if (stepNum === 2) {
+            saveStoredCalculationMethod(selectedDate, calculationMethod);
+            if (calculationMethod === 'WARD_AUTO') {
+              const synced = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate).map(r => ({
+                ...r,
+                isLocked: false,
+                userSaved: true
+              }));
+              setManualRows(synced);
+              saveStoredManualDiet(selectedDate, synced);
+            }
+            appendSingleBatchStepLog(2, `Calculation Method: ${calculationMethod}`);
+            const nextSteps = { ...savedWorkflowSteps, 2: true };
+            setSavedWorkflowSteps(nextSteps);
+            saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
+            setSaveSuccessMsg(`✅ [${singleBatchNo}] Step 2 / 7 Saved! (Calculation Method saved and dimmed).`);
+            setTimeout(() => setSaveSuccessMsg(''), 4000);
+          } else if (stepNum === 3) {
+            // Window 3/7: Chilli Grinding (Chilli Preparation - Set List Box)
+            const totalKgStr = (chilliSetCount * 22.063).toFixed(3);
+            saveStoredChilliKg(selectedDate, parseFloat(totalKgStr));
+            await handleSaveChilliGrinding(chilliSetCount);
+            appendSingleBatchStepLog(3, chilliSetCount > 0 ? `${chilliSetCount} Set (${totalKgStr} Kg)` : 'No (0 Set)');
+            const nextSteps = { ...savedWorkflowSteps, 3: true };
+            setSavedWorkflowSteps(nextSteps);
+            saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
+            setSaveSuccessMsg(`✅ [${singleBatchNo}] Step 3 / 7 Saved! (Chilli Grinding: ${chilliSetCount > 0 ? `${chilliSetCount} ${chilliSetCount === 1 ? 'Set' : 'Sets'} (${totalKgStr} Kg)` : 'No (0.000 Kg)'}) — This step is now dimmed.`);
+            setTimeout(() => setSaveSuccessMsg(''), 4000);
+          } else if (stepNum === 4) {
+            // Window 4/7: Vegetable Selection
+            saveStoredPoriyalSelection(selectedDate, poriyalSelection);
+            await persistManualDietToBackend(manualRows);
+            appendSingleBatchStepLog(4, `Vegetable: ${selectedVegEnglishName}`);
+            const nextSteps = { ...savedWorkflowSteps, 4: true };
+            setSavedWorkflowSteps(nextSteps);
+            saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
+            setSaveSuccessMsg(`✅ [${singleBatchNo}] Step 4 / 7 Saved! (Vegetable Type: ${selectedVegEnglishName}) — This step is now dimmed.`);
+            setTimeout(() => setSaveSuccessMsg(''), 4000);
+          } else if (stepNum === 5) {
+            // Window 5/7: Ward-wise Diet Entry
+            let rowsToSave = manualRows;
+            if (calculationMethod === 'WARD_AUTO') {
+              rowsToSave = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate).map(r => ({
+                ...r,
+                isLocked: isDietLocked,
+                userSaved: true
+              }));
+              setManualRows(rowsToSave);
+            }
+            saveStoredManualDiet(selectedDate, rowsToSave);
+            saveStoredDirectTotals(selectedDate, directTotals);
+            saveStoredCalculationMethod(selectedDate, calculationMethod);
+            await persistManualDietToBackend(rowsToSave);
+            appendSingleBatchStepLog(5, `Diet: ${manualTotalDiet}, Egg: ${manualTotalEgg}, SelfFood: ${manualTotalSelfFood}`);
+            const nextSteps = { ...savedWorkflowSteps, 5: true };
+            setSavedWorkflowSteps(nextSteps);
+            saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
+            setSaveSuccessMsg(`✅ [${singleBatchNo}] Step 5 / 7 Saved! (Total Diet: ${manualTotalDiet} | Egg Count: ${manualTotalEgg} | Self Food: ${manualTotalSelfFood}) — This step is now dimmed.`);
+            setTimeout(() => setSaveSuccessMsg(''), 4000);
+          } else if (stepNum === 6) {
+            // Window 6/7: Save & Lock
+            if (!isDietLocked) {
+              if (calculationMethod === 'WARD_AUTO') {
+                const synced = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate).map(r => ({
+                  ...r,
+                  isLocked: true,
+                  userSaved: true
+                }));
+                setManualRows(synced);
+                saveStoredManualDiet(selectedDate, synced);
+              }
+              await handleSaveAndLockStep5();
+            }
+            appendSingleBatchStepLog(6, 'Saved & Locked');
+            const nextSteps = { ...savedWorkflowSteps, 6: true };
+            setSavedWorkflowSteps(nextSteps);
+            saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
+            setSaveSuccessMsg(`✅ [${singleBatchNo}] Step 6 / 7 Saved & Locked! — This step is now dimmed.`);
+            setTimeout(() => setSaveSuccessMsg(''), 4000);
+          } else if (stepNum === 7) {
+            // Window 7/7: Final Save & Report Generation
+            try {
+              localStorage.setItem(`gh_diet_email_choice_${selectedDate}`, sendEmailChoice);
+            } catch (_) {}
+            appendSingleBatchStepLog(7, `Email Choice: ${sendEmailChoice}`);
+            const nextSteps = { ...savedWorkflowSteps, 7: true };
+            setSavedWorkflowSteps(nextSteps);
+            saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
+            setSaveSuccessMsg(`✅ [${singleBatchNo}] Step 7 / 7 Saved! (Final Save & Report Generation) — This step is now dimmed.`);
+            setTimeout(() => setSaveSuccessMsg(''), 4000);
+          }
+        };
+
+        const handleUnDimStep = (stepNum) => {
+          if (isDietLocked && (stepNum === 2 || stepNum === 4 || stepNum === 5 || stepNum === 6)) {
+            setOtpUnlockTarget('ALL');
+            setShowUnlockOtpModal(true);
+            return;
+          }
+          if (stepNum === 3 && isChilliLocked) {
+            setIsChilliLocked(false);
+            saveStoredChilliGrindingLock(selectedDate, false);
+          }
+          const nextSteps = { ...savedWorkflowSteps, [stepNum]: false };
+          setSavedWorkflowSteps(nextSteps);
+          saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
+        };
+
+        // Navigation Rule: Next & Previous Buttons are ALWAYS ENABLED
+        const goNextSlide = () => setActiveWorkflowStep(prev => (prev < 7 ? prev + 1 : 7));
+        const goPrevSlide = () => setActiveWorkflowStep(prev => (prev > 1 ? prev - 1 : 1));
+
+        // Reusable Dimmed Status Banner for each of the 7 Windows (English Only)
+        const renderStepDimBanner = (stepNum) => {
+          const isStepSaved = !!savedWorkflowSteps[stepNum];
+          if (!isStepSaved) return null;
+          return (
+            <div
+              style={{
+                backgroundColor: '#1e293b',
+                color: '#facc15',
+                padding: '0.6rem 1.35rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '0.5rem',
+                borderBottom: '2px solid #475569',
+                fontWeight: 900,
+                fontSize: '0.95rem'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                <span>✅</span>
+                <span>Step {stepNum} / 7 Saved &amp; Dimmed (Batch: {singleBatchNo})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleUnDimStep(stepNum)}
+                title={`Click to unlock and edit Step ${stepNum}`}
+                style={{
+                  padding: '0.32rem 0.95rem',
+                  borderRadius: '999px',
+                  border: '1.5px solid #facc15',
+                  backgroundColor: '#334155',
+                  color: '#ffffff',
+                  fontWeight: 800,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer'
+                }}
+              >
+                ✏️ EDIT STEP {stepNum}
+              </button>
+            </div>
+          );
+        };
+
+        // Reusable Glossy Green Save Button (Mandatory on every Window 1..7, English Only)
+        const renderMandatoryStepSaveButton = (stepNum, customLabel = null) => {
+          const isStepSaved = !!savedWorkflowSteps[stepNum];
+          return (
+            <button
+              type="button"
+              onClick={() => handleSaveStepAndDim(stepNum)}
+              title={`Save Step ${stepNum} to Batch ${singleBatchNo}`}
+              style={{
+                padding: '0.85rem 2.4rem',
+                borderRadius: '14px',
+                border: '2.5px solid #065f46',
+                background: isStepSaved
+                  ? 'linear-gradient(180deg, #059669 0%, #047857 100%)'
+                  : 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
+                color: '#ffffff',
+                fontWeight: 900,
+                fontSize: '1.22rem',
+                cursor: 'pointer',
+                boxShadow: '0 6px 14px rgba(21,128,61,0.35)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.55rem',
+                letterSpacing: '0.3px'
+              }}
+            >
+              <span>💾</span>
+              <span>{customLabel || (isStepSaved ? 'SAVED ✓' : 'SAVE')}</span>
+            </button>
+          );
+        };
+
+        // Reusable Extra-Large Glossy Blue NEXT Button (English Only)
+        const renderLargeNextButton = () => (
+          <button
+            type="button"
+            onClick={goNextSlide}
+            title="Proceed to the next workflow window"
+            style={{
+              padding: '0.88rem 2.8rem',
+              borderRadius: '14px',
+              border: '3px solid #1e3a8a',
+              background: 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 55%, #1e40af 100%)',
+              color: '#ffffff',
+              fontWeight: 900,
+              fontSize: '1.38rem',
+              letterSpacing: '1px',
+              cursor: 'pointer',
+              boxShadow: '0 6px 16px rgba(29, 78, 216, 0.45)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.65rem'
+            }}
+          >
+            <span>NEXT</span>
+            <span style={{ fontSize: '1.45rem', lineHeight: 1 }}>➔</span>
+          </button>
+        );
+
+        // Reusable Glossy Light-Blue PREVIOUS Button (English Only)
+        const renderPreviousButton = () => (
+          <button
+            type="button"
+            onClick={goPrevSlide}
+            title="Return to the previous workflow window"
+            style={{
+              padding: '0.82rem 2rem',
+              borderRadius: '14px',
+              border: '2.5px solid #60a5fa',
+              background: 'linear-gradient(180deg, #ffffff 0%, #dbeafe 100%)',
+              color: '#1e3a8a',
+              fontWeight: 900,
+              fontSize: '1.15rem',
+              cursor: 'pointer',
+              boxShadow: '0 3px 8px rgba(59,130,246,0.2)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem'
+            }}
+          >
+            <span>←</span>
+            <span>PREVIOUS</span>
+          </button>
+        );
+
+        // Dimmed Body Style when a step has been saved
+        const getDimmedBodyStyle = (stepNum, basePadding = '1.75rem 2rem') => {
+          const isStepSaved = !!savedWorkflowSteps[stepNum];
+          return {
+            padding: basePadding,
+            opacity: isStepSaved ? 0.36 : 1,
+            filter: isStepSaved ? 'grayscale(45%)' : 'none',
+            pointerEvents: isStepSaved ? 'none' : 'auto',
+            backgroundColor: isStepSaved ? '#f1f5f9' : 'transparent',
+            transition: 'all 0.25s ease'
+          };
         };
 
         return (
           <div
             className="no-print"
             style={{
+              width: '100%',
+              maxWidth: '100%',
+              marginBottom: '1.25rem',
               background: 'linear-gradient(180deg, #eff6ff 0%, #f8fafc 100%)',
-              borderRadius: '14px',
-              border: '2px solid #1e40af',
-              boxShadow: '0 6px 20px rgba(15, 59, 140, 0.12)',
+              border: '3px solid #1e3a8a',
+              borderRadius: '16px',
               overflow: 'hidden',
-              marginBottom: '1.35rem'
+              boxShadow: '0 14px 32px rgba(15, 59, 140, 0.16)'
             }}
           >
-            {/* Top Hospital Banner matching UI Design */}
+            {/* =====================================================================
+                TOP FULL-SCREEN HEADER BANNER (ENGLISH ONLY)
+            ===================================================================== */}
             <div
               style={{
-                background: 'linear-gradient(90deg, #0a2a66 0%, #1e40af 55%, #0f3b8c 100%)',
+                background: 'linear-gradient(90deg, #0a2a66 0%, #0f3b8c 50%, #0a2a66 100%)',
                 color: '#ffffff',
-                padding: '0.75rem 1.25rem',
+                padding: '0.85rem 1.5rem',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 flexWrap: 'wrap',
                 gap: '0.75rem',
-                borderBottom: '3px solid #facc15'
+                borderBottom: '3px solid #38bdf8'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', padding: '0.35rem 0.5rem', fontSize: '1.45rem', lineHeight: 1, boxShadow: '0 2px 4px rgba(0,0,0,0.2)' }}>
-                  🏥
-                </div>
-                <div>
-                  <div style={{ fontWeight: 900, fontSize: '1.08rem', letterSpacing: '0.3px', color: '#ffffff' }}>
-                    அரசு மருத்துவமனை, விருத்தாசலம்
-                  </div>
-                  <div style={{ fontWeight: 700, fontSize: '0.78rem', color: '#dbeafe', letterSpacing: '0.6px' }}>
-                    GOVERNMENT HOSPITAL, VIRUDHACHALAM
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', borderLeft: '2px solid rgba(255,255,255,0.25)', borderRight: '2px solid rgba(255,255,255,0.25)', padding: '0 1.1rem' }}>
-                <span style={{ fontSize: '1.5rem' }}>🛎️</span>
-                <div>
-                  <div style={{ fontWeight: 900, fontSize: '1.1rem', color: '#fef08a' }}>
-                    உணவு வழங்கல் (Diet) தொகுதி
-                  </div>
-                  <div style={{ fontWeight: 700, fontSize: '0.82rem', color: '#e0f2fe' }}>
-                    Hospital Diet Module
-                  </div>
-                </div>
-              </div>
-
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <div
                   style={{
-                    backgroundColor: '#fef9c3',
-                    color: '#713f12',
-                    border: '2px solid #facc15',
+                    width: '44px',
+                    height: '44px',
                     borderRadius: '10px',
-                    padding: '0.3rem 0.85rem',
-                    fontWeight: 900,
-                    fontSize: '0.82rem',
-                    textAlign: 'center',
-                    lineHeight: 1.25
+                    backgroundColor: '#1e40af',
+                    border: '2px solid #93c5fd',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '1.5rem',
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.25)'
                   }}
                 >
-                  <div>படிநிலை 1 முதல் 6 வரை</div>
-                  <div>செயல்முறை (Workflow)</div>
+                  🍽️
                 </div>
+                <div>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#bae6fd', letterSpacing: '0.4px' }}>
+                    GOVERNMENT HOSPITAL, VIRUDHACHALAM, Cuddalore District
+                  </div>
+                  <div style={{ fontSize: '1.22rem', fontWeight: 900, color: '#ffffff', letterSpacing: '0.3px' }}>
+                    Hospital Diet Module – <span style={{ color: '#fde047' }}>Manual Diet Entry Workflow</span>
+                  </div>
+                </div>
+              </div>
 
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
                 <div
                   style={{
-                    backgroundColor: '#0f172a',
-                    color: '#ffffff',
-                    border: '1.5px solid #60a5fa',
-                    borderRadius: '10px',
-                    padding: '0.45rem 0.9rem',
+                    backgroundColor: '#f8fafc',
+                    color: '#0f172a',
+                    padding: '0.4rem 0.95rem',
+                    borderRadius: '8px',
                     fontWeight: 900,
-                    fontSize: '0.95rem',
+                    fontSize: '0.92rem',
+                    border: '2px solid #94a3b8'
+                  }}
+                >
+                  Batch No : <span style={{ color: '#0f3b8c' }}>{singleBatchNo}</span>
+                </div>
+                <div
+                  style={{
+                    background: 'linear-gradient(180deg, #fde047 0%, #f59e0b 100%)',
+                    color: '#0f172a',
+                    padding: '0.42rem 1rem',
+                    borderRadius: '999px',
+                    fontWeight: 900,
+                    fontSize: '0.92rem',
+                    border: '2px solid #ffffff',
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.2)'
+                  }}
+                >
+                  🖥️ Window {activeWorkflowStep} / 7 (Full Screen)
+                </div>
+                <div
+                  style={{
+                    backgroundColor: '#0c4a6e',
+                    border: '2px solid #7dd3fc',
+                    color: '#ffffff',
+                    padding: '0.42rem 1rem',
+                    borderRadius: '10px',
+                    fontWeight: 900,
+                    fontSize: '0.98rem',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '0.45rem'
                   }}
                 >
                   <span>📅</span>
-                  <span>தேதி : {displayDateSlash}</span>
+                  <span>Date : {displayDateSlash}</span>
                 </div>
               </div>
             </div>
 
-            {/* Subtitle Ribbon */}
-            <div style={{ display: 'flex', justifyContent: 'center', padding: '0.55rem 1rem 0.2rem 1rem' }}>
+            {/* Global Save / Action Notification Banner */}
+            {saveSuccessMsg && (
               <div
                 style={{
-                  background: 'linear-gradient(90deg, #fef9c3 0%, #fde68a 50%, #fef9c3 100%)',
-                  color: '#1e293b',
-                  border: '1.5px solid #eab308',
-                  borderRadius: '999px',
-                  padding: '0.3rem 1.5rem',
+                  margin: '0.85rem 1.5rem 0 1.5rem',
+                  padding: '0.75rem 1.15rem',
+                  backgroundColor: '#ecfdf5',
+                  color: '#065f46',
+                  border: '2px solid #10b981',
+                  borderRadius: '10px',
                   fontWeight: 900,
-                  fontSize: '0.88rem',
-                  boxShadow: '0 2px 4px rgba(234, 179, 8, 0.15)',
-                  textAlign: 'center'
-                }}
-              >
-                உணவு பொறுப்பதிவுக்கு எளிய படிநிலை செயல்முறை – சின்னச் சின்ன உரையாடல் (Dialog) விண்டோக்கள்
-              </div>
-            </div>
-
-            {/* =========================================================================
-                ROW 1: STEP 1/6, STEP 2/6, STEP 3/6 DIALOG CARDS
-            ========================================================================= */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(295px, 1fr))',
-                gap: '0.9rem',
-                padding: '0.75rem 1rem'
-              }}
-            >
-              {/* -------------------- படி 1 / 6 : உணவு வழங்க வேண்டிய நாள் தேர்வு -------------------- */}
-              <div
-                onClick={() => setActiveWorkflowStep(1)}
-                style={{
-                  backgroundColor: '#ffffff',
-                  borderRadius: '12px',
-                  border: activeWorkflowStep === 1 ? '2.5px solid #1d4ed8' : '2px solid #93c5fd',
-                  boxShadow: activeWorkflowStep === 1 ? '0 6px 16px rgba(29, 78, 216, 0.18)' : '0 2px 8px rgba(15, 23, 42, 0.06)',
-                  overflow: 'hidden',
+                  fontSize: '0.98rem',
                   display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between'
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  boxShadow: '0 2px 8px rgba(16, 185, 129, 0.15)'
                 }}
               >
-                <div>
+                <span>{saveSuccessMsg}</span>
+                <button
+                  type="button"
+                  onClick={() => setSaveSuccessMsg('')}
+                  title="Dismiss notification"
+                  style={{ background: 'none', border: 'none', color: '#065f46', fontWeight: 900, cursor: 'pointer', fontSize: '1.05rem' }}
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+
+            {/* =====================================================================
+                SINGLE ACTIVE FULL-SCREEN WIDTH WINDOW (NO SIDEBAR, NO 7-STEP BAR)
+                Only the current active step window is displayed across 100% width.
+            ===================================================================== */}
+            <div style={{ padding: '1.25rem 1.5rem', width: '100%', boxSizing: 'border-box' }}>
+
+              {/* =====================================================================
+                  WINDOW 1 / 7: DATA INITIATION (SELECT DIET DATE)
+              ===================================================================== */}
+              {activeWorkflowStep === 1 && (
+                <div
+                  style={{
+                    width: '100%',
+                    maxWidth: '100%',
+                    backgroundColor: '#ffffff',
+                    border: '3px solid #2563eb',
+                    borderRadius: '18px',
+                    boxShadow: '0 12px 28px rgba(37, 99, 235, 0.18)',
+                    overflow: 'hidden'
+                  }}
+                >
                   <div
                     style={{
-                      background: 'linear-gradient(90deg, #1e3a8a 0%, #2563eb 100%)',
-                      color: '#ffffff',
-                      padding: '0.45rem 0.85rem',
+                      background: 'linear-gradient(90deg, #1e3a8a 0%, #2563eb 60%, #dbeafe 100%)',
+                      padding: '0.9rem 1.5rem',
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'space-between'
+                      justifyContent: 'space-between',
+                      borderBottom: '2.5px solid #93c5fd',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem'
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span style={{ fontSize: '1.15rem' }}>📅</span>
-                      <span style={{ backgroundColor: '#0f172a', color: '#facc15', padding: '0.15rem 0.55rem', borderRadius: '999px', fontWeight: 900, fontSize: '0.78rem' }}>
-                        படி 1 / 6
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          width: '44px',
+                          height: '44px',
+                          borderRadius: '50%',
+                          backgroundColor: '#1d4ed8',
+                          border: '2.5px solid #ffffff',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '1.35rem',
+                          boxShadow: '0 2px 6px rgba(0,0,0,0.25)'
+                        }}
+                      >
+                        📅
                       </span>
-                      <span style={{ fontWeight: 900, fontSize: '0.88rem' }}>
-                        உணவு வழங்க வேண்டிய நாள் தேர்வு
+                      <span
+                        style={{
+                          backgroundColor: '#0f296b',
+                          color: '#ffffff',
+                          padding: '0.32rem 1.15rem',
+                          borderRadius: '999px',
+                          fontWeight: 900,
+                          fontSize: '1.15rem',
+                          border: '2px solid #93c5fd'
+                        }}
+                      >
+                        STEP 1 / 7
+                      </span>
+                      <span style={{ fontWeight: 900, fontSize: '1.35rem', color: '#ffffff' }}>
+                        — DATA INITIATION (Select Diet Date)
                       </span>
                     </div>
+                    <span
+                      style={{
+                        backgroundColor: '#0f172a',
+                        color: '#38bdf8',
+                        padding: '0.32rem 0.95rem',
+                        borderRadius: '999px',
+                        fontWeight: 900,
+                        fontSize: '0.88rem',
+                        border: '1.5px solid #38bdf8'
+                      }}
+                    >
+                      Window 1 / 7 • Full Screen
+                    </span>
                   </div>
 
-                  <div style={{ padding: '0.75rem 0.9rem' }}>
-                    <div style={{ backgroundColor: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '8px', padding: '0.45rem 0.65rem', marginBottom: '0.55rem' }}>
-                      <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#9a3412' }}>கேள்வி :</div>
-                      <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#1e293b' }}>
-                        எந்த தேதிக்கு உணவு வழங்க வேண்டும் ?
+                  {renderStepDimBanner(1)}
+
+                  <div style={getDimmedBodyStyle(1, '2rem 2.25rem')}>
+                    <div
+                      style={{
+                        backgroundColor: '#fffbeb',
+                        border: '2px solid #fcd34d',
+                        borderRadius: '12px',
+                        padding: '1rem 1.35rem',
+                        marginBottom: '1.35rem'
+                      }}
+                    >
+                      <div style={{ color: '#991b1b', fontWeight: 900, fontSize: '1.1rem', marginBottom: '0.35rem' }}>
+                        Question :
+                      </div>
+                      <div style={{ color: '#0f172a', fontWeight: 900, fontSize: '1.35rem' }}>
+                        Which date is the diet required for?
                       </div>
                     </div>
 
-                    <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#1e3a8a', marginBottom: '0.4rem' }}>
-                      பதில் : தேதி தேர்வு செய்யவும் (DD/MM/YYYY)
+                    <div style={{ textAlign: 'center', color: '#1e3a8a', fontWeight: 900, fontSize: '1.2rem', marginBottom: '1.1rem' }}>
+                      Select Date (DD/MM/YYYY) :
                     </div>
 
-                    {/* Hidden Native Date Picker */}
-                    <input
-                      ref={datePickerRef}
-                      type="date"
-                      value={selectedDate}
-                      onChange={(e) => {
-                        if (e.target.value) {
-                          setSelectedDate(e.target.value);
-                          setActiveWorkflowStep(2);
-                        }
-                      }}
-                      style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 0, height: 0 }}
-                    />
-
-                    {/* Display Box (DD/MM/YYYY) */}
                     <div
-                      onClick={() => {
-                        if (datePickerRef.current) {
-                          try { datePickerRef.current.showPicker(); } catch (_) { datePickerRef.current.click(); }
-                        }
-                      }}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'space-between',
-                        backgroundColor: '#f0f9ff',
-                        border: '2px solid #3b82f6',
-                        borderRadius: '8px',
-                        padding: '0.45rem 0.85rem',
-                        cursor: 'pointer',
-                        userSelect: 'none',
-                        marginBottom: '0.45rem'
+                        justifyContent: 'center',
+                        gap: '0.85rem',
+                        backgroundColor: '#eff6ff',
+                        border: '2.5px solid #60a5fa',
+                        borderRadius: '14px',
+                        padding: '1rem 1.5rem',
+                        maxWidth: '580px',
+                        margin: '0 auto 1.35rem auto',
+                        boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.05)'
                       }}
-                      title="கிளிக் செய்து தேதி மாற்றவும் (DD/MM/YYYY)"
                     >
-                      <span style={{ fontSize: '1.15rem' }}>📅</span>
-                      <span style={{ fontSize: '1.35rem', fontWeight: 900, color: '#0f3b8c', fontFamily: 'monospace', letterSpacing: '1px' }}>
+                      <span style={{ fontSize: '1.6rem' }}>📅</span>
+                      <input
+                        type="date"
+                        value={selectedDate}
+                        onChange={(e) => {
+                          if (e.target.value) setSelectedDate(e.target.value);
+                        }}
+                        title="Select Diet Date"
+                        style={{
+                          padding: '0.65rem 1.1rem',
+                          fontSize: '1.45rem',
+                          fontWeight: 900,
+                          color: '#0f172a',
+                          border: '2px solid #2563eb',
+                          borderRadius: '10px',
+                          backgroundColor: '#ffffff',
+                          cursor: 'pointer',
+                          textAlign: 'center'
+                        }}
+                      />
+                      <span
+                        style={{
+                          backgroundColor: '#1e3a8a',
+                          color: '#ffffff',
+                          padding: '0.55rem 1.15rem',
+                          borderRadius: '10px',
+                          fontWeight: 900,
+                          fontSize: '1.28rem',
+                          letterSpacing: '1px'
+                        }}
+                      >
                         {displayDateSlash}
                       </span>
-                      <span style={{ fontSize: '1.15rem' }}>🗓️</span>
                     </div>
 
-                    {/* Quick manual DD/MM/YYYY entry */}
-                    <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                       <input
+                        id="step1-manual-date-input"
                         type="text"
-                        placeholder="DD/MM/YYYY தட்டச்சு செய்து Enter"
-                        maxLength={10}
-                        onKeyDown={(e) => { if (e.key === 'Enter') applyTypedDate(e.target.value, e.target); }}
+                        placeholder="Type DD/MM/YYYY (e.g. 11/11/2026)"
+                        defaultValue=""
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            applyTypedDate(e.currentTarget.value, e.currentTarget);
+                          }
+                        }}
                         style={{
-                          flex: 1,
-                          padding: '0.3rem 0.55rem',
-                          borderRadius: '6px',
-                          border: '1px solid #93c5fd',
-                          fontSize: '0.78rem',
-                          fontFamily: 'monospace',
-                          color: '#0f3b8c',
-                          backgroundColor: '#f8fafc'
+                          width: '280px',
+                          padding: '0.55rem 0.9rem',
+                          borderRadius: '8px',
+                          border: '1.5px solid #94a3b8',
+                          fontSize: '0.98rem',
+                          fontWeight: 700,
+                          textAlign: 'center'
                         }}
                       />
                       <button
                         type="button"
-                        onClick={(e) => {
-                          const inp = e.currentTarget.previousSibling;
-                          applyTypedDate(inp.value, inp);
+                        onClick={() => {
+                          const el = document.getElementById('step1-manual-date-input');
+                          if (el) applyTypedDate(el.value, el);
                         }}
+                        title="Apply typed date"
                         style={{
-                          padding: '0.3rem 0.6rem',
-                          backgroundColor: '#1e40af',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '6px',
-                          fontWeight: 800,
-                          fontSize: '0.75rem',
+                          padding: '0.55rem 1.15rem',
+                          borderRadius: '8px',
+                          border: '1.5px solid #2563eb',
+                          backgroundColor: '#eff6ff',
+                          color: '#1d4ed8',
+                          fontWeight: 900,
+                          fontSize: '0.95rem',
                           cursor: 'pointer'
                         }}
                       >
-                        செல்
+                        APPLY DATE
                       </button>
                     </div>
                   </div>
-                </div>
 
-                {/* Dialog Footer Buttons */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0.9rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const today = new Date();
-                      const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-                      setSelectedDate(iso);
-                    }}
-                    style={{
-                      padding: '0.35rem 0.85rem',
-                      borderRadius: '999px',
-                      border: '1.5px solid #ef4444',
-                      backgroundColor: '#fef2f2',
-                      color: '#dc2626',
-                      fontWeight: 800,
-                      fontSize: '0.8rem',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    ✕ ரத்து
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setActiveWorkflowStep(2);
-                    }}
-                    style={{
-                      padding: '0.35rem 1rem',
-                      borderRadius: '999px',
-                      border: '1.5px solid #15803d',
-                      background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
-                      color: '#ffffff',
-                      fontWeight: 900,
-                      fontSize: '0.82rem',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    அடுத்தது →
-                  </button>
-                </div>
-              </div>
-
-              {/* -------------------- படி 2 / 6 : உணவு கணக்கீட்டு முறை தேர்வு -------------------- */}
-              <div
-                onClick={() => setActiveWorkflowStep(2)}
-                style={{
-                  backgroundColor: '#ffffff',
-                  borderRadius: '12px',
-                  border: activeWorkflowStep === 2 ? '2.5px solid #1d4ed8' : '2px solid #93c5fd',
-                  boxShadow: activeWorkflowStep === 2 ? '0 6px 16px rgba(29, 78, 216, 0.18)' : '0 2px 8px rgba(15, 23, 42, 0.06)',
-                  overflow: 'hidden',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between'
-                }}
-              >
-                <div>
                   <div
                     style={{
-                      background: 'linear-gradient(90deg, #1e3a8a 0%, #2563eb 100%)',
-                      color: '#ffffff',
-                      padding: '0.45rem 0.85rem',
+                      backgroundColor: '#f1f5f9',
+                      borderTop: '2px solid #cbd5e1',
+                      padding: '1.1rem 2rem',
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'space-between'
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '1rem'
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span style={{ fontSize: '1.15rem' }}>⚙️</span>
-                      <span style={{ backgroundColor: '#0f172a', color: '#facc15', padding: '0.15rem 0.55rem', borderRadius: '999px', fontWeight: 900, fontSize: '0.78rem' }}>
-                        படி 2 / 6
-                      </span>
-                      <span style={{ fontWeight: 900, fontSize: '0.88rem' }}>
-                        உணவு கணக்கீட்டு முறை தேர்வு
-                      </span>
-                    </div>
-                  </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const today = new Date().toISOString().split('T')[0];
+                        setSelectedDate(today);
+                        const el = document.getElementById('step1-manual-date-input');
+                        if (el) el.value = '';
+                      }}
+                      title="Reset to today's date"
+                      style={{
+                        padding: '0.82rem 2rem',
+                        borderRadius: '14px',
+                        border: '2.5px solid #ef4444',
+                        background: 'linear-gradient(180deg, #fff1f2 0%, #fecdd3 100%)',
+                        color: '#b91c1c',
+                        fontWeight: 900,
+                        fontSize: '1.15rem',
+                        cursor: 'pointer',
+                        boxShadow: '0 3px 8px rgba(239,68,68,0.2)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.5rem'
+                      }}
+                    >
+                      <span>✕</span>
+                      <span>CANCEL</span>
+                    </button>
 
-                  <div style={{ padding: '0.75rem 0.9rem' }}>
-                    <div style={{ backgroundColor: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '8px', padding: '0.4rem 0.65rem', marginBottom: '0.45rem' }}>
-                      <span style={{ fontSize: '0.78rem', fontWeight: 900, color: '#9a3412' }}>கேள்வி : </span>
-                      <span style={{ fontSize: '0.84rem', fontWeight: 800, color: '#1e293b' }}>
-                        உணவு எண்ணிக்கை எந்த முறையில் பதிவு செய்வது ?
-                      </span>
-                    </div>
-
-                    <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#1e3a8a', marginBottom: '0.4rem' }}>
-                      பதில் : கீழ்க்காணும் முறைகளில் ஒன்றை தேர்வு செய்யவும்.
-                    </div>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.38rem' }}>
-                      {/* Option 1: Ward-wise Auto */}
-                      <label
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.5rem',
-                          padding: '0.4rem 0.65rem',
-                          borderRadius: '8px',
-                          border: calculationMethod === 'WARD_AUTO' ? '2px solid #16a34a' : '1.5px solid #cbd5e1',
-                          backgroundColor: calculationMethod === 'WARD_AUTO' ? '#f0fdf4' : '#f8fafc',
-                          cursor: isDietLocked ? 'not-allowed' : 'pointer',
-                          fontWeight: 800,
-                          fontSize: '0.82rem',
-                          color: '#0f172a'
-                        }}
-                      >
-                        <input
-                          type="radio"
-                          name="dietCalculationMethod"
-                          disabled={isDietLocked}
-                          checked={calculationMethod === 'WARD_AUTO'}
-                          onChange={() => handleSelectCalculationMethod('WARD_AUTO')}
-                          style={{ accentColor: '#16a34a', width: '16px', height: '16px', cursor: isDietLocked ? 'not-allowed' : 'pointer' }}
-                        />
-                        <span>
-                          வார்டு வாரியாக கணக்கீடு <strong style={{ color: '#dc2626' }}>(Auto)</strong>{' '}
-                          <span style={{ color: '#15803d', fontSize: '0.76rem' }}>(பரிந்துரைக்கப்படுகிறது)</span>
-                        </span>
-                      </label>
-
-                      {/* Option 2: Direct Manual Total Entry */}
-                      <label
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.5rem',
-                          padding: '0.4rem 0.65rem',
-                          borderRadius: '8px',
-                          border: calculationMethod === 'DIRECT_TOTAL' ? '2px solid #2563eb' : '1.5px solid #cbd5e1',
-                          backgroundColor: calculationMethod === 'DIRECT_TOTAL' ? '#eff6ff' : '#f8fafc',
-                          cursor: isDietLocked ? 'not-allowed' : 'pointer',
-                          fontWeight: 800,
-                          fontSize: '0.82rem',
-                          color: '#0f172a'
-                        }}
-                      >
-                        <input
-                          type="radio"
-                          name="dietCalculationMethod"
-                          disabled={isDietLocked}
-                          checked={calculationMethod === 'DIRECT_TOTAL'}
-                          onChange={() => handleSelectCalculationMethod('DIRECT_TOTAL')}
-                          style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: isDietLocked ? 'not-allowed' : 'pointer' }}
-                        />
-                        <span>மொத்த எண்ணிக்கை – அனைத்து வார்டுக்கும் சேர்த்து</span>
-                      </label>
-
-                      {/* Option 3: Ward-wise Manual */}
-                      <label
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.5rem',
-                          padding: '0.4rem 0.65rem',
-                          borderRadius: '8px',
-                          border: calculationMethod === 'WARD_MANUAL' ? '2px solid #2563eb' : '1.5px solid #cbd5e1',
-                          backgroundColor: calculationMethod === 'WARD_MANUAL' ? '#eff6ff' : '#f8fafc',
-                          cursor: isDietLocked ? 'not-allowed' : 'pointer',
-                          fontWeight: 800,
-                          fontSize: '0.82rem',
-                          color: '#0f172a'
-                        }}
-                      >
-                        <input
-                          type="radio"
-                          name="dietCalculationMethod"
-                          disabled={isDietLocked}
-                          checked={calculationMethod === 'WARD_MANUAL'}
-                          onChange={() => handleSelectCalculationMethod('WARD_MANUAL')}
-                          style={{ accentColor: '#2563eb', width: '16px', height: '16px', cursor: isDietLocked ? 'not-allowed' : 'pointer' }}
-                        />
-                        <span>மனுவல் பதிவு – வார்டு வாரியாக தனித்தனியாக</span>
-                      </label>
-                    </div>
+                    {renderMandatoryStepSaveButton(1)}
+                    {renderLargeNextButton()}
                   </div>
                 </div>
+              )}
 
-                {/* Dialog Footer Buttons */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0.9rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setActiveWorkflowStep(1);
-                    }}
-                    style={{
-                      padding: '0.35rem 0.85rem',
-                      borderRadius: '999px',
-                      border: '1.5px solid #94a3b8',
-                      backgroundColor: '#ffffff',
-                      color: '#1e3a8a',
-                      fontWeight: 800,
-                      fontSize: '0.8rem',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    ← முந்தைய
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setActiveWorkflowStep(3);
-                    }}
-                    style={{
-                      padding: '0.35rem 1rem',
-                      borderRadius: '999px',
-                      border: '1.5px solid #15803d',
-                      background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
-                      color: '#ffffff',
-                      fontWeight: 900,
-                      fontSize: '0.82rem',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    அடுத்தது →
-                  </button>
-                </div>
-              </div>
-
-              {/* -------------------- படி 3 / 6 : காய்கறி வகை தேர்வு -------------------- */}
-              <div
-                onClick={() => setActiveWorkflowStep(3)}
-                style={{
-                  backgroundColor: '#ffffff',
-                  borderRadius: '12px',
-                  border: activeWorkflowStep === 3 ? '2.5px solid #15803d' : '2px solid #86efac',
-                  boxShadow: activeWorkflowStep === 3 ? '0 6px 16px rgba(21, 128, 61, 0.18)' : '0 2px 8px rgba(15, 23, 42, 0.06)',
-                  overflow: 'hidden',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between'
-                }}
-              >
-                <div>
+              {/* =====================================================================
+                  WINDOW 2 / 7: CALCULATION MODE (SELECT DIET CALCULATION METHOD)
+              ===================================================================== */}
+              {activeWorkflowStep === 2 && (
+                <div
+                  style={{
+                    width: '100%',
+                    maxWidth: '100%',
+                    backgroundColor: '#ffffff',
+                    border: '3px solid #16a34a',
+                    borderRadius: '18px',
+                    boxShadow: '0 12px 28px rgba(22, 163, 74, 0.18)',
+                    overflow: 'hidden'
+                  }}
+                >
                   <div
                     style={{
-                      background: 'linear-gradient(90deg, #14532d 0%, #16a34a 100%)',
-                      color: '#ffffff',
-                      padding: '0.45rem 0.85rem',
+                      background: 'linear-gradient(90deg, #14532d 0%, #16a34a 60%, #dcfce7 100%)',
+                      padding: '0.9rem 1.5rem',
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'space-between'
+                      justifyContent: 'space-between',
+                      borderBottom: '2.5px solid #86efac',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem'
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span style={{ fontSize: '1.15rem' }}>🥗</span>
-                      <span style={{ backgroundColor: '#052e16', color: '#facc15', padding: '0.15rem 0.55rem', borderRadius: '999px', fontWeight: 900, fontSize: '0.78rem' }}>
-                        படி 3 / 6
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          width: '44px',
+                          height: '44px',
+                          borderRadius: '50%',
+                          backgroundColor: '#15803d',
+                          border: '2.5px solid #ffffff',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '1.35rem'
+                        }}
+                      >
+                        ⚙️
                       </span>
-                      <span style={{ fontWeight: 900, fontSize: '0.88rem' }}>
-                        காய்கறி வகை தேர்வு
+                      <span
+                        style={{
+                          backgroundColor: '#052e16',
+                          color: '#ffffff',
+                          padding: '0.32rem 1.15rem',
+                          borderRadius: '999px',
+                          fontWeight: 900,
+                          fontSize: '1.15rem',
+                          border: '2px solid #86efac'
+                        }}
+                      >
+                        STEP 2 / 7
                       </span>
+                      <span style={{ fontWeight: 900, fontSize: '1.35rem', color: '#ffffff' }}>
+                        — CALCULATION MODE (Select Diet Calculation Method)
+                      </span>
+                    </div>
+                    <span
+                      style={{
+                        backgroundColor: '#052e16',
+                        color: '#86efac',
+                        padding: '0.32rem 0.95rem',
+                        borderRadius: '999px',
+                        fontWeight: 900,
+                        fontSize: '0.88rem',
+                        border: '1.5px solid #86efac'
+                      }}
+                    >
+                      Window 2 / 7 • Full Screen
+                    </span>
+                  </div>
+
+                  {renderStepDimBanner(2)}
+
+                  <div style={getDimmedBodyStyle(2, '1.75rem 2.25rem')}>
+                    <div
+                      style={{
+                        backgroundColor: '#fffbeb',
+                        border: '2px solid #fcd34d',
+                        borderRadius: '12px',
+                        padding: '0.95rem 1.35rem',
+                        marginBottom: '1.15rem'
+                      }}
+                    >
+                      <div style={{ color: '#991b1b', fontWeight: 900, fontSize: '1.08rem', marginBottom: '0.25rem' }}>
+                        Question :
+                      </div>
+                      <div style={{ color: '#0f172a', fontWeight: 900, fontSize: '1.3rem' }}>
+                        Which calculation method should be used for diet entry?
+                      </div>
+                    </div>
+
+                    <div style={{ color: '#14532d', fontWeight: 900, fontSize: '1.08rem', marginBottom: '0.9rem' }}>
+                      Answer : Select one of the calculation modes below.
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                      {[
+                        {
+                          key: 'WARD_AUTO',
+                          title: '① Ward-wise Automatic Calculation (Auto)',
+                          sub: `Recommended — Automatically calculates from Active Patients (Diet: ${autoTotalDiet} | Egg: ${autoTotalEgg} | Self Food: ${autoTotalSelfFood})`,
+                          highlight: true
+                        },
+                        {
+                          key: 'WARD_MANUAL',
+                          title: '② Ward-wise Manual Entry (Individual Wards)',
+                          sub: `Enter or edit counts manually for each ward (Diet: ${wardManualTotalDiet} | Egg: ${wardManualTotalEgg} | Self Food: ${wardManualTotalSelfFood})`,
+                          highlight: false
+                        },
+                        {
+                          key: 'DIRECT_TOTAL',
+                          title: '③ Direct Manual Total Entry (Combined Total for All Wards)',
+                          sub: `Enter combined hospital totals directly (Diet: ${directTotals.totalPatients} | Egg: ${directTotals.totalEgg} | Self Food: ${directTotals.totalSelfFood})`,
+                          highlight: false
+                        }
+                      ].map(opt => {
+                        const isSel = calculationMethod === opt.key;
+                        return (
+                          <label
+                            key={opt.key}
+                            onClick={() => {
+                              if (!isDietLocked) handleSelectCalculationMethod(opt.key);
+                            }}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'flex-start',
+                              gap: '0.85rem',
+                              padding: '1rem 1.25rem',
+                              borderRadius: '12px',
+                              border: isSel ? '2.5px solid #16a34a' : '2px solid #cbd5e1',
+                              backgroundColor: isSel ? '#f0fdf4' : '#f8fafc',
+                              cursor: isDietLocked ? 'not-allowed' : 'pointer',
+                              boxShadow: isSel ? '0 4px 12px rgba(22,163,74,0.14)' : 'none'
+                            }}
+                          >
+                            <input
+                              type="radio"
+                              name="slide2_calc_method"
+                              checked={isSel}
+                              disabled={isDietLocked}
+                              onChange={() => handleSelectCalculationMethod(opt.key)}
+                              style={{ width: '22px', height: '22px', marginTop: '3px', accentColor: '#16a34a', cursor: isDietLocked ? 'not-allowed' : 'pointer' }}
+                            />
+                            <div>
+                              <div style={{ fontWeight: 900, fontSize: '1.18rem', color: isSel ? '#14532d' : '#0f172a' }}>
+                                {opt.title}{' '}
+                                {opt.highlight && (
+                                  <span style={{ color: '#dc2626', fontSize: '0.98rem' }}>
+                                    (Recommended)
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: '0.92rem', color: '#475569', fontWeight: 700, marginTop: '4px' }}>
+                                {opt.sub}
+                              </div>
+                            </div>
+                          </label>
+                        );
+                      })}
                     </div>
                   </div>
 
-                  <div style={{ padding: '0.75rem 0.9rem' }}>
-                    <div style={{ backgroundColor: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '8px', padding: '0.4rem 0.65rem', marginBottom: '0.45rem' }}>
-                      <span style={{ fontSize: '0.78rem', fontWeight: 900, color: '#9a3412' }}>கேள்வி : </span>
-                      <span style={{ fontSize: '0.84rem', fontWeight: 800, color: '#1e293b' }}>
-                        இன்று வழங்க வேண்டிய காய்கறி வகை எது ?
+                  <div
+                    style={{
+                      backgroundColor: '#f1f5f9',
+                      borderTop: '2px solid #cbd5e1',
+                      padding: '1.1rem 2rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '1rem'
+                    }}
+                  >
+                    {renderPreviousButton()}
+                    {renderMandatoryStepSaveButton(2)}
+                    {renderLargeNextButton()}
+                  </div>
+                </div>
+              )}
+
+              {/* =====================================================================
+                  WINDOW 3 / 7: CHILLI GRINDING (CHILLI PREPARATION)
+                  Set List Box: 1 Set (22.063 Kg) .. 5 Sets (110.315 Kg)
+              ===================================================================== */}
+              {activeWorkflowStep === 3 && (
+                <div
+                  style={{
+                    width: '100%',
+                    maxWidth: '100%',
+                    backgroundColor: '#ffffff',
+                    border: '3px solid #ea580c',
+                    borderRadius: '18px',
+                    boxShadow: '0 12px 28px rgba(234, 88, 12, 0.18)',
+                    overflow: 'hidden'
+                  }}
+                >
+                  <div
+                    style={{
+                      background: 'linear-gradient(90deg, #7f1d1d 0%, #b91c1c 45%, #fde2e4 100%)',
+                      padding: '0.9rem 1.5rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      borderBottom: '2.5px solid #fca5a5',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          width: '46px',
+                          height: '46px',
+                          borderRadius: '50%',
+                          backgroundColor: '#dc2626',
+                          border: '2.5px solid #ffffff',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '1.5rem',
+                          boxShadow: '0 3px 8px rgba(185,28,28,0.4)'
+                        }}
+                      >
+                        🌶️
+                      </span>
+                      <span
+                        style={{
+                          backgroundColor: '#450a0a',
+                          color: '#ffffff',
+                          padding: '0.32rem 1.15rem',
+                          borderRadius: '999px',
+                          fontWeight: 900,
+                          fontSize: '1.22rem',
+                          border: '2.5px solid #4ade80',
+                          boxShadow: '0 0 0 3px rgba(74, 222, 128, 0.25)'
+                        }}
+                      >
+                        STEP 3 / 7
+                      </span>
+                      <span style={{ fontWeight: 900, fontSize: '1.35rem', color: '#ffffff' }}>
+                        — CHILLI GRINDING (Chilli Preparation)
+                      </span>
+                    </div>
+                    <span
+                      style={{
+                        backgroundColor: '#450a0a',
+                        color: '#fed7aa',
+                        padding: '0.32rem 0.95rem',
+                        borderRadius: '999px',
+                        fontWeight: 900,
+                        fontSize: '0.88rem',
+                        border: '1.5px solid #fdba74'
+                      }}
+                    >
+                      Window 3 / 7 • Full Screen
+                    </span>
+                  </div>
+
+                  {renderStepDimBanner(3)}
+
+                  <div style={getDimmedBodyStyle(3, '1.85rem 2.25rem')}>
+                    <div
+                      style={{
+                        backgroundColor: '#fffbeb',
+                        border: '2px solid #fde68a',
+                        borderRadius: '14px',
+                        padding: '0.9rem 1.5rem',
+                        marginBottom: '1.15rem',
+                        textAlign: 'center'
+                      }}
+                    >
+                      <span style={{ color: '#991b1b', fontWeight: 900, fontSize: '1.3rem' }}>
+                        Question :{' '}
+                      </span>
+                      <span style={{ color: '#0f172a', fontWeight: 900, fontSize: '1.38rem' }}>
+                        Is Chilli Grinding required today?
                       </span>
                     </div>
 
-                    <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#14532d', marginBottom: '0.4rem' }}>
-                      பதில் : காய்கறி வகையை தேர்வு செய்யவும்.
+                    <div style={{ color: '#1e3a8a', fontWeight: 900, fontSize: '1.15rem', marginBottom: '0.95rem', textAlign: 'center' }}>
+                      Answer : Please select an option below.
                     </div>
 
-                    {/* Mandatory Section 2 List Box: Existing Unique Database Labels ONLY, mapped by ID */}
-                    <div style={{ marginBottom: '0.45rem' }}>
+                    {/* Yes / No Radio Buttons */}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1.5rem', marginBottom: '1.4rem', flexWrap: 'wrap' }}>
+                      <label
+                        onClick={() => {
+                          if (!isChilliLocked) {
+                            const nextSets = chilliSetCount > 0 ? chilliSetCount : 1;
+                            handleUpdateChilliSetCount(nextSets);
+                            const nextKg = Number((nextSets * 22.063).toFixed(3));
+                            setChilliKgInput(nextKg);
+                            saveStoredChilliKg(selectedDate, nextKg);
+                          }
+                        }}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.65rem',
+                          padding: '0.75rem 2.2rem',
+                          borderRadius: '12px',
+                          border: chilliSetCount > 0 ? '3px solid #16a34a' : '2px solid #cbd5e1',
+                          background: chilliSetCount > 0
+                            ? 'linear-gradient(180deg, #dcfce7 0%, #86efac 100%)'
+                            : '#f8fafc',
+                          cursor: isChilliLocked ? 'not-allowed' : 'pointer',
+                          fontWeight: 900,
+                          fontSize: '1.25rem',
+                          color: '#0f172a',
+                          boxShadow: chilliSetCount > 0 ? '0 4px 10px rgba(22,163,74,0.22)' : 'none'
+                        }}
+                      >
+                        <input
+                          type="radio"
+                          name="slide3_chilli_yesno"
+                          checked={chilliSetCount > 0}
+                          disabled={isChilliLocked}
+                          onChange={() => {
+                            const nextSets = chilliSetCount > 0 ? chilliSetCount : 1;
+                            handleUpdateChilliSetCount(nextSets);
+                            const nextKg = Number((nextSets * 22.063).toFixed(3));
+                            setChilliKgInput(nextKg);
+                            saveStoredChilliKg(selectedDate, nextKg);
+                          }}
+                          style={{ width: '22px', height: '22px', accentColor: '#15803d' }}
+                        />
+                        <span>Yes</span>
+                      </label>
+
+                      <label
+                        onClick={() => {
+                          if (!isChilliLocked) {
+                            handleUpdateChilliSetCount(0);
+                            setChilliKgInput(0);
+                            saveStoredChilliKg(selectedDate, 0);
+                          }
+                        }}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.65rem',
+                          padding: '0.75rem 2.2rem',
+                          borderRadius: '12px',
+                          border: chilliSetCount === 0 ? '3px solid #64748b' : '2px solid #cbd5e1',
+                          backgroundColor: chilliSetCount === 0 ? '#f1f5f9' : '#ffffff',
+                          cursor: isChilliLocked ? 'not-allowed' : 'pointer',
+                          fontWeight: 900,
+                          fontSize: '1.25rem',
+                          color: '#0f172a'
+                        }}
+                      >
+                        <input
+                          type="radio"
+                          name="slide3_chilli_yesno"
+                          checked={chilliSetCount === 0}
+                          disabled={isChilliLocked}
+                          onChange={() => {
+                            handleUpdateChilliSetCount(0);
+                            setChilliKgInput(0);
+                            saveStoredChilliKg(selectedDate, 0);
+                          }}
+                          style={{ width: '22px', height: '22px', accentColor: '#475569' }}
+                        />
+                        <span>No</span>
+                      </label>
+                    </div>
+
+                    {/* Quantity List Box: 1 Set (22.063 Kg) .. 5 Sets (110.315 Kg) */}
+                    <div
+                      style={{
+                        border: '3px solid #dc2626',
+                        borderRadius: '16px',
+                        backgroundColor: '#fff5f5',
+                        padding: '1.15rem 1.75rem',
+                        maxWidth: '720px',
+                        margin: '0 auto 1.15rem auto',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '1rem',
+                        flexWrap: 'wrap',
+                        boxShadow: '0 6px 16px rgba(220, 38, 38, 0.12)'
+                      }}
+                    >
+                      <label
+                        htmlFor="slide3-chilli-set-listbox"
+                        style={{
+                          color: '#991b1b',
+                          fontWeight: 900,
+                          fontSize: '1.45rem'
+                        }}
+                      >
+                        Quantity :
+                      </label>
+
                       <select
-                        disabled={isPoriyalLocked || isDietLocked}
+                        id="slide3-chilli-set-listbox"
+                        disabled={isChilliLocked}
+                        value={chilliSetCount > 0 ? chilliSetCount : 1}
+                        onChange={(e) => {
+                          const setsVal = Math.max(1, parseInt(e.target.value, 10) || 1);
+                          handleUpdateChilliSetCount(setsVal);
+                          const totalKgVal = Number((setsVal * 22.063).toFixed(3));
+                          setChilliKgInput(totalKgVal);
+                          saveStoredChilliKg(selectedDate, totalKgVal);
+                        }}
+                        title="Select Chilli Grinding Set Quantity (1 Set = 22.063 Kg)"
+                        style={{
+                          minWidth: '300px',
+                          padding: '0.68rem 1.15rem',
+                          fontSize: '1.3rem',
+                          fontWeight: 900,
+                          color: '#0f172a',
+                          backgroundColor: '#ffffff',
+                          border: '3px solid #2563eb',
+                          borderRadius: '10px',
+                          cursor: isChilliLocked ? 'not-allowed' : 'pointer',
+                          boxShadow: '0 4px 10px rgba(37, 99, 235, 0.2)'
+                        }}
+                      >
+                        {CHILLI_SET_LISTBOX_OPTIONS.map(opt => (
+                          <option key={opt.sets} value={opt.sets} style={{ fontWeight: 800, fontSize: '1.15rem' }}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Multi-Supplier Split Info & 6 Ingredients Breakdown Button */}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', maxWidth: '720px', margin: '0 auto' }}>
+                      <div
+                        style={{
+                          fontSize: '0.95rem',
+                          fontWeight: 900,
+                          color: '#0f172a',
+                          backgroundColor: '#fef9c3',
+                          padding: '0.45rem 1rem',
+                          borderRadius: '8px',
+                          border: '1.5px solid #facc15',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.45rem'
+                        }}
+                      >
+                        <span>ℹ️</span>
+                        <span>1 Set = 22.063 Kg (Multi-Supplier Split)</span>
+                        {chilliSetCount > 0 && (
+                          <span style={{ color: '#1d4ed8' }}>
+                            • Selected: {chilliSetCount} {chilliSetCount === 1 ? 'Set' : 'Sets'} = {(chilliSetCount * 22.063).toFixed(3)} Kg
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowChilliBreakdownModal(true)}
+                        title="Open 6 Ingredients Multi-Supplier Breakdown Report"
+                        style={{
+                          padding: '0.45rem 1rem',
+                          borderRadius: '8px',
+                          border: '1.5px solid #ea580c',
+                          backgroundColor: '#fff7ed',
+                          color: '#9a3412',
+                          fontWeight: 800,
+                          fontSize: '0.88rem',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        📦 6 Ingredients Report
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Window 3/7 Footer: PREVIOUS | SAVE | NEXT */}
+                  <div
+                    style={{
+                      backgroundColor: '#f1f5f9',
+                      borderTop: '2px solid #cbd5e1',
+                      padding: '1.1rem 2rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '1rem'
+                    }}
+                  >
+                    {renderPreviousButton()}
+                    {renderMandatoryStepSaveButton(3)}
+                    {renderLargeNextButton()}
+                  </div>
+                </div>
+              )}
+
+              {/* =====================================================================
+                  WINDOW 4 / 7: VEGETABLE ITEMS (SELECT DAILY VEGETABLE TYPE)
+              ===================================================================== */}
+              {activeWorkflowStep === 4 && (
+                <div
+                  style={{
+                    width: '100%',
+                    maxWidth: '100%',
+                    backgroundColor: '#ffffff',
+                    border: '3px solid #7c3aed',
+                    borderRadius: '18px',
+                    boxShadow: '0 12px 28px rgba(124, 58, 237, 0.18)',
+                    overflow: 'hidden'
+                  }}
+                >
+                  <div
+                    style={{
+                      background: 'linear-gradient(90deg, #4c1d95 0%, #7c3aed 60%, #ede9fe 100%)',
+                      padding: '0.9rem 1.5rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      borderBottom: '2.5px solid #c4b5fd',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          width: '44px',
+                          height: '44px',
+                          borderRadius: '50%',
+                          backgroundColor: '#6d28d9',
+                          border: '2.5px solid #ffffff',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '1.35rem'
+                        }}
+                      >
+                        🥗
+                      </span>
+                      <span
+                        style={{
+                          backgroundColor: '#2e1065',
+                          color: '#ffffff',
+                          padding: '0.32rem 1.15rem',
+                          borderRadius: '999px',
+                          fontWeight: 900,
+                          fontSize: '1.15rem',
+                          border: '2px solid #c4b5fd'
+                        }}
+                      >
+                        STEP 4 / 7
+                      </span>
+                      <span style={{ fontWeight: 900, fontSize: '1.35rem', color: '#ffffff' }}>
+                        — VEGETABLE ITEMS (Select Daily Vegetable Type)
+                      </span>
+                    </div>
+                    <span
+                      style={{
+                        backgroundColor: '#2e1065',
+                        color: '#ddd6fe',
+                        padding: '0.32rem 0.95rem',
+                        borderRadius: '999px',
+                        fontWeight: 900,
+                        fontSize: '0.88rem',
+                        border: '1.5px solid #c4b5fd'
+                      }}
+                    >
+                      Window 4 / 7 • Full Screen
+                    </span>
+                  </div>
+
+                  {renderStepDimBanner(4)}
+
+                  <div style={getDimmedBodyStyle(4, '1.85rem 2.25rem')}>
+                    <div
+                      style={{
+                        backgroundColor: '#fffbeb',
+                        border: '2px solid #fcd34d',
+                        borderRadius: '12px',
+                        padding: '0.95rem 1.35rem',
+                        marginBottom: '1.15rem'
+                      }}
+                    >
+                      <div style={{ color: '#991b1b', fontWeight: 900, fontSize: '1.08rem', marginBottom: '0.25rem' }}>
+                        Question :
+                      </div>
+                      <div style={{ color: '#0f172a', fontWeight: 900, fontSize: '1.3rem' }}>
+                        Which vegetable item should be supplied today?
+                      </div>
+                    </div>
+
+                    <div style={{ color: '#4c1d95', fontWeight: 900, fontSize: '1.08rem', marginBottom: '0.85rem' }}>
+                      Answer : Please select a vegetable item from the list below.
+                    </div>
+
+                    <div style={{ marginBottom: '1.25rem', maxWidth: '680px' }}>
+                      <select
+                        disabled={isDietLocked}
                         value={selectedVegId}
-                        onChange={(e) => handleUpdatePoriyalVeg(e.target.value)}
+                        onChange={(e) => {
+                          const picked = uniqueDatabaseVegetables.find(v => v.id === e.target.value);
+                          if (picked) {
+                            const updatedSel = {
+                              vegId: picked.id,
+                              id: picked.id,
+                              vegName: picked.name,
+                              name: picked.name,
+                              vegNameEn: picked.nameEn,
+                              nameEn: picked.nameEn,
+                              rate: picked.rate,
+                              contractorCode: poriyalConfig.contractorCode,
+                              contractorName: poriyalConfig.contractorName
+                            };
+                            setPoriyalSelection(updatedSel);
+                            saveStoredPoriyalSelection(selectedDate, updatedSel);
+                          }
+                        }}
+                        title="Select Daily Vegetable Item"
                         style={{
                           width: '100%',
-                          padding: '0.5rem 0.75rem',
-                          borderRadius: '8px',
-                          border: (isPoriyalLocked || isDietLocked) ? '2px solid #cbd5e1' : '2px solid #16a34a',
-                          backgroundColor: (isPoriyalLocked || isDietLocked) ? '#f1f5f9' : '#fefce8',
-                          color: '#0f172a',
+                          padding: '0.85rem 1.15rem',
+                          fontSize: '1.22rem',
                           fontWeight: 900,
-                          fontSize: '0.92rem',
-                          cursor: (isPoriyalLocked || isDietLocked) ? 'not-allowed' : 'pointer',
-                          outline: 'none'
+                          color: '#0f172a',
+                          backgroundColor: '#f5f3ff',
+                          border: '2.5px solid #7c3aed',
+                          borderRadius: '12px',
+                          cursor: isDietLocked ? 'not-allowed' : 'pointer'
                         }}
                       >
-                        {uniqueDatabaseVegetables.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.name}
+                        {uniqueDatabaseVegetables.map((veg) => (
+                          <option key={veg.id} value={veg.id}>
+                            🥗 {veg.nameEn || 'Vegetables'}
                           </option>
                         ))}
                       </select>
@@ -3268,1630 +4157,981 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     <div
                       style={{
                         backgroundColor: '#fef9c3',
-                        border: '1px solid #fde047',
-                        borderRadius: '8px',
-                        padding: '0.35rem 0.65rem',
+                        border: '2px solid #eab308',
+                        borderRadius: '12px',
+                        padding: '1rem 1.25rem',
                         textAlign: 'center',
-                        fontSize: '0.75rem',
-                        fontWeight: 800,
-                        color: '#854d0e'
+                        maxWidth: '680px'
                       }}
                     >
-                      <div>✅ List already added ({uniqueDatabaseVegetables.length} வகைகள் - Unique DB Labels)</div>
-                      <div style={{ color: '#1e293b', fontSize: '0.72rem', marginTop: '2px' }}>
-                        பொதுவான காய்கறி பட்டியலில் ஏற்கனவே சேர்க்கப்பட்டுள்ளது. ({poriyalConfig.contractorShortName} · தேவையான அளவு: {poriyalSupply.totalQtyFormatted} Kg)
+                      <div style={{ fontWeight: 900, fontSize: '1.12rem', color: '#854d0e', marginBottom: '4px' }}>
+                        ✅ List already added, 2 method
+                      </div>
+                      <div style={{ fontSize: '0.96rem', fontWeight: 800, color: '#0f172a' }}>
+                        Already added in the Consolidated Vegetable List (Rate &amp; Quantity auto-linked).
+                      </div>
+                      <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#4c1d95', marginTop: '6px' }}>
+                        Selected: {selectedVegEnglishName} • Contractor {poriyalConfig.contractorCode} ({poriyalConfig.contractorName}) • ₹{poriyalSupply.rate}/Kg • Qty: {poriyalSupply.totalQtyFormatted} Kg
                       </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Dialog Footer Buttons */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0.9rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setActiveWorkflowStep(2);
-                    }}
-                    style={{
-                      padding: '0.35rem 0.85rem',
-                      borderRadius: '999px',
-                      border: '1.5px solid #94a3b8',
-                      backgroundColor: '#ffffff',
-                      color: '#1e3a8a',
-                      fontWeight: 800,
-                      fontSize: '0.8rem',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    ← முந்தைய
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setActiveWorkflowStep(4);
-                    }}
-                    style={{
-                      padding: '0.35rem 1rem',
-                      borderRadius: '999px',
-                      border: '1.5px solid #15803d',
-                      background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
-                      color: '#ffffff',
-                      fontWeight: 900,
-                      fontSize: '0.82rem',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    அடுத்தது →
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* =========================================================================
-                ROW 2: STEP 4/6 – வார்டு வாரியாக உணவு விவரம் பதிவு (ENTER DIET DETAILS)
-            ========================================================================= */}
-            <div
-              style={{
-                margin: '0.25rem 1rem 0.85rem 1rem',
-                backgroundColor: '#ffffff',
-                borderRadius: '12px',
-                border: '2.5px solid #7e22ce',
-                boxShadow: '0 4px 14px rgba(126, 34, 206, 0.12)',
-                overflow: 'hidden'
-              }}
-            >
-              {/* Step 4/6 Header Bar */}
-              <div
-                style={{
-                  background: 'linear-gradient(90deg, #6b21a8 0%, #9333ea 55%, #7e22ce 100%)',
-                  color: '#ffffff',
-                  padding: '0.55rem 1rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '0.6rem'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '1.25rem' }}>👥</span>
-                  <span style={{ backgroundColor: '#3b0764', color: '#facc15', padding: '0.2rem 0.65rem', borderRadius: '999px', fontWeight: 900, fontSize: '0.82rem' }}>
-                    படி 4 / 6
-                  </span>
-                  <span style={{ fontWeight: 900, fontSize: '0.98rem' }}>
-                    வார்டு வாரியாக உணவு விவரம் பதிவு
-                  </span>
-                  <span style={{ fontSize: '0.78rem', color: '#f3e8ff', fontWeight: 700 }}>
-                    (படி 2/6-ல் தேர்வு செய்யப்பட்ட முறையின் அடிப்படையில் கீழ்க்காணும் மூன்று முறைகளில் உரிய அட்டவணை மட்டும் செயல்படும்)
-                  </span>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    onClick={() => setShowAllThreeStep4Tables(prev => !prev)}
-                    style={{
-                      padding: '0.28rem 0.75rem',
-                      borderRadius: '999px',
-                      border: '1.5px solid #facc15',
-                      backgroundColor: showAllThreeStep4Tables ? '#facc15' : 'rgba(255,255,255,0.15)',
-                      color: showAllThreeStep4Tables ? '#1e293b' : '#ffffff',
-                      fontWeight: 800,
-                      fontSize: '0.76rem',
-                      cursor: 'pointer'
-                    }}
-                    title="தேர்வு செய்த அட்டவணை மட்டும் / 3 அட்டவணைகளையும் ஒப்பிட்டுப் பார்க்க"
-                  >
-                    {showAllThreeStep4Tables ? '🎯 தேர்வு செய்த அட்டவணை மட்டும் காட்டு' : '👁️ 3 முறைகளையும் ஒரே திரையில் காட்டு'}
-                  </button>
-                </div>
-              </div>
-
-              {/* Method Selector Pills Bar inside Step 4/6 */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '0.5rem',
-                  padding: '0.6rem 1rem',
-                  backgroundColor: '#faf5ff',
-                  borderBottom: '1px solid #e9d5ff'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    disabled={isDietLocked}
-                    onClick={() => handleSelectCalculationMethod('WARD_AUTO')}
-                    style={{
-                      padding: '0.38rem 0.9rem',
-                      borderRadius: '999px',
-                      border: calculationMethod === 'WARD_AUTO' ? '2px solid #1d4ed8' : '1.5px solid #cbd5e1',
-                      backgroundColor: calculationMethod === 'WARD_AUTO' ? '#1d4ed8' : '#ffffff',
-                      color: calculationMethod === 'WARD_AUTO' ? '#ffffff' : '#334155',
-                      fontWeight: 900,
-                      fontSize: '0.82rem',
-                      cursor: isDietLocked ? 'not-allowed' : 'pointer'
-                    }}
-                  >
-                    ① வார்டு வாரியாக (Auto) {calculationMethod === 'WARD_AUTO' ? '✓' : ''}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={isDietLocked}
-                    onClick={() => handleSelectCalculationMethod('WARD_MANUAL')}
-                    style={{
-                      padding: '0.38rem 0.9rem',
-                      borderRadius: '999px',
-                      border: calculationMethod === 'WARD_MANUAL' ? '2px solid #1d4ed8' : '1.5px solid #cbd5e1',
-                      backgroundColor: calculationMethod === 'WARD_MANUAL' ? '#1d4ed8' : '#ffffff',
-                      color: calculationMethod === 'WARD_MANUAL' ? '#ffffff' : '#334155',
-                      fontWeight: 900,
-                      fontSize: '0.82rem',
-                      cursor: isDietLocked ? 'not-allowed' : 'pointer'
-                    }}
-                  >
-                    ② வார்டு வாரியாக (Manual) {calculationMethod === 'WARD_MANUAL' ? '✓' : ''}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={isDietLocked}
-                    onClick={() => handleSelectCalculationMethod('DIRECT_TOTAL')}
-                    style={{
-                      padding: '0.38rem 0.9rem',
-                      borderRadius: '999px',
-                      border: calculationMethod === 'DIRECT_TOTAL' ? '2px solid #1d4ed8' : '1.5px solid #cbd5e1',
-                      backgroundColor: calculationMethod === 'DIRECT_TOTAL' ? '#1d4ed8' : '#ffffff',
-                      color: calculationMethod === 'DIRECT_TOTAL' ? '#ffffff' : '#334155',
-                      fontWeight: 900,
-                      fontSize: '0.82rem',
-                      cursor: isDietLocked ? 'not-allowed' : 'pointer'
-                    }}
-                  >
-                    ③ Direct Manual Total Entry {calculationMethod === 'DIRECT_TOTAL' ? '✓' : ''}
-                  </button>
-                </div>
-
-                {/* Mandatory Rule: "அனைத்தையும் அழிக்க (Clear All)" Button provided ONLY in Ward-wise Manual method */}
-                {calculationMethod === 'WARD_MANUAL' && (
-                  <button
-                    type="button"
-                    disabled={isDietLocked}
-                    onClick={handleClearAllManualWards}
-                    style={{
-                      padding: '0.38rem 0.95rem',
-                      borderRadius: '8px',
-                      border: '2px solid #dc2626',
-                      backgroundColor: isDietLocked ? '#f1f5f9' : '#fef2f2',
-                      color: isDietLocked ? '#94a3b8' : '#dc2626',
-                      fontWeight: 900,
-                      fontSize: '0.82rem',
-                      cursor: isDietLocked ? 'not-allowed' : 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.35rem'
-                    }}
-                    title="வார்டு வாரியாக கையால் பதிவு செய்யப்பட்ட அனைத்து எண்ணிக்கைகளையும் 0 ஆக அழிக்க"
-                  >
-                    🧹 அனைத்தையும் அழிக்க (Clear All)
-                  </button>
-                )}
-              </div>
-
-              {/* Step 4/6 Table Panels */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: showAllThreeStep4Tables ? 'repeat(auto-fit, minmax(310px, 1fr))' : '1fr',
-                  gap: '0.9rem',
-                  padding: '0.85rem 1rem'
-                }}
-              >
-                {/* ==================== PANEL 1: ① வார்டு வாரியாக (Auto) ==================== */}
-                {(calculationMethod === 'WARD_AUTO' || showAllThreeStep4Tables) && (
                   <div
                     style={{
-                      border: calculationMethod === 'WARD_AUTO' ? '2.5px solid #2563eb' : '1.5px solid #cbd5e1',
-                      borderRadius: '10px',
-                      backgroundColor: '#ffffff',
-                      overflow: 'hidden',
-                      opacity: calculationMethod === 'WARD_AUTO' ? 1 : 0.85
-                    }}
-                  >
-                    <div style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '0.45rem 0.85rem', fontWeight: 900, fontSize: '0.88rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span>① வார்டு வாரியாக (Auto)</span>
-                      {calculationMethod === 'WARD_AUTO' && (
-                        <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 900 }}>
-                          ACTIVE
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ backgroundColor: '#f0fdf4', borderBottom: '1px solid #bbf7d0', padding: '0.45rem 0.75rem', fontSize: '0.78rem', fontWeight: 800, color: '#14532d', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                      <span>⚙️</span>
-                      <span>குறிப்பு : மருத்துவப் பதிவு (Active Patient) அடிப்படையில் வார்டு வாரியாக எண்ணிக்கை தானாக (Auto) பெறப்படும்.</span>
-                    </div>
-                    <div style={{ maxHeight: showAllThreeStep4Tables ? '290px' : '360px', overflowY: 'auto' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
-                        <thead>
-                          <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff', position: 'sticky', top: 0, zIndex: 2 }}>
-                            <th style={{ padding: '0.45rem 0.35rem', border: '1px solid #3b82f6', textAlign: 'center', width: '44px' }}>Sl.No</th>
-                            <th style={{ padding: '0.45rem 0.5rem', border: '1px solid #3b82f6', textAlign: 'left' }}>வார்டு பெயர்</th>
-                            <th style={{ padding: '0.45rem 0.35rem', border: '1px solid #3b82f6', textAlign: 'center' }}>நோயாளிகள் (டயட் கணக்கு)</th>
-                            <th style={{ padding: '0.45rem 0.35rem', border: '1px solid #3b82f6', textAlign: 'center' }}>முட்டை எண்ணிக்கை</th>
-                            <th style={{ padding: '0.45rem 0.35rem', border: '1px solid #3b82f6', textAlign: 'center' }}>தனியார் உணவு (Self Food)</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {autoDietRows.map((r, idx) => (
-                            <tr key={r.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                              <td style={{ padding: '0.38rem', textAlign: 'center', fontWeight: 800, color: '#334155' }}>{idx + 1}</td>
-                              <td style={{ padding: '0.38rem 0.5rem', fontWeight: 800, color: '#0f172a' }}>{r.wardName}</td>
-                              <td style={{ padding: '0.38rem', textAlign: 'center' }}>
-                                <span style={{ display: 'inline-block', minWidth: '54px', backgroundColor: '#dbeafe', color: '#1e40af', fontWeight: 900, padding: '2px 8px', borderRadius: '6px' }}>
-                                  {Number(r.dietCount) || 0}
-                                </span>
-                              </td>
-                              <td style={{ padding: '0.38rem', textAlign: 'center' }}>
-                                <span style={{ display: 'inline-block', minWidth: '54px', backgroundColor: '#fef3c7', color: '#92400e', fontWeight: 900, padding: '2px 8px', borderRadius: '6px' }}>
-                                  {Number(r.eggCount) || 0}
-                                </span>
-                              </td>
-                              <td style={{ padding: '0.38rem', textAlign: 'center' }}>
-                                <span style={{ display: 'inline-block', minWidth: '54px', backgroundColor: '#f1f5f9', color: '#334155', fontWeight: 800, padding: '2px 8px', borderRadius: '6px' }}>
-                                  {Number(r.selfFoodCount) || 0}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                        <tfoot>
-                          <tr style={{ backgroundColor: '#1e293b', color: '#ffffff', fontWeight: 900 }}>
-                            <td colSpan={2} style={{ padding: '0.5rem 0.75rem', textAlign: 'center', fontSize: '0.9rem' }}>மொத்தம்</td>
-                            <td style={{ padding: '0.5rem', textAlign: 'center' }}>
-                              <span style={{ backgroundColor: '#2563eb', color: '#ffffff', padding: '3px 12px', borderRadius: '6px', fontSize: '0.92rem' }}>
-                                {autoTotalDiet}
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.5rem', textAlign: 'center' }}>
-                              <span style={{ backgroundColor: '#facc15', color: '#0f172a', padding: '3px 12px', borderRadius: '6px', fontSize: '0.92rem' }}>
-                                {autoTotalEgg}
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.5rem', textAlign: 'center' }}>
-                              <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '3px 12px', borderRadius: '6px', fontSize: '0.92rem' }}>
-                                {autoTotalSelfFood}
-                              </span>
-                            </td>
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                {/* ==================== PANEL 2: ② வார்டு வாரியாக (Manual) ==================== */}
-                {(calculationMethod === 'WARD_MANUAL' || showAllThreeStep4Tables) && (
-                  <div
-                    style={{
-                      border: calculationMethod === 'WARD_MANUAL' ? '2.5px solid #2563eb' : '1.5px solid #cbd5e1',
-                      borderRadius: '10px',
-                      backgroundColor: '#ffffff',
-                      overflow: 'hidden',
-                      opacity: calculationMethod === 'WARD_MANUAL' ? 1 : 0.85
-                    }}
-                  >
-                    <div style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '0.45rem 0.85rem', fontWeight: 900, fontSize: '0.88rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem' }}>
-                      <span>② வார்டு வாரியாக (Manual)</span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                        {calculationMethod === 'WARD_MANUAL' && (
-                          <button
-                            type="button"
-                            disabled={isDietLocked}
-                            onClick={handleClearAllManualWards}
-                            style={{
-                              padding: '2px 8px',
-                              borderRadius: '6px',
-                              border: '1px solid #fecaca',
-                              backgroundColor: '#dc2626',
-                              color: '#ffffff',
-                              fontWeight: 800,
-                              fontSize: '0.72rem',
-                              cursor: isDietLocked ? 'not-allowed' : 'pointer'
-                            }}
-                          >
-                            🧹 அனைத்தையும் அழிக்க (Clear All)
-                          </button>
-                        )}
-                        {calculationMethod === 'WARD_MANUAL' && (
-                          <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 900 }}>
-                            ACTIVE
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <div style={{ backgroundColor: '#f0fdf4', borderBottom: '1px solid #bbf7d0', padding: '0.45rem 0.75rem', fontSize: '0.78rem', fontWeight: 800, color: '#14532d', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                      <span>✏️</span>
-                      <span>குறிப்பு : ஒவ்வொரு வார்டுக்கும் நோயாளிகள், முட்டை மற்றும் தனியார் உணவு எண்ணிக்கைகளை கையால் (Manual) உள்ளீடு செய்யவும்.</span>
-                    </div>
-                    <div style={{ maxHeight: showAllThreeStep4Tables ? '290px' : '360px', overflowY: 'auto' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
-                        <thead>
-                          <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff', position: 'sticky', top: 0, zIndex: 2 }}>
-                            <th style={{ padding: '0.45rem 0.35rem', border: '1px solid #3b82f6', textAlign: 'center', width: '44px' }}>Sl.No</th>
-                            <th style={{ padding: '0.45rem 0.5rem', border: '1px solid #3b82f6', textAlign: 'left' }}>வார்டு பெயர்</th>
-                            <th style={{ padding: '0.45rem 0.35rem', border: '1px solid #3b82f6', textAlign: 'center' }}>நோயாளிகள் (டயட் கணக்கு)</th>
-                            <th style={{ padding: '0.45rem 0.35rem', border: '1px solid #3b82f6', textAlign: 'center' }}>முட்டை எண்ணிக்கை</th>
-                            <th style={{ padding: '0.45rem 0.35rem', border: '1px solid #3b82f6', textAlign: 'center' }}>தனியார் உணவு (Self Food)</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {manualRows.map((r, idx) => (
-                            <tr key={r.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                              <td style={{ padding: '0.32rem', textAlign: 'center', fontWeight: 800, color: '#334155' }}>{idx + 1}</td>
-                              <td style={{ padding: '0.32rem 0.5rem', fontWeight: 800, color: '#0f172a' }}>{r.wardName}</td>
-                              <td style={{ padding: '0.32rem', textAlign: 'center' }}>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="1"
-                                  disabled={isDietLocked}
-                                  value={r.dietCount === '' ? '' : r.dietCount}
-                                  onChange={(e) => handleCellChange(idx, 'dietCount', e.target.value)}
-                                  style={{
-                                    width: '68px',
-                                    padding: '0.25rem 0.35rem',
-                                    textAlign: 'center',
-                                    fontWeight: 900,
-                                    color: '#1e40af',
-                                    backgroundColor: isDietLocked ? '#f1f5f9' : '#eff6ff',
-                                    border: '1.5px solid #60a5fa',
-                                    borderRadius: '6px'
-                                  }}
-                                />
-                              </td>
-                              <td style={{ padding: '0.32rem', textAlign: 'center' }}>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="1"
-                                  disabled={isDietLocked}
-                                  value={r.eggCount === '' ? '' : r.eggCount}
-                                  onChange={(e) => handleCellChange(idx, 'eggCount', e.target.value)}
-                                  style={{
-                                    width: '68px',
-                                    padding: '0.25rem 0.35rem',
-                                    textAlign: 'center',
-                                    fontWeight: 900,
-                                    color: '#92400e',
-                                    backgroundColor: isDietLocked ? '#f1f5f9' : '#fffbeb',
-                                    border: '1.5px solid #f59e0b',
-                                    borderRadius: '6px'
-                                  }}
-                                />
-                              </td>
-                              <td style={{ padding: '0.32rem', textAlign: 'center' }}>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="1"
-                                  disabled={isDietLocked}
-                                  value={r.selfFoodCount === '' ? '' : r.selfFoodCount}
-                                  onChange={(e) => handleCellChange(idx, 'selfFoodCount', e.target.value)}
-                                  style={{
-                                    width: '68px',
-                                    padding: '0.25rem 0.35rem',
-                                    textAlign: 'center',
-                                    fontWeight: 800,
-                                    color: '#334155',
-                                    backgroundColor: isDietLocked ? '#f1f5f9' : '#ffffff',
-                                    border: '1.5px solid #94a3b8',
-                                    borderRadius: '6px'
-                                  }}
-                                />
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                        <tfoot>
-                          <tr style={{ backgroundColor: '#1e293b', color: '#ffffff', fontWeight: 900 }}>
-                            <td colSpan={2} style={{ padding: '0.5rem 0.75rem', textAlign: 'center', fontSize: '0.9rem' }}>மொத்தம்</td>
-                            <td style={{ padding: '0.5rem', textAlign: 'center' }}>
-                              <span style={{ backgroundColor: '#2563eb', color: '#ffffff', padding: '3px 12px', borderRadius: '6px', fontSize: '0.92rem' }}>
-                                {wardManualTotalDiet}
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.5rem', textAlign: 'center' }}>
-                              <span style={{ backgroundColor: '#facc15', color: '#0f172a', padding: '3px 12px', borderRadius: '6px', fontSize: '0.92rem' }}>
-                                {wardManualTotalEgg}
-                              </span>
-                            </td>
-                            <td style={{ padding: '0.5rem', textAlign: 'center' }}>
-                              <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '3px 12px', borderRadius: '6px', fontSize: '0.92rem' }}>
-                                {wardManualTotalSelfFood}
-                              </span>
-                            </td>
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                {/* ==================== PANEL 3: ③ Direct Manual Total Entry ==================== */}
-                {(calculationMethod === 'DIRECT_TOTAL' || showAllThreeStep4Tables) && (
-                  <div
-                    style={{
-                      border: calculationMethod === 'DIRECT_TOTAL' ? '2.5px solid #2563eb' : '1.5px solid #cbd5e1',
-                      borderRadius: '10px',
-                      backgroundColor: '#ffffff',
-                      overflow: 'hidden',
-                      opacity: calculationMethod === 'DIRECT_TOTAL' ? 1 : 0.85
-                    }}
-                  >
-                    <div style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '0.45rem 0.85rem', fontWeight: 900, fontSize: '0.88rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span>③ Direct Manual Total Entry</span>
-                      {calculationMethod === 'DIRECT_TOTAL' && (
-                        <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 900 }}>
-                          ACTIVE
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ backgroundColor: '#f0fdf4', borderBottom: '1px solid #bbf7d0', padding: '0.45rem 0.75rem', fontSize: '0.78rem', fontWeight: 800, color: '#14532d', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                      <span>🧮</span>
-                      <span>குறிப்பு : வார்டு வாரியாக விவரம் தேவையில்லை. மொத்த (Total) எண்ணிக்கைகளை மட்டும் நேரடியாக உள்ளீடு செய்யவும்.</span>
-                    </div>
-                    <div style={{ padding: '0.75rem' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem', border: '1.5px solid #93c5fd' }}>
-                        <thead>
-                          <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff' }}>
-                            <th style={{ padding: '0.6rem 0.85rem', border: '1px solid #3b82f6', textAlign: 'left' }}>விவரம்</th>
-                            <th style={{ padding: '0.6rem 0.85rem', border: '1px solid #3b82f6', textAlign: 'center', width: '150px' }}>எண்ணிக்கை</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: '#ffffff' }}>
-                            <td style={{ padding: '0.7rem 0.85rem', fontWeight: 900, color: '#0f172a' }}>
-                              👥 மொத்த நோயாளிகள் (Total Patients)
-                            </td>
-                            <td style={{ padding: '0.55rem 0.85rem', textAlign: 'center' }}>
-                              <input
-                                type="number"
-                                min="0"
-                                step="1"
-                                disabled={isDietLocked}
-                                value={directTotals.totalPatients}
-                                onChange={(e) => handleDirectTotalChange('totalPatients', e.target.value)}
-                                style={{
-                                  width: '110px',
-                                  padding: '0.4rem 0.5rem',
-                                  textAlign: 'center',
-                                  fontWeight: 900,
-                                  fontSize: '1.05rem',
-                                  color: '#1e40af',
-                                  backgroundColor: isDietLocked ? '#f1f5f9' : '#eff6ff',
-                                  border: '2px solid #3b82f6',
-                                  borderRadius: '8px'
-                                }}
-                              />
-                            </td>
-                          </tr>
-                          <tr style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: '#f8fafc' }}>
-                            <td style={{ padding: '0.7rem 0.85rem', fontWeight: 900, color: '#0f172a' }}>
-                              🥚 மொத்த முட்டை எண்ணிக்கை (Total Egg)
-                            </td>
-                            <td style={{ padding: '0.55rem 0.85rem', textAlign: 'center' }}>
-                              <input
-                                type="number"
-                                min="0"
-                                step="1"
-                                disabled={isDietLocked}
-                                value={directTotals.totalEgg}
-                                onChange={(e) => handleDirectTotalChange('totalEgg', e.target.value)}
-                                style={{
-                                  width: '110px',
-                                  padding: '0.4rem 0.5rem',
-                                  textAlign: 'center',
-                                  fontWeight: 900,
-                                  fontSize: '1.05rem',
-                                  color: '#92400e',
-                                  backgroundColor: isDietLocked ? '#f1f5f9' : '#fffbeb',
-                                  border: '2px solid #f59e0b',
-                                  borderRadius: '8px'
-                                }}
-                              />
-                            </td>
-                          </tr>
-                          <tr style={{ backgroundColor: '#ffffff' }}>
-                            <td style={{ padding: '0.7rem 0.85rem', fontWeight: 900, color: '#0f172a' }}>
-                              🍲 தனியார் உணவு (Self Food) – மொத்தம்
-                            </td>
-                            <td style={{ padding: '0.55rem 0.85rem', textAlign: 'center' }}>
-                              <input
-                                type="number"
-                                min="0"
-                                step="1"
-                                disabled={isDietLocked}
-                                value={directTotals.totalSelfFood}
-                                onChange={(e) => handleDirectTotalChange('totalSelfFood', e.target.value)}
-                                style={{
-                                  width: '110px',
-                                  padding: '0.4rem 0.5rem',
-                                  textAlign: 'center',
-                                  fontWeight: 900,
-                                  fontSize: '1.05rem',
-                                  color: '#334155',
-                                  backgroundColor: isDietLocked ? '#f1f5f9' : '#f8fafc',
-                                  border: '2px solid #94a3b8',
-                                  borderRadius: '8px'
-                                }}
-                              />
-                            </td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* =========================================================================
-                ROW 3: STEP 5/6 (SAVE & LOCK) AND STEP 6/6 (SEND EMAIL)
-            ========================================================================= */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-                gap: '0.9rem',
-                padding: '0 1rem 1rem 1rem'
-              }}
-            >
-              {/* -------------------- படி 5 / 6 : சேமித்தல் மற்றும் பூட்டுதல் -------------------- */}
-              <div
-                style={{
-                  backgroundColor: '#fffbeb',
-                  borderRadius: '12px',
-                  border: isDietLocked ? '2.5px solid #16a34a' : '2.5px solid #ea580c',
-                  boxShadow: '0 4px 12px rgba(234, 88, 12, 0.12)',
-                  overflow: 'hidden',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between'
-                }}
-              >
-                <div
-                  style={{
-                    background: isDietLocked
-                      ? 'linear-gradient(90deg, #15803d 0%, #16a34a 100%)'
-                      : 'linear-gradient(90deg, #c2410c 0%, #ea580c 100%)',
-                    color: '#ffffff',
-                    padding: '0.48rem 0.9rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: '0.5rem'
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <span style={{ fontSize: '1.15rem' }}>{isDietLocked ? '🔒' : '🔓'}</span>
-                    <span style={{ backgroundColor: 'rgba(0,0,0,0.3)', color: '#fef08a', padding: '0.15rem 0.6rem', borderRadius: '999px', fontWeight: 900, fontSize: '0.8rem' }}>
-                      படி 5 / 6
-                    </span>
-                    <span style={{ fontWeight: 900, fontSize: '0.92rem' }}>
-                      – சேமித்தல் மற்றும் பூட்டுதல் (Save & Lock)
-                    </span>
-                  </div>
-                </div>
-
-                <div style={{ padding: '0.8rem 1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
-                  <div
-                    style={{
-                      flex: 1,
-                      minWidth: '220px',
-                      backgroundColor: isDietLocked ? '#dcfce7' : '#ffffff',
-                      border: isDietLocked ? '1.5px solid #22c55e' : '1.5px solid #fdba74',
-                      borderRadius: '8px',
-                      padding: '0.55rem 0.8rem',
+                      backgroundColor: '#f1f5f9',
+                      borderTop: '2px solid #cbd5e1',
+                      padding: '1.1rem 2rem',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '0.55rem'
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '1rem'
                     }}
                   >
-                    <span style={{ fontSize: '1.35rem' }}>{isDietLocked ? '✅' : 'ℹ️'}</span>
-                    <div style={{ fontSize: '0.83rem', fontWeight: 900, color: isDietLocked ? '#14532d' : '#7c2d12', lineHeight: 1.35 }}>
-                      {isDietLocked
-                        ? 'உணவு விவரங்கள் வெற்றிகரமாக சேமிக்கப்பட்டு மற்றும் பூட்டப்பட்டுள்ளது. (Locked - மாற்றுவதற்கு OTP அவசியம்)'
-                        : `சரிபார்க்கப்பட்டது: நோயாளிகள் ${manualTotalDiet} | முட்டை ${manualTotalEgg} | தனியார் உணவு ${manualTotalSelfFood}. சேமித்து பூட்ட கிளிக் செய்யவும்.`}
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    {!isDietLocked ? (
-                      <button
-                        type="button"
-                        disabled={isSaving}
-                        onClick={handleSaveAllAndLockWorkflow}
-                        style={{
-                          padding: '0.55rem 1.15rem',
-                          borderRadius: '10px',
-                          border: '2px solid #14532d',
-                          background: 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
-                          color: '#ffffff',
-                          fontWeight: 900,
-                          fontSize: '0.88rem',
-                          cursor: isSaving ? 'wait' : 'pointer',
-                          boxShadow: '0 3px 8px rgba(22, 163, 74, 0.3)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.4rem'
-                        }}
-                      >
-                        🔒 சேமித்து பூட்டு (Save All & Lock)
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOtpUnlockTarget('ALL');
-                          setShowUnlockOtpModal(true);
-                        }}
-                        style={{
-                          padding: '0.55rem 1.1rem',
-                          borderRadius: '10px',
-                          border: '2px solid #991b1b',
-                          background: 'linear-gradient(180deg, #ef4444 0%, #dc2626 100%)',
-                          color: '#ffffff',
-                          fontWeight: 900,
-                          fontSize: '0.86rem',
-                          cursor: 'pointer',
-                          boxShadow: '0 3px 8px rgba(220, 38, 38, 0.3)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.4rem'
-                        }}
-                        title="Locked Records-ஐ Edit செய்ய rajaji.gh@gmail.com OTP சரிபார்ப்பு மூலம் திறக்கவும்"
-                      >
-                        🔓 OTP மூலம் பூட்டைத் திறக்க (Unlock)
-                      </button>
-                    )}
+                    {renderPreviousButton()}
+                    {renderMandatoryStepSaveButton(4)}
+                    {renderLargeNextButton()}
                   </div>
                 </div>
-              </div>
+              )}
 
-              {/* -------------------- படி 6 / 6 : உணவு தேவைகள் கணக்கினை மின்னஞ்சல் அனுப்புதல் -------------------- */}
-              <div
-                style={{
-                  backgroundColor: '#faf5ff',
-                  borderRadius: '12px',
-                  border: '2.5px solid #6b21a8',
-                  boxShadow: '0 4px 12px rgba(107, 33, 168, 0.12)',
-                  overflow: 'hidden',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between'
-                }}
-              >
+              {/* =====================================================================
+                  WINDOW 5 / 7: WARD-WISE DIET ENTRY (CONFIRM DIET DETAILS)
+              ===================================================================== */}
+              {activeWorkflowStep === 5 && (
                 <div
                   style={{
-                    background: 'linear-gradient(90deg, #581c87 0%, #7e22ce 100%)',
-                    color: '#ffffff',
-                    padding: '0.48rem 0.9rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.5rem'
+                    width: '100%',
+                    maxWidth: '100%',
+                    backgroundColor: '#ffffff',
+                    border: '3px solid #0284c7',
+                    borderRadius: '18px',
+                    boxShadow: '0 12px 28px rgba(2, 132, 199, 0.18)',
+                    overflow: 'hidden'
                   }}
                 >
-                  <span style={{ fontSize: '1.15rem' }}>✉️</span>
-                  <span style={{ backgroundColor: 'rgba(0,0,0,0.35)', color: '#fef08a', padding: '0.15rem 0.6rem', borderRadius: '999px', fontWeight: 900, fontSize: '0.8rem' }}>
-                    படி 6 / 6
-                  </span>
-                  <span style={{ fontWeight: 900, fontSize: '0.92rem' }}>
-                    – உணவு தேவைகள் கணக்கினை மின்னஞ்சல் அனுப்புதல்
-                  </span>
-                </div>
-
-                <div style={{ padding: '0.75rem 1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.65rem' }}>
-                  {/* Radio Yes / No */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <label
+                  <div
+                    style={{
+                      background: 'linear-gradient(90deg, #0c4a6e 0%, #0284c7 60%, #e0f2fe 100%)',
+                      padding: '0.9rem 1.5rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      borderBottom: '2.5px solid #7dd3fc',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          width: '44px',
+                          height: '44px',
+                          borderRadius: '50%',
+                          backgroundColor: '#0369a1',
+                          border: '2.5px solid #ffffff',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '1.35rem'
+                        }}
+                      >
+                        🛏️
+                      </span>
+                      <span
+                        style={{
+                          backgroundColor: '#082f49',
+                          color: '#ffffff',
+                          padding: '0.32rem 1.15rem',
+                          borderRadius: '999px',
+                          fontWeight: 900,
+                          fontSize: '1.15rem',
+                          border: '2px solid #7dd3fc'
+                        }}
+                      >
+                        STEP 5 / 7
+                      </span>
+                      <span style={{ fontWeight: 900, fontSize: '1.35rem', color: '#ffffff' }}>
+                        — CONFIRMATION (Ward-wise Diet Entry)
+                      </span>
+                    </div>
+                    <span
                       style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.35rem',
-                        padding: '0.4rem 0.75rem',
-                        borderRadius: '8px',
-                        border: sendEmailChoice === 'YES' ? '2px solid #16a34a' : '1.5px solid #cbd5e1',
-                        backgroundColor: sendEmailChoice === 'YES' ? '#dcfce7' : '#ffffff',
+                        backgroundColor: '#082f49',
+                        color: '#7dd3fc',
+                        padding: '0.32rem 0.95rem',
+                        borderRadius: '999px',
                         fontWeight: 900,
-                        fontSize: '0.82rem',
-                        color: '#14532d',
-                        cursor: 'pointer'
+                        fontSize: '0.88rem',
+                        border: '1.5px solid #7dd3fc'
                       }}
                     >
-                      <input
-                        type="radio"
-                        name="step6SendEmailChoice"
-                        checked={sendEmailChoice === 'YES'}
-                        onChange={() => setSendEmailChoice('YES')}
-                        style={{ accentColor: '#16a34a' }}
-                      />
-                      <span>ஆம் / அனுப்பு</span>
-                    </label>
-
-                    <label
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.35rem',
-                        padding: '0.4rem 0.75rem',
-                        borderRadius: '8px',
-                        border: sendEmailChoice === 'NO' ? '2px solid #64748b' : '1.5px solid #cbd5e1',
-                        backgroundColor: sendEmailChoice === 'NO' ? '#f1f5f9' : '#ffffff',
-                        fontWeight: 800,
-                        fontSize: '0.82rem',
-                        color: '#334155',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      <input
-                        type="radio"
-                        name="step6SendEmailChoice"
-                        checked={sendEmailChoice === 'NO'}
-                        onChange={() => setSendEmailChoice('NO')}
-                        style={{ accentColor: '#64748b' }}
-                      />
-                      <span>இல்லை / தவிர்</span>
-                    </label>
-                  </div>
-
-                  {/* Configured Recipient Emails Box */}
-                  <div
-                    style={{
-                      backgroundColor: '#ffffff',
-                      border: '1.5px solid #c084fc',
-                      borderRadius: '8px',
-                      padding: '0.38rem 0.7rem',
-                      fontSize: '0.76rem',
-                      fontWeight: 800,
-                      color: '#1e293b'
-                    }}
-                  >
-                    <div style={{ color: '#6b21a8', marginBottom: '2px' }}>📧 மின்னஞ்சல் அனுப்பப்படும் முகவரிகள் :</div>
-                    <div>✅ viruthachalamgh@gmail.com</div>
-                    <div>✅ rajaji.gh@gmail.com</div>
-                  </div>
-
-                  {/* Send Email Action Button */}
-                  <button
-                    type="button"
-                    disabled={sendEmailChoice === 'NO'}
-                    onClick={() => {
-                      if (sendEmailChoice === 'NO') return;
-                      handlePrintContractor('BOTH');
-                    }}
-                    style={{
-                      padding: '0.55rem 1.1rem',
-                      borderRadius: '10px',
-                      border: sendEmailChoice === 'NO' ? '1.5px solid #cbd5e1' : '2px solid #14532d',
-                      background: sendEmailChoice === 'NO'
-                        ? '#e2e8f0'
-                        : 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
-                      color: sendEmailChoice === 'NO' ? '#64748b' : '#ffffff',
-                      fontWeight: 900,
-                      fontSize: '0.86rem',
-                      cursor: sendEmailChoice === 'NO' ? 'not-allowed' : 'pointer',
-                      boxShadow: sendEmailChoice === 'NO' ? 'none' : '0 3px 8px rgba(22, 163, 74, 0.3)',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem'
-                    }}
-                  >
-                    <span>🚀</span>
-                    <span style={{ textAlign: 'left', lineHeight: 1.15 }}>
-                      <div>மின்னஞ்சல் அனுப்பு</div>
-                      <div style={{ fontSize: '0.72rem' }}>(Send Email)</div>
+                      Window 5 / 7 • Full Screen
                     </span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+                  </div>
 
-      {/* Action Bar & Badges */}
-      <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem', backgroundColor: '#ffffff', padding: '0.85rem 1.25rem', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-        
-        {/* Dynamic Count Badges */}
-        <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
-          <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1.5px solid #bfdbfe', padding: '0.4rem 0.85rem', borderRadius: '8px', fontSize: '0.95rem', fontWeight: 700 }}>
-            Total Diet: <strong>{manualTotalDiet}</strong>
-          </span>
-          <span style={{ backgroundColor: '#fef3c7', color: '#92400e', border: '1.5px solid #fde68a', padding: '0.4rem 0.85rem', borderRadius: '8px', fontSize: '0.95rem', fontWeight: 700 }}>
-            Egg Count: <strong>{manualTotalEgg}</strong>
-          </span>
-          <span style={{ backgroundColor: '#f1f5f9', color: '#475569', border: '1.5px solid #cbd5e1', padding: '0.4rem 0.85rem', borderRadius: '8px', fontSize: '0.95rem', fontWeight: 700 }}>
-            Self Food: <strong>{manualTotalSelfFood}</strong>
-          </span>
+                  {renderStepDimBanner(5)}
 
-          {/* Quick Modals Buttons */}
-          <button
-            type="button"
-            onClick={() => setShowMonthlySheetModal(true)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.45rem',
-              backgroundColor: '#ffffff',
-              color: '#dc2626',
-              border: '2px solid #dc2626',
-              borderRadius: '7px',
-              padding: '0.4rem 0.9rem',
-              fontWeight: '800',
-              fontSize: '0.9rem',
-              cursor: 'pointer',
-              boxShadow: '0 2px 4px rgba(220, 38, 38, 0.1)',
-              transition: 'all 0.2s ease'
-            }}
-            title="Open Monthly Diet Sheet (மாதாந்திர உணவு விவரத் தாள்)"
-          >
-            📅 Monthly Sheet
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSupplierModalTab('assignment');
-              setShowSupplierModal(true);
-            }}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.45rem',
-              backgroundColor: '#ffffff',
-              color: '#dc2626',
-              border: '2px solid #dc2626',
-              borderRadius: '7px',
-              padding: '0.4rem 0.9rem',
-              fontWeight: '800',
-              fontSize: '0.9rem',
-              cursor: 'pointer',
-              boxShadow: '0 2px 4px rgba(220, 38, 38, 0.1)',
-              transition: 'all 0.2s ease'
-            }}
-            title="Food Item–Supplier Assignment (உணவுப் பொருள் – சப்ளையர் ஒதுக்கீடு)"
-          >
-            🍲 Food Items supplier
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSupplierModalTab('contractors');
-              setShowSupplierModal(true);
-            }}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.45rem',
-              backgroundColor: '#ffffff',
-              color: '#dc2626',
-              border: '2px solid #dc2626',
-              borderRadius: '7px',
-              padding: '0.4rem 0.9rem',
-              fontWeight: '800',
-              fontSize: '0.9rem',
-              cursor: 'pointer',
-              boxShadow: '0 2px 4px rgba(220, 38, 38, 0.1)',
-              transition: 'all 0.2s ease'
-            }}
-            title="Contractor code Table"
-          >
-            🏷️ Contractor code
-          </button>
-
-          {/* Dedicated Hospital Diet DB Backup Button */}
-          <button
-            type="button"
-            onClick={() => setShowDbBackupModal(true)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.45rem',
-              backgroundColor: '#059669',
-              color: '#ffffff',
-              border: '2px solid #059669',
-              borderRadius: '7px',
-              padding: '0.4rem 0.9rem',
-              fontWeight: '800',
-              fontSize: '0.9rem',
-              cursor: 'pointer',
-              boxShadow: '0 2px 4px rgba(5, 150, 105, 0.2)',
-              transition: 'all 0.2s ease'
-            }}
-            title="Download full Hospital Diet database backup (hospitalDiet_db_backup)"
-          >
-            💾 hospitalDiet_db_backup
-          </button>
-
-          {/* Quick SQL Table Dump (.sql) */}
-          <button
-            type="button"
-            onClick={handleDownloadDatabaseSQL}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.45rem',
-              backgroundColor: '#0284c7',
-              color: '#ffffff',
-              border: '2px solid #0284c7',
-              borderRadius: '7px',
-              padding: '0.4rem 0.9rem',
-              fontWeight: '800',
-              fontSize: '0.9rem',
-              cursor: 'pointer',
-              boxShadow: '0 2px 4px rgba(2, 132, 199, 0.2)',
-              transition: 'all 0.2s ease'
-            }}
-            title="Download PostgreSQL SQL database dump file (.sql)"
-          >
-            📄 SQL Table (.sql)
-          </button>
-
-          {/* Quick Database Excel (.xlsx) */}
-          <button
-            type="button"
-            onClick={handleDownloadDatabaseExcel}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.45rem',
-              backgroundColor: '#16a34a',
-              color: '#ffffff',
-              border: '2px solid #16a34a',
-              borderRadius: '7px',
-              padding: '0.4rem 0.9rem',
-              fontWeight: '800',
-              fontSize: '0.9rem',
-              cursor: 'pointer',
-              boxShadow: '0 2px 4px rgba(22, 163, 74, 0.2)',
-              transition: 'all 0.2s ease'
-            }}
-            title="Download Complete Hospital Diet Database as Excel Workbook (.xlsx)"
-          >
-            📊 Database Excel (.xlsx)
-          </button>
-        </div>
-
-        {/* Primary Action Buttons */}
-        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
-          <button 
-            onClick={handleSaveAndGenerateManualDiet}
-            disabled={isSaving}
-            className="btn btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1.15rem', backgroundColor: '#2563eb', color: 'white', borderRadius: '7px', border: 'none', cursor: isSaving ? 'wait' : 'pointer', fontWeight: 700, fontSize: '0.95rem', boxShadow: '0 2px 4px rgba(37,99,235,0.2)' }}
-            title="Save manual entries and generate diet calculation"
-          >
-            {isSaving ? '⏳ Saving...' : '✔ Generate Manual Diet'}
-          </button>
-
-          {/* Excluded Items Badge Button */}
-          {excludedItemIds.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowItemExclusionModal(true)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                backgroundColor: '#fff1f2',
-                color: '#e11d48',
-                border: '1.5px solid #fda4af',
-                borderRadius: '7px',
-                padding: '0.55rem 0.9rem',
-                fontWeight: 700,
-                fontSize: '0.88rem',
-                cursor: 'pointer'
-              }}
-              title="Click to view & manage items excluded for today"
-            >
-              🚫 {excludedItemIds.length} பொருட்கள் விலக்கப்பட்டுள்ளன (Review)
-            </button>
-          )}
-
-          <button 
-            onClick={handleDownloadDietPdf}
-            className="btn btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1.15rem', backgroundColor: '#059669', color: 'white', borderRadius: '7px', border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: '0.95rem', boxShadow: '0 2px 4px rgba(5,150,105,0.2)' }}
-            title="Download Ward-wise Diet Report PDF"
-          >
-            📥 Download PDF Report
-          </button>
-
-          <button 
-            onClick={handlePrint}
-            className="btn btn-secondary"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1.15rem', backgroundColor: '#334155', color: 'white', borderRadius: '7px', border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: '0.95rem' }}
-            title="Print Ward Wise Diet Sheet"
-          >
-            🖨️ Print Patient List
-          </button>
-        </div>
-
-      </div>
-
-      {/* Success Notification Banner */}
-      {saveSuccessMsg && (
-        <div style={{ backgroundColor: '#dcfce7', color: '#166534', border: '1.5px solid #86efac', padding: '0.75rem 1rem', borderRadius: '8px', marginBottom: '1rem', fontWeight: 600, fontSize: '0.95rem' }}>
-          {saveSuccessMsg}
-        </div>
-      )}
-
-      {/* PORIYAL VEGETABLE CONTROL CARD (Head: பொறியல் காய்கறி - 0.100 Kg / 100g) */}
-      <div
-        className="no-print"
-        style={{
-          backgroundColor: isPoriyalLocked ? '#f1f5f9' : '#f0fdf4',
-          border: isPoriyalLocked ? '2px solid #94a3b8' : '2.5px solid #059669',
-          borderRadius: '12px',
-          padding: '1.25rem 1.45rem',
-          marginBottom: '1.25rem',
-          boxShadow: isPoriyalLocked ? '0 2px 8px rgba(0, 0, 0, 0.06)' : '0 4px 14px rgba(5, 150, 105, 0.12)',
-          transition: 'all 0.3s ease'
-        }}
-      >
-        {/* Top Header Row with Title, Badges, Lock Status, and Action Buttons (SAVE & LOCK/UNLOCK) */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.75rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '1.4rem' }}>🥬</span>
-            <span style={{ fontWeight: 900, fontSize: '1.18rem', color: isPoriyalLocked ? '#1e293b' : '#064e3b' }}>
-              காய்கறி (Vegetables)
-            </span>
-            <span style={{ backgroundColor: isPoriyalLocked ? '#e2e8f0' : '#dcfce7', color: isPoriyalLocked ? '#475569' : '#065f46', padding: '0.28rem 0.7rem', borderRadius: '6px', fontSize: '0.85rem', fontWeight: 800, border: isPoriyalLocked ? '1px solid #cbd5e1' : '1.5px solid #34d399' }}>
-              1 Diet Qty: 0.100 Kg (100 கிராம்)
-            </span>
-            <span style={{ backgroundColor: '#ffffff', color: isPoriyalLocked ? '#475569' : '#047857', padding: '0.28rem 0.7rem', borderRadius: '6px', fontSize: '0.85rem', fontWeight: 800, border: isPoriyalLocked ? '1px solid #cbd5e1' : '1.5px solid #10b981' }}>
-              📅 {poriyalConfig.dayNameTamil} ({poriyalConfig.dayNameEn})
-            </span>
-            {isPoriyalLocked ? (
-              <span style={{ backgroundColor: '#fee2e2', color: '#b91c1c', border: '1.5px solid #fca5a5', padding: '0.28rem 0.75rem', borderRadius: '6px', fontSize: '0.85rem', fontWeight: 900, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                <Lock size={14} /> 🔒 பூட்டப்பட்டுள்ளது (Locked - No Edit)
-              </span>
-            ) : (
-              <span style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1.5px solid #86efac', padding: '0.28rem 0.75rem', borderRadius: '6px', fontSize: '0.85rem', fontWeight: 900, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                <Unlock size={14} /> 🔓 திறக்கப்பட்டுள்ளது (Editable)
-              </span>
-            )}
-          </div>
-
-          {/* DEDICATED SEPARATE BEAUTIFUL BOX FOR SAVE & LOCK/UNLOCK (பட்டன் தனியாக பாக்ஸ்) */}
-          <div
-            style={{
-              backgroundColor: isPoriyalLocked ? '#fff1f2' : '#ffffff',
-              border: isPoriyalLocked ? '2px solid #ef4444' : '2px solid #10b981',
-              borderRadius: '10px',
-              padding: '0.45rem 0.85rem',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.75rem',
-              boxShadow: isPoriyalLocked
-                ? '0 3px 10px rgba(239, 68, 68, 0.2)'
-                : '0 3px 10px rgba(16, 185, 129, 0.18)',
-              transition: 'all 0.25s ease'
-            }}
-          >
-            {/* Box Status Tag */}
-            <div style={{ display: 'flex', flexDirection: 'column', paddingRight: '0.5rem', borderRight: isPoriyalLocked ? '1.5px solid #fecdd3' : '1.5px solid #d1fae5' }}>
-              <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: isPoriyalLocked ? '#991b1b' : '#065f46' }}>
-                {isPoriyalLocked ? '🔒 நிலை: பூட்டப்பட்டுள்ளது' : '🔓 நிலை: திறந்துள்ளது'}
-              </span>
-              <span style={{ fontSize: '0.8rem', fontWeight: 900, color: isPoriyalLocked ? '#dc2626' : '#059669' }}>
-                {isPoriyalLocked ? 'LOCKED' : 'EDITABLE'}
-              </span>
-            </div>
-
-            {/* SAVE BUTTON */}
-            <button
-              type="button"
-              disabled={isPoriyalLocked}
-              onClick={handleSavePoriyal}
-              style={{
-                padding: '0.45rem 1rem',
-                borderRadius: '6px',
-                border: isPoriyalLocked ? '1.5px solid #cbd5e1' : '1.5px solid #15803d',
-                backgroundColor: isPoriyalLocked ? '#cbd5e1' : '#16a34a',
-                color: isPoriyalLocked ? '#64748b' : '#ffffff',
-                fontWeight: 900,
-                fontSize: '0.88rem',
-                cursor: isPoriyalLocked ? 'not-allowed' : 'pointer',
-                boxShadow: isPoriyalLocked ? 'none' : '0 2px 5px rgba(22,163,74,0.3)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                opacity: isPoriyalLocked ? 0.6 : 1,
-                transition: 'all 0.15s ease'
-              }}
-              title={isPoriyalLocked ? "ஏற்கனவே சேமிக்கப்பட்டு பூட்டப்பட்டுள்ளது (Saved & Locked)" : "Save selected Poriyal vegetable and lock"}
-            >
-              <Check size={16} strokeWidth={3} /> SAVE
-            </button>
-
-            {/* LOCK / UNLOCK BUTTON - SOLID RED WHEN LOCKED */}
-            <button
-              type="button"
-              onClick={handleTogglePoriyalLock}
-              style={{
-                padding: '0.45rem 1.15rem',
-                borderRadius: '6px',
-                border: isPoriyalLocked ? '2px solid #991b1b' : '2px solid #059669',
-                backgroundColor: isPoriyalLocked ? '#dc2626' : '#ecfdf5',
-                color: isPoriyalLocked ? '#ffffff' : '#065f46',
-                fontWeight: 900,
-                fontSize: '0.88rem',
-                cursor: 'pointer',
-                boxShadow: isPoriyalLocked ? '0 3px 10px rgba(220,38,38,0.4)' : '0 2px 5px rgba(5,150,105,0.2)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                transition: 'all 0.2s ease'
-              }}
-              title={isPoriyalLocked ? "பூட்டப்பட்டுள்ளது! rajaji.gh@gmail.com OTP மூலம் அன்லாக் செய்ய அழுத்தவும் (Click to send OTP and unlock)" : "காய்கறியைப் பூட்ட LOCK அழுத்தவும்"}
-            >
-              {isPoriyalLocked ? <Unlock size={16} strokeWidth={2.5} /> : <Lock size={16} strokeWidth={2.5} />}
-              <span>{isPoriyalLocked ? 'UNLOCK' : 'LOCK'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Contractor Subtitle - INCREASED SIZE AS REQUESTED ("need increse size") */}
-        <div
-          style={{
-            backgroundColor: isPoriyalLocked ? '#e2e8f0' : '#ffffff',
-            border: isPoriyalLocked ? '1.5px solid #cbd5e1' : '2px solid #86efac',
-            padding: '0.75rem 1.15rem',
-            borderRadius: '8px',
-            fontSize: '1.02rem',
-            color: isPoriyalLocked ? '#334155' : '#065f46',
-            marginBottom: '0.85rem',
-            fontWeight: 700,
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.65rem',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.04)'
-          }}
-        >
-          <span style={{ fontSize: '1.35rem' }}>🏢</span>
-          <span>
-            ஒப்பந்ததாரர்: <strong style={{ color: isPoriyalLocked ? '#0f172a' : '#047857', fontWeight: 900, fontSize: '1.15rem' }}>{poriyalConfig.contractorName} ({poriyalConfig.contractorShortName})</strong>
-            <span style={{ margin: '0 0.5rem', color: '#94a3b8' }}>•</span>
-            <span style={{ fontSize: '0.96rem', fontWeight: 700 }}>மாதத் தேதி அட்டவணை: 1–15 தேதி திரு. ஜாமூனாளி | 16–மாத இறுதி திரு. பி. சீனிவாசன் (₹19/- / கிலோ)</span>
-          </span>
-        </div>
-
-        {/* Inputs and Metric Badges Row - DIMMED AND NO EDIT WHEN LOCKED */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.75rem', opacity: isPoriyalLocked ? 0.85 : 1 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <label style={{ fontSize: '0.95rem', fontWeight: 900, color: isPoriyalLocked ? '#475569' : '#064e3b' }}>
-              காய்கறி (மாற்றிக்கொள்ளலாம்):
-            </label>
-            <select
-              disabled={isPoriyalLocked || isDietLocked}
-              value={poriyalSelection.id || poriyalSelection.vegId || poriyalConfig.defaultVegetable.id}
-              onChange={(e) => handleUpdatePoriyalVeg(e.target.value)}
-              style={{
-                padding: '0.52rem 1.05rem',
-                borderRadius: '8px',
-                border: (isPoriyalLocked || isDietLocked) ? '2px solid #cbd5e1' : '2.5px solid #059669',
-                backgroundColor: (isPoriyalLocked || isDietLocked) ? '#e2e8f0' : '#ffffff',
-                color: (isPoriyalLocked || isDietLocked) ? '#64748b' : '#0f172a',
-                fontWeight: 800,
-                fontSize: '0.95rem',
-                cursor: (isPoriyalLocked || isDietLocked) ? 'not-allowed' : 'pointer',
-                outline: 'none',
-                minWidth: '330px',
-                boxShadow: (isPoriyalLocked || isDietLocked) ? 'none' : '0 2px 6px rgba(5,150,105,0.15)'
-              }}
-            >
-              {Array.from(new Map((poriyalConfig.availableVegetables || []).map(v => [v.id, v])).values()).map(v => (
-                <option key={v.id} value={v.id}>
-                  {v.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div style={{ backgroundColor: isPoriyalLocked ? '#e2e8f0' : '#ffffff', padding: '0.45rem 0.95rem', borderRadius: '7px', border: isPoriyalLocked ? '1.5px solid #cbd5e1' : '1.5px solid #059669', display: 'flex', alignItems: 'center', gap: '0.45rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-            <span style={{ fontSize: '0.82rem', color: isPoriyalLocked ? '#64748b' : '#475569', fontWeight: 700 }}>விலை:</span>
-            <span style={{ fontSize: '1.05rem', fontWeight: 900, color: isPoriyalLocked ? '#334155' : '#047857' }}>₹ {poriyalSelection.rate}/kg</span>
-          </div>
-
-          <div style={{ backgroundColor: isPoriyalLocked ? '#e2e8f0' : '#ffffff', padding: '0.45rem 0.95rem', borderRadius: '7px', border: isPoriyalLocked ? '1.5px solid #cbd5e1' : '1.5px solid #2563eb', display: 'flex', alignItems: 'center', gap: '0.45rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-            <span style={{ fontSize: '0.82rem', color: isPoriyalLocked ? '#64748b' : '#475569', fontWeight: 700 }}>தேவை:</span>
-            <span style={{ fontSize: '1.05rem', fontWeight: 900, color: isPoriyalLocked ? '#1e40af' : '#1d4ed8' }}>{poriyalSupply.totalQtyFormatted} Kg</span>
-          </div>
-
-          <div style={{ backgroundColor: isPoriyalLocked ? '#fefce8' : '#fffbeb', padding: '0.45rem 0.95rem', borderRadius: '7px', border: isPoriyalLocked ? '1.5px solid #fde047' : '1.5px solid #eab308', display: 'flex', alignItems: 'center', gap: '0.45rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-            <span style={{ fontSize: '0.82rem', color: '#854d0e', fontWeight: 700 }}>தொகை:</span>
-            <span style={{ fontSize: '1.05rem', fontWeight: 900, color: '#92400e' }}>₹ {poriyalSupply.totalAmountFormatted}</span>
-          </div>
-        </div>
-
-        {/* Note Footer */}
-        <div style={{ backgroundColor: isPoriyalLocked ? '#e2e8f0' : '#ffffff', border: isPoriyalLocked ? '1px solid #cbd5e1' : '1px solid #86efac', borderRadius: '7px', padding: '0.45rem 0.95rem', fontSize: '0.88rem', color: isPoriyalLocked ? '#475569' : '#166534', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <span>ℹ️</span>
-          <span>
-            இயல்புநிலை: <strong style={{ color: isPoriyalLocked ? '#1e293b' : '#047857', fontWeight: 800 }}>{poriyalConfig.defaultVegetable.name} (₹{poriyalConfig.defaultVegetable.rate}/கிலோ)</strong> · மாற்றம் செய்யப்படாவிட்டால் இதுவே பதிவில் தானாகச் சேமிக்கப்படும்.
-          </span>
-        </div>
-      </div>
-
-      {/* CHILLI GRINDING SET CONTROL CARD (மிளகாய் அறவை – செட் அடிப்படையிலான பதிவு) */}
-      <div
-        className="no-print"
-        style={{
-          backgroundColor: '#fffbeb',
-          border: '2px solid #f59e0b',
-          borderRadius: '10px',
-          padding: '1rem 1.25rem',
-          marginBottom: '1.25rem',
-          boxShadow: '0 2px 6px rgba(245, 158, 11, 0.15)'
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
-              <span style={{ fontSize: '1.25rem' }}>🌶️</span>
-              <span style={{ fontWeight: 800, fontSize: '1.05rem', color: '#92400e' }}>
-                மிளகாய் அறவை (Chilli Grinding Set) – செட் அடிப்படையிலான பதிவு
-              </span>
-              <span style={{ backgroundColor: '#fef3c7', color: '#b45309', padding: '0.2rem 0.55rem', borderRadius: '4px', fontSize: '0.78rem', fontWeight: 800, border: '1px solid #fde68a' }}>
-                1 Set = 22.063 Kg (Multi-Supplier Split)
-              </span>
-            </div>
-            
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
-            
-            <select
-              disabled={isChilliLocked}
-              value={chilliSetCount}
-              onChange={(e) => handleUpdateChilliSetCount(e.target.value)}
-              style={{
-                padding: '0.42rem 0.85rem',
-                borderRadius: '7px',
-                border: isChilliLocked ? '1.5px solid #cbd5e1' : '1.5px solid #d97706',
-                backgroundColor: isChilliLocked ? '#f1f5f9' : '#ffffff',
-                color: isChilliLocked ? '#64748b' : '#92400e',
-                fontWeight: 800,
-                fontSize: '0.88rem',
-                cursor: isChilliLocked ? 'not-allowed' : 'pointer',
-                outline: 'none'
-              }}
-            >
-              <option value={0}>❌ 0 Set (இல்லை - 0.000 Kg)</option>
-              <option value={1}>🌶️ 1 Set (22.063 Kg)</option>
-              <option value={2}>🌶️ 2 Sets (44.126 Kg)</option>
-              <option value={3}>🌶️ 3 Sets (66.189 Kg)</option>
-              <option value={4}>🌶️ 4 Sets (88.252 Kg)</option>
-              <option value={5}>🌶️ 5 Sets (110.315 Kg)</option>
-            </select>
-
-            {/* SAVE BUTTON */}
-            <button
-              type="button"
-              onClick={() => handleSaveChilliGrinding(chilliSetCount)}
-              style={{
-                padding: '0.42rem 0.85rem',
-                borderRadius: '6px',
-                border: '1.5px solid #16a34a',
-                backgroundColor: '#16a34a',
-                color: '#ffffff',
-                fontWeight: 800,
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-                boxShadow: '0 1px 3px rgba(22,163,74,0.2)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.3rem'
-              }}
-              title="Save and auto-lock Chilli Grinding Set into Database, SQL, Excel, and JS"
-            >
-              <Check size={14} /> SAVE
-            </button>
-
-            {/* LOCK BUTTON */}
-            <button
-              type="button"
-              onClick={() => {
-                if (isChilliLocked) {
-                  setShowChilliBreakdownModal(true);
-                } else {
-                  handleSaveChilliGrinding(chilliSetCount);
-                }
-              }}
-              style={{
-                padding: '0.42rem 0.85rem',
-                borderRadius: '6px',
-                border: isChilliLocked ? '1.5px solid #16a34a' : '1.5px solid #86efac',
-                backgroundColor: isChilliLocked ? '#f0fdf4' : '#ffffff',
-                color: isChilliLocked ? '#15803d' : '#16a34a',
-                fontWeight: 800,
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.3rem'
-              }}
-              title={isChilliLocked ? "Locked! Click report to unlock with OTP" : "Click to lock this setting"}
-            >
-              {isChilliLocked ? <Lock size={14} /> : <Unlock size={14} />}
-              {isChilliLocked ? 'UNLOCK' : 'LOCK'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowChilliBreakdownModal(true)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                padding: '0.42rem 0.85rem',
-                borderRadius: '6px',
-                border: '1.5px solid #0284c7',
-                backgroundColor: '#f0f9ff',
-                color: '#0369a1',
-                fontWeight: 800,
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-              title="View full constituent multi-supplier breakdown report (PDF, Excel, Print)"
-            >
-              📦 6 மூலப்பொருட்கள் அறிக்கை
-            </button>
-          </div>
-        </div>
-
-        {/* Live Active Status Summary */}
-        {chilliSetCount > 0 && (
-          <div
-            style={{
-              marginTop: '0.75rem',
-              paddingTop: '0.75rem',
-              borderTop: '1px dashed #fcd34d',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '0.6rem',
-              fontSize: '0.86rem'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-              <span style={{ color: '#047857', fontWeight: 800 }}>
-                ✅ {chilliSetCount} Set({(chilliSetCount * TOTAL_SET_WEIGHT_KG).toFixed(3)} Kg) சேர்க்கப்பட்டுள்ளது:
-              </span>
-              <span style={{ backgroundColor: '#eff6ff', color: '#1d4ed8', padding: '0.2rem 0.5rem', borderRadius: '4px', fontWeight: 700, border: '1px solid #bfdbfe' }}>
-                Contractor 1 (Srinivasan B): {(chilliSetCount * 20.063).toFixed(3)} Kg (4 பொருட்கள்)
-              </span>
-              <span style={{ backgroundColor: '#f0fdf4', color: '#15803d', padding: '0.2rem 0.5rem', borderRadius: '4px', fontWeight: 700, border: '1px solid #bbf7d0' }}>
-                Contractor 2 (Jamunali JM): {(chilliSetCount * 2.000).toFixed(3)} Kg (2 பொருட்கள்)
-              </span>
-            </div>
-            
-          </div>
-        )}
-      </div>
-
-      {/* CONTRACTOR-WISE DIET REQUIREMENT – INDIVIDUAL REPORT & EMAIL WORKFLOW BAR */}
-      {(() => {
-        const c1Obj = contractorsList.find(c => c.code === 1) || { code: 1, name: 'Srinivasan B' };
-        const c2Obj = contractorsList.find(c => c.code === 2) || { code: 2, name: 'Jamunali JM' };
-        const c1Count = calculatedItems.filter(item => String(item.contractorId) === '1' && isPositiveDietItem(item)).length;
-        const c2Count = calculatedItems.filter(item => String(item.contractorId) === '2' && isPositiveDietItem(item)).length;
-        const allCount = c1Count + c2Count;
-
-        const reportButtons = [
-          {
-            key: 'BOTH',
-            label: '2-in-1 Both (Contractor 1 & 2)',
-            icon: '📑',
-            count: allCount,
-            bgColor: '#0f3b8c',
-            borderColor: '#1e40af',
-            subtitle: 'viruthachalamgh@gmail.com, rajaji.gh@gmail.com'
-          },
-          {
-            key: '1',
-            label: `Contractor 1 – ${c1Obj.name || 'Srinivasan B'}`,
-            icon: '📄',
-            count: c1Count,
-            bgColor: '#2563eb',
-            borderColor: '#1d4ed8',
-            subtitle: 'srinivasanbalu23@gmail.com (+ Official CC)'
-          },
-          {
-            key: '2',
-            label: `Contractor 2 – ${c2Obj.name || 'Jamunali JM'}`,
-            icon: '📄',
-            count: c2Count,
-            bgColor: '#0284c7',
-            borderColor: '#0369a1',
-            subtitle: 'jamoonali7@gmail.com (+ Official CC)'
-          },
-          {
-            key: 'ALL',
-            label: 'All Items Combined',
-            icon: '📑',
-            count: allCount,
-            bgColor: '#334155',
-            borderColor: '#1e293b',
-            subtitle: 'viruthachalamgh@gmail.com, rajaji.gh@gmail.com'
-          }
-        ];
-
-        const getStatusBadgeStyle = (status) => {
-          switch (status) {
-            case 'Sent Successfully':
-              return { bg: '#dcfce7', text: '#166534', border: '#86efac', icon: '✅' };
-            case 'Ready to Send':
-              return { bg: '#dbeafe', text: '#1e40af', border: '#93c5fd', icon: '📬' };
-            case 'Sending':
-              return { bg: '#fef3c7', text: '#92400e', border: '#fde68a', icon: '⏳' };
-            case 'Failed':
-              return { bg: '#fee2e2', text: '#991b1b', border: '#fca5a5', icon: '❌' };
-            default:
-              return { bg: '#f1f5f9', text: '#475569', border: '#cbd5e1', icon: '🕒' };
-          }
-        };
-
-        return (
-          <div className="no-print" style={{ marginBottom: '1.5rem', padding: '0.9rem 1rem', backgroundColor: '#ffffff', borderRadius: '10px', border: '1.5px solid #cbd5e1', boxShadow: '0 2px 6px rgba(15, 23, 42, 0.06)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <span style={{ fontWeight: 800, fontSize: '0.92rem', color: '#0f3b8c', letterSpacing: '0.3px' }}>
-                  📧 CONTRACTOR-WISE DIET REQUIREMENT REPORTS (INDIVIDUAL EMAIL WORKFLOW)
-                </span>
-                <span style={{ fontSize: '0.78rem', color: '#64748b', backgroundColor: '#f1f5f9', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
-                  Report Button Click → Open Report → Send Email → Confirm PDF & Recipients → Send Message
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowEmailHistoryModal(true)}
-                style={{
-                  padding: '0.4rem 0.85rem',
-                  backgroundColor: '#f8fafc',
-                  color: '#0f3b8c',
-                  border: '1.5px solid #0f3b8c',
-                  borderRadius: '6px',
-                  fontWeight: 800,
-                  fontSize: '0.82rem',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.35rem'
-                }}
-                title="View Email Sending Status & Dispatch History Log"
-              >
-                📋 Email History ({emailHistoryList.length})
-              </button>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '0.75rem' }}>
-              {reportButtons.map((btn) => {
-                const statusInfo = reportEmailStatuses[btn.key] || { status: 'Pending' };
-                const statusLabel = statusInfo.status || 'Pending';
-                const badge = getStatusBadgeStyle(statusLabel);
-
-                return (
-                  <div
-                    key={btn.key}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      borderRadius: '8px',
-                      border: `1.5px solid ${btn.borderColor}`,
-                      overflow: 'hidden',
-                      backgroundColor: '#ffffff',
-                      boxShadow: '0 2px 4px rgba(0,0,0,0.06)'
-                    }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handlePrintContractor(btn.key)}
+                  <div style={getDimmedBodyStyle(5, '1.25rem 1.75rem')}>
+                    {/* 3 Mode Pill Tabs */}
+                    <div
                       style={{
-                        padding: '0.65rem 0.85rem',
-                        backgroundColor: btn.bgColor,
-                        color: '#ffffff',
-                        border: 'none',
-                        fontWeight: 800,
-                        fontSize: '0.9rem',
-                        cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        gap: '0.4rem',
-                        width: '100%',
-                        textAlign: 'left'
+                        flexWrap: 'wrap',
+                        gap: '0.5rem',
+                        marginBottom: '0.9rem'
                       }}
-                      title={`Open ${btn.label} Report (${btn.count} items) to review and send email`}
                     >
-                      <span>{btn.icon} {btn.label}</span>
-                      <span style={{ backgroundColor: 'rgba(255,255,255,0.2)', padding: '2px 7px', borderRadius: '12px', fontSize: '0.78rem' }}>
-                        [{btn.count}]
-                      </span>
-                    </button>
+                      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        {[
+                          { key: 'WARD_AUTO', label: '① Ward-wise (Auto)' },
+                          { key: 'WARD_MANUAL', label: '② Ward-wise (Manual)' },
+                          { key: 'DIRECT_TOTAL', label: '③ Direct Manual Total Entry' }
+                        ].map(tab => {
+                          const isAct = calculationMethod === tab.key;
+                          return (
+                            <button
+                              key={tab.key}
+                              type="button"
+                              disabled={isDietLocked}
+                              onClick={() => handleSelectCalculationMethod(tab.key)}
+                              title={`Switch to ${tab.label}`}
+                              style={{
+                                padding: '0.5rem 1.1rem',
+                                borderRadius: '999px',
+                                fontWeight: 900,
+                                fontSize: '0.92rem',
+                                cursor: isDietLocked ? 'not-allowed' : 'pointer',
+                                border: isAct ? '2.5px solid #1d4ed8' : '1.5px solid #cbd5e1',
+                                backgroundColor: isAct ? '#1d4ed8' : '#f8fafc',
+                                color: isAct ? '#ffffff' : '#334155'
+                              }}
+                            >
+                              {tab.label}
+                            </button>
+                          );
+                        })}
+                      </div>
 
-                    <div style={{ padding: '0.4rem 0.65rem', backgroundColor: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', fontSize: '0.75rem' }}>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          backgroundColor: badge.bg,
-                          color: badge.text,
-                          border: `1px solid ${badge.border}`,
-                          padding: '2px 7px',
-                          borderRadius: '10px',
-                          fontWeight: 800,
-                          fontSize: '0.72rem'
-                        }}
-                      >
-                        {badge.icon} {statusLabel}
-                      </span>
-                      {statusInfo.sentTime ? (
-                        <span style={{ color: '#047857', fontWeight: 700, fontSize: '0.7rem' }} title={`Sent on ${statusInfo.sentDate} at ${statusInfo.sentTime}`}>
-                          {statusInfo.sentTime}
-                        </span>
-                      ) : (
-                        <span style={{ color: '#64748b', fontSize: '0.7rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          Click to Open & Send
-                        </span>
+                      {/* Exclusive Clear All Button ONLY in Ward-wise (Manual) */}
+                      {calculationMethod === 'WARD_MANUAL' && (
+                        <button
+                          type="button"
+                          disabled={isDietLocked}
+                          onClick={handleClearAllManualWards}
+                          title="Reset all manual ward counts to 0"
+                          style={{
+                            padding: '0.45rem 1rem',
+                            borderRadius: '8px',
+                            border: '2px solid #dc2626',
+                            backgroundColor: '#fef2f2',
+                            color: '#b91c1c',
+                            fontWeight: 900,
+                            fontSize: '0.88rem',
+                            cursor: isDietLocked ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          🧹 Clear All
+                        </button>
                       )}
                     </div>
+
+                    {calculationMethod === 'DIRECT_TOTAL' ? (
+                      <div
+                        style={{
+                          border: '2px solid #0284c7',
+                          borderRadius: '12px',
+                          overflow: 'hidden',
+                          backgroundColor: '#f8fafc'
+                        }}
+                      >
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '1.05rem' }}>
+                          <thead>
+                            <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff' }}>
+                              <th style={{ padding: '0.75rem 1rem', textAlign: 'left', borderRight: '1px solid #3b82f6' }}>Particulars</th>
+                              <th style={{ padding: '0.75rem 1rem', textAlign: 'center', width: '220px' }}>Total Count</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: '#ffffff' }}>
+                              <td style={{ padding: '0.85rem 1rem', fontWeight: 900, color: '#0f172a' }}>👥 Total Diet Patients</td>
+                              <td style={{ padding: '0.6rem', textAlign: 'center' }}>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  disabled={isDietLocked}
+                                  value={directTotals.totalPatients}
+                                  onChange={(e) => handleDirectTotalChange('totalPatients', e.target.value)}
+                                  style={{ width: '140px', padding: '0.45rem', textAlign: 'center', fontWeight: 900, fontSize: '1.15rem', color: '#1e40af', backgroundColor: '#dbeafe', border: '2px solid #2563eb', borderRadius: '8px' }}
+                                />
+                              </td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: '#f8fafc' }}>
+                              <td style={{ padding: '0.85rem 1rem', fontWeight: 900, color: '#0f172a' }}>🥚 Total Egg Count</td>
+                              <td style={{ padding: '0.6rem', textAlign: 'center' }}>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  disabled={isDietLocked}
+                                  value={directTotals.totalEgg}
+                                  onChange={(e) => handleDirectTotalChange('totalEgg', e.target.value)}
+                                  style={{ width: '140px', padding: '0.45rem', textAlign: 'center', fontWeight: 900, fontSize: '1.15rem', color: '#92400e', backgroundColor: '#fef3c7', border: '2px solid #d97706', borderRadius: '8px' }}
+                                />
+                              </td>
+                            </tr>
+                            <tr style={{ backgroundColor: '#ffffff' }}>
+                              <td style={{ padding: '0.85rem 1rem', fontWeight: 900, color: '#0f172a' }}>🍲 Total Self Food</td>
+                              <td style={{ padding: '0.6rem', textAlign: 'center' }}>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  disabled={isDietLocked}
+                                  value={directTotals.totalSelfFood}
+                                  onChange={(e) => handleDirectTotalChange('totalSelfFood', e.target.value)}
+                                  style={{ width: '140px', padding: '0.45rem', textAlign: 'center', fontWeight: 900, fontSize: '1.15rem', color: '#334155', backgroundColor: '#f1f5f9', border: '2px solid #64748b', borderRadius: '8px' }}
+                                />
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <div
+                        style={{
+                          border: '2px solid #1e3a8a',
+                          borderRadius: '12px',
+                          overflow: 'hidden'
+                        }}
+                      >
+                        <div style={{ maxHeight: '380px', overflowY: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.96rem' }}>
+                            <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
+                              <tr style={{ background: 'linear-gradient(90deg, #0f296b 0%, #1d4ed8 100%)', color: '#ffffff' }}>
+                                <th style={{ padding: '0.6rem 0.5rem', borderRight: '1px solid #60a5fa', textAlign: 'center', width: '56px' }}>SL.No</th>
+                                <th style={{ padding: '0.6rem 0.75rem', borderRight: '1px solid #60a5fa', textAlign: 'left' }}>Ward Name</th>
+                                <th style={{ padding: '0.6rem 0.5rem', borderRight: '1px solid #60a5fa', textAlign: 'center', width: '145px' }}>Diet Patients</th>
+                                <th style={{ padding: '0.6rem 0.5rem', borderRight: '1px solid #60a5fa', textAlign: 'center', width: '145px' }}>Egg Count</th>
+                                <th style={{ padding: '0.6rem 0.5rem', textAlign: 'center', width: '145px' }}>Self Food</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(calculationMethod === 'WARD_AUTO' ? autoDietRows : manualRows).map((r, idx) => {
+                                const isReadOnly = calculationMethod === 'WARD_AUTO' || isDietLocked;
+                                return (
+                                  <tr key={r.id || idx} style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                    <td style={{ padding: '0.45rem', textAlign: 'center', fontWeight: 900, color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>
+                                      {idx + 1}
+                                    </td>
+                                    <td style={{ padding: '0.45rem 0.75rem', fontWeight: 800, color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>
+                                      {r.wardName}
+                                    </td>
+                                    <td style={{ padding: '0.35rem', textAlign: 'center', backgroundColor: '#dbeafe', borderRight: '1px solid #93c5fd' }}>
+                                      {isReadOnly ? (
+                                        <span style={{ fontWeight: 900, fontSize: '1.05rem', color: '#0f172a' }}>{r.dietCount ?? 0}</span>
+                                      ) : (
+                                        <input
+                                          type="number"
+                                          min="0"
+                                          step="1"
+                                          value={r.dietCount === '' ? '' : r.dietCount}
+                                          onChange={(e) => handleCellChange(idx, 'dietCount', e.target.value)}
+                                          style={{ width: '92px', padding: '0.28rem', textAlign: 'center', fontWeight: 900, fontSize: '1rem', border: '1.5px solid #2563eb', borderRadius: '6px', backgroundColor: '#ffffff' }}
+                                        />
+                                      )}
+                                    </td>
+                                    <td style={{ padding: '0.35rem', textAlign: 'center', backgroundColor: '#fef3c7', borderRight: '1px solid #fde68a' }}>
+                                      {isReadOnly ? (
+                                        <span style={{ fontWeight: 900, fontSize: '1.05rem', color: '#0f172a' }}>{r.eggCount ?? 0}</span>
+                                      ) : (
+                                        <input
+                                          type="number"
+                                          min="0"
+                                          step="1"
+                                          value={r.eggCount === '' ? '' : r.eggCount}
+                                          onChange={(e) => handleCellChange(idx, 'eggCount', e.target.value)}
+                                          style={{ width: '92px', padding: '0.28rem', textAlign: 'center', fontWeight: 900, fontSize: '1rem', border: '1.5px solid #d97706', borderRadius: '6px', backgroundColor: '#ffffff' }}
+                                        />
+                                      )}
+                                    </td>
+                                    <td style={{ padding: '0.35rem', textAlign: 'center', backgroundColor: '#f8fafc' }}>
+                                      {isReadOnly ? (
+                                        <span style={{ fontWeight: 900, fontSize: '1.05rem', color: '#0f172a' }}>{r.selfFoodCount ?? 0}</span>
+                                      ) : (
+                                        <input
+                                          type="number"
+                                          min="0"
+                                          step="1"
+                                          value={r.selfFoodCount === '' ? '' : r.selfFoodCount}
+                                          onChange={(e) => handleCellChange(idx, 'selfFoodCount', e.target.value)}
+                                          style={{ width: '92px', padding: '0.28rem', textAlign: 'center', fontWeight: 900, fontSize: '1rem', border: '1.5px solid #64748b', borderRadius: '6px', backgroundColor: '#ffffff' }}
+                                        />
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                            <tfoot>
+                              <tr style={{ backgroundColor: '#0f172a', color: '#ffffff', fontWeight: 900, fontSize: '1.1rem' }}>
+                                <td colSpan="2" style={{ padding: '0.6rem 1rem', textAlign: 'center' }}>
+                                  Total
+                                </td>
+                                <td style={{ padding: '0.6rem', textAlign: 'center', backgroundColor: '#2563eb', color: '#ffffff', fontSize: '1.18rem' }}>
+                                  {calculationMethod === 'WARD_AUTO' ? autoTotalDiet : wardManualTotalDiet}
+                                </td>
+                                <td style={{ padding: '0.6rem', textAlign: 'center', backgroundColor: '#facc15', color: '#0f172a', fontSize: '1.18rem' }}>
+                                  {calculationMethod === 'WARD_AUTO' ? autoTotalEgg : wardManualTotalEgg}
+                                </td>
+                                <td style={{ padding: '0.6rem', textAlign: 'center', backgroundColor: '#e2e8f0', color: '#0f172a', fontSize: '1.18rem' }}>
+                                  {calculationMethod === 'WARD_AUTO' ? autoTotalSelfFood : wardManualTotalSelfFood}
+                                </td>
+                              </tr>
+                            </tfoot>
+                          </table>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                );
-              })}
+
+                  {/* Window 5/7 Footer: PREVIOUS | SAVE | NEXT */}
+                  <div
+                    style={{
+                      backgroundColor: '#f1f5f9',
+                      borderTop: '2px solid #cbd5e1',
+                      padding: '1.1rem 2rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '1rem'
+                    }}
+                  >
+                    {renderPreviousButton()}
+                    {renderMandatoryStepSaveButton(5)}
+                    {renderLargeNextButton()}
+                  </div>
+                </div>
+              )}
+
+              {/* =====================================================================
+                  WINDOW 6 / 7: SAVE & LOCK (SUMMARY CONFIRMATION)
+              ===================================================================== */}
+              {activeWorkflowStep === 6 && (
+                <div
+                  style={{
+                    width: '100%',
+                    maxWidth: '100%',
+                    backgroundColor: '#ffffff',
+                    border: '3px solid #db2777',
+                    borderRadius: '18px',
+                    boxShadow: '0 12px 28px rgba(219, 39, 119, 0.18)',
+                    overflow: 'hidden'
+                  }}
+                >
+                  <div
+                    style={{
+                      background: 'linear-gradient(90deg, #831843 0%, #db2777 55%, #fce7f3 100%)',
+                      padding: '0.9rem 1.5rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      borderBottom: '2.5px solid #f9a8d4',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          width: '44px',
+                          height: '44px',
+                          borderRadius: '50%',
+                          backgroundColor: '#be185d',
+                          border: '2.5px solid #ffffff',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '1.35rem'
+                        }}
+                      >
+                        🔒
+                      </span>
+                      <span
+                        style={{
+                          backgroundColor: '#500724',
+                          color: '#ffffff',
+                          padding: '0.32rem 1.15rem',
+                          borderRadius: '999px',
+                          fontWeight: 900,
+                          fontSize: '1.15rem',
+                          border: '2px solid #f9a8d4'
+                        }}
+                      >
+                        STEP 6 / 7
+                      </span>
+                      <span style={{ fontWeight: 900, fontSize: '1.35rem', color: '#ffffff' }}>
+                        — SUMMARY RECORD (Save &amp; Lock)
+                      </span>
+                    </div>
+                    <span
+                      style={{
+                        backgroundColor: '#500724',
+                        color: '#fbcfe8',
+                        padding: '0.32rem 0.95rem',
+                        borderRadius: '999px',
+                        fontWeight: 900,
+                        fontSize: '0.88rem',
+                        border: '1.5px solid #f9a8d4'
+                      }}
+                    >
+                      Window 6 / 7 • Full Screen
+                    </span>
+                  </div>
+
+                  {renderStepDimBanner(6)}
+
+                  <div style={getDimmedBodyStyle(6, '2rem 2.25rem')}>
+                    <div
+                      style={{
+                        backgroundColor: '#f0fdf4',
+                        border: '2.5px solid #4ade80',
+                        borderRadius: '14px',
+                        padding: '1.35rem 1.75rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '1rem',
+                        marginBottom: '1.25rem'
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: '50px',
+                          height: '50px',
+                          borderRadius: '50%',
+                          backgroundColor: '#16a34a',
+                          color: '#ffffff',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '1.65rem',
+                          fontWeight: 900,
+                          flexShrink: 0
+                        }}
+                      >
+                        ✓
+                      </span>
+                      <div style={{ textAlign: 'left' }}>
+                        <div style={{ fontWeight: 900, fontSize: '1.32rem', color: '#14532d' }}>
+                          {isDietLocked
+                            ? 'Diet details have been saved and locked successfully.'
+                            : 'Diet details are ready — Click "SAVE & LOCK" below to save and lock.'}
+                        </div>
+                        <div style={{ fontSize: '0.96rem', fontWeight: 800, color: '#166534', marginTop: '6px' }}>
+                          Date: {displayDateSlash} &nbsp;|&nbsp; Total Diet: {manualTotalDiet} &nbsp;|&nbsp; Egg Count: {manualTotalEgg} &nbsp;|&nbsp; Self Food: {manualTotalSelfFood} &nbsp;|&nbsp; Chilli Grinding: {chilliSetCount > 0 ? `${chilliSetCount} ${chilliSetCount === 1 ? 'Set' : 'Sets'} (${(chilliSetCount * 22.063).toFixed(3)} Kg)` : 'No'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {isDietLocked && (
+                      <div style={{ textAlign: 'center' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOtpUnlockTarget('ALL');
+                            setShowUnlockOtpModal(true);
+                          }}
+                          title="Unlock all ward diet records via Authorised OTP"
+                          style={{
+                            padding: '0.55rem 1.35rem',
+                            borderRadius: '8px',
+                            border: '2px solid #ea580c',
+                            backgroundColor: '#fff7ed',
+                            color: '#9a3412',
+                            fontWeight: 900,
+                            fontSize: '0.95rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          🔓 Authorised OTP Unlock
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      backgroundColor: '#f1f5f9',
+                      borderTop: '2px solid #cbd5e1',
+                      padding: '1.1rem 2rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '1rem'
+                    }}
+                  >
+                    {renderPreviousButton()}
+                    {renderMandatoryStepSaveButton(6, 'SAVE & LOCK')}
+                    {renderLargeNextButton()}
+                  </div>
+                </div>
+              )}
+
+              {/* =====================================================================
+                  WINDOW 7 / 7: FINAL SAVE / REPORT GENERATION & EMAIL DISPATCH
+              ===================================================================== */}
+              {activeWorkflowStep === 7 && (
+                <div
+                  style={{
+                    width: '100%',
+                    maxWidth: '100%',
+                    backgroundColor: '#ffffff',
+                    border: '3px solid #1d4ed8',
+                    borderRadius: '18px',
+                    boxShadow: '0 12px 28px rgba(29, 78, 216, 0.18)',
+                    overflow: 'hidden'
+                  }}
+                >
+                  <div
+                    style={{
+                      background: 'linear-gradient(90deg, #1e3a8a 0%, #1d4ed8 55%, #dbeafe 100%)',
+                      padding: '0.9rem 1.5rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      borderBottom: '2.5px solid #93c5fd',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          width: '44px',
+                          height: '44px',
+                          borderRadius: '50%',
+                          backgroundColor: '#1e40af',
+                          border: '2.5px solid #ffffff',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '1.35rem'
+                        }}
+                      >
+                        ✉️
+                      </span>
+                      <span
+                        style={{
+                          backgroundColor: '#0f296b',
+                          color: '#ffffff',
+                          padding: '0.32rem 1.15rem',
+                          borderRadius: '999px',
+                          fontWeight: 900,
+                          fontSize: '1.15rem',
+                          border: '2px solid #93c5fd'
+                        }}
+                      >
+                        STEP 7 / 7
+                      </span>
+                      <span style={{ fontWeight: 900, fontSize: '1.35rem', color: '#ffffff' }}>
+                        — FINAL SAVE / REPORT GENERATION (Send Diet Requirement Email)
+                      </span>
+                    </div>
+                    <span
+                      style={{
+                        backgroundColor: '#0f296b',
+                        color: '#bae6fd',
+                        padding: '0.32rem 0.95rem',
+                        borderRadius: '999px',
+                        fontWeight: 900,
+                        fontSize: '0.88rem',
+                        border: '1.5px solid #93c5fd'
+                      }}
+                    >
+                      Window 7 / 7 • Full Screen
+                    </span>
+                  </div>
+
+                  {renderStepDimBanner(7)}
+
+                  <div style={getDimmedBodyStyle(7, '1.65rem 2.25rem')}>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+                        gap: '1.15rem',
+                        alignItems: 'center',
+                        marginBottom: '1.25rem'
+                      }}
+                    >
+                      {/* Yes / Send vs No / Skip */}
+                      <div style={{ display: 'flex', gap: '0.85rem', flexWrap: 'wrap' }}>
+                        <label
+                          onClick={() => handleEmailChoiceChange('YES')}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.55rem',
+                            padding: '0.75rem 1.4rem',
+                            borderRadius: '12px',
+                            border: sendEmailChoice === 'YES' ? '2.5px solid #16a34a' : '2px solid #cbd5e1',
+                            backgroundColor: sendEmailChoice === 'YES' ? '#dcfce7' : '#f8fafc',
+                            cursor: 'pointer',
+                            fontWeight: 900,
+                            fontSize: '1.08rem',
+                            color: '#14532d'
+                          }}
+                        >
+                          <input
+                            type="radio"
+                            name="slide7_email_choice"
+                            checked={sendEmailChoice === 'YES'}
+                            onChange={() => handleEmailChoiceChange('YES')}
+                            style={{ width: '20px', height: '20px', accentColor: '#16a34a' }}
+                          />
+                          <span>Yes / Send Email</span>
+                        </label>
+
+                        <label
+                          onClick={() => handleEmailChoiceChange('NO')}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.55rem',
+                            padding: '0.75rem 1.4rem',
+                            borderRadius: '12px',
+                            border: sendEmailChoice === 'NO' ? '2.5px solid #64748b' : '2px solid #cbd5e1',
+                            backgroundColor: sendEmailChoice === 'NO' ? '#f1f5f9' : '#ffffff',
+                            cursor: 'pointer',
+                            fontWeight: 900,
+                            fontSize: '1.08rem',
+                            color: '#334155'
+                          }}
+                        >
+                          <input
+                            type="radio"
+                            name="slide7_email_choice"
+                            checked={sendEmailChoice === 'NO'}
+                            onChange={() => handleEmailChoiceChange('NO')}
+                            style={{ width: '20px', height: '20px', accentColor: '#475569' }}
+                          />
+                          <span>No / Skip</span>
+                        </label>
+                      </div>
+
+                      {/* Official Email Recipients Box */}
+                      <div
+                        style={{
+                          backgroundColor: '#f8fafc',
+                          border: '2px solid #93c5fd',
+                          borderRadius: '12px',
+                          padding: '0.85rem 1.15rem'
+                        }}
+                      >
+                        <div style={{ fontWeight: 900, fontSize: '0.96rem', color: '#1e3a8a', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <span>✉️ Official Email Recipients :</span>
+                          <button
+                            type="button"
+                            onClick={() => setShowEmailHistoryModal(true)}
+                            title="View Email Dispatch History Log"
+                            style={{
+                              padding: '0.22rem 0.65rem',
+                              borderRadius: '6px',
+                              border: '1px solid #2563eb',
+                              backgroundColor: '#eff6ff',
+                              color: '#1d4ed8',
+                              fontWeight: 800,
+                              fontSize: '0.78rem',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            📋 Email History ({emailHistoryList.length})
+                          </button>
+                        </div>
+                        <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '2px' }}>
+                          <span>✅</span>
+                          <span>viruthachalamgh@gmail.com</span>
+                        </div>
+                        <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                          <span>✅</span>
+                          <span>rajaji.gh@gmail.com</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 4 Contractor Report Buttons when YES is selected */}
+                    {sendEmailChoice === 'YES' && (
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+                          gap: '0.75rem'
+                        }}
+                      >
+                        {reportButtons.map((btn, idx) => {
+                          const stObj = reportEmailStatuses[btn.key] || { status: 'Pending' };
+                          const badge = getStatusBadgeStyle(stObj.status);
+                          return (
+                            <div
+                              key={btn.key}
+                              style={{
+                                border: `2px solid ${btn.borderColor}`,
+                                borderRadius: '10px',
+                                padding: '0.65rem 0.85rem',
+                                backgroundColor: '#f8fafc',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                justifyContent: 'space-between',
+                                gap: '0.45rem'
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handlePrintContractor(btn.key)}
+                                title={`Open ${btn.label} Report Preview & Send Email`}
+                                style={{
+                                  width: '100%',
+                                  padding: '0.55rem 0.75rem',
+                                  borderRadius: '8px',
+                                  border: 'none',
+                                  backgroundColor: btn.bgColor,
+                                  color: '#ffffff',
+                                  fontWeight: 800,
+                                  fontSize: '0.88rem',
+                                  cursor: 'pointer',
+                                  textAlign: 'left',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between'
+                                }}
+                              >
+                                <span>{idx + 1}. {btn.icon} {btn.label}</span>
+                                <span style={{ backgroundColor: 'rgba(255,255,255,0.2)', padding: '2px 7px', borderRadius: '999px', fontSize: '0.76rem' }}>
+                                  {btn.count}
+                                </span>
+                              </button>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem' }}>
+                                <span style={{ color: '#475569', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  To: {btn.subLabel}
+                                </span>
+                                <span style={{ backgroundColor: badge.bg, color: badge.text, border: `1px solid ${badge.border}`, padding: '1px 6px', borderRadius: '999px', fontWeight: 800 }}>
+                                  {badge.icon} {stObj.status || 'Pending'}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      backgroundColor: '#f1f5f9',
+                      borderTop: '2px solid #cbd5e1',
+                      padding: '1.1rem 2rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '1rem'
+                    }}
+                  >
+                    {renderPreviousButton()}
+                    {renderMandatoryStepSaveButton(7)}
+                    {renderLargeNextButton()}
+                  </div>
+                </div>
+              )}
+
+            </div>
+
+            {/* =====================================================================
+                BOTTOM SUMMARY TOOLBAR (E: SUMMARY TOOLBAR — ENGLISH ONLY)
+            ===================================================================== */}
+            <div
+              style={{
+                backgroundColor: '#ffffff',
+                borderTop: '2.5px solid #cbd5e1',
+                padding: '1rem 1.5rem 1.25rem 1.5rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.95rem'
+              }}
+            >
+              {/* Row 1: Large Summary Badges & Quick Tool Buttons */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))',
+                  gap: '0.65rem',
+                  alignItems: 'stretch'
+                }}
+              >
+                <div style={{ backgroundColor: '#dbeafe', color: '#0f172a', border: '2px solid #60a5fa', borderRadius: '12px', padding: '0.7rem 0.9rem', fontWeight: 900, fontSize: '1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 6px rgba(59,130,246,0.15)' }}>
+                  Total Diet: {manualTotalDiet}
+                </div>
+
+                <div style={{ backgroundColor: '#fef3c7', color: '#0f172a', border: '2px solid #fbbf24', borderRadius: '12px', padding: '0.7rem 0.9rem', fontWeight: 900, fontSize: '1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 6px rgba(251,191,36,0.15)' }}>
+                  Egg Count: {manualTotalEgg}
+                </div>
+
+                <div style={{ backgroundColor: '#f1f5f9', color: '#0f172a', border: '2px solid #cbd5e1', borderRadius: '12px', padding: '0.7rem 0.9rem', fontWeight: 900, fontSize: '1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  Self Food: {manualTotalSelfFood}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowMonthlySheetModal(true)}
+                  title="Open Monthly Diet Sheet"
+                  style={{ backgroundColor: '#ffffff', color: '#dc2626', border: '2.5px solid #ef4444', borderRadius: '12px', padding: '0.65rem 0.9rem', fontWeight: 900, fontSize: '1.02rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', boxShadow: '0 2px 6px rgba(239,68,68,0.12)' }}
+                >
+                  📅 Monthly Sheet
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSupplierModalTab('assignment');
+                    setShowSupplierModal(true);
+                  }}
+                  title="Open Food Items Supplier Assignment"
+                  style={{ backgroundColor: '#ffffff', color: '#dc2626', border: '2.5px solid #ef4444', borderRadius: '12px', padding: '0.65rem 0.9rem', fontWeight: 900, fontSize: '1.02rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', boxShadow: '0 2px 6px rgba(239,68,68,0.12)' }}
+                >
+                  🍲 Food Items Supplier
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSupplierModalTab('contractors');
+                    setShowSupplierModal(true);
+                  }}
+                  title="Open Contractor Code Details"
+                  style={{ backgroundColor: '#ffffff', color: '#dc2626', border: '2.5px solid #ef4444', borderRadius: '12px', padding: '0.65rem 0.9rem', fontWeight: 900, fontSize: '1.02rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', boxShadow: '0 2px 6px rgba(239,68,68,0.12)' }}
+                >
+                  🏷️ Contractor Code
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowDbBackupModal(true)}
+                  title="Open Hospital Diet Database Backup"
+                  style={{ background: 'linear-gradient(180deg, #10b981 0%, #059669 100%)', color: '#ffffff', border: '2px solid #047857', borderRadius: '12px', padding: '0.65rem 0.9rem', fontWeight: 900, fontSize: '0.98rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', boxShadow: '0 3px 8px rgba(5,150,105,0.25)' }}
+                >
+                  🛢️ hospitalDiet_db_backup
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadDatabaseSQL}
+                  title="Download SQL Table Backup (.sql)"
+                  style={{ background: 'linear-gradient(180deg, #0ea5e9 0%, #0284c7 100%)', color: '#ffffff', border: '2px solid #0369a1', borderRadius: '12px', padding: '0.65rem 0.9rem', fontWeight: 900, fontSize: '0.98rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', boxShadow: '0 3px 8px rgba(2,132,199,0.25)' }}
+                >
+                  🛢️ SQL Table (.sql)
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadDatabaseExcel}
+                  title="Download Database Excel (.xlsx)"
+                  style={{ background: 'linear-gradient(180deg, #22c55e 0%, #16a34a 100%)', color: '#ffffff', border: '2px solid #15803d', borderRadius: '12px', padding: '0.65rem 0.9rem', fontWeight: 900, fontSize: '0.98rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', boxShadow: '0 3px 8px rgba(22,163,74,0.25)' }}
+                >
+                  📊 Database Excel (.xlsx)
+                </button>
+              </div>
+
+              {/* Row 2: 3 Extra-Large Primary Action Buttons */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                  gap: '1rem'
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={handleSaveAndGenerateManualDiet}
+                  disabled={isSaving}
+                  title="Save and Generate Manual Diet Requirement"
+                  style={{
+                    padding: '0.95rem 1.5rem',
+                    borderRadius: '14px',
+                    border: '2.5px solid #1e3a8a',
+                    background: 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)',
+                    color: '#ffffff',
+                    fontWeight: 900,
+                    fontSize: '1.35rem',
+                    cursor: isSaving ? 'wait' : 'pointer',
+                    boxShadow: '0 6px 14px rgba(29, 78, 216, 0.3)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.65rem'
+                  }}
+                >
+                  <span>✔</span>
+                  <span>{isSaving ? 'Saving...' : 'Generate Manual Diet'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadDietPdf}
+                  title="Download Ward-wise Diet PDF Report"
+                  style={{
+                    padding: '0.95rem 1.5rem',
+                    borderRadius: '14px',
+                    border: '2.5px solid #065f46',
+                    background: 'linear-gradient(180deg, #16a34a 0%, #059669 100%)',
+                    color: '#ffffff',
+                    fontWeight: 900,
+                    fontSize: '1.35rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 6px 14px rgba(5, 150, 105, 0.3)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.65rem'
+                  }}
+                >
+                  <span>📥</span>
+                  <span>Download PDF Report</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handlePrint}
+                  title="Print Patient Diet List"
+                  style={{
+                    padding: '0.95rem 1.5rem',
+                    borderRadius: '14px',
+                    border: '2.5px solid #1e293b',
+                    background: 'linear-gradient(180deg, #475569 0%, #334155 100%)',
+                    color: '#ffffff',
+                    fontWeight: 900,
+                    fontSize: '1.35rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 6px 14px rgba(51, 65, 85, 0.3)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.65rem'
+                  }}
+                >
+                  <span>🖨️</span>
+                  <span>Print Patient List</span>
+                </button>
+              </div>
             </div>
           </div>
         );
       })()}
-
-      {/* Email Dispatch Confirmation Banner */}
-      {emailDispatchResult && (
-        <div className="no-print" style={{ backgroundColor: '#ecfdf5', border: '1.5px solid #10b981', borderRadius: '8px', padding: '0.85rem 1.25rem', marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', boxShadow: '0 2px 4px rgba(16, 185, 129, 0.15)' }}>
-          <div>
-            <div style={{ fontWeight: 800, color: '#065f46', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-              <span>✅</span> <span>Message Sent Successfully — {emailDispatchResult.reportName || 'Diet Requirement Report'}</span>
-            </div>
-            <div style={{ fontSize: '0.85rem', color: '#047857', marginTop: '3px' }}>
-              📅 அனுப்பப்பட்ட நாள்: <strong>{emailDispatchResult.sentDate}</strong> &nbsp;|&nbsp; ⏰ நேரம்: <strong>{emailDispatchResult.sentTime}</strong> &nbsp;|&nbsp; ஒப்பந்ததாரர்: <strong>{emailDispatchResult.contractorName}</strong>
-            </div>
-            <div style={{ fontSize: '0.8rem', color: '#0f172a', marginTop: '2px' }}>
-              • <strong>To:</strong> {emailDispatchResult.toEmail || emailDispatchResult.contractor1Email}
-              {emailDispatchResult.ccEmail ? <> &nbsp;|&nbsp; <strong>CC:</strong> {emailDispatchResult.ccEmail}</> : null}
-              {emailDispatchResult.pdfFileName ? <> &nbsp;|&nbsp; 📎 <strong>PDF:</strong> {emailDispatchResult.pdfFileName}</> : null}
-            </div>
-          </div>
-          <button
-            onClick={() => setEmailDispatchResult(null)}
-            style={{ background: 'none', border: 'none', color: '#065f46', cursor: 'pointer', fontSize: '1.1rem', fontWeight: 'bold' }}
-            title="Close banner"
-          >
-            ✕
-          </button>
-        </div>
-      )}
 
       {isLoading ? (
         <div style={{ textAlign: 'center', padding: '3rem', fontSize: '1.2rem', color: '#64748b' }}>Loading diet data...</div>
@@ -4951,7 +5191,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             </h2>
             <div style={{ color: '#e0e7ff', fontSize: '1.1rem', fontWeight: '600', marginBottom: '0.5rem' }}>
               {calculationMethod === 'DIRECT_TOTAL'
-                ? 'DIRECT MANUAL TOTAL DIET ENTRY (மொத்த எண்ணிக்கை நேரடிப் பதிவு)'
+                ? 'DIRECT MANUAL TOTAL DIET ENTRY'
                 : calculationMethod === 'WARD_AUTO'
                   ? 'WARD WISE DIET DETAILS (AUTOMATIC CALCULATION FROM ACTIVE PATIENTS)'
                   : 'WARD WISE DIET DETAILS (MANUAL ENTRY)'}
@@ -4972,18 +5212,18 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             /* Direct Manual Total Entry: Ward-wise Table is strictly hidden */
             <div style={{ border: '1.5px solid #0f3b8c', borderTop: 'none', backgroundColor: '#ffffff', padding: '1.25rem', borderRadius: '0 0 8px 8px' }}>
               <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '8px', padding: '0.65rem 1rem', marginBottom: '1rem', fontWeight: 800, color: '#14532d', fontSize: '0.92rem' }}>
-                🧮 குறிப்பு : மொத்த எண்ணிக்கை நேரடிப் பதிவு (Direct Manual Total Entry) தேர்வு செய்யப்பட்டுள்ளதால் வார்டு வாரியாக அட்டவணை காட்டப்படவில்லை.
+                🧮 Note: Direct Manual Total Entry mode is selected, so the individual ward-wise table is hidden.
               </div>
               <table style={{ width: '100%', maxWidth: '680px', margin: '0 auto', borderCollapse: 'collapse', fontSize: '1rem', border: '2px solid #0f3b8c' }}>
                 <thead>
                   <tr style={{ backgroundColor: '#0f3b8c', color: '#ffffff' }}>
-                    <th style={{ padding: '0.75rem 1rem', border: '1px solid #3b82f6', textAlign: 'left' }}>விவரம் (Particulars)</th>
-                    <th style={{ padding: '0.75rem 1rem', border: '1px solid #3b82f6', textAlign: 'center', width: '180px' }}>எண்ணிக்கை (Count)</th>
+                    <th style={{ padding: '0.75rem 1rem', border: '1px solid #3b82f6', textAlign: 'left' }}>Particulars</th>
+                    <th style={{ padding: '0.75rem 1rem', border: '1px solid #3b82f6', textAlign: 'center', width: '180px' }}>Count</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr style={{ borderBottom: '1px solid #cbd5e1' }}>
-                    <td style={{ padding: '0.85rem 1rem', fontWeight: 900, color: '#0f172a' }}>👥 மொத்த நோயாளிகள் (Total Patients)</td>
+                    <td style={{ padding: '0.85rem 1rem', fontWeight: 900, color: '#0f172a' }}>👥 Total Diet Patients</td>
                     <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
                       <input
                         type="number"
@@ -4997,7 +5237,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     </td>
                   </tr>
                   <tr style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: '#f8fafc' }}>
-                    <td style={{ padding: '0.85rem 1rem', fontWeight: 900, color: '#0f172a' }}>🥚 மொத்த முட்டை எண்ணிக்கை (Total Egg)</td>
+                    <td style={{ padding: '0.85rem 1rem', fontWeight: 900, color: '#0f172a' }}>🥚 Total Egg Count</td>
                     <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
                       <input
                         type="number"
@@ -5011,7 +5251,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     </td>
                   </tr>
                   <tr>
-                    <td style={{ padding: '0.85rem 1rem', fontWeight: 900, color: '#0f172a' }}>🍲 தனியார் உணவு (Self Food) – மொத்தம்</td>
+                    <td style={{ padding: '0.85rem 1rem', fontWeight: 900, color: '#0f172a' }}>🍲 Total Self Food</td>
                     <td style={{ padding: '0.65rem 1rem', textAlign: 'center' }}>
                       <input
                         type="number"
@@ -5193,7 +5433,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                           disabled={rowLocked}
                           value={row.remarks || ''}
                           onChange={(e) => handleCellChange(idx, 'remarks', e.target.value)}
-                          placeholder="Remarks / குறிப்புகள்..."
+                          placeholder="Remarks..."
                           style={{
                             width: '100%',
                             padding: '0.45rem',
@@ -5327,7 +5567,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   }}
                   title="Clear all manual ward counts to 0"
                 >
-                  🧹 அனைத்தையும் அழிக்க (Clear All)
+                  🧹 Clear All
                 </button>
               )}
             </div>
@@ -5930,7 +6170,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   <span>Email Confirmation Window — {emailConfirmModalData.reportName}</span>
                 </h3>
                 <div style={{ fontSize: '0.8rem', color: '#bae6fd', marginTop: '2px' }}>
-                  மின்னஞ்சல் அனுப்புவதற்கு முன் கீழ்க்கண்ட விவரங்கள் மற்றும் PDF Attachment-ஐ சரிபார்க்கவும்
+                  Please verify the recipient details and PDF attachment below before sending the email.
                 </div>
               </div>
               <button
@@ -5978,7 +6218,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     Message Sent Successfully
                   </h2>
                   <p style={{ margin: '0 0 1.25rem 0', color: '#047857', fontSize: '0.95rem', fontWeight: 700 }}>
-                    உணவுத் தேவை அறிக்கை வெற்றிகரமாக சம்பந்தப்பட்ட மின்னஞ்சல் முகவரிக்கு அனுப்பப்பட்டது!
+                    The Diet Requirement Report has been sent successfully to the recipient email address!
                   </p>
 
                   <div
@@ -6043,12 +6283,12 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     >
                       <div style={{ fontWeight: 800, fontSize: '0.92rem', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                         <span>⚠️</span>
-                        <span>Duplicate Send Warning (ஏற்கனவே அனுப்பப்பட்ட அறிக்கை!)</span>
+                        <span>Duplicate Send Warning (Report Already Sent!)</span>
                       </div>
                       <div style={{ fontSize: '0.82rem', marginBottom: '0.5rem' }}>
-                        இந்த <strong>{emailConfirmModalData.reportName}</strong> அறிக்கை ஏற்கனவே{' '}
-                        <strong>{emailConfirmModalData.previousSentInfo?.sentDate} {emailConfirmModalData.previousSentInfo?.sentTime}</strong> அன்று{' '}
-                        <strong>{emailConfirmModalData.previousSentInfo?.toEmail}</strong> முகவரிக்கு அனுப்பப்பட்டுள்ளது.
+                        This <strong>{emailConfirmModalData.reportName}</strong> report was already sent on{' '}
+                        <strong>{emailConfirmModalData.previousSentInfo?.sentDate} {emailConfirmModalData.previousSentInfo?.sentTime}</strong> to{' '}
+                        <strong>{emailConfirmModalData.previousSentInfo?.toEmail}</strong>.
                       </div>
                       <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontWeight: 800, fontSize: '0.84rem', cursor: 'pointer', color: '#b45309' }}>
                         <input
@@ -6057,7 +6297,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                           onChange={(e) => setEmailConfirmModalData(prev => ({ ...prev, duplicateConfirmed: e.target.checked, errorMsg: '' }))}
                           style={{ width: '16px', height: '16px', cursor: 'pointer' }}
                         />
-                        <span>ஆம், இந்த அறிக்கையை மீண்டும் அனுப்ப உறுதி செய்கிறேன் (Confirm Re-send)</span>
+                        <span>Yes, I confirm resending this report (Confirm Re-send)</span>
                       </label>
                     </div>
                   )}
@@ -6121,7 +6361,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '0.75rem', marginBottom: '1rem' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>
-                        To Email Address (பெறுநர் மின்னஞ்சல் முகவரி): <span style={{ color: '#dc2626' }}>*</span>
+                        To Email Address (Recipient): <span style={{ color: '#dc2626' }}>*</span>
                       </label>
                       <input
                         type="text"
@@ -6144,7 +6384,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
                     <div>
                       <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>
-                        CC Email Address (நகல் / Common Official Recipients):
+                        CC Email Address (Common Official Recipients):
                       </label>
                       <input
                         type="text"
@@ -6278,7 +6518,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 }}
               >
                 <div style={{ fontSize: '0.78rem', color: '#475569', fontWeight: 600 }}>
-                  🔒 <strong>Send Message</strong> பட்டனை அழுத்தினால் மட்டுமே மின்னஞ்சல் அனுப்பப்படும்.
+                  🔒 The email will only be dispatched when you click the <strong>Send Message</strong> button.
                 </div>
                 <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center' }}>
                   <button
@@ -6381,7 +6621,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               {/* Current Date Status Summary */}
               <div style={{ marginBottom: '1rem' }}>
                 <div style={{ fontWeight: 800, fontSize: '0.88rem', color: '#0f3b8c', marginBottom: '0.5rem' }}>
-                  இன்றைய அறிக்கைகளின் நிலை (Report Email Status for {formattedSelectedDate}):
+                  Report Email Status for {formattedSelectedDate}:
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.6rem' }}>
                   {['BOTH', '1', '2', 'ALL'].map(key => {
@@ -6406,11 +6646,11 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
               {/* Email History Table */}
               <div style={{ fontWeight: 800, fontSize: '0.88rem', color: '#0f3b8c', marginBottom: '0.5rem' }}>
-                மின்னஞ்சல் வரலாறு (Email Dispatch History):
+                Email Dispatch History:
               </div>
               {emailHistoryList.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '2rem', color: '#64748b', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px dashed #cbd5e1' }}>
-                  இதுவரை எந்த மின்னஞ்சலும் அனுப்பப்படவில்லை (No emails sent yet).
+                  No emails have been sent yet.
                 </div>
               ) : (
                 <div style={{ overflowX: 'auto' }}>
@@ -6593,10 +6833,10 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 <KeyRound size={22} color="#fbbf24" />
                 <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
                   {otpUnlockTarget === 'PORIYAL'
-                    ? 'பாதுகாப்பு அனுமதி சரிபார்ப்பு - பொறியல் காய்கறி (Unlock Poriyal Vegetable)'
+                    ? 'Security Authorisation Verification - Unlock Vegetable Selection'
                     : (otpUnlockTarget === 'ALL'
-                        ? 'பாதுகாப்பு அனுமதி சரிபார்ப்பு (Unlock All Wards)'
-                        : `பாதுகாப்பு அனுமதி சரிபார்ப்பு - Ward "${manualRows[otpUnlockTarget]?.wardName || ''}"`)}
+                        ? 'Security Authorisation Verification - Unlock All Wards'
+                        : `Security Authorisation Verification - Ward "${manualRows[otpUnlockTarget]?.wardName || ''}"`)}
                 </h3>
               </div>
               <button
@@ -6646,11 +6886,11 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
               <div style={{ fontSize: '0.875rem', color: '#475569', lineHeight: '1.5', marginBottom: '1.25rem' }}>
                 {otpUnlockTarget === 'PORIYAL' ? (
-                  <>பூட்டப்பட்ட பொறியல் காய்கறிப் பதிவை மாற்ற (Unlock செய்ய) <strong>rajaji.gh@gmail.com</strong> மின்னஞ்சலுக்கு அனுப்பப்படும் பாதுகாப்பு OTP குறியீட்டை உள்ளிடவும்.</>
+                  <>Enter the 6-digit security OTP sent to <strong>rajaji.gh@gmail.com</strong> to unlock the Vegetable selection for editing.</>
                 ) : otpUnlockTarget === 'ALL' ? (
-                  <>அனைத்து வார்டு உணவுப் பதிவுகளையும் மாற்ற (Unlock செய்ய) <strong>rajaji.gh@gmail.com</strong> மின்னஞ்சலுக்கு அனுப்பப்படும் பாதுகாப்பு OTP குறியீட்டை உள்ளிட்டால், <strong>அனைத்து பூட்டுகளும் திறக்கப்படும் (All locks will open)</strong>.</>
+                  <>Enter the 6-digit security OTP sent to <strong>rajaji.gh@gmail.com</strong> to unlock all ward diet entries (<strong>All locks will open</strong>).</>
                 ) : (
-                  <>வார்டு <strong>"{manualRows[otpUnlockTarget]?.wardName}"</strong> பதிவை மட்டும் மாற்ற (Unlock செய்ய) <strong>rajaji.gh@gmail.com</strong> மின்னஞ்சலுக்கு அனுப்பப்படும் பாதுகாப்பு OTP குறியீட்டை உள்ளிடவும்.</>
+                  <>Enter the 6-digit security OTP sent to <strong>rajaji.gh@gmail.com</strong> to unlock Ward <strong>"{manualRows[otpUnlockTarget]?.wardName}"</strong> for editing.</>
                 )}
               </div>
 
@@ -6693,7 +6933,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   }}
                 >
                   <Check size={16} color="#059669" />
-                  <span>OTP rajaji.gh@gmail.com மின்னஞ்சலுக்கு அனுப்பப்பட்டது!</span>
+                  <span>OTP has been sent to rajaji.gh@gmail.com!</span>
                 </div>
               )}
 
@@ -6809,6 +7049,11 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
       {/* Scoped Print Styles */}
       <style>{`
+        @media screen {
+          .printable-diet-area {
+            display: none !important;
+          }
+        }
         @media print {
           body * {
             visibility: hidden !important;
