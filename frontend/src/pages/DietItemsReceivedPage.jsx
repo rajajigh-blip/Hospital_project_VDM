@@ -813,17 +813,29 @@ export default function DietItemsReceivedPage({ isEmbedded = false, onBackToManu
 
   // Send Received Register to Contractors and GH Officials via Gmail
   const handleSendReceivedEmails = async () => {
+    const validItems = itemsData.filter(it => {
+      const sup = parseFloat(it.suppliedQty || 0) || 0;
+      const req = parseFloat(it.requiredQty || 0) || 0;
+      const net = parseFloat(it.netAcceptedQty || 0) || 0;
+      return sup > 0.0001 || req > 0.0001 || net > 0.0001;
+    });
+
+    if (validItems.length === 0) {
+      setErrorMsg('⚠️ உணவுப் பொருட்கள் அளவு 0 ஆக உள்ளது (Value = 0). எனவே மின்னஞ்சல் அனுப்ப முடியாது!');
+      return;
+    }
+
     setIsSendingEmail(true);
     setErrorMsg('');
     setEmailSuccessMsg('');
 
     try {
-      const totalAmt = itemsData.reduce((s, it) => s + (it.totalAmount || 0), 0);
+      const totalAmt = validItems.reduce((s, it) => s + (parseFloat(it.totalAmount) || 0), 0);
       const payload = {
         date: selectedDate,
         receivedBy: receivedBy.trim(),
         totalAmount: totalAmt,
-        items: itemsData
+        items: validItems
       };
 
       const res = await fetch(`${API_BASE_URL}/api/diet/send-received-contractor-emails`, {

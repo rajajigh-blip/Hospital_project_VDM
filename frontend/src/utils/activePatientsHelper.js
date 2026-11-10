@@ -1482,6 +1482,11 @@ export const calculateDietSupplies = (totalDietCount, totalEggCount, customItems
       wastageFraction: wastageFractionStr,
       wastageFormatted: isNoUnit || wRate === 0 ? '—' : wastage.toFixed(3),
       supplyFormatted: isNoUnit ? Math.round(supply).toString() : supply.toFixed(3),
+      requiredQty: required.toFixed(3),
+      wastageQty: wRate === 0 || wastage <= 0 ? '—' : wastage.toFixed(3),
+      roundedQty: isNoUnit ? Math.round(supply).toString() : supply.toFixed(3),
+      totalQty: supply.toFixed(3),
+      totalRequiredQty: supply.toFixed(3),
       requiredVal: required,
       wastageVal: wastage,
       supplyVal: supply

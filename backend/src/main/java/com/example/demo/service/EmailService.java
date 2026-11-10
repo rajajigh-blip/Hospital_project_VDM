@@ -119,11 +119,25 @@ public class EmailService {
     }
 
     public void sendHtmlEmail(String[] toEmails, String subject, String htmlContent) {
+        sendHtmlEmailWithAttachment(toEmails, null, subject, htmlContent, null, null);
+    }
+
+    public void sendHtmlEmailWithAttachment(
+            String[] toEmails,
+            String[] ccEmails,
+            String subject,
+            String htmlContent,
+            String attachmentFileName,
+            byte[] attachmentBytes) {
         try {
+            String ccLog = (ccEmails != null && ccEmails.length > 0) ? String.join(", ", ccEmails) : "None";
+            String attLog = (attachmentFileName != null && !attachmentFileName.isBlank()) ? attachmentFileName : "None";
             java.nio.file.Files.writeString(
                 java.nio.file.Paths.get("email_dispatch_log.txt"),
                 "EMAIL TO: " + String.join(", ", toEmails) + "\n" +
+                "EMAIL CC: " + ccLog + "\n" +
                 "SUBJECT: " + subject + "\n" +
+                "ATTACHMENT: " + attLog + "\n" +
                 "TIME: " + java.time.LocalDateTime.now() + "\n\n",
                 java.nio.file.StandardOpenOption.CREATE,
                 java.nio.file.StandardOpenOption.APPEND
@@ -137,11 +151,25 @@ public class EmailService {
                 MimeMessage message = mailSender.createMimeMessage();
                 MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
                 helper.setTo(toEmails);
+                if (ccEmails != null && ccEmails.length > 0) {
+                    helper.setCc(ccEmails);
+                }
                 helper.setSubject(subject);
                 helper.setText(htmlContent, true);
                 helper.setFrom("rajaji.gh@gmail.com");
+
+                if (attachmentBytes != null && attachmentBytes.length > 0 && attachmentFileName != null && !attachmentFileName.isBlank()) {
+                    helper.addAttachment(
+                        attachmentFileName,
+                        new org.springframework.core.io.ByteArrayResource(attachmentBytes),
+                        "application/pdf"
+                    );
+                }
+
                 mailSender.send(message);
-                System.out.println("✅ HTML Email sent successfully to: " + String.join(", ", toEmails));
+                System.out.println("✅ HTML Email sent successfully to: " + String.join(", ", toEmails)
+                    + (ccEmails != null && ccEmails.length > 0 ? " (CC: " + String.join(", ", ccEmails) + ")" : "")
+                    + (attachmentFileName != null ? " [PDF: " + attachmentFileName + "]" : ""));
             } catch (Exception e) {
                 System.err.println("❌ FAILED TO SEND HTML EMAIL TO " + String.join(", ", toEmails) + ": " + e.getMessage());
                 e.printStackTrace();
@@ -149,7 +177,13 @@ public class EmailService {
         } else {
             System.out.println("----------------------------------------");
             System.out.println("SIMULATED HTML EMAIL TO: " + String.join(", ", toEmails));
+            if (ccEmails != null && ccEmails.length > 0) {
+                System.out.println("SIMULATED HTML EMAIL CC: " + String.join(", ", ccEmails));
+            }
             System.out.println("SUBJECT: " + subject);
+            if (attachmentFileName != null) {
+                System.out.println("ATTACHMENT: " + attachmentFileName + " (" + (attachmentBytes != null ? attachmentBytes.length : 0) + " bytes)");
+            }
             System.out.println("----------------------------------------");
         }
     }

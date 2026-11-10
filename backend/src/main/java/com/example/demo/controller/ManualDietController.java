@@ -585,24 +585,67 @@ public class ManualDietController {
         ));
     }
 
-    // --- CONTRACTOR-WISE EMAIL DISPATCH ENDPOINT ---
+    // --- INDIVIDUAL REPORT EMAIL DISPATCH WORKFLOW ENDPOINT ---
 
-    @PostMapping("/send-contractor-emails")
-    public ResponseEntity<?> sendContractorEmails(@RequestBody Map<String, Object> payload) {
+    @PostMapping("/send-individual-report-email")
+    public ResponseEntity<?> sendIndividualReportEmail(@RequestBody Map<String, Object> payload) {
         try {
-            String date = (String) payload.getOrDefault("date", "");
+            String reportType = String.valueOf(payload.getOrDefault("reportType", "BOTH")).trim().toUpperCase();
+            String reportName = String.valueOf(payload.getOrDefault("reportName", "Diet Requirement Report")).trim();
+            String contractorName = String.valueOf(payload.getOrDefault("contractorName", "")).trim();
+            String date = String.valueOf(payload.getOrDefault("date", "")).trim();
             Number totalDiet = (Number) payload.getOrDefault("totalDiet", 0);
             Number totalEgg = (Number) payload.getOrDefault("totalEgg", 0);
-            String contractor1Name = (String) payload.getOrDefault("contractor1Name", "Srinivasan B");
-            String contractor2Name = (String) payload.getOrDefault("contractor2Name", "Jamunali JM");
+            int dietCount = totalDiet != null ? totalDiet.intValue() : 0;
+            int eggCount = totalEgg != null ? totalEgg.intValue() : 0;
+
+            String contractor1Name = String.valueOf(payload.getOrDefault("contractor1Name", "Srinivasan B")).trim();
+            String contractor2Name = String.valueOf(payload.getOrDefault("contractor2Name", "Jamunali JM")).trim();
+
+            String[] toEmails = parseEmailArray(payload.get("toEmails"));
+            String[] ccEmails = parseEmailArray(payload.get("ccEmails"));
+
+            if (toEmails.length == 0) {
+                return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "error", "To Email Address காலியாக உள்ளது. குறைந்தது ஒரு மின்னஞ்சல் முகவரியாவது தேவை."
+                ));
+            }
+
+            String pdfFileName = String.valueOf(payload.getOrDefault("pdfFileName", "Diet-Requirement-Report.pdf")).trim();
+            byte[] pdfBytes = decodeBase64Pdf(payload.get("pdfBase64"));
 
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> rawC1 = (List<Map<String, Object>>) payload.getOrDefault("contractor1Items", Collections.emptyList());
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> rawC2 = (List<Map<String, Object>>) payload.getOrDefault("contractor2Items", Collections.emptyList());
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> rawItems = (List<Map<String, Object>>) payload.getOrDefault("items", Collections.emptyList());
 
-            List<Map<String, Object>> c1Items = rawC1.stream().filter(this::isPositiveItem).collect(Collectors.toList());
-            List<Map<String, Object>> c2Items = rawC2.stream().filter(this::isPositiveItem).collect(Collectors.toList());
+            Comparator<Map<String, Object>> itemComparator = (a, b) -> {
+                int rankA = getUnitRank(String.valueOf(a.getOrDefault("unit", "")));
+                int rankB = getUnitRank(String.valueOf(b.getOrDefault("unit", "")));
+                if (rankA != rankB) return Integer.compare(rankA, rankB);
+                return Integer.compare(getSerialRank(a), getSerialRank(b));
+            };
+
+            List<Map<String, Object>> c1Items = rawC1.stream()
+                .map(it -> normalizeAndCalculateItem(it, dietCount, eggCount))
+                .filter(this::isPositiveItem)
+                .sorted(itemComparator)
+                .collect(Collectors.toList());
+
+            List<Map<String, Object>> c2Items = rawC2.stream()
+                .map(it -> normalizeAndCalculateItem(it, dietCount, eggCount))
+                .filter(this::isPositiveItem)
+                .sorted(itemComparator)
+                .collect(Collectors.toList());
+
+            List<Map<String, Object>> singleItems = rawItems.stream()
+                .map(it -> normalizeAndCalculateItem(it, dietCount, eggCount))
+                .filter(this::isPositiveItem)
+                .sorted(itemComparator)
+                .collect(Collectors.toList());
 
             LocalDateTime now = LocalDateTime.now();
             String sentDateFormatted = now.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
@@ -616,26 +659,217 @@ public class ManualDietController {
                 }
             }
 
-            // 1. Send Contractor 1 email (srinivasanbalu23@gmail.com) ONLY with Contractor 1 items
-            String c1Email = "srinivasanbalu23@gmail.com";
-            String c1Subject = "GH Virudhachalam - Diet Requirement: Contractor 1 (" + contractor1Name + ") - Date: " + dateFormatted;
-            String c1Html = buildContractorEmailHtml("Contractor 1", contractor1Name, dateFormatted, totalDiet, totalEgg, c1Items, sentDateFormatted, sentTimeFormatted);
-            if (emailService != null) {
-                emailService.sendHtmlEmail(new String[]{c1Email}, c1Subject, c1Html);
+            int dispatchedItemCount = 0;
+
+            if ("1".equals(reportType)) {
+                List<Map<String, Object>> targetItems = !c1Items.isEmpty() ? c1Items : singleItems;
+                if (targetItems.isEmpty()) {
+                    return ResponseEntity.badRequest().body(Map.of(
+                        "success", false,
+                        "error", "Value = 0: Contractor 1 உணவுப் பொருட்கள் அளவு 0 ஆக உள்ளதால் மின்னஞ்சல் அனுப்பப்படவில்லை."
+                    ));
+                }
+                dispatchedItemCount = targetItems.size();
+                String subject = "GH Virudhachalam - Diet Requirement: Contractor 1 (" + contractor1Name + ") - Date: " + dateFormatted;
+                String html = buildContractorEmailHtml("Contractor 1", contractor1Name, dateFormatted, dietCount, eggCount, targetItems, sentDateFormatted, sentTimeFormatted);
+                if (emailService != null) {
+                    emailService.sendHtmlEmailWithAttachment(toEmails, ccEmails, subject, html, pdfFileName, pdfBytes);
+                }
+            } else if ("2".equals(reportType)) {
+                List<Map<String, Object>> targetItems = !c2Items.isEmpty() ? c2Items : singleItems;
+                if (targetItems.isEmpty()) {
+                    return ResponseEntity.badRequest().body(Map.of(
+                        "success", false,
+                        "error", "Value = 0: Contractor 2 உணவுப் பொருட்கள் அளவு 0 ஆக உள்ளதால் மின்னஞ்சல் அனுப்பப்படவில்லை."
+                    ));
+                }
+                dispatchedItemCount = targetItems.size();
+                String subject = "GH Virudhachalam - Diet Requirement: Contractor 2 (" + contractor2Name + ") - Date: " + dateFormatted;
+                String html = buildContractorEmailHtml("Contractor 2", contractor2Name, dateFormatted, dietCount, eggCount, targetItems, sentDateFormatted, sentTimeFormatted);
+                if (emailService != null) {
+                    emailService.sendHtmlEmailWithAttachment(toEmails, ccEmails, subject, html, pdfFileName, pdfBytes);
+                }
+            } else if ("ALL".equals(reportType)) {
+                if (c1Items.isEmpty() && c2Items.isEmpty() && singleItems.isEmpty()) {
+                    return ResponseEntity.badRequest().body(Map.of(
+                        "success", false,
+                        "error", "Value = 0: All Items Combined உணவுப் பொருட்கள் அளவு 0 ஆக உள்ளதால் மின்னஞ்சல் அனுப்பப்படவில்லை."
+                    ));
+                }
+                dispatchedItemCount = (!c1Items.isEmpty() || !c2Items.isEmpty()) ? (c1Items.size() + c2Items.size()) : singleItems.size();
+                String subject = "GH Virudhachalam - All Items Combined Diet Requirement Report - Date: " + dateFormatted;
+                String html = buildConsolidatedReportHtml(
+                    dateFormatted, dietCount, eggCount,
+                    contractor1Name, "srinivasanbalu23@gmail.com", c1Items,
+                    contractor2Name, "jamoonali7@gmail.com", c2Items,
+                    sentDateFormatted, sentTimeFormatted
+                );
+                if (emailService != null) {
+                    emailService.sendHtmlEmailWithAttachment(toEmails, ccEmails, subject, html, pdfFileName, pdfBytes);
+                }
+            } else {
+                // "BOTH" (2-in-1 Both Contractor 1 & 2 Report)
+                if (c1Items.isEmpty() && c2Items.isEmpty()) {
+                    return ResponseEntity.badRequest().body(Map.of(
+                        "success", false,
+                        "error", "Value = 0: 2-in-1 உணவுப் பொருட்கள் அளவு 0 ஆக உள்ளதால் மின்னஞ்சல் அனுப்பப்படவில்லை."
+                    ));
+                }
+                dispatchedItemCount = c1Items.size() + c2Items.size();
+                String subject = "GH Virudhachalam - 2-in-1 Combined Diet Requirement Report (Contractor 1 & 2) - Date: " + dateFormatted;
+                String html = buildConsolidatedReportHtml(
+                    dateFormatted, dietCount, eggCount,
+                    contractor1Name, "srinivasanbalu23@gmail.com", c1Items,
+                    contractor2Name, "jamoonali7@gmail.com", c2Items,
+                    sentDateFormatted, sentTimeFormatted
+                );
+                if (emailService != null) {
+                    emailService.sendHtmlEmailWithAttachment(toEmails, ccEmails, subject, html, pdfFileName, pdfBytes);
+                }
             }
 
-            // 2. Send Contractor 2 email (jamoonali7@gmail.com) ONLY with Contractor 2 items
+            Map<String, Object> resp = new HashMap<>();
+            resp.put("success", true);
+            resp.put("reportType", reportType);
+            resp.put("reportName", reportName);
+            resp.put("contractorName", contractorName);
+            resp.put("sentDate", sentDateFormatted);
+            resp.put("sentTime", sentTimeFormatted);
+            resp.put("dietDate", dateFormatted);
+            resp.put("toEmails", Arrays.asList(toEmails));
+            resp.put("ccEmails", Arrays.asList(ccEmails));
+            resp.put("pdfFileName", pdfFileName);
+            resp.put("itemCount", dispatchedItemCount);
+            resp.put("message", "Message Sent Successfully");
+
+            return ResponseEntity.ok(resp);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("success", false, "error", e.getMessage()));
+        }
+    }
+
+    private String[] parseEmailArray(Object raw) {
+        if (raw == null) return new String[0];
+        List<String> list = new ArrayList<>();
+        if (raw instanceof Collection<?>) {
+            for (Object o : (Collection<?>) raw) {
+                if (o != null) {
+                    for (String part : o.toString().split("[,;]")) {
+                        String trimmed = part.trim();
+                        if (!trimmed.isEmpty() && trimmed.contains("@")) {
+                            list.add(trimmed);
+                        }
+                    }
+                }
+            }
+        } else {
+            for (String part : raw.toString().split("[,;]")) {
+                String trimmed = part.trim();
+                if (!trimmed.isEmpty() && trimmed.contains("@")) {
+                    list.add(trimmed);
+                }
+            }
+        }
+        return list.toArray(new String[0]);
+    }
+
+    private byte[] decodeBase64Pdf(Object rawBase64) {
+        if (rawBase64 == null) return null;
+        String str = rawBase64.toString().trim();
+        if (str.isEmpty()) return null;
+        int commaIdx = str.indexOf(',');
+        if (commaIdx != -1) {
+            str = str.substring(commaIdx + 1).trim();
+        }
+        try {
+            return Base64.getDecoder().decode(str);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // --- CONTRACTOR-WISE EMAIL DISPATCH ENDPOINT ---
+
+    @PostMapping("/send-contractor-emails")
+    public ResponseEntity<?> sendContractorEmails(@RequestBody Map<String, Object> payload) {
+        try {
+            String date = (String) payload.getOrDefault("date", "");
+            Number totalDiet = (Number) payload.getOrDefault("totalDiet", 0);
+            Number totalEgg = (Number) payload.getOrDefault("totalEgg", 0);
+            int dietCount = totalDiet != null ? totalDiet.intValue() : 0;
+            int eggCount = totalEgg != null ? totalEgg.intValue() : 0;
+
+            String contractor1Name = (String) payload.getOrDefault("contractor1Name", "Srinivasan B");
+            String contractor2Name = (String) payload.getOrDefault("contractor2Name", "Jamunali JM");
+
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> rawC1 = (List<Map<String, Object>>) payload.getOrDefault("contractor1Items", Collections.emptyList());
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> rawC2 = (List<Map<String, Object>>) payload.getOrDefault("contractor2Items", Collections.emptyList());
+
+            Comparator<Map<String, Object>> itemComparator = (a, b) -> {
+                int rankA = getUnitRank(String.valueOf(a.getOrDefault("unit", "")));
+                int rankB = getUnitRank(String.valueOf(b.getOrDefault("unit", "")));
+                if (rankA != rankB) return Integer.compare(rankA, rankB);
+                return Integer.compare(getSerialRank(a), getSerialRank(b));
+            };
+
+            List<Map<String, Object>> c1Items = rawC1.stream()
+                .map(it -> normalizeAndCalculateItem(it, dietCount, eggCount))
+                .filter(this::isPositiveItem)
+                .sorted(itemComparator)
+                .collect(Collectors.toList());
+
+            List<Map<String, Object>> c2Items = rawC2.stream()
+                .map(it -> normalizeAndCalculateItem(it, dietCount, eggCount))
+                .filter(this::isPositiveItem)
+                .sorted(itemComparator)
+                .collect(Collectors.toList());
+
+            if (c1Items.isEmpty() && c2Items.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "error", "Value = 0: கணக்கிடப்பட்ட உணவுப் பொருட்கள் அளவு 0 ஆக உள்ளதால் மின்னஞ்சல் அனுப்பப்படவில்லை."
+                ));
+            }
+
+            LocalDateTime now = LocalDateTime.now();
+            String sentDateFormatted = now.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+            String sentTimeFormatted = now.format(DateTimeFormatter.ofPattern("hh:mm:ss a"));
+
+            String dateFormatted = date;
+            if (date != null && date.contains("-")) {
+                String[] parts = date.split("-");
+                if (parts.length == 3) {
+                    dateFormatted = parts[2] + "/" + parts[1] + "/" + parts[0];
+                }
+            }
+
+            // 1. Send Contractor 1 email (srinivasanbalu23@gmail.com) ONLY if Contractor 1 has positive items
+            String c1Email = "srinivasanbalu23@gmail.com";
+            if (!c1Items.isEmpty()) {
+                String c1Subject = "GH Virudhachalam - Diet Requirement: Contractor 1 (" + contractor1Name + ") - Date: " + dateFormatted;
+                String c1Html = buildContractorEmailHtml("Contractor 1", contractor1Name, dateFormatted, dietCount, eggCount, c1Items, sentDateFormatted, sentTimeFormatted);
+                if (emailService != null) {
+                    emailService.sendHtmlEmail(new String[]{c1Email}, c1Subject, c1Html);
+                }
+            }
+
+            // 2. Send Contractor 2 email (jamoonali7@gmail.com) ONLY if Contractor 2 has positive items
             String c2Email = "jamoonali7@gmail.com";
-            String c2Subject = "GH Virudhachalam - Diet Requirement: Contractor 2 (" + contractor2Name + ") - Date: " + dateFormatted;
-            String c2Html = buildContractorEmailHtml("Contractor 2", contractor2Name, dateFormatted, totalDiet, totalEgg, c2Items, sentDateFormatted, sentTimeFormatted);
-            if (emailService != null) {
-                emailService.sendHtmlEmail(new String[]{c2Email}, c2Subject, c2Html);
+            if (!c2Items.isEmpty()) {
+                String c2Subject = "GH Virudhachalam - Diet Requirement: Contractor 2 (" + contractor2Name + ") - Date: " + dateFormatted;
+                String c2Html = buildContractorEmailHtml("Contractor 2", contractor2Name, dateFormatted, dietCount, eggCount, c2Items, sentDateFormatted, sentTimeFormatted);
+                if (emailService != null) {
+                    emailService.sendHtmlEmail(new String[]{c2Email}, c2Subject, c2Html);
+                }
             }
 
             // 3. Send Consolidated Report to viruthachalamgh@gmail.com and rajaji.gh@gmail.com
             String[] officialEmails = new String[]{"viruthachalamgh@gmail.com", "rajaji.gh@gmail.com"};
             String reportSubject = "GH Virudhachalam - Diet Dispatch Confirmation Report - Date: " + dateFormatted + " (" + sentDateFormatted + " " + sentTimeFormatted + ")";
-            String reportHtml = buildConsolidatedReportHtml(dateFormatted, totalDiet, totalEgg, contractor1Name, c1Email, c1Items, contractor2Name, c2Email, c2Items, sentDateFormatted, sentTimeFormatted);
+            String reportHtml = buildConsolidatedReportHtml(dateFormatted, dietCount, eggCount, contractor1Name, c1Email, c1Items, contractor2Name, c2Email, c2Items, sentDateFormatted, sentTimeFormatted);
             if (emailService != null) {
                 emailService.sendHtmlEmail(officialEmails, reportSubject, reportHtml);
             }
@@ -668,7 +902,24 @@ public class ManualDietController {
             Number totalAmount = (Number) payload.getOrDefault("totalAmount", 0.0);
 
             @SuppressWarnings("unchecked")
-            List<Map<String, Object>> items = (List<Map<String, Object>>) payload.getOrDefault("items", Collections.emptyList());
+            List<Map<String, Object>> rawItems = (List<Map<String, Object>>) payload.getOrDefault("items", Collections.emptyList());
+
+            List<Map<String, Object>> items = rawItems.stream()
+                .filter(it -> {
+                    if (it == null) return false;
+                    double sup = parseDoubleSafe(it.get("suppliedQty"));
+                    double req = parseDoubleSafe(it.get("requiredQty"));
+                    double net = parseDoubleSafe(it.get("netAcceptedQty"));
+                    return sup > 0.0001 || req > 0.0001 || net > 0.0001;
+                })
+                .collect(Collectors.toList());
+
+            if (items.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "error", "Value = 0: உணவுப் பொருட்கள் அளவு 0 ஆக உள்ளதால் மின்னஞ்சல் அனுப்பப்படவில்லை."
+                ));
+            }
 
             List<Map<String, Object>> c1Items = items.stream()
                 .filter(it -> {
@@ -973,21 +1224,27 @@ public class ManualDietController {
         sb.append("<table style='width: 100%; border-collapse: collapse; font-family: Arial, sans-serif; font-size: 13px; margin: 0;'>");
         sb.append("<thead>");
         sb.append("<tr style='background-color: #0f3b8c; color: #ffffff;'>");
-        sb.append("<th style='border: 1px solid #cbd5e1; padding: 8px 6px; width: 45px; text-align: center;'>#</th>");
+        sb.append("<th style='border: 1px solid #cbd5e1; padding: 8px 6px; width: 40px; text-align: center;'>#</th>");
         sb.append("<th style='border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left;'>உணவுப் பொருள் / Diet Item</th>");
-        sb.append("<th style='border: 1px solid #cbd5e1; padding: 8px 10px; width: 75px; text-align: center;'>அலகு / Unit</th>");
-        sb.append("<th style='border: 1px solid #cbd5e1; padding: 8px 10px; width: 130px; text-align: right;'>தேவை அளவு / Total Qty</th>");
+        sb.append("<th style='border: 1px solid #cbd5e1; padding: 8px 8px; width: 65px; text-align: center;'>அலகு / Unit</th>");
+        sb.append("<th style='border: 1px solid #cbd5e1; padding: 8px 8px; width: 95px; text-align: right;'>தேவை அளவு / Rq. Qty</th>");
+        sb.append("<th style='border: 1px solid #cbd5e1; padding: 8px 8px; width: 85px; text-align: center;'>கழிவு / Wast. Qty</th>");
+        sb.append("<th style='border: 1px solid #cbd5e1; padding: 8px 10px; width: 115px; text-align: right;'>மொத்த தேவை அளவு / Total Qty</th>");
         sb.append("</tr>");
         sb.append("</thead>");
         sb.append("<tbody>");
 
         int slNo = 1;
         for (Map<String, Object> item : items) {
-            String name = (String) item.getOrDefault("itemName", "");
-            String nameEn = (String) item.getOrDefault("itemNameEn", "");
-            String unit = (String) item.getOrDefault("unit", "");
-            String qty = item.get("totalQty") != null ? item.get("totalQty").toString() : "0.000";
-            boolean isGrinding = name.contains("அறவை") || name.contains("மிளகாய்") || (item.get("isChilliGrinding") != null && Boolean.parseBoolean(item.get("isChilliGrinding").toString()));
+            String name = String.valueOf(item.getOrDefault("itemName", ""));
+            String nameEn = String.valueOf(item.getOrDefault("itemNameEn", ""));
+            String unit = formatUnitDisplay(String.valueOf(item.getOrDefault("unit", "")));
+            String reqQty = item.get("requiredQty") != null ? item.get("requiredQty").toString() : "";
+            String wastQty = item.get("wastageQty") != null ? item.get("wastageQty").toString() : "—";
+            String totalQty = item.get("totalQty") != null ? item.get("totalQty").toString() : "";
+
+            // Only mark as Chilli Grinding if explicitly flagged or name contains "அறவை" (not regular daily Dry Red Chilli)
+            boolean isGrinding = name.contains("அறவை") || (item.get("isChilliGrinding") != null && Boolean.parseBoolean(item.get("isChilliGrinding").toString()));
 
             String rowStyle = isGrinding 
                 ? "background-color: #fef2f2; color: #dc2626; font-weight: bold;" 
@@ -1004,8 +1261,10 @@ public class ManualDietController {
                 sb.append(" <span style='background-color: #fee2e2; color: #b91c1c; padding: 1px 6px; border-radius: 4px; font-size: 11px; margin-left: 6px;'>🌶️ அறவை பொருள்</span>");
             }
             sb.append("</td>");
-            sb.append("<td style='border: 1px solid #cbd5e1; padding: 6px 10px; text-align: center;'>").append(unit).append("</td>");
-            sb.append("<td style='border: 1px solid #cbd5e1; padding: 6px 10px; text-align: right; font-weight: bold;'>").append(qty).append("</td>");
+            sb.append("<td style='border: 1px solid #cbd5e1; padding: 6px 8px; text-align: center;'>").append(unit).append("</td>");
+            sb.append("<td style='border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right;'>").append(reqQty).append("</td>");
+            sb.append("<td style='border: 1px solid #cbd5e1; padding: 6px 8px; text-align: center; color: ").append(isGrinding ? "#dc2626" : (!"─".equals(wastQty) && !"—".equals(wastQty) ? "#b45309" : "#64748b")).append(";'>").append(wastQty).append("</td>");
+            sb.append("<td style='border: 1px solid #cbd5e1; padding: 6px 10px; text-align: right; font-weight: bold;'>").append(totalQty).append("</td>");
             sb.append("</tr>");
         }
 
@@ -1014,34 +1273,187 @@ public class ManualDietController {
         return sb.toString();
     }
 
+    private Map<String, Object> normalizeAndCalculateItem(Map<String, Object> rawItem, int totalDiet, int totalEgg) {
+        if (rawItem == null) return new HashMap<>();
+        Map<String, Object> item = new HashMap<>(rawItem);
+
+        String name = String.valueOf(item.getOrDefault("itemName", "")).trim();
+        String nameEn = String.valueOf(item.getOrDefault("itemNameEn", "")).trim();
+        int itemId = (int) parseDoubleSafe(item.get("itemId"));
+        boolean isChilliGrinding = name.contains("அறவை") || Boolean.parseBoolean(String.valueOf(item.getOrDefault("isChilliGrinding", "false")));
+        boolean isEgg = Boolean.parseBoolean(String.valueOf(item.getOrDefault("isEgg", "false")))
+            || "முட்டை".equals(name)
+            || "Egg".equalsIgnoreCase(nameEn)
+            || itemId == 35;
+
+        double reqVal = parseDoubleSafe(item.get("requiredVal"));
+        if (reqVal <= 0.00001) reqVal = parseDoubleSafe(item.get("requiredFormatted"));
+        if (reqVal <= 0.00001) reqVal = parseDoubleSafe(item.get("requiredQty"));
+
+        double wastVal = parseDoubleSafe(item.get("wastageVal"));
+        if (wastVal <= 0.00001) wastVal = parseDoubleSafe(item.get("wastageFormatted"));
+        if (wastVal <= 0.00001) wastVal = parseDoubleSafe(item.get("wastageQty"));
+
+        double supVal = parseDoubleSafe(item.get("supplyVal"));
+        if (supVal <= 0.00001) supVal = parseDoubleSafe(item.get("supplyFormatted"));
+        if (supVal <= 0.00001) supVal = parseDoubleSafe(item.get("totalQty"));
+        if (supVal <= 0.00001) supVal = parseDoubleSafe(item.get("totalRequiredQty"));
+        if (supVal <= 0.00001) supVal = parseDoubleSafe(item.get("roundedQty"));
+
+        // Calculate from totalDiet / totalEgg if quantities were not pre-populated
+        if (supVal <= 0.00001 && !isChilliGrinding) {
+            int count = isEgg ? totalEgg : totalDiet;
+            if (count > 0) {
+                double perPersonQty = parseDoubleSafe(item.get("perPersonQty"));
+                if (perPersonQty <= 0.00001) {
+                    perPersonQty = getDefaultPerPersonQty(itemId, name);
+                }
+                double wastageRate = parseDoubleSafe(item.get("wastageRate"));
+                if (wastageRate <= 0.00001 && item.get("wastageRate") == null) {
+                    wastageRate = getDefaultWastageRate(itemId, name);
+                }
+                if (perPersonQty > 0.00001) {
+                    reqVal = count * perPersonQty;
+                    wastVal = reqVal * wastageRate;
+                    supVal = reqVal + wastVal;
+                }
+            }
+        }
+
+        if (reqVal <= 0.00001 && supVal > 0.00001) {
+            reqVal = Math.max(0.0, supVal - wastVal);
+        }
+
+        String unit = formatUnitDisplay(String.valueOf(item.getOrDefault("unit", "Kg")));
+        String reqFormatted = String.format(Locale.US, "%.3f", reqVal);
+        String wastFormatted = wastVal > 0.00001 ? String.format(Locale.US, "%.3f", wastVal) : "—";
+        String supFormatted = String.format(Locale.US, "%.3f", supVal);
+
+        item.put("unit", unit);
+        item.put("requiredVal", reqVal);
+        item.put("wastageVal", wastVal);
+        item.put("supplyVal", supVal);
+        item.put("requiredFormatted", reqFormatted);
+        item.put("wastageFormatted", wastFormatted);
+        item.put("supplyFormatted", supFormatted);
+        item.put("requiredQty", reqFormatted);
+        item.put("wastageQty", wastFormatted);
+        item.put("roundedQty", supFormatted);
+        item.put("totalQty", supFormatted);
+        item.put("totalRequiredQty", supFormatted);
+
+        return item;
+    }
+
+    private double getDefaultPerPersonQty(int itemId, String name) {
+        switch (itemId) {
+            case 1: return 0.001; // மஞ்சள்
+            case 2: return 0.050; // துவரம் பருப்பு
+            case 3: return 0.001; // மிளகு
+            case 4: return 0.001; // சீரகம்
+            case 5: return 0.001; // காய்ந்த மிளகாய்
+            case 6: return 0.001; // கடுகு
+            case 7: return 0.015; // புளி – விதை நீக்கியது
+            case 8: return 0.001; // வெந்தயம்
+            case 9: return 0.020; // கடலை எண்ணெய்
+            case 10: return 0.002; // கொத்தமல்லி விதை
+            case 11: return 0.075; // ரவை
+            case 12: return 0.007; // உப்பு
+            case 13: return 0.030; // கருப்பு உளுத்தம் பருப்பு
+            case 14: return 0.030; // கருப்பு கொண்டைக்கடலை
+            case 15: return 0.075; // கோதுமை உப்புமா ரவை
+            case 16: return 0.100; // கீரை – அரைக்கீரை மட்டும்
+            case 17: return 0.050; // வெங்காயம் பெல்லாரி
+            case 18: return 0.001; // கருவேப்பிலை
+            case 19: return 0.001; // கொத்தமல்லித்தழை
+            case 21: return 0.050; // தக்காளி
+            case 22: return 0.025; // பீன்ஸ்
+            case 23: return 0.025; // கேரட்
+            case 24: return 0.020; // சின்ன வெங்காயம்
+            case 34: return 1.000; // வாழைப்பழம் – பூவன்
+            case 35: return 1.000; // முட்டை
+            case 998: return 0.100; // காய்கறி (Vegetables)
+            default: break;
+        }
+        if (name.contains("வாழைப்பழம்") || name.contains("முட்டை")) return 1.000;
+        if (name.contains("காய்கறி") || name.contains("கீரை")) return 0.100;
+        if (name.contains("ரவை")) return 0.075;
+        if (name.contains("துவரம்") || name.contains("பெல்லாரி") || name.contains("தக்காளி")) return 0.050;
+        if (name.contains("உளுத்தம்") || name.contains("கொண்டைக்கடலை")) return 0.030;
+        if (name.contains("பீன்ஸ்") || name.contains("கேரட்")) return 0.025;
+        if (name.contains("எண்ணெய்") || name.contains("சின்ன வெங்காயம்")) return 0.020;
+        if (name.contains("புளி")) return 0.015;
+        if (name.contains("உப்பு")) return 0.007;
+        if (name.contains("கொத்தமல்லி விதை")) return 0.002;
+        if (name.contains("மஞ்சள்") || name.contains("மிளகு") || name.contains("சீரகம்") || name.contains("காய்ந்த மிளகாய்") || name.contains("கடுகு") || name.contains("வெந்தயம்") || name.contains("கருவேப்பிலை") || name.contains("கொத்தமல்லித்தழை")) return 0.001;
+        return 0.0;
+    }
+
+    private double getDefaultWastageRate(int itemId, String name) {
+        if (itemId == 22 || itemId == 23 || name.contains("பீன்ஸ்") || name.contains("கேரட்")) return 0.2500;
+        if (itemId == 16 || itemId == 17 || itemId == 21 || itemId == 24 || name.contains("கீரை") || name.contains("வெங்காயம்") || name.contains("தக்காளி")) return 0.1250;
+        return 0.0;
+    }
+
+    private String formatUnitDisplay(String unit) {
+        if (unit == null) return "Kg";
+        String u = unit.trim().toLowerCase();
+        if (u.equals("kg") || u.equals("kilogram")) return "Kg";
+        if (u.equals("litre") || u.equals("lr") || u.equals("ltr") || u.equals("l")) return "Lr";
+        if (u.equals("nos") || u.equals("no") || u.equals("number")) return "Nos";
+        return unit.trim().isEmpty() ? "Kg" : unit.trim();
+    }
+
+    private int getUnitRank(String unit) {
+        String u = formatUnitDisplay(unit);
+        if ("Kg".equals(u)) return 1;
+        if ("Lr".equals(u)) return 2;
+        if ("Nos".equals(u)) return 3;
+        return 4;
+    }
+
+    private int getSerialRank(Map<String, Object> item) {
+        if (item == null) return 9999;
+        int serialNo = (int) parseDoubleSafe(item.get("serialNo"));
+        if (serialNo > 0) return serialNo;
+        int itemId = (int) parseDoubleSafe(item.get("itemId"));
+        if (itemId > 0) return itemId;
+        return 9999;
+    }
+
+    private double parseDoubleSafe(Object val) {
+        if (val == null) return 0.0;
+        if (val instanceof Number) return ((Number) val).doubleValue();
+        String s = val.toString().replace(",", "").trim();
+        if (s.isEmpty() || s.equals("—") || s.equals("-")) return 0.0;
+        // Extract leading numeric value if string has unit suffix like "0.100 Kg"
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^([0-9]+(?:\\.[0-9]+)?)").matcher(s);
+        if (m.find()) {
+            try {
+                return Double.parseDouble(m.group(1));
+            } catch (Exception ignored) {}
+        }
+        try {
+            return Double.parseDouble(s);
+        } catch (Exception ignored) {
+            return 0.0;
+        }
+    }
+
     private boolean isPositiveItem(Map<String, Object> it) {
         if (it == null) return false;
-        Object supplyVal = it.get("supplyVal");
-        if (supplyVal instanceof Number && ((Number) supplyVal).doubleValue() > 0.0001) return true;
-        Object requiredVal = it.get("requiredVal");
-        if (requiredVal instanceof Number && ((Number) requiredVal).doubleValue() > 0.0001) return true;
-        Object supplyFormatted = it.get("supplyFormatted");
-        if (supplyFormatted != null) {
-            try {
-                double v = Double.parseDouble(supplyFormatted.toString().replace(",", ""));
-                if (v > 0.0001) return true;
-            } catch (Exception ignored) {}
-        }
-        Object reqFormatted = it.get("requiredFormatted");
-        if (reqFormatted != null) {
-            try {
-                double v = Double.parseDouble(reqFormatted.toString().replace(",", ""));
-                if (v > 0.0001) return true;
-            } catch (Exception ignored) {}
-        }
-        Object reqQty = it.get("requiredQty");
-        if (reqQty != null) {
-            try {
-                double v = Double.parseDouble(reqQty.toString().replace(",", ""));
-                if (v > 0.0001) return true;
-            } catch (Exception ignored) {}
-        }
-        return false;
+        double supVal = parseDoubleSafe(it.get("supplyVal"));
+        if (supVal > 0.0001) return true;
+        double totQty = parseDoubleSafe(it.get("totalQty"));
+        if (totQty > 0.0001) return true;
+        double supFmt = parseDoubleSafe(it.get("supplyFormatted"));
+        if (supFmt > 0.0001) return true;
+        double reqVal = parseDoubleSafe(it.get("requiredVal"));
+        if (reqVal > 0.0001) return true;
+        double reqFmt = parseDoubleSafe(it.get("requiredFormatted"));
+        if (reqFmt > 0.0001) return true;
+        double reqQty = parseDoubleSafe(it.get("requiredQty"));
+        return reqQty > 0.0001;
     }
 
 }
