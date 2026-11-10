@@ -37,7 +37,6 @@ public class DeletedBill {
     @Column(name = "attached_invoice_type")
     private String attachedInvoiceType;
 
-    @Lob
     @Column(name = "attached_invoice_data", columnDefinition = "bytea")
     private byte[] attachedInvoiceData;
 
@@ -47,7 +46,6 @@ public class DeletedBill {
     @Column(name = "attached_supply_order_type")
     private String attachedSupplyOrderType;
 
-    @Lob
     @Column(name = "attached_supply_order_data", columnDefinition = "bytea")
     private byte[] attachedSupplyOrderData;
 

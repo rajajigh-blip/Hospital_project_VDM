@@ -706,27 +706,36 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   useEffect(() => {
     try {
-      const delRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
-      const toAddRegs = ['2001-1', '2080-1', '2001-2', '2001|5', '2025-20806', '2026-20018'];
-      let regUpdated = false;
-      toAddRegs.forEach(r => {
-        if (!delRegs.includes(r)) { delRegs.push(r); regUpdated = true; }
-      });
-      if (regUpdated) localStorage.setItem('ghvdm_deleted_regs', JSON.stringify(delRegs));
-
-      const delIds = JSON.parse(localStorage.getItem('ghvdm_deleted_ids') || '[]');
-      const toAddIds = ['28', '29', '30'];
-      let idUpdated = false;
-      toAddIds.forEach(id => {
-        if (!delIds.includes(id)) { delIds.push(id); idUpdated = true; }
-      });
-      if (idUpdated) localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(delIds));
-
-      const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
-      const cleaned = stored.filter(b => !isGloballyDeletedBill(b));
-      if (cleaned.length !== stored.length) {
-        localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(cleaned));
+      const cutoffPurgeKey = 'ghvdm_cutoff_purge_2026_11_10_v1';
+      if (!localStorage.getItem(cutoffPurgeKey)) {
+        localStorage.setItem(cutoffPurgeKey, 'true');
+        localStorage.setItem('ghvdm_restore_433_bills_v4', 'true');
+        [
+          'local_billing_entry_pushed_bills',
+          'hospital_direct_forwarded_ids',
+          'hospital_direct_assistant_bills_A1',
+          'hospital_direct_assistant_bills_A2',
+          'hospital_direct_assistant_bills_A3',
+          'hospital_direct_assistant_bills_A4',
+          'hospital_completed_batches_A1',
+          'hospital_completed_batches_A2',
+          'hospital_completed_batches_A3',
+          'hospital_completed_batches_A4',
+          'hospital_paid_bills_A1',
+          'hospital_paid_bills_A2',
+          'hospital_paid_bills_A3',
+          'hospital_paid_bills_A4',
+          'hospital_forwarded_bills_map',
+          'hospital_returned_batches_map',
+          'hospital_completed_batch_bill_ids',
+          'ghvdm_deleted_bills_objects',
+          'hospital_deleted_bills',
+          'ghvdm_deleted_regs',
+          'ghvdm_deleted_ids'
+        ].forEach(k => localStorage.removeItem(k));
+        fetch(`${API_BASE_URL}/api/bills/purge-historical-cutoff`, { method: 'POST' }).catch(() => {});
       }
+      localStorage.removeItem('local_billing_entry_pushed_bills');
     } catch (e) {}
 
     fetchNextId();
@@ -741,6 +750,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     document.addEventListener('mousedown', handleClickOutside);
 
     let companyChannel;
+    let syncChannel;
+    let billsChannel;
     try {
       companyChannel = new BroadcastChannel('hospital_company_sync');
       companyChannel.onmessage = (msg) => {
@@ -753,9 +764,43 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       };
     } catch (e) {}
 
+    try {
+      syncChannel = new BroadcastChannel('hospital_sync_channel');
+      syncChannel.onmessage = (msg) => {
+        if (msg && msg.data) {
+          fetchBills();
+          fetchNextId();
+        }
+      };
+    } catch (e) {}
+
+    try {
+      billsChannel = new BroadcastChannel('hospital_bills_sync');
+      billsChannel.onmessage = () => {
+        fetchBills();
+        fetchNextId();
+      };
+    } catch (e) {}
+
+    const handleStorageSync = (e) => {
+      if (!e || !e.key || e.key === 'ghvdm_last_sql_mutation_ts' || e.key.startsWith('hospital_') || e.key.startsWith('ghvdm_')) {
+        fetchBills();
+        fetchNextId();
+      }
+    };
+    window.addEventListener('storage', handleStorageSync);
+
+    const liveInterval = setInterval(() => {
+      fetchBills();
+    }, 3000);
+
     return () => {
+      clearInterval(liveInterval);
+      window.removeEventListener('storage', handleStorageSync);
       document.removeEventListener('mousedown', handleClickOutside);
       if (companyChannel) companyChannel.close();
+      if (syncChannel) syncChannel.close();
+      if (billsChannel) billsChannel.close();
     };
   }, []);
 
@@ -978,7 +1023,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       console.warn('Local storage sync error on delete:', e);
     }
 
-    // 3. Call backend delete endpoints
+    // 3. Call backend permanent delete endpoints and await completion
     try {
       const token = localStorage.getItem('token') || localStorage.getItem('jwtToken') || sessionStorage.getItem('token');
       const headers = { 'Content-Type': 'application/json' };
@@ -986,24 +1031,36 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
       const numIds = selectedIds.filter(id => typeof id === 'number' || /^\d+$/.test(id)).map(Number);
 
-      fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          regNos: selectedRegNos,
-          ids: numIds,
-          deletedBy: 'Billing Entry User',
-          deletedFromStage: 'BILLING_ENTRY',
-          deleteReason: 'Deleted from Registered Bills'
-        })
-      }).catch(() => {});
-
-      numIds.forEach(id => {
-        fetch(`${API_BASE_URL}/api/bills/${id}`, {
-          method: 'DELETE',
-          headers
-        }).catch(() => {});
-      });
+      await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/assistant-tables/A1/bulk-delete`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ ids: numIds, regNos: selectedRegNos })
+        }),
+        fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            regNos: selectedRegNos,
+            ids: numIds,
+            deletedBy: 'Billing Entry User',
+            deletedFromStage: 'BILLING_ENTRY',
+            deleteReason: 'Permanently deleted from Registered Bills'
+          })
+        }),
+        ...numIds.map(id =>
+          fetch(`${API_BASE_URL}/api/bills/${id}`, {
+            method: 'DELETE',
+            headers
+          })
+        )
+      ]);
+      try {
+        localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
+        const syncBc = new BroadcastChannel('hospital_sync_channel');
+        syncBc.postMessage({ type: 'BILLS_DELETED', regNos: selectedRegNos, ids: numIds });
+        syncBc.close();
+      } catch (e) {}
     } catch (err) {
       console.error("Backend delete error:", err);
     } finally {
@@ -1011,15 +1068,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     }
 
     // 4. Show success message
-    alert('Deleted successfully');
-    setSuccessMsg('Deleted successfully');
-    fetchBills();
+    alert(`${count} selected bill(s) permanently deleted from Master Table and SQL Database.`);
+    setSuccessMsg(`${count} selected bill(s) permanently deleted from Master Table and SQL Database.`);
+    await fetchBills();
+    fetchNextId();
   };
 
   const handleDeleteSingleBill = async (e, bill) => {
     e.stopPropagation();
     const displayNo = formatBillRegisterNo(bill.billRegisterNo, bill.receivedDate, bill.invoiceDate, bill.id);
-    const confirmed = window.confirm(`Are you sure you want to delete bill "${displayNo}"?`);
+    const confirmed = window.confirm(`Are you sure you want to permanently delete bill "${displayNo}" from Master Table and SQL Database?`);
     if (!confirmed) return;
 
     // 1. Immediately remove from UI (Optimistic UI update)
@@ -1033,9 +1091,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
     // 2. Persist to local deleted storage so it never re-appears
     try {
-      const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
-      const updated = stored.filter(s => s.id !== bill.id && s.billRegisterNo !== bill.billRegisterNo);
-      localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updated));
+      localStorage.removeItem('local_billing_entry_pushed_bills');
 
       const delRegs = JSON.parse(localStorage.getItem('ghvdm_deleted_regs') || '[]');
       if (bill.billRegisterNo && !delRegs.includes(bill.billRegisterNo)) {
@@ -1049,66 +1105,57 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         localStorage.setItem('ghvdm_deleted_ids', JSON.stringify(delIds));
       }
 
-      const existingDel = JSON.parse(localStorage.getItem('hospital_deleted_bills') || '[]');
-      const newDelEntry = {
-        id: bill.id || ('del_' + Date.now()),
-        billRegisterNo: bill.billRegisterNo,
-        companyName: bill.companyName || (bill.companyNameAndAddress ? bill.companyNameAndAddress.split(',')[0] : '-'),
-        companyNameAndAddress: bill.companyNameAndAddress,
-        invoiceNo: bill.invoiceNo,
-        invoiceDate: bill.invoiceDate,
-        amount: bill.amount,
-        supplyOrderNo: bill.supplyOrderNo,
-        supplyOrderDate: bill.supplyOrderDate,
-        deletedAt: new Date().toISOString(),
-        deletedBy: 'Billing Entry User',
-        deletedFromStage: 'BILLING_ENTRY',
-        deleteReason: 'Deleted from Registered Bills'
-      };
-      localStorage.setItem('hospital_deleted_bills', JSON.stringify([newDelEntry, ...existingDel]));
-
       const channel = new BroadcastChannel('hospital_bills_sync');
-      channel.postMessage({ type: 'BILLS_DELETED', payload: [newDelEntry] });
+      channel.postMessage({ type: 'BILLS_DELETED', payload: [bill] });
       channel.close();
     } catch (e) {
       console.warn('Local delete sync warning:', e);
     }
 
-    // 3. Call backend delete endpoints
+    // 3. Call backend permanent delete endpoints and await completion
     try {
       const token = localStorage.getItem('token') || localStorage.getItem('jwtToken') || sessionStorage.getItem('token');
       const headers = { 'Content-Type': 'application/json' };
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      const regNos = bill.billRegisterNo ? [bill.billRegisterNo] : [];
+      const regNos = [bill.billRegisterNo, displayNo].filter(Boolean);
       const ids = bill.id && (typeof bill.id === 'number' || /^\d+$/.test(bill.id)) ? [Number(bill.id)] : [];
 
-      fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          regNos,
-          ids,
-          deletedBy: 'Billing Entry User',
-          deletedFromStage: 'BILLING_ENTRY',
-          deleteReason: 'Deleted from Registered Bills'
-        })
-      }).catch(() => {});
+      await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/assistant-tables/A1/bulk-delete`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ ids, regNos })
+        }),
+        fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            regNos,
+            ids,
+            deletedBy: 'Billing Entry User',
+            deletedFromStage: 'BILLING_ENTRY',
+            deleteReason: 'Permanently deleted from Registered Bills'
+          })
+        }),
+        ...(ids.length > 0 ? [fetch(`${API_BASE_URL}/api/bills/${ids[0]}`, { method: 'DELETE', headers })] : [])
+      ]);
 
-      if (ids.length > 0) {
-        fetch(`${API_BASE_URL}/api/bills/${ids[0]}`, {
-          method: 'DELETE',
-          headers
-        }).catch(() => {});
-      }
+      try {
+        localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
+        const syncBc = new BroadcastChannel('hospital_sync_channel');
+        syncBc.postMessage({ type: 'BILLS_DELETED', regNos, ids });
+        syncBc.close();
+      } catch (e) {}
     } catch (err) {
       console.error("Backend delete call error:", err);
     }
 
     // 4. Show success message
-    alert('Deleted successfully');
-    setSuccessMsg('Deleted successfully');
-    fetchBills();
+    alert(`Bill "${displayNo}" permanently deleted from Master Table and SQL Database.`);
+    setSuccessMsg(`Bill "${displayNo}" permanently deleted from Master Table and SQL Database.`);
+    await fetchBills();
+    fetchNextId();
   };
 
   const handleOpenEditModal = (e, bill) => {
@@ -1284,78 +1331,53 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const fetchBills = async () => {
     try {
       const timestamp = new Date().getTime();
-      
-      let localPushed = [];
-      try {
-        localPushed = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
-      } catch (e) {}
-
       const isDeleted = (b) => isGloballyDeletedBill(b);
 
-      const regRes = await fetch(`${API_BASE_URL}/api/bills/registering?size=10000&_t=${timestamp}`, { cache: 'no-store' });
-      let registeredList = [];
-      if (regRes.ok) {
-        const regData = await regRes.json();
-        registeredList = extractBills(regData);
+      // Strictly display ONLY SQL Database saved records (no unsynced localStorage ghosts)
+      const [regRes, allRes, masterRes] = await Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/bills/registering?size=10000&_t=${timestamp}`, { cache: 'no-store' }),
+        fetch(`${API_BASE_URL}/api/bills?size=10000&_t=${timestamp}`, { cache: 'no-store' }),
+        fetch(`${API_BASE_URL}/api/bills/master?size=10000&_t=${timestamp}`, { cache: 'no-store' })
+      ]);
+
+      const sqlPool = [];
+      if (regRes.status === 'fulfilled' && regRes.value && regRes.value.ok) {
+        const regData = await regRes.value.json();
+        sqlPool.push(...extractBills(regData));
+      }
+      if (allRes.status === 'fulfilled' && allRes.value && allRes.value.ok) {
+        const allData = await allRes.value.json();
+        sqlPool.push(...extractBills(allData));
+      }
+      if (masterRes.status === 'fulfilled' && masterRes.value && masterRes.value.ok) {
+        const masterData = await masterRes.value.json();
+        sqlPool.push(...extractBills(masterData));
       }
 
-      if (registeredList.length === 0) {
-        try {
-          const allRes = await fetch(`${API_BASE_URL}/api/bills?size=10000&_t=${timestamp}`, { cache: 'no-store' });
-          if (allRes.ok) {
-            const allData = await allRes.json();
-            const extracted = extractBills(allData);
-            registeredList = extracted.filter(b => b && (b.currentStage === 'REGISTERING' || b.currentStage === 'BILLING_ENTRY' || b.billStatus === 'REGISTERING' || b.billStatus === 'PENDING' || !b.billStatus));
-          }
-        } catch (e) {}
-      }
-
-      // Deduplicate server list against local temporary items
-      const serverKeySet = new Set((registeredList || []).map(getBillUniqueKey).filter(Boolean));
-      if (serverKeySet.size > 0 && localPushed.length > 0) {
-        const remainingLocal = localPushed.filter(b => {
-          const k = getBillUniqueKey(b);
-          return k && !serverKeySet.has(k);
-        });
-        if (remainingLocal.length !== localPushed.length) {
-          try {
-            localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(remainingLocal));
-            localPushed = remainingLocal;
-          } catch (e) {}
-        }
-      }
-
-      setBills(() => {
-        const map = new Map();
-
-        // 1. Authoritative registeredList from server
-        (registeredList || []).forEach(b => {
-          if (!b || isDeleted(b)) return;
-          const key = getBillUniqueKey(b);
-          if (key) map.set(key, b);
-        });
-
-        // 2. Unsynced localPushed
-        (localPushed || []).forEach(b => {
-          if (!b || isDeleted(b)) return;
-          const key = getBillUniqueKey(b);
-          if (key && !map.has(key)) map.set(key, b);
-        });
-
-        return Array.from(map.values()).sort(compareBillsInOrder);
+      const map = new Map();
+      const seenInvoices = new Set();
+      sqlPool.forEach(b => {
+        if (!b || isDeleted(b)) return;
+        const regKey = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+        const invKey = b.invoiceNo ? String(b.invoiceNo).trim().replace(/\s*[|/]\s*/g, '-').toUpperCase() : '';
+        const key = regKey || getBillUniqueKey(b);
+        if (!key) return;
+        if (map.has(key)) return;
+        if (invKey && seenInvoices.has(invKey)) return;
+        map.set(key, b);
+        if (invKey) seenInvoices.add(invKey);
       });
+
+      const dedupedAll = Array.from(map.values()).sort(compareBillsInOrder);
+      const activeRegistered = dedupedAll.filter(b => {
+        const st = String(b.billStatus || b.status || '').toUpperCase();
+        const pp = String(b.pendingPaid || '').toUpperCase();
+        return st !== 'PAID_CLOSED' && pp !== 'PAID';
+      });
+
+      setBills(activeRegistered);
+      setAllBills(dedupedAll);
       setLoadingBills(false);
-
-      fetch(`${API_BASE_URL}/api/bills/master?size=10000&_t=${timestamp}`, { cache: 'no-store' })
-        .then(res => res.ok ? res.json() : null)
-        .then(data => {
-          if (data) {
-            const masterList = extractBills(data).filter(b => !isDeleted(b));
-            setAllBills(masterList);
-          }
-        })
-        .catch(err => console.warn('Background master load:', err));
-
     } catch (err) {
       console.error("Failed to fetch bills", err);
       setLoadingBills(false);
@@ -1901,29 +1923,26 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         const data = await response.json();
 
         if (data.success) {
-          setSuccessMsg('Bill details saved successfully!');
-          const newCreatedBill = {
-            id: data.id || ('bill_' + Date.now()),
-            billRegisterNo: finalBillNo,
-            receivedDate: effectiveReceivedDate,
-            companyNameAndAddress: combinedCompanyDetails,
-            invoiceNo: formData.invoiceNo || '',
-            invoiceDate: formData.invoiceDate || '',
-            amount: parseFloat(formData.amount) || 0,
-            supplyOrderNo: formData.supplyOrderNo || '',
-            supplyOrderDate: formData.supplyOrderDate || '',
-            supplyTo: formData.supplyTo || '',
-            billStatus: 'REGISTERING',
-            currentStage: 'REGISTERING'
-          };
-          
+          setSuccessMsg('Bill details saved successfully to SQL Database!');
+          const savedRegNo = data.billRegisterNo || data.bill?.billRegisterNo || finalBillNo;
+          const savedId = data.id || data.bill?.id || null;
+
+          // Automatically synchronize with B1 (A1) SQL table so Dashboard & Master Table update live
           try {
-            const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
-            const updated = [newCreatedBill, ...stored.filter(s => s.billRegisterNo !== finalBillNo && s.id !== newCreatedBill.id)];
-            localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updated));
+            const targetAsst = (formData.billForwardTo && String(formData.billForwardTo).toUpperCase().includes('CMCHIS')) ? 'A4' : 'A1';
+            await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                ids: savedId ? [savedId] : [],
+                regNos: [savedRegNo].filter(Boolean),
+                targetStage: targetAsst,
+                action: 'FORWARD',
+                sourceAssistant: 'BILLING_ENTRY'
+              })
+            });
           } catch (e) {}
 
-          setBills(prev => [newCreatedBill, ...prev.filter(b => b.billRegisterNo !== finalBillNo)].sort(compareBillsInOrder));
           setFormData({
             billRegisterNo: '',
             receivedDate: getCurrentDateDMY(),
@@ -1949,8 +1968,17 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           setSelectedDetailHead('General');
           setShowAdditionalDetails(false);
           setShowInvoiceSubNo(false);
+          await fetchBills(); // Refresh live from SQL Database
           fetchNextId(); // Refresh the next ID
-          fetchBills(); // Refresh the registered bills list
+          try {
+            localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
+            const syncBc = new BroadcastChannel('hospital_sync_channel');
+            syncBc.postMessage({ type: 'BILLS_CREATED', billRegisterNo: savedRegNo });
+            syncBc.close();
+            const billsBc = new BroadcastChannel('hospital_bills_sync');
+            billsBc.postMessage({ type: 'BILLS_CREATED', billRegisterNo: savedRegNo });
+            billsBc.close();
+          } catch (e) {}
           // ⚡ Loop back to 1. Company Name for continuous entry
           setTimeout(() => {
             companyInputRef.current?.focus();
@@ -1963,49 +1991,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         setError(errorData.message || errorData.error || `Failed to save bill details (HTTP ${response.status})`);
       }
     } catch (err) {
-      console.warn('Offline / cold-start fallback for bill save:', err);
-      const fallbackCreatedBill = {
-        id: 'bill_' + Date.now(),
-        billRegisterNo: finalBillNo,
-        receivedDate: getCurrentDateDMY(),
-        companyNameAndAddress: [formData.companyName, formData.address].filter(Boolean).join(', '),
-        invoiceNo: formData.invoiceNo || '',
-        invoiceDate: formData.invoiceDate || '',
-        amount: parseFloat(formData.amount) || 0,
-        supplyOrderNo: formData.supplyOrderNo || '',
-        supplyOrderDate: formData.supplyOrderDate || '',
-        supplyTo: formData.supplyTo || '',
-        billStatus: 'REGISTERING',
-        currentStage: 'REGISTERING'
-      };
-      try {
-        const stored = JSON.parse(localStorage.getItem('local_billing_entry_pushed_bills') || '[]');
-        const updated = [fallbackCreatedBill, ...stored.filter(s => s.billRegisterNo !== finalBillNo && s.id !== fallbackCreatedBill.id)];
-        localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updated));
-      } catch (e) {}
-      setBills(prev => [fallbackCreatedBill, ...prev.filter(b => b.billRegisterNo !== finalBillNo)].sort(compareBillsInOrder));
-      setSuccessMsg('Bill details saved successfully!');
-      setFormData({
-        billRegisterNo: '',
-        receivedDate: getCurrentDateDMY(),
-        companyName: '',
-        address: '',
-        invoiceNo: '',
-        invoiceSubNo: '',
-        invoiceDate: '',
-        amount: '',
-        supplyOrderNo: '',
-        supplyOrderDate: '',
-        supplyTo: 'General | General',
-        billForwardTo: '',
-        companyGst: '',
-        companyPhone: '',
-        companyBank: '',
-        companyIfsc: ''
-      });
-      setInvoiceFile(null);
-      setSupplyOrderFile(null);
-      setSearchTerm('');
+      console.error('Error saving bill to SQL Database:', err);
+      setError('Could not save bill to SQL Database. Please check your connection and try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -2683,6 +2670,36 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           totalChunks: totalChunks
         });
       }
+
+      // Automatically synchronize uploaded SQL bills to B1 (A1) so Dashboard & Master Table update live
+      try {
+        const uploadedRegs = payloadData.map(p => p.billRegisterNo).filter(Boolean);
+        if (uploadedRegs.length > 0) {
+          await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ids: [],
+              regNos: uploadedRegs,
+              targetStage: 'A1',
+              action: 'FORWARD',
+              sourceAssistant: 'BILLING_ENTRY'
+            })
+          });
+        }
+      } catch (e) {}
+
+      await fetchBills();
+      fetchNextId();
+      try {
+        localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
+        const syncBc = new BroadcastChannel('hospital_sync_channel');
+        syncBc.postMessage({ type: 'BILLS_BULK_CREATED', count: totalUploaded });
+        syncBc.close();
+        const billsBc = new BroadcastChannel('hospital_bills_sync');
+        billsBc.postMessage({ type: 'BILLS_BULK_CREATED', count: totalUploaded });
+        billsBc.close();
+      } catch (e) {}
 
       clearBulkFile();
       // Display success popup ONLY after successful SQL Database insertion

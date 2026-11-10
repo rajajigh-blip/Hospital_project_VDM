@@ -526,40 +526,6 @@ public class AssistantTableController {
                     String key = !regUpper.isEmpty() ? regUpper : "ID_" + b.getId();
                     uniqueA1.putIfAbsent(key, b);
                 }
-                if (uniqueA1.isEmpty()) {
-                    for (NewBillDetail nb : newBillDetailRepository.findAll()) {
-                        if (nb == null || nb.getBillRegisterNo() == null || nb.getBillRegisterNo().isBlank()) continue;
-                        String regUpper = nb.getBillRegisterNo().trim().toUpperCase();
-                        if (PURGED_LEGACY_REGS.contains(regUpper) || paidOrDeletedRegs.contains(regUpper)) continue;
-                        String st = nb.getBillStatus() != null ? nb.getBillStatus().toUpperCase() : "";
-                        String stg = nb.getCurrentStage() != null ? nb.getCurrentStage().toUpperCase() : "";
-                        if ("PAID_CLOSED".equals(st) || "PAID_CLOSED".equals(stg) || "Paid".equalsIgnoreCase(nb.getPendingPaid()) || st.contains("JAO") || stg.contains("JAO")) continue;
-                        boolean isOtherAsst = nb.getB2ReceivedAt() != null || nb.getB3ReceivedAt() != null || nb.getCmchisReceivedAt() != null
-                            || "A2".equals(stg) || "A3".equals(stg) || "A4".equals(stg) || "CMCHIS".equals(stg);
-                        boolean isInEntry = ("REGISTERING".equals(stg) || "BILLING_ENTRY".equals(stg) || "STOCK_OFFICER".equals(stg)) && nb.getB1ReceivedAt() == null && nb.getRecordClerkReceivedAt() == null && nb.getStockBookName() == null;
-                        if (!isOtherAsst && !isInEntry) {
-                            A1 restored = new A1();
-                            restored.setBillRegisterNo(nb.getBillRegisterNo());
-                            restored.setReceivedDate(nb.getReceivedDate());
-                            restored.setCompanyNameAndAddress(nb.getCompanyNameAndAddress());
-                            restored.setInvoiceNo(nb.getInvoiceNo());
-                            restored.setInvoiceDate(nb.getInvoiceDate());
-                            restored.setAmount(nb.getAmount());
-                            restored.setSupplyOrderNo(nb.getSupplyOrderNo());
-                            restored.setSupplyOrderDate(nb.getSupplyOrderDate());
-                            restored.setSupplyTo(nb.getSupplyTo());
-                            restored.setStockBookName(nb.getStockBookName());
-                            restored.setStockBookPageNo(nb.getStockBookPageNo());
-                            restored.setB1ReceivedAt(nb.getB1ReceivedAt());
-                            restored.setRecordClerkReceivedAt(nb.getRecordClerkReceivedAt());
-                            restored.setPendingPaid("Process");
-                            restored.setStatus(nb.getB1ReceivedAt() != null ? "FORWARDED_TO_A1" : "PENDING");
-                            restored.setAssistantTypeSource("A1");
-                            A1 saved = a1Repository.save(restored);
-                            uniqueA1.putIfAbsent(regUpper, saved);
-                        }
-                    }
-                }
                 return ResponseEntity.ok(new java.util.ArrayList<>(uniqueA1.values()));
             } else if ("A2".equalsIgnoreCase(assistantType)) {
                 java.util.Map<String, A2> uniqueA2 = new java.util.LinkedHashMap<>();
@@ -1064,7 +1030,10 @@ public class AssistantTableController {
                 a4Repository.findByBillRegisterNo(finalReg).ifPresent(b -> a4Repository.deleteById(b.getId()));
                 assistantBillRepository.findByBillRegisterNo(finalReg).forEach(b -> assistantBillRepository.deleteById(b.getId()));
                 approvalBillRepository.findByBillRegisterNo(finalReg).ifPresent(b -> approvalBillRepository.deleteById(b.getId()));
+                stockOfficerBillRepository.findByBillRegisterNo(finalReg).ifPresent(b -> stockOfficerBillRepository.deleteById(b.getId()));
                 newBillDetailRepository.findByBillRegisterNo(finalReg).ifPresent(b -> newBillDetailRepository.deleteById(b.getId()));
+                try { paidBillRepository.findByBillRegisterNo(finalReg).ifPresent(b -> paidBillRepository.deleteById(b.getId())); } catch (Exception ignored) {}
+                try { deletedBillRepository.findByBillRegisterNo(finalReg).ifPresent(b -> deletedBillRepository.deleteById(b.getId())); } catch (Exception ignored) {}
             }
             return ResponseEntity.ok(Map.of("success", true, "message", "Bill permanently deleted."));
         } catch (Exception e) {
@@ -1111,7 +1080,10 @@ public class AssistantTableController {
                 a4Repository.findByBillRegisterNo(reg).ifPresent(b -> a4Repository.deleteById(b.getId()));
                 assistantBillRepository.findByBillRegisterNo(reg).forEach(b -> assistantBillRepository.deleteById(b.getId()));
                 approvalBillRepository.findByBillRegisterNo(reg).ifPresent(b -> approvalBillRepository.deleteById(b.getId()));
+                stockOfficerBillRepository.findByBillRegisterNo(reg).ifPresent(b -> stockOfficerBillRepository.deleteById(b.getId()));
                 newBillDetailRepository.findByBillRegisterNo(reg).ifPresent(b -> newBillDetailRepository.deleteById(b.getId()));
+                try { paidBillRepository.findByBillRegisterNo(reg).ifPresent(b -> paidBillRepository.deleteById(b.getId())); } catch (Exception ignored) {}
+                try { deletedBillRepository.findByBillRegisterNo(reg).ifPresent(b -> deletedBillRepository.deleteById(b.getId())); } catch (Exception ignored) {}
             }
             return ResponseEntity.ok(Map.of("success", true, "deletedCount", regSet.size(), "message", "Selected bills permanently deleted."));
         } catch (Exception e) {
@@ -1122,16 +1094,33 @@ public class AssistantTableController {
     @RequestMapping(value = "/{assistantType}/clear-all", method = {RequestMethod.POST, RequestMethod.DELETE})
     public ResponseEntity<?> clearAllAssistantBills(@PathVariable String assistantType) {
         try {
+            java.util.Set<String> regSet = new java.util.HashSet<>();
             if ("A1".equalsIgnoreCase(assistantType) || "B1".equalsIgnoreCase(assistantType)) {
+                a1Repository.findAll().forEach(b -> { if (b.getBillRegisterNo() != null) regSet.add(b.getBillRegisterNo().trim()); });
                 a1Repository.deleteAll();
             } else if ("A2".equalsIgnoreCase(assistantType) || "B2".equalsIgnoreCase(assistantType)) {
+                a2Repository.findAll().forEach(b -> { if (b.getBillRegisterNo() != null) regSet.add(b.getBillRegisterNo().trim()); });
                 a2Repository.deleteAll();
             } else if ("A3".equalsIgnoreCase(assistantType) || "B3".equalsIgnoreCase(assistantType)) {
+                a3Repository.findAll().forEach(b -> { if (b.getBillRegisterNo() != null) regSet.add(b.getBillRegisterNo().trim()); });
                 a3Repository.deleteAll();
             } else if ("A4".equalsIgnoreCase(assistantType) || "B4".equalsIgnoreCase(assistantType) || "CMCHIS".equalsIgnoreCase(assistantType)) {
+                a4Repository.findAll().forEach(b -> { if (b.getBillRegisterNo() != null) regSet.add(b.getBillRegisterNo().trim()); });
                 a4Repository.deleteAll();
             } else if ("RC".equalsIgnoreCase(assistantType) || "ASST".equalsIgnoreCase(assistantType)) {
+                assistantBillRepository.findAll().forEach(b -> { if (b.getBillRegisterNo() != null) regSet.add(b.getBillRegisterNo().trim()); });
                 assistantBillRepository.deleteAll();
+            } else if ("OS".equalsIgnoreCase(assistantType) || "JAO".equalsIgnoreCase(assistantType) || "ALL".equalsIgnoreCase(assistantType)) {
+                approvalBillRepository.findAll().forEach(b -> { if (b.getBillRegisterNo() != null) regSet.add(b.getBillRegisterNo().trim()); });
+                approvalBillRepository.deleteAll();
+            }
+            for (String reg : regSet) {
+                newBillDetailRepository.findByBillRegisterNo(reg).ifPresent(b -> newBillDetailRepository.deleteById(b.getId()));
+                assistantBillRepository.findByBillRegisterNo(reg).forEach(b -> assistantBillRepository.deleteById(b.getId()));
+                approvalBillRepository.findByBillRegisterNo(reg).ifPresent(b -> approvalBillRepository.deleteById(b.getId()));
+                stockOfficerBillRepository.findByBillRegisterNo(reg).ifPresent(b -> stockOfficerBillRepository.deleteById(b.getId()));
+                try { paidBillRepository.findByBillRegisterNo(reg).ifPresent(b -> paidBillRepository.deleteById(b.getId())); } catch (Exception ignored) {}
+                try { deletedBillRepository.findByBillRegisterNo(reg).ifPresent(b -> deletedBillRepository.deleteById(b.getId())); } catch (Exception ignored) {}
             }
             return ResponseEntity.ok(Map.of("success", true, "message", "All bills in " + assistantType + " permanently cleared."));
         } catch (Exception e) {

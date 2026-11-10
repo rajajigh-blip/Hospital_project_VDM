@@ -61,12 +61,10 @@ public class NewBillDetailService {
     @PersistenceContext
     private EntityManager entityManager;
 
-    @Transactional
     public int bulkDeleteBills(List<String> regNos) {
         return bulkDeleteBills(regNos, null, "User", "WORKFLOW", "Deleted from dashboard");
     }
 
-    @Transactional
     public int bulkDeleteBills(List<String> regNos, String deletedBy, String deletedFromStage, String deleteReason) {
         return bulkDeleteBills(regNos, null, deletedBy, deletedFromStage, deleteReason);
     }
@@ -173,7 +171,6 @@ public class NewBillDetailService {
         return routedCount > 0 ? routedCount : Math.max(cleanRegSet.size(), idSet.size());
     }
 
-    @Transactional
     public int bulkDeleteBills(List<String> regNos, List<Long> ids, String deletedBy, String deletedFromStage, String deleteReason) {
         Set<String> cleanRegSet = new java.util.LinkedHashSet<>();
         if (regNos != null) {
@@ -192,178 +189,53 @@ public class NewBillDetailService {
 
         if (cleanRegSet.isEmpty() && idSet.isEmpty()) return 0;
 
-        List<NewBillDetail> targetBills = new java.util.ArrayList<>();
-        if (!cleanRegSet.isEmpty() && !idSet.isEmpty()) {
-            targetBills = entityManager.createQuery(
-                "SELECT b FROM NewBillDetail b WHERE b.billRegisterNo IN :regs OR b.id IN :ids", NewBillDetail.class)
-                .setParameter("regs", new java.util.ArrayList<>(cleanRegSet))
-                .setParameter("ids", new java.util.ArrayList<>(idSet))
-                .getResultList();
-        } else if (!cleanRegSet.isEmpty()) {
-            targetBills = entityManager.createQuery(
-                "SELECT b FROM NewBillDetail b WHERE b.billRegisterNo IN :regs", NewBillDetail.class)
-                .setParameter("regs", new java.util.ArrayList<>(cleanRegSet))
-                .getResultList();
-        } else if (!idSet.isEmpty()) {
-            targetBills = entityManager.createQuery(
-                "SELECT b FROM NewBillDetail b WHERE b.id IN :ids", NewBillDetail.class)
-                .setParameter("ids", new java.util.ArrayList<>(idSet))
-                .getResultList();
-        }
-
-        LocalDateTime now = LocalDateTime.now();
-        int deletedCount = 0;
         Set<String> affectedRegNos = new java.util.LinkedHashSet<>(cleanRegSet);
         Set<Long> affectedIds = new java.util.LinkedHashSet<>(idSet);
+        int deletedCount = 0;
 
-        // 1. Process and save from NewBillDetail
-        for (NewBillDetail mb : targetBills) {
-            DeletedBill db = new DeletedBill();
-            db.setBillRegisterNo(mb.getBillRegisterNo());
-            db.setReceivedDate(mb.getReceivedDate());
-            db.setCompanyNameAndAddress(mb.getCompanyNameAndAddress());
-            db.setInvoiceNo(mb.getInvoiceNo());
-            db.setInvoiceDate(mb.getInvoiceDate());
-            db.setAmount(mb.getAmount());
-            db.setAttachedInvoiceName(mb.getAttachedInvoiceName());
-            db.setAttachedInvoiceType(mb.getAttachedInvoiceType());
-            db.setAttachedInvoiceData(mb.getAttachedInvoiceData());
-            db.setAttachedSupplyOrderName(mb.getAttachedSupplyOrderName());
-            db.setAttachedSupplyOrderType(mb.getAttachedSupplyOrderType());
-            db.setAttachedSupplyOrderData(mb.getAttachedSupplyOrderData());
-            db.setSupplyOrderNo(mb.getSupplyOrderNo());
-            db.setSupplyOrderDate(mb.getSupplyOrderDate());
-            db.setSupplyTo(mb.getSupplyTo());
-            db.setBillForwardTo(mb.getBillForwardTo());
-            db.setStockBookName(mb.getStockBookName());
-            db.setStockBookPageNo(mb.getStockBookPageNo());
-            db.setTargetStockOfficer(mb.getTargetStockOfficer());
-            db.setWorkflowType(mb.getWorkflowType());
-            db.setOriginalStage(mb.getCurrentStage() != null ? mb.getCurrentStage() : deletedFromStage);
-            db.setOriginalStatus(mb.getBillStatus() != null ? mb.getBillStatus() : "PENDING");
-            db.setDeletedFromStage(deletedFromStage != null ? deletedFromStage : "WORKFLOW");
-            db.setDeletedBy(deletedBy != null ? deletedBy : "User");
-            db.setDeleteReason(deleteReason != null ? deleteReason : "Deleted from dashboard");
-            db.setDeletedAt(now);
-
-            deletedBillRepository.save(db);
-
-            if (mb.getBillRegisterNo() != null && !mb.getBillRegisterNo().isBlank()) {
-                affectedRegNos.add(mb.getBillRegisterNo().trim());
-            }
-            if (mb.getId() != null) {
-                affectedIds.add(mb.getId());
-            }
-            deletedCount++;
-        }
-
-        // 2. Also check Assistant and Approval tables if some bills were only in queue tables
-        List<String> queueEntities = List.of("ApprovalBill", "A1", "A2", "A3", "A4", "AssistantBill", "StockOfficerBill");
-        Set<String> savedQueueRegs = new java.util.HashSet<>();
-        for (String entity : queueEntities) {
+        // 1. Resolve any additional billRegisterNos by ID across NewBillDetail and Assistant tables
+        for (Long id : idSet) {
             try {
-                if (!cleanRegSet.isEmpty()) {
-                    List<?> queueBills = entityManager.createQuery("SELECT b FROM " + entity + " b WHERE b.billRegisterNo IN :regs")
-                            .setParameter("regs", new java.util.ArrayList<>(cleanRegSet))
-                            .getResultList();
-                    for (Object qb : queueBills) {
-                        try {
-                            java.lang.reflect.Method getReg = qb.getClass().getMethod("getBillRegisterNo");
-                            String reg = (String) getReg.invoke(qb);
-                            if (reg != null && !reg.isBlank()) {
-                                affectedRegNos.add(reg.trim());
-                                if (targetBills.isEmpty() && !savedQueueRegs.contains(reg.trim())) {
-                                    savedQueueRegs.add(reg.trim());
-                                    DeletedBill db = new DeletedBill();
-                                    db.setBillRegisterNo(reg.trim());
-
-                                    try {
-                                        java.lang.reflect.Method getComp = qb.getClass().getMethod("getCompanyNameAndAddress");
-                                        db.setCompanyNameAndAddress((String) getComp.invoke(qb));
-                                    } catch (Exception ignored) {}
-
-                                    try {
-                                        java.lang.reflect.Method getInvNo = qb.getClass().getMethod("getInvoiceNo");
-                                        db.setInvoiceNo((String) getInvNo.invoke(qb));
-                                    } catch (Exception ignored) {}
-
-                                    try {
-                                        java.lang.reflect.Method getInvDate = qb.getClass().getMethod("getInvoiceDate");
-                                        db.setInvoiceDate((java.time.LocalDate) getInvDate.invoke(qb));
-                                    } catch (Exception ignored) {}
-
-                                    try {
-                                        java.lang.reflect.Method getAmt = qb.getClass().getMethod("getAmount");
-                                        db.setAmount((Double) getAmt.invoke(qb));
-                                    } catch (Exception ignored) {}
-
-                                    try {
-                                        java.lang.reflect.Method getRecDate = qb.getClass().getMethod("getReceivedDate");
-                                        db.setReceivedDate((java.time.LocalDate) getRecDate.invoke(qb));
-                                    } catch (Exception ignored) {}
-
-                                    db.setOriginalStage(deletedFromStage != null ? deletedFromStage : "WORKFLOW");
-                                    db.setOriginalStatus("PENDING");
-                                    db.setDeletedFromStage(deletedFromStage != null ? deletedFromStage : "WORKFLOW");
-                                    db.setDeletedBy(deletedBy != null ? deletedBy : "User");
-                                    db.setDeleteReason(deleteReason != null ? deleteReason : "Deleted from dashboard");
-                                    db.setDeletedAt(now);
-
-                                    deletedBillRepository.save(db);
-                                    deletedCount++;
-                                }
-                            }
-                        } catch (Exception ignored) {}
+                repository.findById(id).ifPresent(b -> {
+                    if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) {
+                        affectedRegNos.add(b.getBillRegisterNo().trim());
                     }
-                }
+                });
             } catch (Exception ignored) {}
-        }
-
-        // 3. If targetBills was empty and not saved from queue entities, save minimal DeletedBill entries to ensure Recycle Bin tracking
-        if (deletedCount == 0 && !cleanRegSet.isEmpty()) {
-            for (String reg : cleanRegSet) {
-                if (!savedQueueRegs.contains(reg)) {
-                    DeletedBill db = new DeletedBill();
-                    db.setBillRegisterNo(reg);
-                    db.setDeletedFromStage(deletedFromStage != null ? deletedFromStage : "WORKFLOW");
-                    db.setDeletedBy(deletedBy != null ? deletedBy : "User");
-                    db.setDeleteReason(deleteReason != null ? deleteReason : "Deleted from dashboard");
-                    db.setDeletedAt(now);
-                    deletedBillRepository.save(db);
+            try { a1Repository.findById(id).ifPresent(b -> { if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) affectedRegNos.add(b.getBillRegisterNo().trim()); a1Repository.deleteById(id); }); } catch (Exception ignored) {}
+            try { a2Repository.findById(id).ifPresent(b -> { if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) affectedRegNos.add(b.getBillRegisterNo().trim()); a2Repository.deleteById(id); }); } catch (Exception ignored) {}
+            try { a3Repository.findById(id).ifPresent(b -> { if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) affectedRegNos.add(b.getBillRegisterNo().trim()); a3Repository.deleteById(id); }); } catch (Exception ignored) {}
+            try { a4Repository.findById(id).ifPresent(b -> { if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) affectedRegNos.add(b.getBillRegisterNo().trim()); a4Repository.deleteById(id); }); } catch (Exception ignored) {}
+            try { assistantBillRepository.findById(id).ifPresent(b -> { if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) affectedRegNos.add(b.getBillRegisterNo().trim()); assistantBillRepository.deleteById(id); }); } catch (Exception ignored) {}
+            try { approvalBillRepository.findById(id).ifPresent(b -> { if (b.getBillRegisterNo() != null && !b.getBillRegisterNo().isBlank()) affectedRegNos.add(b.getBillRegisterNo().trim()); approvalBillRepository.deleteById(id); }); } catch (Exception ignored) {}
+            try {
+                if (repository.existsById(id)) {
+                    repository.deleteById(id);
                     deletedCount++;
                 }
-            }
-        }
-
-        // 4. Delete from all active queue tables by billRegisterNo and by id
-        for (String entity : queueEntities) {
-            try {
-                if (!affectedRegNos.isEmpty()) {
-                    entityManager.createQuery("DELETE FROM " + entity + " WHERE billRegisterNo IN :regs")
-                            .setParameter("regs", new java.util.ArrayList<>(affectedRegNos))
-                            .executeUpdate();
-                }
-                if (!affectedIds.isEmpty()) {
-                    entityManager.createQuery("DELETE FROM " + entity + " WHERE id IN :ids")
-                            .setParameter("ids", new java.util.ArrayList<>(affectedIds))
-                            .executeUpdate();
-                }
             } catch (Exception ignored) {}
         }
 
-        // 5. Also remove master NewBillDetail records from active workflow
-        try {
-            if (!affectedRegNos.isEmpty()) {
-                entityManager.createQuery("DELETE FROM NewBillDetail WHERE billRegisterNo IN :regs")
-                        .setParameter("regs", new java.util.ArrayList<>(affectedRegNos))
-                        .executeUpdate();
-            }
-            if (!affectedIds.isEmpty()) {
-                entityManager.createQuery("DELETE FROM NewBillDetail WHERE id IN :ids")
-                        .setParameter("ids", new java.util.ArrayList<>(affectedIds))
-                        .executeUpdate();
-            }
-        } catch (Exception ignored) {}
+        // 2. Permanently delete across all repositories by billRegisterNo (each deleteById commits independently)
+        for (String reg : affectedRegNos) {
+            if (reg == null || reg.isBlank()) continue;
+            final String r = reg.trim();
+            try { a1Repository.findByBillRegisterNo(r).ifPresent(b -> a1Repository.deleteById(b.getId())); } catch (Exception ignored) {}
+            try { a2Repository.findByBillRegisterNo(r).ifPresent(b -> a2Repository.deleteById(b.getId())); } catch (Exception ignored) {}
+            try { a3Repository.findByBillRegisterNo(r).ifPresent(b -> a3Repository.deleteById(b.getId())); } catch (Exception ignored) {}
+            try { a4Repository.findByBillRegisterNo(r).ifPresent(b -> a4Repository.deleteById(b.getId())); } catch (Exception ignored) {}
+            try { assistantBillRepository.findByBillRegisterNo(r).forEach(b -> assistantBillRepository.deleteById(b.getId())); } catch (Exception ignored) {}
+            try { approvalBillRepository.findByBillRegisterNo(r).ifPresent(b -> approvalBillRepository.deleteById(b.getId())); } catch (Exception ignored) {}
+            try { stockOfficerBillRepository.findByBillRegisterNo(r).ifPresent(b -> stockOfficerBillRepository.deleteById(b.getId())); } catch (Exception ignored) {}
+            try { billSectionOfficerBillRepository.findByBillRegisterNo(r).ifPresent(b -> billSectionOfficerBillRepository.deleteById(b.getId())); } catch (Exception ignored) {}
+            try { deletedBillRepository.findByBillRegisterNo(r).ifPresent(b -> deletedBillRepository.deleteById(b.getId())); } catch (Exception ignored) {}
+            try {
+                repository.findByBillRegisterNo(r).ifPresent(b -> {
+                    repository.deleteById(b.getId());
+                });
+                deletedCount++;
+            } catch (Exception ignored) {}
+        }
 
         return deletedCount > 0 ? deletedCount : Math.max(cleanRegSet.size(), idSet.size());
     }
@@ -1240,16 +1112,10 @@ public class NewBillDetailService {
     }
 
     public List<NewBillDetail> getAllBillDetails() {
-        try {
-            resequenceAllBills();
-        } catch (Exception e) {}
         return repository.findAll();
     }
 
     public org.springframework.data.domain.Page<NewBillDetail> getAllBillDetailsPaginated(org.springframework.data.domain.Pageable pageable) {
-        try {
-            resequenceAllBills();
-        } catch (Exception e) {}
         return repository.findAll(pageable);
     }
 
@@ -1258,7 +1124,7 @@ public class NewBillDetailService {
     }
 
     public org.springframework.data.domain.Page<NewBillDetail> getMasterBillsPaginated(org.springframework.data.domain.Pageable pageable) {
-        return repository.findByBillStatusNotOrderByIdDesc("REGISTERING", pageable);
+        return repository.findAll(pageable);
     }
 
     // ── Update Bill Detail ────────────────────────────────────────────────────────
@@ -1394,19 +1260,19 @@ public class NewBillDetailService {
         return count;
     }
 
-    @Transactional
     public void clearAllData() {
-        a1Repository.deleteAll();
-        a2Repository.deleteAll();
-        a3Repository.deleteAll();
-        a4Repository.deleteAll();
-        assistantBillRepository.deleteAll();
-        approvalBillRepository.deleteAll();
-        approvedBillRepository.deleteAll();
-        rejectedBillRepository.deleteAll();
-        billSectionOfficerBillRepository.deleteAll();
-        stockOfficerBillRepository.deleteAll();
-        repository.deleteAll();
+        try { a1Repository.deleteAll(); } catch (Exception ignored) {}
+        try { a2Repository.deleteAll(); } catch (Exception ignored) {}
+        try { a3Repository.deleteAll(); } catch (Exception ignored) {}
+        try { a4Repository.deleteAll(); } catch (Exception ignored) {}
+        try { assistantBillRepository.deleteAll(); } catch (Exception ignored) {}
+        try { approvalBillRepository.deleteAll(); } catch (Exception ignored) {}
+        try { approvedBillRepository.deleteAll(); } catch (Exception ignored) {}
+        try { rejectedBillRepository.deleteAll(); } catch (Exception ignored) {}
+        try { billSectionOfficerBillRepository.deleteAll(); } catch (Exception ignored) {}
+        try { stockOfficerBillRepository.deleteAll(); } catch (Exception ignored) {}
+        try { deletedBillRepository.deleteAll(); } catch (Exception ignored) {}
+        try { repository.deleteAll(); } catch (Exception ignored) {}
     }
 }
 

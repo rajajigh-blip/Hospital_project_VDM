@@ -2282,20 +2282,58 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
     document.title = dashInfo.docTitle;
 
-    // One-time recovery of all 433 bills in Assistant tables (v4)
-    const restoreKey = 'ghvdm_restore_433_bills_v4';
-    if (!localStorage.getItem(restoreKey)) {
-      localStorage.setItem(restoreKey, 'true');
+    // One-time permanent cut-off purge of all historical bills up to 10-11-2026
+    const cutoffPurgeKey = 'ghvdm_cutoff_purge_2026_11_10_v1';
+    if (!localStorage.getItem(cutoffPurgeKey)) {
+      localStorage.setItem(cutoffPurgeKey, 'true');
+      localStorage.setItem('ghvdm_restore_433_bills_v4', 'true');
       try {
-        localStorage.removeItem('ghvdm_deleted_regs');
-        localStorage.removeItem('ghvdm_deleted_ids');
-        localStorage.removeItem('hospital_completed_batch_bill_ids');
+        const keysToRemove = [
+          'hospital_completed_batches_A1',
+          'hospital_completed_batches_A2',
+          'hospital_completed_batches_A3',
+          'hospital_completed_batches_A4',
+          'hospital_paid_bills_A1',
+          'hospital_paid_bills_A2',
+          'hospital_paid_bills_A3',
+          'hospital_paid_bills_A4',
+          'hospital_direct_assistant_bills_A1',
+          'hospital_direct_assistant_bills_A2',
+          'hospital_direct_assistant_bills_A3',
+          'hospital_direct_assistant_bills_A4',
+          'hospital_forwarded_bills_map',
+          'hospital_returned_batches_map',
+          'local_billing_entry_pushed_bills',
+          'hospital_direct_forwarded_ids',
+          'hospital_completed_batch_bill_ids',
+          'ghvdm_deleted_bills_objects',
+          'hospital_deleted_bills',
+          'ghvdm_superintendent_batches',
+          'ghvdm_jao_batches',
+          'ghvdm_custom_batches',
+          'ghvdm_paid_bills',
+          'ghvdm_cleared_stages',
+          'ghvdm_deleted_regs',
+          'ghvdm_deleted_ids'
+        ];
+        keysToRemove.forEach(k => localStorage.removeItem(k));
       } catch (e) {}
-      fetch(`${API_BASE_URL}/api/deleted-bills/restore-all`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
-      }).catch(() => {}).finally(() => {
+      setBills([]);
+      setAllBills([]);
+      setPaidBills([]);
+      setForwardedBills([]);
+      setAssistantBatchHistory([]);
+      setSelectedBills(new Set());
+      Promise.allSettled([
+        fetch(`${API_BASE_URL}/api/bills/purge-historical-cutoff`, { method: 'POST' }),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A1/clear-all`, { method: 'POST' }),
+        fetch(`${API_BASE_URL}/api/deleted-bills/purge-all`, { method: 'POST' })
+      ]).finally(() => {
         fetchBills();
+        setSuccessModal({
+          isOpen: true,
+          message: 'All historical bill records up to 10-11-2026 have been permanently deleted from the Master Table and SQL Database.'
+        });
       });
     } else {
       fetchBills();
@@ -2304,15 +2342,26 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       fetchJaoDetailedPipelineStats();
       fetchCompanyApprovals();
     }
-    // High-speed auto-sync interval for all portals (8 seconds)
+    // Real-time live SQL auto-sync interval (3 seconds) + focus/visibility listeners
     const interval = setInterval(() => {
       fetchBills(true);
       if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
         fetchJaoDetailedPipelineStats();
         fetchCompanyApprovals();
       }
-    }, 8000);
-    return () => clearInterval(interval);
+    }, 3000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        fetchBills(true);
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
   }, [resolvedType, dashInfo.docTitle, navigate, assistantType]);
 
   useEffect(() => {
@@ -2329,19 +2378,49 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   useEffect(() => {
     let bc;
+    let billsBc;
+    const triggerInstantSync = () => {
+      fetchBills(true);
+      if (typeof fetchAssistantBatchHistory === 'function') {
+        try { fetchAssistantBatchHistory(); } catch (e) {}
+      }
+      if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
+        fetchJaoDetailedPipelineStats();
+      }
+    };
+    const handleStorageEvent = (e) => {
+      if (!e || !e.key || e.key === 'ghvdm_last_sql_mutation_ts' || e.key.startsWith('hospital_') || e.key.startsWith('ghvdm_')) {
+        triggerInstantSync();
+      }
+    };
+    window.addEventListener('storage', handleStorageEvent);
+    try {
+      billsBc = new BroadcastChannel('hospital_bills_sync');
+      billsBc.onmessage = () => {
+        triggerInstantSync();
+      };
+    } catch (e) {}
     try {
       bc = new BroadcastChannel('hospital_sync_channel');
       bc.onmessage = (event) => {
         const msgType = event.data?.type;
-        if (msgType === 'BATCH_FORWARDED' || msgType === 'BATCH_FORWARDED_TO_JAO' || msgType === 'BILL_FORWARDED' || msgType === 'BATCH_APPROVED_PAID' || msgType === 'REVERSE_ROUTE' || msgType === 'BATCH_RETURNED') {
-          // Instant refresh across open tabs for rapid pipeline movement
-          fetchBills(true);
-          if (typeof fetchAssistantBatchHistory === 'function') {
-            try { fetchAssistantBatchHistory(); } catch (e) {}
-          }
-          if (['JAO', 'JAO_APPROVER'].includes(assistantType)) {
-            fetchJaoDetailedPipelineStats();
-          }
+        if (
+          msgType === 'BATCH_FORWARDED' ||
+          msgType === 'BATCH_FORWARDED_TO_JAO' ||
+          msgType === 'BILL_FORWARDED' ||
+          msgType === 'BILLS_DIRECT_FORWARDED' ||
+          msgType === 'BILLS_CREATED' ||
+          msgType === 'BILLS_BULK_CREATED' ||
+          msgType === 'BILLS_UPDATED' ||
+          msgType === 'BILLS_DELETED' ||
+          msgType === 'HOSPITAL_DATA_UPDATED' ||
+          msgType === 'BATCH_PAID_ALL_COMPLETED' ||
+          msgType === 'BATCH_APPROVED_PAID' ||
+          msgType === 'REVERSE_ROUTE' ||
+          msgType === 'BATCH_RETURNED'
+        ) {
+          // Instant refresh across open tabs for rapid pipeline movement & real-time bill entry
+          triggerInstantSync();
           return;
         }
         if (event.data?.type === 'SYSTEM_RESET_ALL_TO_ZERO') {
@@ -2394,7 +2473,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       };
     } catch (e) {}
     return () => {
+      window.removeEventListener('storage', handleStorageEvent);
       if (bc) bc.close();
+      if (billsBc) billsBc.close();
     };
   }, [assistantType]);
 
@@ -2486,8 +2567,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         const apiTableEndpoint = (typeToFetch === 'CMCHIS' || typeToFetch === 'B4') ? 'A4' : typeToFetch;
         fetchSucceeded = true;
         cleanData = [];
+        const nowTs = Date.now();
         try {
-          const response = await fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/${apiTableEndpoint}?size=10000`, { headers }, 6000);
+          const response = await fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/${apiTableEndpoint}?size=10000&_t=${nowTs}`, { headers, cache: 'no-store' }, 6000);
           if (response) {
             const rawData = response;
             cleanData = (Array.isArray(rawData) ? rawData : (rawData.content || [])).map(b => ({
@@ -2502,69 +2584,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           console.warn('Assistant table fetch fallback active:', fetchErr);
         }
         {
-
-          // For A1/A2/A3/A4: merge any returned batch bills from hospital_returned_batches_map
-          // and auto-recover any A2/A3/A4 bills whose status was corrupted to FORWARDED_TO_OS_VERIFIER without a valid batchNo
+          // Strictly display ONLY SQL Database records; use local batch metadata only to enrich SQL-verified records
           if (['A1', 'A2', 'A3', 'A4'].includes(apiTableEndpoint)) {
             const existingRegs = new Set(cleanData.map(b => b?.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '').filter(Boolean));
-            try {
-              const returnedMap = JSON.parse(localStorage.getItem('hospital_returned_batches_map') || '{}') || {};
-              Object.values(returnedMap).forEach(rb => {
-                if (!rb) return;
-                const rbSec = String(rb.targetAssistant || rb.sourceAssistant || rb.batchNo || '').toUpperCase();
-                const matchesSec =
-                  (apiTableEndpoint === 'A1' && (rbSec.includes('A1') || rbSec.includes('B1'))) ||
-                  (apiTableEndpoint === 'A2' && (rbSec.includes('A2') || rbSec.includes('B2'))) ||
-                  (apiTableEndpoint === 'A3' && (rbSec.includes('A3') || rbSec.includes('B3'))) ||
-                  (apiTableEndpoint === 'A4' && (rbSec.includes('A4') || rbSec.includes('B4') || rbSec.includes('CMCHIS')));
-                if (matchesSec && Array.isArray(rb.bills)) {
-                  rb.bills.forEach(rbBill => {
-                    if (!rbBill) return;
-                    const regU = rbBill.billRegisterNo ? String(rbBill.billRegisterNo).trim().toUpperCase() : '';
-                    if (regU && !existingRegs.has(regU)) {
-                      existingRegs.add(regU);
-                      cleanData.push({
-                        ...rbBill,
-                        status: 'RETURNED_TO_ASSISTANT',
-                        returnReason: rbBill.returnReason || rb.returnReason || '',
-                        returnedBy: rbBill.returnedBy || rb.returnedBy || 'Superintendent (OS)',
-                        returnedAt: rbBill.returnedAt || rb.returnedAt || '',
-                        _isDirectSectionBill: true,
-                        currentStageTable: typeToFetch,
-                        assistantTypeSource: typeToFetch,
-                        targetAssistant: typeToFetch
-                      });
-                    }
-                  });
-                }
-              });
-            } catch (e) {}
-
-            // Merge directly forwarded bills from Billing Entry for this specific assistant (A1 or A4)
-            try {
-              const directList = JSON.parse(localStorage.getItem(`hospital_direct_assistant_bills_${apiTableEndpoint}`) || '[]');
-              const localPaidList = JSON.parse(localStorage.getItem(`hospital_paid_bills_${apiTableEndpoint}`) || '[]');
-              const localPaidRegs = new Set((Array.isArray(localPaidList) ? localPaidList : []).map(pb => pb?.billRegisterNo ? String(pb.billRegisterNo).trim().toUpperCase() : '').filter(Boolean));
-              if (Array.isArray(directList)) {
-                directList.forEach(db => {
-                  if (!db || isPurgedBill(db)) return;
-                  const regU = db.billRegisterNo ? String(db.billRegisterNo).trim().toUpperCase() : '';
-                  if (regU && !existingRegs.has(regU) && !localPaidRegs.has(regU)) {
-                    existingRegs.add(regU);
-                    cleanData.push({
-                      ...db,
-                      status: db.status || `FORWARDED_TO_${apiTableEndpoint}`,
-                      _isDirectSectionBill: true,
-                      currentStageTable: typeToFetch,
-                      assistantTypeSource: typeToFetch,
-                      targetAssistant: typeToFetch
-                    });
-                  }
-                });
-              }
-            } catch (e) {}
-
-            // Merge bills from saved batches (hospital_completed_batches_*) so batched bills and paid bills remain synchronized in Master Table
             const batchByRegMap = new Map();
             try {
               const localBatches = JSON.parse(localStorage.getItem(`hospital_completed_batches_${apiTableEndpoint}`) || '[]');
@@ -2582,29 +2604,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     if (regU && bNoClean) {
                       batchByRegMap.set(regU, { batchNo: bNoClean, isPaidBatch, bill: bb });
                     }
-                    if (regU && !existingRegs.has(regU)) {
-                      existingRegs.add(regU);
-                      cleanData.push({
-                        ...bb,
-                        batchNo: bNoClean || bb.batchNo,
-                        pendingPaid: isPaidBatch ? 'Paid' : (bb.pendingPaid || 'Pending'),
-                        status: isPaidBatch ? 'PAID_CLOSED' : (bb.status || 'BATCH_COMPLETED'),
-                        _isDirectSectionBill: true,
-                        currentStageTable: typeToFetch,
-                        assistantTypeSource: typeToFetch,
-                        targetAssistant: typeToFetch
-                      });
-                    }
                   });
                 });
               }
             } catch (e) {}
 
-            // Auto-heal & recover active bills belonging to this Assistant from /api/bills/master and /api/assistant-tables/RC (excluding any deleted bills)
+            // Synchronize live SQL Database records from /api/bills/master, /api/bills/registering, and /api/assistant-tables/RC
             try {
-              const [masterRes, rcRes] = await Promise.allSettled([
-                fetch(`${API_BASE_URL}/api/bills/master?size=10000`, { headers }),
-                apiTableEndpoint === 'A1' ? fetch(`${API_BASE_URL}/api/assistant-tables/RC?size=10000`, { headers }) : Promise.resolve(null)
+              const [masterRes, regRes, rcRes] = await Promise.allSettled([
+                fetch(`${API_BASE_URL}/api/bills/master?size=10000&_t=${nowTs}`, { headers, cache: 'no-store' }),
+                apiTableEndpoint === 'A1' ? fetch(`${API_BASE_URL}/api/bills/registering?size=10000&_t=${nowTs}`, { headers, cache: 'no-store' }) : Promise.resolve(null),
+                apiTableEndpoint === 'A1' ? fetch(`${API_BASE_URL}/api/assistant-tables/RC?size=10000&_t=${nowTs}`, { headers, cache: 'no-store' }) : Promise.resolve(null)
               ]);
 
               const combinedPool = [];
@@ -2612,6 +2622,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 const mJson = await masterRes.value.json();
                 const mList = Array.isArray(mJson) ? mJson : (mJson.content || []);
                 combinedPool.push(...mList);
+              }
+              if (regRes.status === 'fulfilled' && regRes.value && regRes.value.ok) {
+                const rJson = await regRes.value.json();
+                const rList = Array.isArray(rJson) ? rJson : (rJson.content || []);
+                combinedPool.push(...rList);
               }
               if (rcRes.status === 'fulfilled' && rcRes.value && rcRes.value.ok) {
                 const rcJson = await rcRes.value.json();
@@ -2649,6 +2664,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     cleanData.push({
                       ...mb,
                       ...(matchedBatchInfo?.bill || {}),
+                      id: mb.id,
+                      billRegisterNo: mb.billRegisterNo,
+                      receivedDate: mb.receivedDate || matchedBatchInfo?.bill?.receivedDate,
+                      invoiceDate: mb.invoiceDate || matchedBatchInfo?.bill?.invoiceDate,
+                      invoiceNo: mb.invoiceNo || matchedBatchInfo?.bill?.invoiceNo,
+                      amount: mb.amount ?? matchedBatchInfo?.bill?.amount,
+                      b1ReceivedAt: mb.b1ReceivedAt || mb.receivedDate || mb.createdAt || new Date().toISOString(),
                       batchNo: restoredBatchNo,
                       pendingPaid: isPaidItem || matchedBatchInfo?.isPaidBatch ? 'Paid' : 'Pending',
                       status: (isPaidItem || matchedBatchInfo?.isPaidBatch) ? 'PAID_CLOSED' : (matchedBatchInfo?.bill?.status || `FORWARDED_TO_${apiTableEndpoint}`),
@@ -2684,7 +2706,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       regNos: toHeal.map(x => x.billRegisterNo).filter(Boolean),
                       targetStage: apiTableEndpoint,
                       action: 'FORWARD',
-                      sourceAssistant: 'RC'
+                      sourceAssistant: 'BILLING_ENTRY'
                     })
                   }).catch(() => {});
                 }
@@ -3031,23 +3053,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           b.pendingPaid === 'Paid' || 
           b.pendingPaid === 'paid'
         );
-        if (['A1', 'A2', 'A3', 'A4', 'CMCHIS'].includes(typeToFetch)) {
-          const paidStorageKey = (typeToFetch === 'CMCHIS' || typeToFetch === 'A4') ? 'A4' : typeToFetch;
-          try {
-            const storedPaid = JSON.parse(localStorage.getItem(`hospital_paid_bills_${paidStorageKey}`) || '[]');
-            if (Array.isArray(storedPaid) && storedPaid.length > 0) {
-              const seenPaid = new Set(paidOnly.map(pb => pb?.billRegisterNo ? String(pb.billRegisterNo).trim().toUpperCase() : String(pb?.id || '')));
-              storedPaid.forEach(sp => {
-                if (!sp || isPurgedBill(sp)) return;
-                const k = sp.billRegisterNo ? String(sp.billRegisterNo).trim().toUpperCase() : String(sp.id || '');
-                if (k && !seenPaid.has(k)) {
-                  seenPaid.add(k);
-                  paidOnly.unshift(sp);
-                }
-              });
-            }
-          } catch (e) {}
-        }
         if (clearedStages['PAID_BILLS']) {
           paidOnly = [];
         }
@@ -6762,28 +6767,47 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             [bill.invoiceNo].filter(Boolean)
           );
 
-          // 3. Synchronize deletion with SQL Database tables
+          // 3. Synchronize permanent deletion with SQL Database tables
+          const delIds = [bill.id].filter(Boolean);
+          const delRegs = Array.from(new Set([bill.billRegisterNo, displayNo].filter(Boolean)));
           await Promise.allSettled([
             bill.id != null ? fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/${bill.id}`, { method: 'DELETE' }) : Promise.resolve(),
             fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/bulk-delete`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ ids: [bill.id].filter(Boolean), regNos: [bill.billRegisterNo].filter(Boolean) })
+              body: JSON.stringify({ ids: delIds, regNos: delRegs })
             }),
+            asstEndpoint !== 'A1' ? fetch(`${API_BASE_URL}/api/assistant-tables/A1/bulk-delete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ids: [], regNos: delRegs })
+            }) : Promise.resolve(),
             fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                ids: [bill.id].filter(Boolean),
-                regNos: [bill.billRegisterNo].filter(Boolean),
+                ids: delIds,
+                regNos: delRegs,
                 deletedBy: assistantName || assistantType,
                 deletedFromStage: assistantType,
-                deleteReason: `Deleted from ${assistantType} Master Table`
+                deleteReason: `Permanently deleted from ${assistantType}`
               })
+            }),
+            fetch(`${API_BASE_URL}/api/deleted-bills/bulk-permanent-delete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify([...delIds, ...delRegs])
             })
           ]);
 
-          setSuccessModal({ isOpen: true, message: `Bill "${displayNo}" deleted from Master Table and SQL Database. All totals recalculated.` });
+          try {
+            localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
+            const bc = new BroadcastChannel('hospital_sync_channel');
+            bc.postMessage({ type: 'BILLS_DELETED', regNos: delRegs, ids: delIds });
+            bc.close();
+          } catch (e) {}
+
+          setSuccessModal({ isOpen: true, message: `Bill "${displayNo}" permanently deleted from Master Table and SQL Database. All totals recalculated.` });
         } catch (err) {
           setError('Error deleting bill');
         }
@@ -6798,14 +6822,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
     const combinedPool = [...(allBills || []), ...(bills || []), ...(paidBills || [])];
     const selectedList = combinedPool.filter(b => b && selectedBills.has(b.id));
-    const selectedRegNos = Array.from(new Set(selectedList.map(b => b.billRegisterNo).filter(Boolean)));
+    const selectedRegNos = Array.from(new Set(
+      selectedList.flatMap(b => [
+        b.billRegisterNo,
+        formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id)
+      ]).filter(Boolean)
+    ));
     const selectedInvNos = Array.from(new Set(selectedList.map(b => b.invoiceNo).filter(Boolean)));
     const selectedIds = Array.from(selectedBills).filter(Boolean);
+    const totalSelectedCount = selectedList.length > 0 ? Math.max(selectedBills.size, new Set(selectedList.map(b => b.billRegisterNo || b.id)).size) : selectedBills.size;
 
     setConfirmModal({
       isOpen: true,
       title: 'Delete Selected Bills (Master Table & SQL Sync)',
-      message: `Are you sure you want to permanently delete the ${selectedBills.size} selected bill(s) from the Master Table and SQL Database?`,
+      message: `Are you sure you want to permanently delete the ${totalSelectedCount} selected bill(s) from the Master Table and SQL Database?`,
       onConfirm: async () => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
         try {
@@ -6815,6 +6845,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             if (!b) return false;
             if (b.id != null && selIdStrSet.has(String(b.id))) return false;
             if (b.billRegisterNo && selRegUpperSet.has(String(b.billRegisterNo).trim().toUpperCase())) return false;
+            const fmtR = formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id);
+            if (fmtR && selRegUpperSet.has(String(fmtR).trim().toUpperCase())) return false;
             return true;
           };
 
@@ -6833,26 +6865,45 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
           const asstEndpoint = purgeFromLocalAssistantCaches(selectedIds, selectedRegNos, selectedInvNos);
 
-          await Promise.allSettled([
-            fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/bulk-delete`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ ids: selectedIds, regNos: selectedRegNos })
-            }),
-            fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                ids: selectedIds,
-                regNos: selectedRegNos,
-                deletedBy: assistantName || assistantType,
-                deletedFromStage: assistantType,
-                deleteReason: `Bulk deleted from ${assistantType} Master Table`
+          const CHUNK = 100;
+          const maxLen = Math.max(selectedIds.length, selectedRegNos.length);
+          for (let i = 0; i < maxLen; i += CHUNK) {
+            const idChunk = selectedIds.slice(i, i + CHUNK);
+            const regChunk = selectedRegNos.slice(i, i + CHUNK);
+            await Promise.allSettled([
+              fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/bulk-delete`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ids: idChunk, regNos: regChunk })
+              }),
+              asstEndpoint !== 'A1' ? fetch(`${API_BASE_URL}/api/assistant-tables/A1/bulk-delete`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ids: [], regNos: regChunk })
+              }) : Promise.resolve(),
+              fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  ids: idChunk,
+                  regNos: regChunk,
+                  deletedBy: assistantName || assistantType,
+                  deletedFromStage: assistantType,
+                  deleteReason: `Bulk permanently deleted from ${assistantType}`
+                })
               })
-            })
-          ]);
+            ]);
+          }
+          await fetch(`${API_BASE_URL}/api/deleted-bills/purge-all`, { method: 'POST' }).catch(() => {});
 
-          setSuccessModal({ isOpen: true, message: `${selectedIds.length} selected bill(s) deleted from Master Table and SQL Database.` });
+          try {
+            localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
+            const bc = new BroadcastChannel('hospital_sync_channel');
+            bc.postMessage({ type: 'BILLS_DELETED', regNos: selectedRegNos, ids: selectedIds });
+            bc.close();
+          } catch (e) {}
+
+          setSuccessModal({ isOpen: true, message: `${totalSelectedCount} selected bill(s) permanently deleted from Master Table and SQL Database.` });
         } catch (err) {
           setError('Error deleting selected bills');
         }
@@ -6867,7 +6918,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       return;
     }
     const allIds = currentList.map(b => b.id).filter(Boolean);
-    const allRegNos = currentList.map(b => b.billRegisterNo).filter(Boolean);
+    const allRegNos = Array.from(new Set(
+      currentList.flatMap(b => [
+        b.billRegisterNo,
+        formatBillRegisterNo(b.billRegisterNo, b.receivedDate, b.invoiceDate, b.id)
+      ]).filter(Boolean)
+    ));
     const allInvNos = currentList.map(b => b.invoiceNo).filter(Boolean);
 
     setConfirmModal({
@@ -6881,33 +6937,52 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           setAllBills([]);
           setPaidBills([]);
           setForwardedBills([]);
+          setAssistantBatchHistory([]);
           setReceivedFilteredBills(null);
           setSelectedBills(new Set());
 
           const asstEndpoint = purgeFromLocalAssistantCaches(allIds, allRegNos, allInvNos);
 
-          await Promise.allSettled([
-            fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/bulk-delete`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ ids: allIds, regNos: allRegNos })
-            }),
-            fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                ids: allIds,
-                regNos: allRegNos,
-                deletedBy: assistantName || assistantType,
-                deletedFromStage: assistantType,
-                deleteReason: `Cleared all from ${assistantType} Master Table`
+          const CHUNK = 100;
+          const maxLen = Math.max(allIds.length, allRegNos.length);
+          for (let i = 0; i < maxLen; i += CHUNK) {
+            const idChunk = allIds.slice(i, i + CHUNK);
+            const regChunk = allRegNos.slice(i, i + CHUNK);
+            await Promise.allSettled([
+              fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/bulk-delete`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ids: idChunk, regNos: regChunk })
+              }),
+              fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  ids: idChunk,
+                  regNos: regChunk,
+                  deletedBy: assistantName || assistantType,
+                  deletedFromStage: assistantType,
+                  deleteReason: `Cleared all from ${assistantType} Master Table`
+                })
               })
-            })
+            ]);
+          }
+          await Promise.allSettled([
+            fetch(`${API_BASE_URL}/api/assistant-tables/${asstEndpoint}/clear-all`, { method: 'POST' }),
+            fetch(`${API_BASE_URL}/api/bills/purge-historical-cutoff`, { method: 'POST' }),
+            fetch(`${API_BASE_URL}/api/deleted-bills/purge-all`, { method: 'POST' })
           ]);
+
+          try {
+            localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
+            const bc = new BroadcastChannel('hospital_sync_channel');
+            bc.postMessage({ type: 'BILLS_DELETED', regNos: allRegNos, ids: allIds });
+            bc.close();
+          } catch (e) {}
 
           setSuccessModal({ 
             isOpen: true, 
-            message: `All ${currentList.length} bill(s) deleted from Master Table and SQL Database.` 
+            message: `All ${currentList.length} bill(s) permanently deleted from Master Table and SQL Database.` 
           });
         } catch (err) {
           setError('Error clearing Master Table');
@@ -6922,13 +6997,20 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   const masterTableAllSynchronizedRows = useMemo(() => {
     const rawPool = [];
-    // Include completed batch bills so any newly completed batch is immediately reflected
+    const sqlVerifiedRegs = new Set(
+      [...(allBills || []), ...(bills || []), ...(paidBills || [])]
+        .map(b => b?.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '')
+        .filter(Boolean)
+    );
+    // Include completed batch bills ONLY if they exist in the SQL Database
     (assistantBatchHistory || []).forEach(bh => {
       if (!bh || !Array.isArray(bh.bills)) return;
       const isPaidBatch = Boolean(bh.isPaidAll || String(bh.batchStatus || '').toUpperCase().includes('PAID ALL'));
       const bNoClean = bh.batchNo ? formatBatchNumber(bh.batchNo) : '';
       bh.bills.forEach(bb => {
         if (!bb || isPurgedBill(bb)) return;
+        const regU = bb.billRegisterNo ? String(bb.billRegisterNo).trim().toUpperCase() : '';
+        if (!regU || !sqlVerifiedRegs.has(regU)) return;
         rawPool.push({
           ...bb,
           batchNo: bNoClean || bb.batchNo,

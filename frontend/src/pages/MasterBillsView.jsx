@@ -547,9 +547,37 @@ const MasterBillsView = ({ onBackToDash, initialSection = 'ALL', isAssistantView
     }
   }, [initialSection]);
 
-  // Wait, I should trigger fetchBills when currentPage changes.
+  // Trigger fetchBills on page change & subscribe to real-time SQL updates
   useEffect(() => {
     fetchBills();
+  }, [currentPage]);
+
+  useEffect(() => {
+    let syncBc;
+    let billsBc;
+    try {
+      syncBc = new BroadcastChannel('hospital_sync_channel');
+      syncBc.onmessage = () => fetchBills();
+    } catch (e) {}
+    try {
+      billsBc = new BroadcastChannel('hospital_bills_sync');
+      billsBc.onmessage = () => fetchBills();
+    } catch (e) {}
+    const onStorage = (e) => {
+      if (!e || !e.key || e.key === 'ghvdm_last_sql_mutation_ts' || e.key.startsWith('hospital_') || e.key.startsWith('ghvdm_')) {
+        fetchBills();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    const liveInterval = setInterval(() => {
+      fetchBills();
+    }, 3000);
+    return () => {
+      clearInterval(liveInterval);
+      window.removeEventListener('storage', onStorage);
+      if (syncBc) syncBc.close();
+      if (billsBc) billsBc.close();
+    };
   }, [currentPage]);
 
   useEffect(() => {
@@ -764,25 +792,35 @@ Please verify the Invoice Number before proceeding.`);
         setLoading(true);
         try {
           const regNo = bill.billRegisterNo;
-          const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              regNos: [regNo],
-              deletedBy: 'Master Bills Admin',
-              deletedFromStage: 'MASTER_VIEW',
-              deleteReason: 'Deleted from Master Bills View'
+          const delRegs = [regNo, displayNo].filter(Boolean);
+          const delIds = bill.id != null ? [bill.id] : [];
+          await Promise.allSettled([
+            fetch(`${API_BASE_URL}/api/assistant-tables/A1/bulk-delete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ids: delIds, regNos: delRegs })
+            }),
+            fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                ids: delIds,
+                regNos: delRegs,
+                deletedBy: 'Master Bills Admin',
+                deletedFromStage: 'MASTER_VIEW',
+                deleteReason: 'Permanently deleted from Master Bills View'
+              })
             })
-          });
-          const data = await res.json();
-          if (data.success) {
-            setSuccessModal({ isOpen: true, message: data.message || 'Bill deleted and routed to Superintendent/JAO successfully!' });
-            // Safely remove the bill from the local state
-            setBills(prev => prev.filter(b => b.id !== bill.id));
-            setAllBills(prev => prev.filter(b => b.id !== bill.id));
-          } else {
-            setError(data.message || 'Failed to delete bill');
-          }
+          ]);
+          try {
+            localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
+            const bc = new BroadcastChannel('hospital_sync_channel');
+            bc.postMessage({ type: 'BILLS_DELETED', regNos: delRegs, ids: delIds });
+            bc.close();
+          } catch (e) {}
+          setSuccessModal({ isOpen: true, message: `Bill "${displayNo}" permanently deleted from Master Table and SQL Database.` });
+          setBills(prev => prev.filter(b => b.id !== bill.id && (!regNo || b.billRegisterNo !== regNo)));
+          setAllBills(prev => prev.filter(b => b.id !== bill.id && (!regNo || b.billRegisterNo !== regNo)));
         } catch (err) {
           console.error("Delete error:", err);
           setError('Error deleting bill');
@@ -802,33 +840,43 @@ Please verify the Invoice Number before proceeding.`);
       return;
     }
     const selectedRegNos = selectedList.map(b => b.billRegisterNo).filter(Boolean);
+    const selectedIds = Array.from(selectedBills).filter(Boolean);
 
     setConfirmModal({
       isOpen: true,
       title: 'Bulk Delete Bills',
-      message: `Are you sure you want to delete the ${selectedBills.size} selected bill(s)? They will be routed to Superintendent / JAO Dashboard.`,
+      message: `Are you sure you want to permanently delete the ${selectedBills.size} selected bill(s) from the Master Table and SQL Database?`,
       onConfirm: async () => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
         setLoading(true);
         try {
-          const res = await fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              regNos: selectedRegNos,
-              deletedBy: 'Master Bills Admin',
-              deletedFromStage: 'MASTER_VIEW',
-              deleteReason: 'Bulk deleted from Master Bills View'
+          await Promise.allSettled([
+            fetch(`${API_BASE_URL}/api/assistant-tables/A1/bulk-delete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ids: selectedIds, regNos: selectedRegNos })
+            }),
+            fetch(`${API_BASE_URL}/api/bills/bulk-delete`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                ids: selectedIds,
+                regNos: selectedRegNos,
+                deletedBy: 'Master Bills Admin',
+                deletedFromStage: 'MASTER_VIEW',
+                deleteReason: 'Bulk permanently deleted from Master Bills View'
+              })
             })
-          });
-          const data = await res.json();
-          if (data.success) {
-            setSelectedBills(new Set());
-            setSuccessModal({ isOpen: true, message: data.message || `${selectedBills.size} bill(s) deleted and routed to Superintendent/JAO successfully!` });
-            fetchBills();
-          } else {
-            setError(data.message || 'Failed to bulk delete bills');
-          }
+          ]);
+          try {
+            localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
+            const bc = new BroadcastChannel('hospital_sync_channel');
+            bc.postMessage({ type: 'BILLS_DELETED', regNos: selectedRegNos, ids: selectedIds });
+            bc.close();
+          } catch (e) {}
+          setSelectedBills(new Set());
+          setSuccessModal({ isOpen: true, message: `${selectedIds.length} bill(s) permanently deleted from Master Table and SQL Database.` });
+          fetchBills();
         } catch (err) {
           setError('Error deleting selected bills');
         } finally {

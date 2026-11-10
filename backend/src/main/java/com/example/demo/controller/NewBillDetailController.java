@@ -18,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 @RestController
 @RequestMapping("/api/bills")
-@Transactional
 public class NewBillDetailController {
 
     @Autowired
@@ -114,9 +113,15 @@ public class NewBillDetailController {
             if (targetStockOfficer != null) bill.setTargetStockOfficer(targetStockOfficer);
             bill.setCurrentStage("REGISTERING");
 
-            service.saveBillDetail(bill, invoiceFile, supplyOrderFile);
+            NewBillDetail saved = service.saveBillDetail(bill, invoiceFile, supplyOrderFile);
             return ResponseEntity.status(HttpStatus.CREATED)
-                    .body(Map.of("message", "Bill detail created successfully", "success", true));
+                    .body(Map.of(
+                            "message", "Bill detail created successfully",
+                            "success", true,
+                            "id", saved.getId() != null ? saved.getId() : 0L,
+                            "billRegisterNo", saved.getBillRegisterNo() != null ? saved.getBillRegisterNo() : "",
+                            "bill", saved
+                    ));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(Map.of("message", e.getMessage() != null ? e.getMessage() : "Failed to save bill details", "success", false));
@@ -190,9 +195,14 @@ public class NewBillDetailController {
                 bills.add(b);
             }
 
-            service.saveBulkBills(bills);
+            List<NewBillDetail> savedBills = service.saveBulkBills(bills);
             return ResponseEntity.status(HttpStatus.CREATED)
-                    .body(Map.of("message", bills.size() + " bills imported successfully", "success", true));
+                    .body(Map.of(
+                            "message", savedBills.size() + " bills imported successfully",
+                            "success", true,
+                            "savedCount", savedBills.size(),
+                            "bills", savedBills
+                    ));
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
@@ -380,6 +390,22 @@ public class NewBillDetailController {
     @Autowired private com.example.demo.repository.AssistantBillRepository assistantBillRepository;
     @Autowired private com.example.demo.repository.ApprovalBillRepository approvalBillRepository;
     @Autowired private com.example.demo.repository.StockOfficerBillRepository stockOfficerBillRepository;
+    @Autowired(required = false) private com.example.demo.repository.PaidBillRepository paidBillRepository;
+
+    @RequestMapping(value = "/purge-historical-cutoff", method = {RequestMethod.POST, RequestMethod.DELETE})
+    public ResponseEntity<?> purgeHistoricalCutoff() {
+        try {
+            service.clearAllData();
+            try { if (deletedBillRepository != null) deletedBillRepository.deleteAll(); } catch (Exception ignored) {}
+            try { if (paidBillRepository != null) paidBillRepository.deleteAll(); } catch (Exception ignored) {}
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "message", "All historical bill records, invoices, and batch records permanently deleted from Master Table and SQL Database."
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to purge historical records: " + e.getMessage()));
+        }
+    }
 
     @PostMapping("/route-to-os")
     public ResponseEntity<?> routeBillsToOS(@RequestBody Map<String, Object> payload) {
@@ -473,17 +499,8 @@ public class NewBillDetailController {
     @DeleteMapping("/{id}")
     public ResponseEntity<?> deleteBillById(@PathVariable Long id) {
         try {
-            java.util.Optional<NewBillDetail> opt = service.getAllBillDetails().stream().filter(b -> b.getId().equals(id)).findFirst();
-            if (opt.isPresent()) {
-                String regNo = opt.get().getBillRegisterNo();
-                if (regNo != null && !regNo.isEmpty()) {
-                    service.bulkDeleteBills(List.of(regNo));
-                } else {
-                    service.deleteById(id);
-                }
-                return ResponseEntity.ok(Map.of("success", true, "message", "Bill deleted successfully"));
-            }
-            return ResponseEntity.status(404).body(Map.of("success", false, "message", "Bill not found"));
+            service.deleteById(id);
+            return ResponseEntity.ok(Map.of("success", true, "message", "Bill deleted permanently from Master Table and SQL Database"));
         } catch (Exception e) {
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to delete bill: " + e.getMessage()));
         }

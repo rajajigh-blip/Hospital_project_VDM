@@ -83,7 +83,11 @@ export default function UnifiedLoginPage() {
               key &&
               (key.startsWith('ghvdm_etender_') ||
                 key.startsWith('ghvdm_16col_') ||
-                key.startsWith('ghvdm_approved_rate_'))
+                key.startsWith('ghvdm_approved_rate_') ||
+                key === 'ghvdm_cutoff_purge_2026_11_10_v1' ||
+                key === 'ghvdm_restore_433_bills_v4' ||
+                key === 'ghvdm_deleted_regs' ||
+                key === 'ghvdm_deleted_ids')
             ) {
               preservedEntries.push([key, localStorage.getItem(key)]);
             }

@@ -887,22 +887,31 @@ public class BillWorkflowController {
                         tgtQ.executeUpdate();
 
                         if (hasRegs) {
+                            LocalDateTime nowStamp = LocalDateTime.now();
                             List<NewBillDetail> masters = entityManager.createQuery("SELECT b FROM NewBillDetail b WHERE b.billRegisterNo IN :regs", NewBillDetail.class)
                                 .setParameter("regs", regChunk).getResultList();
                             for (NewBillDetail m : masters) {
                                 String cleanReg = m.getBillRegisterNo() != null ? m.getBillRegisterNo().trim() : "";
                                 if ("A1".equalsIgnoreCase(finalTarget)) {
-                                    boolean exists = a1Repository.findAll().stream().anyMatch(a -> cleanReg.equalsIgnoreCase(a.getBillRegisterNo() != null ? a.getBillRegisterNo().trim() : ""));
-                                    if (!exists) { A1 a = new A1(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a1Repository.save(a); }
+                                    if (m.getB1ReceivedAt() == null) { m.setB1ReceivedAt(nowStamp); repository.save(m); }
+                                    Optional<A1> ex = a1Repository.findByBillRegisterNo(cleanReg);
+                                    if (ex.isEmpty()) { A1 a = new A1(); copyMasterToAssistantBase(m, a); a.setB1ReceivedAt(m.getB1ReceivedAt() != null ? m.getB1ReceivedAt() : nowStamp); a.setStatus("FORWARDED_TO_A1"); a1Repository.save(a); }
+                                    else { A1 a = ex.get(); if (a.getB1ReceivedAt() == null) a.setB1ReceivedAt(nowStamp); a.setStatus("FORWARDED_TO_A1"); a1Repository.save(a); }
                                 } else if ("A2".equalsIgnoreCase(finalTarget)) {
-                                    boolean exists = a2Repository.findAll().stream().anyMatch(a -> cleanReg.equalsIgnoreCase(a.getBillRegisterNo() != null ? a.getBillRegisterNo().trim() : ""));
-                                    if (!exists) { A2 a = new A2(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a2Repository.save(a); }
+                                    if (m.getB2ReceivedAt() == null) { m.setB2ReceivedAt(nowStamp); repository.save(m); }
+                                    Optional<A2> ex = a2Repository.findByBillRegisterNo(cleanReg);
+                                    if (ex.isEmpty()) { A2 a = new A2(); copyMasterToAssistantBase(m, a); a.setB2ReceivedAt(m.getB2ReceivedAt() != null ? m.getB2ReceivedAt() : nowStamp); a.setStatus("FORWARDED_TO_A2"); a2Repository.save(a); }
+                                    else { A2 a = ex.get(); if (a.getB2ReceivedAt() == null) a.setB2ReceivedAt(nowStamp); a.setStatus("FORWARDED_TO_A2"); a2Repository.save(a); }
                                 } else if ("A3".equalsIgnoreCase(finalTarget)) {
-                                    boolean exists = a3Repository.findAll().stream().anyMatch(a -> cleanReg.equalsIgnoreCase(a.getBillRegisterNo() != null ? a.getBillRegisterNo().trim() : ""));
-                                    if (!exists) { A3 a = new A3(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a3Repository.save(a); }
+                                    if (m.getB3ReceivedAt() == null) { m.setB3ReceivedAt(nowStamp); repository.save(m); }
+                                    Optional<A3> ex = a3Repository.findByBillRegisterNo(cleanReg);
+                                    if (ex.isEmpty()) { A3 a = new A3(); copyMasterToAssistantBase(m, a); a.setB3ReceivedAt(m.getB3ReceivedAt() != null ? m.getB3ReceivedAt() : nowStamp); a.setStatus("FORWARDED_TO_A3"); a3Repository.save(a); }
+                                    else { A3 a = ex.get(); if (a.getB3ReceivedAt() == null) a.setB3ReceivedAt(nowStamp); a.setStatus("FORWARDED_TO_A3"); a3Repository.save(a); }
                                 } else if ("A4".equalsIgnoreCase(finalTarget)) {
-                                    boolean exists = a4Repository.findAll().stream().anyMatch(a -> cleanReg.equalsIgnoreCase(a.getBillRegisterNo() != null ? a.getBillRegisterNo().trim() : ""));
-                                    if (!exists) { A4 a = new A4(); copyMasterToAssistantBase(m, a); a.setStatus("PENDING"); a4Repository.save(a); }
+                                    if (m.getCmchisReceivedAt() == null) { m.setCmchisReceivedAt(nowStamp); repository.save(m); }
+                                    Optional<A4> ex = a4Repository.findByBillRegisterNo(cleanReg);
+                                    if (ex.isEmpty()) { A4 a = new A4(); copyMasterToAssistantBase(m, a); a.setCmchisReceivedAt(m.getCmchisReceivedAt() != null ? m.getCmchisReceivedAt() : nowStamp); a.setStatus("FORWARDED_TO_A4"); a4Repository.save(a); }
+                                    else { A4 a = ex.get(); if (a.getCmchisReceivedAt() == null) a.setCmchisReceivedAt(nowStamp); a.setStatus("FORWARDED_TO_A4"); a4Repository.save(a); }
                                 }
                             }
                         }
