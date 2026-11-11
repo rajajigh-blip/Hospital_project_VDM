@@ -49,10 +49,12 @@ export default function MonthlyDietSheetModal({
 
   // Contractor workflow selection: '1' (Contractor 1 first), '2' (Contractor 2), '3' (Contractor 3), or 'ALL'
   const [selectedContractor, setSelectedContractor] = useState('ALL');
-  // View mode: 'SAMPLE_COMBINED' (Screenshot 2 & 3 exact layout), 'ITEM_WISE' (All Diet Master Items date-wise + Item Abstract), 'FINAL_ABSTRACT'
-  const [viewMode, setViewMode] = useState('SAMPLE_COMBINED');
+  // View mode: 'ITEM_WISE' (Default clean Item-wise Date-wise sheet from Image 2), 'SAMPLE_COMBINED', 'FINAL_ABSTRACT'
+  const [viewMode, setViewMode] = useState('ITEM_WISE');
   // Active item ID when in ITEM_WISE mode ('ALL_ITEMS' or specific itemId)
   const [selectedItemId, setSelectedItemId] = useState('34');
+  // PDF Orientation dropdown state ('landscape' | 'portrait')
+  const [showPdfMenu, setShowPdfMenu] = useState(false);
 
   // Master data
   const [dietItems, setDietItems] = useState([]);
@@ -289,7 +291,7 @@ export default function MonthlyDietSheetModal({
       setDietCountOverrides({});
       setReceivedMap({});
       setSavedItemsMap({});
-      setIsSheetSaved(false);
+      setIsSheetSaved(true);
       setIsLocked(false);
       setIsEditing(true);
     }
@@ -453,6 +455,7 @@ export default function MonthlyDietSheetModal({
 
       return {
         sNo: dObj.sNo,
+        ddOnly: dObj.ddOnly,
         isoDate: dObj.isoDate,
         displayDots: dObj.displayDots,
         displaySlash: dObj.displaySlash,
@@ -558,14 +561,6 @@ export default function MonthlyDietSheetModal({
   };
 
   const handleSelectContractor = (cCode) => {
-    if (cCode !== 'ALL' && !canSelectContractorStep(cCode)) {
-      const prevCode = Number(cCode) - 1;
-      showCenteredNotification(
-        `⚠️ Contractor-wise Workflow Rule: Please complete and save Contractor-${prevCode}'s item-wise calculation before proceeding to Contractor-${cCode}.`,
-        'warning'
-      );
-      return;
-    }
     setSelectedContractor(String(cCode));
     const nextList = cCode === 'ALL'
       ? dietItems
@@ -575,27 +570,29 @@ export default function MonthlyDietSheetModal({
     }
   };
 
-  // Update Actual Received Qty for a date & item (prevents duplicate entry via unique composite key)
+  // Update Actual Received Qty for a date & item (auto-saves immediately)
   const handleReceivedChange = (isoDate, contractorId, itemId, rawVal) => {
     if (isLocked || !isEditing) return;
     const cellKey = getCellRecordKey(isoDate, contractorId, itemId);
     const num = rawVal === '' ? '' : Math.max(0, parseFloat(rawVal) || 0);
-    setReceivedMap(prev => ({
-      ...prev,
-      [cellKey]: num
-    }));
-    setIsSheetSaved(false);
+    setReceivedMap(prev => {
+      const next = { ...prev, [cellKey]: num };
+      persistMonthSheetState({ receivedMap: next, isSheetSaved: true });
+      return next;
+    });
+    setIsSheetSaved(true);
   };
 
-  // Update daily No.of Diet count manually if needed
+  // Update daily No.of Diet count manually if needed (auto-saves immediately)
   const handleDailyDietCountChange = (isoDate, rawVal) => {
     if (isLocked || !isEditing) return;
     const cnt = Math.max(0, parseInt(rawVal, 10) || 0);
-    setDietCountOverrides(prev => ({
-      ...prev,
-      [isoDate]: cnt
-    }));
-    setIsSheetSaved(false);
+    setDietCountOverrides(prev => {
+      const next = { ...prev, [isoDate]: cnt };
+      persistMonthSheetState({ dietCountOverrides: next, isSheetSaved: true });
+      return next;
+    });
+    setIsSheetSaved(true);
   };
 
   // Save current item or current sheet
@@ -692,12 +689,14 @@ export default function MonthlyDietSheetModal({
   };
 
   // ============================================================================
-  // PRINT & PDF EXPORT (A4 LANDSCAPE, NO S.No, DATE = dd ONLY,
-  // REPEATING Date (dd) & No.of Diet ON THE LEFT OF EVERY HORIZONTAL PAGE)
+  // PRINT & PDF EXPORT (A4 LANDSCAPE OR PORTRAIT, NO S.No, DATE = dd ONLY,
+  // 10-COLUMN ITEM SHEET MATCHING IMAGE 2 & REPEATING Date (dd) & No.of Diet)
   // ============================================================================
-  const generateItemPdfDocument = (compList, includeMonthlySheets = true, includeFinalAbstract = true, customTitle = '') => {
+  const generateItemPdfDocument = (compList, includeMonthlySheets = true, includeFinalAbstract = true, customTitle = '', orientation = 'landscape') => {
+    const isPortrait = orientation === 'portrait';
+    const centerX = isPortrait ? 105 : 148.5;
     const doc = new jsPDF({
-      orientation: 'landscape',
+      orientation: isPortrait ? 'portrait' : 'landscape',
       unit: 'mm',
       format: 'a4'
     });
@@ -866,9 +865,9 @@ export default function MonthlyDietSheetModal({
           });
         }
       } else {
-        // Single-Item PDF (No S.No, Date = dd only)
+        // Single-Item PDF (10 Columns matching Image 2: Date (dd), No.of Diet, Required Qty, Wastage Qty, Net Required Qty (3+4), Received Qty, Short Supply (5-6), Accepted to Payment {6-(3+7)}, Rate, Eligible Amount)
         compList.forEach((comp) => {
-          if (!isFirstSection) doc.addPage('a4', 'landscape');
+          if (!isFirstSection) doc.addPage('a4', isPortrait ? 'portrait' : 'landscape');
           isFirstSection = false;
 
           const itemEn = comp.item.itemNameEn || (comp.isBanana ? 'Banana' : `Item #${comp.item.itemId}`);
@@ -876,69 +875,74 @@ export default function MonthlyDietSheetModal({
           const unitLabel = comp.isBanana ? 'Kg' : (comp.item.unit || 'Kg');
 
           doc.setFont('helvetica', 'bold');
-          doc.setFontSize(14);
+          doc.setFontSize(isPortrait ? 12 : 14);
           doc.setTextColor(15, 59, 140);
           doc.text(
             'GOVERNMENT HOSPITAL, VIRUDHACHALAM, CUDDALORE DISTRICT',
-            148.5,
+            centerX,
             12,
             { align: 'center' }
           );
-          doc.setFontSize(14);
+          doc.setFontSize(isPortrait ? 11.5 : 13.5);
           doc.setTextColor(15, 23, 42);
           doc.text(
             `MONTHLY DIET SHEET - ${itemEn.toUpperCase()} (${unitLabel}) | ${monthLabel.toUpperCase()}`,
-            148.5,
+            centerX,
             19,
             { align: 'center' }
           );
-          doc.setFontSize(12);
+          doc.setFontSize(isPortrait ? 10 : 11.5);
           doc.text(
-            `Contractor: Contractor ${comp.item.contractorId} (${cName})   |   Wastage Rule: ${comp.wastageLabel}`,
-            148.5,
+            `Contractor: Contractor ${comp.item.contractorId} (${cName})   |   Wastage Rule: ${comp.wastageLabel}   |   Rate: Rs. ${comp.approvedRate.toFixed(2)} / ${unitLabel}`,
+            centerX,
             25.5,
             { align: 'center' }
           );
 
-          const head = [[
-            'Date (dd)',
-            'No.of Diet',
-            `Required Qty (${unitLabel})`,
-            `Received Qty (${unitLabel})`,
-            `Short Supply (${unitLabel})`,
-            `Wastage Qty (${unitLabel})`,
-            `Net Required Qty (${unitLabel})`,
-            `Net Received Qty (${unitLabel})`,
-            `Net Payable Weight (${unitLabel})`
-          ]];
+          const head = [
+            [
+              'Date (dd)\n(1)',
+              'No.of Diet\n(2)',
+              `Required Qty (${unitLabel})\n(3)`,
+              `Wastage Qty (${unitLabel})\n(4)`,
+              `Net Required Qty (${unitLabel})\n(5) (3+4)`,
+              `Received Qty (${unitLabel})\n(6)`,
+              `Short Supply (${unitLabel})\n(7) (5-6)`,
+              `Accepted to Payment (${unitLabel})\n(8) {6-(3+7)}`,
+              'Rate\n(9)',
+              'Eligible Amount\n(10) (8x9)'
+            ]
+          ];
 
           const body = comp.rows.map(r => [
-            r.displaySlash,
+            r.ddOnly,
             r.dietCount,
             formatFinishLess3(r.requiredQty),
-            formatFinishLess3(r.receivedQty),
-            formatFinishLess3(r.shortSupply),
             formatFinishLess3(r.wastageQty),
             formatFinishLess3(r.netRequiredQty),
-            formatFinishLess3(r.netReceivedQty),
-            formatFinishLess3(r.netPayableWeight)
+            formatFinishLess3(r.receivedQty),
+            formatFinishLess3(r.shortSupply),
+            formatFinishLess3(r.netPayableWeight),
+            r.approvedRate.toFixed(2),
+            r.claimAmount.toFixed(2)
           ]);
 
           body.push([
             'TOTAL',
             comp.totals.totalDiet,
             formatFinishLess3(comp.totals.totalRequired),
-            formatFinishLess3(comp.totals.totalReceived),
-            formatFinishLess3(comp.totals.totalShortSupply),
             formatFinishLess3(comp.totals.totalWastage),
             formatFinishLess3(comp.totals.totalToBeSupplied),
-            formatFinishLess3(comp.totals.totalNetReceived),
-            formatFinishLess3(comp.totals.totalNetPayable)
+            formatFinishLess3(comp.totals.totalReceived),
+            formatFinishLess3(comp.totals.totalShortSupply),
+            formatFinishLess3(comp.totals.totalNetPayable),
+            comp.approvedRate.toFixed(2),
+            comp.totals.totalClaimAmount.toFixed(2)
           ]);
 
           callAutoTable({
             startY: 29,
-            margin: { left: 8, right: 8, top: 14, bottom: 12 },
+            margin: { left: 6, right: 6, top: 12, bottom: 10 },
             head,
             body,
             theme: 'grid',
@@ -947,27 +951,24 @@ export default function MonthlyDietSheetModal({
               fillColor: [15, 59, 140],
               textColor: [255, 255, 255],
               fontStyle: 'bold',
-              fontSize: 10.5,
+              fontSize: isPortrait ? 7.5 : 9,
               halign: 'center'
             },
             styles: {
               font: 'helvetica',
-              fontSize: 9.5,
-              cellPadding: 1.1,
+              fontSize: isPortrait ? 7.5 : 9,
+              cellPadding: isPortrait ? 0.8 : 1.05,
               valign: 'middle',
+              halign: 'right',
               lineColor: [148, 163, 184],
               lineWidth: 0.25
             },
             columnStyles: {
-              0: { halign: 'center', fontStyle: 'bold', cellWidth: 24 },
-              1: { halign: 'right', fontStyle: 'bold', cellWidth: 26 },
-              2: { halign: 'right', cellWidth: 32 },
-              3: { halign: 'right', cellWidth: 32 },
-              4: { halign: 'right', cellWidth: 30 },
-              5: { halign: 'right', cellWidth: 30 },
-              6: { halign: 'right', fontStyle: 'bold', cellWidth: 34 },
-              7: { halign: 'right', cellWidth: 34 },
-              8: { halign: 'right', fontStyle: 'bold', cellWidth: 36 }
+              0: { halign: 'center', fontStyle: 'bold' },
+              1: { halign: 'right', fontStyle: 'bold' },
+              4: { halign: 'right', fontStyle: 'bold', fillColor: [254, 249, 195] },
+              7: { halign: 'right', fontStyle: 'bold', fillColor: [239, 246, 255] },
+              9: { halign: 'right', fontStyle: 'bold', fillColor: [240, 253, 244] }
             },
             didParseCell: (data) => {
               if (data.row.index === body.length - 1) {
@@ -980,12 +981,12 @@ export default function MonthlyDietSheetModal({
 
           // Separate Item-wise Abstract immediately after the item's Monthly Diet Sheet
           let absY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : 160) + 8;
-          if (absY > 165) {
-            doc.addPage('a4', 'landscape');
+          if (absY > (isPortrait ? 250 : 165)) {
+            doc.addPage('a4', isPortrait ? 'portrait' : 'landscape');
             absY = 16;
           }
           doc.setFont('helvetica', 'bold');
-          doc.setFontSize(14);
+          doc.setFontSize(isPortrait ? 11.5 : 14);
           doc.setTextColor(88, 28, 135);
           doc.text(
             `ITEM-WISE ABSTRACT - ${itemEn.toUpperCase()} (${monthLabel.toUpperCase()})`,
@@ -995,23 +996,25 @@ export default function MonthlyDietSheetModal({
 
           callAutoTable({
             startY: absY + 3,
-            margin: { left: 8, right: 8 },
+            margin: { left: 6, right: 6 },
             head: [[
               'Item Name (English)',
               `Total Required Qty (${unitLabel})`,
+              `Total Wastage (${unitLabel})`,
+              `Net Required Qty (${unitLabel})`,
               `Total Received Qty (${unitLabel})`,
               `Total Short Supply (${unitLabel})`,
-              `Total Wastage (${unitLabel})`,
-              `Net Payable Weight (${unitLabel})`,
-              'Approved Rate (Rs.)',
-              'Total Amount for Claim (Rs.)'
+              `Accepted to Payment (${unitLabel})`,
+              'Rate (Rs.)',
+              'Eligible Amount (Rs.)'
             ]],
             body: [[
               itemEn,
               formatFinishLess3(comp.totals.totalRequired),
+              formatFinishLess3(comp.totals.totalWastage),
+              formatFinishLess3(comp.totals.totalToBeSupplied),
               formatFinishLess3(comp.totals.totalReceived),
               formatFinishLess3(comp.totals.totalShortSupply),
-              formatFinishLess3(comp.totals.totalWastage),
               formatFinishLess3(comp.totals.totalNetPayable),
               comp.approvedRate.toFixed(2),
               comp.totals.totalClaimAmount.toFixed(2)
@@ -1021,14 +1024,14 @@ export default function MonthlyDietSheetModal({
               fillColor: [107, 33, 168],
               textColor: [255, 255, 255],
               fontStyle: 'bold',
-              fontSize: 12,
+              fontSize: isPortrait ? 8.5 : 10.5,
               halign: 'center'
             },
             styles: {
               font: 'helvetica',
-              fontSize: 13,
+              fontSize: isPortrait ? 9 : 11,
               fontStyle: 'bold',
-              cellPadding: 3,
+              cellPadding: 2.5,
               halign: 'right'
             },
             columnStyles: {
@@ -1162,33 +1165,29 @@ export default function MonthlyDietSheetModal({
   };
 
   // Download PDF for a single item (Monthly Sheet + Separate Item Abstract)
-  const handleDownloadSingleItemPdf = (comp) => {
-    if (!ensureSavedBeforeReport()) return;
+  const handleDownloadSingleItemPdf = (comp, orientation = 'landscape') => {
     const itemEn = (comp.item.itemNameEn || 'Diet_Item').replace(/\s+/g, '_');
-    const doc = generateItemPdfDocument([comp], true, false);
-    doc.save(`Monthly_Diet_Sheet_${itemEn}_${MONTH_NAMES[selectedMonth - 1]}_${selectedYear}.pdf`);
+    const doc = generateItemPdfDocument([comp], true, false, '', orientation);
+    doc.save(`Monthly_Diet_Sheet_${itemEn}_${MONTH_NAMES[selectedMonth - 1]}_${selectedYear}_${orientation.toUpperCase()}.pdf`);
   };
 
   // Download PDF for Final Monthly Abstract separately
-  const handleDownloadFinalAbstractPdf = (compList) => {
-    if (!ensureSavedBeforeReport()) return;
-    const doc = generateItemPdfDocument(compList, false, true);
+  const handleDownloadFinalAbstractPdf = (compList, orientation = 'landscape') => {
+    const doc = generateItemPdfDocument(compList, false, true, '', orientation);
     doc.save(`Final_Monthly_Abstract_${MONTH_NAMES[selectedMonth - 1]}_${selectedYear}.pdf`);
   };
 
-  // Download Complete PDF (All Filtered Items Left-to-Right + Abstracts)
-  const handleDownloadFullPdf = () => {
-    if (!ensureSavedBeforeReport()) return;
+  // Download Complete PDF (Current Item or All Filtered Items + Abstracts)
+  const handleDownloadFullPdf = (orientation = 'landscape') => {
     const targetList = viewMode === 'SAMPLE_COMBINED'
       ? filteredItemsComputed
       : (selectedItemId === 'ALL_ITEMS' ? filteredItemsComputed : filteredItemsComputed.filter(c => String(c.item.itemId) === String(selectedItemId)));
-    const doc = generateItemPdfDocument(targetList, true, true);
-    doc.save(`Monthly_Diet_Sheet_And_Abstract_${MONTH_NAMES[selectedMonth - 1]}_${selectedYear}.pdf`);
+    const doc = generateItemPdfDocument(targetList, true, true, '', orientation);
+    doc.save(`Monthly_Diet_Sheet_${MONTH_NAMES[selectedMonth - 1]}_${selectedYear}_${orientation.toUpperCase()}.pdf`);
   };
 
-  // Download Excel (.xlsx) with exact FINISH LESS 3-decimal quantities (No S.No, Date = dd only)
+  // Download Excel (.xlsx) with exact FINISH LESS 3-decimal quantities (10-Column Order matching Image 2)
   const handleDownloadExcel = (compListOverride = null, filePrefix = 'Monthly_Diet_Sheet') => {
-    if (!ensureSavedBeforeReport()) return;
     const targetList = compListOverride || filteredItemsComputed;
 
     const wb = XLSX.utils.book_new();
@@ -1265,32 +1264,34 @@ export default function MonthlyDietSheetModal({
       const sheetRows = [
         ['GOVERNMENT HOSPITAL, VIRUDHACHALAM, CUDDALORE DISTRICT'],
         [`MONTHLY DIET SHEET - ${itemEn.toUpperCase()} (${u}) - ${monthLabel.toUpperCase()}`],
-        [`Contractor: Contractor ${comp.item.contractorId} (${comp.item.contractorName || ''}) | Wastage Rule: ${comp.wastageLabel}`],
+        [`Contractor: Contractor ${comp.item.contractorId} (${comp.item.contractorName || ''}) | Wastage Rule: ${comp.wastageLabel} | Rate: Rs. ${comp.approvedRate.toFixed(2)} / ${u}`],
         [],
         [
-          'Date (dd)',
-          'No.of Diet',
-          `Required Qty (${u})`,
-          `Received Qty (${u})`,
-          `Short Supply (${u})`,
-          `Wastage Qty (${u})`,
-          `Net Required Qty (${u})`,
-          `Net Received Qty (${u})`,
-          `Net Payable Weight (${u})`
+          'Date (dd) (1)',
+          'No.of Diet (2)',
+          `Required Qty (${u}) (3)`,
+          `Wastage Qty (${u}) (4)`,
+          `Net Required Qty (${u}) (5 = 3+4)`,
+          `Received Qty (${u}) (6)`,
+          `Short Supply (${u}) (7 = 5-6)`,
+          `Accepted to Payment (${u}) (8 = {6-(3+7)})`,
+          'Rate (9)',
+          'Eligible Amount (10 = 8x9)'
         ]
       ];
 
       comp.rows.forEach(r => {
         sheetRows.push([
-          r.displaySlash,
+          r.ddOnly,
           r.dietCount,
           formatFinishLess3(r.requiredQty),
-          formatFinishLess3(r.receivedQty),
-          formatFinishLess3(r.shortSupply),
           formatFinishLess3(r.wastageQty),
           formatFinishLess3(r.netRequiredQty),
-          formatFinishLess3(r.netReceivedQty),
-          formatFinishLess3(r.netPayableWeight)
+          formatFinishLess3(r.receivedQty),
+          formatFinishLess3(r.shortSupply),
+          formatFinishLess3(r.netPayableWeight),
+          r.approvedRate.toFixed(2),
+          r.claimAmount.toFixed(2)
         ]);
       });
 
@@ -1298,12 +1299,13 @@ export default function MonthlyDietSheetModal({
         'TOTAL',
         comp.totals.totalDiet,
         formatFinishLess3(comp.totals.totalRequired),
-        formatFinishLess3(comp.totals.totalReceived),
-        formatFinishLess3(comp.totals.totalShortSupply),
         formatFinishLess3(comp.totals.totalWastage),
         formatFinishLess3(comp.totals.totalToBeSupplied),
-        formatFinishLess3(comp.totals.totalNetReceived),
-        formatFinishLess3(comp.totals.totalNetPayable)
+        formatFinishLess3(comp.totals.totalReceived),
+        formatFinishLess3(comp.totals.totalShortSupply),
+        formatFinishLess3(comp.totals.totalNetPayable),
+        comp.approvedRate.toFixed(2),
+        comp.totals.totalClaimAmount.toFixed(2)
       ]);
 
       sheetRows.push([]);
@@ -1499,369 +1501,87 @@ export default function MonthlyDietSheetModal({
         </div>
 
         {/* =====================================================================
-            TOP CONTROLS & WORKFLOW TOOLBAR (Matching Screenshot 2 + Contractor Workflow)
+            TOP FILTER BAR (Month, Year, Contractor ONLY — All extra buttons removed per Image 2)
         ===================================================================== */}
         <div
           className="no-print"
           style={{
             backgroundColor: '#f8fafc',
             borderBottom: '2px solid #cbd5e1',
-            padding: '0.6rem 1rem',
+            padding: '0.55rem 1rem',
             display: 'flex',
-            flexDirection: 'column',
-            gap: '0.5rem'
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.65rem'
           }}
         >
-          {/* Row 1: Month, Year, Contractor + Action Buttons */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-              <label style={{ fontWeight: 900, fontSize: '0.92rem', color: '#0f172a' }}>
-                Month :{' '}
-                <select
-                  value={selectedMonth}
-                  onChange={(e) => setSelectedMonth(Number(e.target.value))}
-                  style={{
-                    padding: '0.35rem 0.7rem',
-                    borderRadius: '6px',
-                    border: '1.5px solid #94a3b8',
-                    fontWeight: 800,
-                    fontSize: '0.92rem',
-                    backgroundColor: '#ffffff'
-                  }}
-                >
-                  {MONTH_NAMES.map((mName, idx) => (
-                    <option key={mName} value={idx + 1}>{mName}</option>
-                  ))}
-                </select>
-              </label>
-
-              <label style={{ fontWeight: 900, fontSize: '0.92rem', color: '#0f172a' }}>
-                Year :{' '}
-                <select
-                  value={selectedYear}
-                  onChange={(e) => setSelectedYear(Number(e.target.value))}
-                  style={{
-                    padding: '0.35rem 0.7rem',
-                    borderRadius: '6px',
-                    border: '1.5px solid #94a3b8',
-                    fontWeight: 800,
-                    fontSize: '0.92rem',
-                    backgroundColor: '#ffffff'
-                  }}
-                >
-                  {[2024, 2025, 2026, 2027, 2028, 2029, 2030].map(yr => (
-                    <option key={yr} value={yr}>{yr}</option>
-                  ))}
-                </select>
-              </label>
-
-              <label style={{ fontWeight: 900, fontSize: '0.92rem', color: '#0f172a' }}>
-                Contractor :{' '}
-                <select
-                  value={selectedContractor}
-                  onChange={(e) => handleSelectContractor(e.target.value)}
-                  style={{
-                    padding: '0.35rem 0.7rem',
-                    borderRadius: '6px',
-                    border: '1.5px solid #94a3b8',
-                    fontWeight: 800,
-                    fontSize: '0.92rem',
-                    backgroundColor: '#ffffff'
-                  }}
-                >
-                  <option value="ALL">All Contractors</option>
-                  <option value="1">Contractor 1 – Srinivasan B</option>
-                  <option value="2">Contractor 2 – Jamunali JM {!isContractorCompleted(1) ? ' (Complete C1 First)' : ''}</option>
-                  <option value="3">Contractor 3 – Provisions {!isContractorCompleted(1) || !isContractorCompleted(2) ? ' (Complete C1 & C2 First)' : ''}</option>
-                </select>
-              </label>
-            </div>
-
-            {/* Right Buttons matching Screenshot 2 */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => setShowRateModal(true)}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+            <label style={{ fontWeight: 900, fontSize: '0.92rem', color: '#0f172a' }}>
+              Month :{' '}
+              <select
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(Number(e.target.value))}
                 style={{
-                  padding: '0.38rem 0.85rem',
-                  borderRadius: '7px',
-                  border: 'none',
-                  backgroundColor: '#1d4ed8',
-                  color: '#ffffff',
+                  padding: '0.35rem 0.7rem',
+                  borderRadius: '6px',
+                  border: '1.5px solid #94a3b8',
                   fontWeight: 800,
-                  fontSize: '0.86rem',
-                  cursor: 'pointer'
+                  fontSize: '0.92rem',
+                  backgroundColor: '#ffffff'
                 }}
               >
-                ₹ Approved Rate
-              </button>
+                {MONTH_NAMES.map((mName, idx) => (
+                  <option key={mName} value={idx + 1}>{mName}</option>
+                ))}
+              </select>
+            </label>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setViewMode('ITEM_WISE');
-                  setSelectedItemId('998');
-                }}
+            <label style={{ fontWeight: 900, fontSize: '0.92rem', color: '#0f172a' }}>
+              Year :{' '}
+              <select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(Number(e.target.value))}
                 style={{
-                  padding: '0.38rem 0.85rem',
-                  borderRadius: '7px',
-                  border: 'none',
-                  backgroundColor: '#15803d',
-                  color: '#ffffff',
+                  padding: '0.35rem 0.7rem',
+                  borderRadius: '6px',
+                  border: '1.5px solid #94a3b8',
                   fontWeight: 800,
-                  fontSize: '0.86rem',
-                  cursor: 'pointer'
+                  fontSize: '0.92rem',
+                  backgroundColor: '#ffffff'
                 }}
               >
-                🥗 பொறியல் காய்கறி
-              </button>
+                {[2024, 2025, 2026, 2027, 2028, 2029, 2030].map(yr => (
+                  <option key={yr} value={yr}>{yr}</option>
+                ))}
+              </select>
+            </label>
 
-              <button
-                type="button"
-                onClick={handleSyncFromDbBackup}
-                title="Pull daily Total Diet and Total Egg from Hospital Diet DB Backup"
+            <label style={{ fontWeight: 900, fontSize: '0.92rem', color: '#0f172a' }}>
+              Contractor :{' '}
+              <select
+                value={selectedContractor}
+                onChange={(e) => handleSelectContractor(e.target.value)}
                 style={{
-                  padding: '0.38rem 0.85rem',
-                  borderRadius: '7px',
-                  border: 'none',
-                  backgroundColor: '#6d28d9',
-                  color: '#ffffff',
+                  padding: '0.35rem 0.7rem',
+                  borderRadius: '6px',
+                  border: '1.5px solid #94a3b8',
                   fontWeight: 800,
-                  fontSize: '0.86rem',
-                  cursor: 'pointer'
+                  fontSize: '0.92rem',
+                  backgroundColor: '#ffffff'
                 }}
               >
-                🗄️ Sync DB Backup
-              </button>
-
-              <button
-                type="button"
-                onClick={handleLoadSampleData}
-                title="Load Sample Monthly Diet Counts (133,086 Total Diet)"
-                style={{
-                  padding: '0.38rem 0.85rem',
-                  borderRadius: '7px',
-                  border: '1.5px solid #0284c7',
-                  backgroundColor: '#e0f2fe',
-                  color: '#0369a1',
-                  fontWeight: 800,
-                  fontSize: '0.84rem',
-                  cursor: 'pointer'
-                }}
-              >
-                📋 Sample Data (133,086)
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSaveCurrentSheet}
-                style={{
-                  padding: '0.38rem 0.9rem',
-                  borderRadius: '7px',
-                  border: 'none',
-                  backgroundColor: '#ea580c',
-                  color: '#ffffff',
-                  fontWeight: 800,
-                  fontSize: '0.86rem',
-                  cursor: 'pointer'
-                }}
-              >
-                💾 Save Changes
-              </button>
-            </div>
+                <option value="ALL">All Contractors</option>
+                <option value="1">Contractor 1 – Srinivasan B</option>
+                <option value="2">Contractor 2 – Jamunali JM</option>
+                <option value="3">Contractor 3 – Provisions</option>
+              </select>
+            </label>
           </div>
 
-          {/* Row 2: View Switcher + Contractor Workflow Stepper + Edit / Save / No Change Save All / Reset / Locked */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
-            {/* View Mode Pills */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => setViewMode('SAMPLE_COMBINED')}
-                style={{
-                  padding: '0.35rem 0.85rem',
-                  borderRadius: '999px',
-                  border: viewMode === 'SAMPLE_COMBINED' ? '2px solid #0f3b8c' : '1.5px solid #cbd5e1',
-                  backgroundColor: viewMode === 'SAMPLE_COMBINED' ? '#0f3b8c' : '#ffffff',
-                  color: viewMode === 'SAMPLE_COMBINED' ? '#ffffff' : '#1e293b',
-                  fontWeight: 900,
-                  fontSize: '0.84rem',
-                  cursor: 'pointer'
-                }}
-              >
-                📊 Monthly Sheet (All Food Items Left-to-Right)
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setViewMode('ITEM_WISE')}
-                style={{
-                  padding: '0.35rem 0.85rem',
-                  borderRadius: '999px',
-                  border: viewMode === 'ITEM_WISE' ? '2px solid #0284c7' : '1.5px solid #cbd5e1',
-                  backgroundColor: viewMode === 'ITEM_WISE' ? '#0284c7' : '#ffffff',
-                  color: viewMode === 'ITEM_WISE' ? '#ffffff' : '#1e293b',
-                  fontWeight: 900,
-                  fontSize: '0.84rem',
-                  cursor: 'pointer'
-                }}
-              >
-                📋 All Diet Items Date-wise Sheet ({filteredItemsComputed.length} Items)
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setViewMode('FINAL_ABSTRACT')}
-                style={{
-                  padding: '0.35rem 0.85rem',
-                  borderRadius: '999px',
-                  border: viewMode === 'FINAL_ABSTRACT' ? '2px solid #7e22ce' : '1.5px solid #cbd5e1',
-                  backgroundColor: viewMode === 'FINAL_ABSTRACT' ? '#7e22ce' : '#ffffff',
-                  color: viewMode === 'FINAL_ABSTRACT' ? '#ffffff' : '#1e293b',
-                  fontWeight: 900,
-                  fontSize: '0.84rem',
-                  cursor: 'pointer'
-                }}
-              >
-                📑 Final Monthly Abstract (All Items)
-              </button>
-
-              {/* Sequential Contractor Stepper */}
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', marginLeft: '0.35rem', backgroundColor: '#e2e8f0', padding: '2px 6px', borderRadius: '999px' }}>
-                {[
-                  { code: '1', label: '1. Contractor-1 (Srinivasan B)' },
-                  { code: '2', label: '2. Contractor-2 (Jamunali JM)' },
-                  { code: '3', label: '3. Contractor-3' }
-                ].map(st => {
-                  const done = isContractorCompleted(st.code);
-                  const active = String(selectedContractor) === st.code;
-                  return (
-                    <button
-                      key={st.code}
-                      type="button"
-                      onClick={() => {
-                        handleSelectContractor(st.code);
-                        setViewMode('ITEM_WISE');
-                      }}
-                      style={{
-                        padding: '0.24rem 0.65rem',
-                        borderRadius: '999px',
-                        border: active ? '1.5px solid #1e40af' : 'none',
-                        backgroundColor: active ? '#2563eb' : (done ? '#dcfce7' : '#ffffff'),
-                        color: active ? '#ffffff' : (done ? '#166534' : '#475569'),
-                        fontWeight: 800,
-                        fontSize: '0.76rem',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      {done ? '✔ ' : ''}{st.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Action Buttons: Auto Arrange, Edit, Save, No Change Save All, Reset, Locked */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsEditing(true);
-                  setIsLocked(false);
-                  showCenteredNotification('✏️ Edit Mode Enabled – You can now enter or modify Actual Received quantities.', 'success', 2500);
-                }}
-                style={{
-                  padding: '0.36rem 0.85rem',
-                  borderRadius: '7px',
-                  border: '1.5px solid #0284c7',
-                  backgroundColor: isEditing && !isLocked ? '#0284c7' : '#ffffff',
-                  color: isEditing && !isLocked ? '#ffffff' : '#0284c7',
-                  fontWeight: 800,
-                  fontSize: '0.84rem',
-                  cursor: 'pointer'
-                }}
-              >
-                ✏️ Edit
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSaveCurrentSheet}
-                style={{
-                  padding: '0.36rem 0.9rem',
-                  borderRadius: '7px',
-                  border: 'none',
-                  backgroundColor: '#15803d',
-                  color: '#ffffff',
-                  fontWeight: 900,
-                  fontSize: '0.86rem',
-                  cursor: 'pointer'
-                }}
-              >
-                💾 Save
-              </button>
-
-              <button
-                type="button"
-                onClick={handleNoChangeSaveAll}
-                title="Automatically set Received Qty = Required Supply Qty (0 Short Supply) for all items and Save All"
-                style={{
-                  padding: '0.36rem 0.9rem',
-                  borderRadius: '7px',
-                  border: 'none',
-                  backgroundColor: '#0d9488',
-                  color: '#ffffff',
-                  fontWeight: 900,
-                  fontSize: '0.86rem',
-                  cursor: 'pointer'
-                }}
-              >
-                ✅ No Change Save All
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setReceivedMap({});
-                  setIsSheetSaved(false);
-                  showCenteredNotification('🔄 Actual Received quantities reset to default Required Supply.', 'warning', 3000);
-                }}
-                style={{
-                  padding: '0.36rem 0.8rem',
-                  borderRadius: '7px',
-                  border: 'none',
-                  backgroundColor: '#dc2626',
-                  color: '#ffffff',
-                  fontWeight: 800,
-                  fontSize: '0.84rem',
-                  cursor: 'pointer'
-                }}
-              >
-                🔄 Reset
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const nextLock = !isLocked;
-                  setIsLocked(nextLock);
-                  setIsEditing(!nextLock);
-                  persistMonthSheetState({ isLocked: nextLock });
-                }}
-                style={{
-                  padding: '0.36rem 0.8rem',
-                  borderRadius: '7px',
-                  border: 'none',
-                  backgroundColor: isLocked ? '#475569' : '#64748b',
-                  color: '#ffffff',
-                  fontWeight: 800,
-                  fontSize: '0.84rem',
-                  cursor: 'pointer'
-                }}
-              >
-                {isLocked ? '🔒 Locked' : '🔓 Unlocked'}
-              </button>
-            </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1.1rem', fontWeight: 900, fontSize: '0.94rem', color: '#0f172a' }}>
+            <span>Month : <strong>{monthNameStr}</strong></span>
+            <span>Year : <strong>{selectedYear}</strong></span>
           </div>
         </div>
 
@@ -1877,78 +1597,6 @@ export default function MonthlyDietSheetModal({
             backgroundColor: '#ffffff'
           }}
         >
-          {/* Sub-header Bar with Left (⬅️) and Right (➡️) Horizontal Scroll Buttons */}
-          <div
-            style={{
-              backgroundColor: '#dbeafe',
-              border: '1.5px solid #93c5fd',
-              borderRadius: '8px',
-              padding: '0.4rem 0.75rem',
-              marginBottom: '0.6rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '0.5rem'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => scrollMonthlyTable(-1)}
-                title="Scroll Left across Food Items"
-                className="no-print"
-                style={{
-                  padding: '0.32rem 0.9rem',
-                  borderRadius: '7px',
-                  border: '2px solid #dc2626',
-                  backgroundColor: '#ffffff',
-                  color: '#dc2626',
-                  fontWeight: 900,
-                  fontSize: '0.95rem',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.3rem',
-                  boxShadow: '0 2px 4px rgba(220,38,38,0.18)'
-                }}
-              >
-                ⬅️ Left
-              </button>
-              <div style={{ fontWeight: 900, fontSize: '1rem', color: '#0f172a', fontStyle: 'italic' }}>
-                Monthly Diet Sheet (Sample Format) / மாதாந்திர உணவு விவரத் தாள் (மாதிரி வடிவம்)
-              </div>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', fontWeight: 900, fontSize: '0.94rem', color: '#0f172a', flexWrap: 'wrap' }}>
-              <span style={{ color: '#047857', fontSize: '0.84rem' }}>
-                🍌 வாழைப்பழம் Rule: 1 Kg = 10 Bananas (No.of Diet ÷ 10 = Kg) | FINISH LESS 3-Decimal Rule Active
-              </span>
-              <span>Month : <strong>{monthNameStr}</strong></span>
-              <span>Year : <strong>{selectedYear}</strong></span>
-              <button
-                type="button"
-                onClick={() => scrollMonthlyTable(1)}
-                title="Scroll Right across all 23 Food Items"
-                className="no-print"
-                style={{
-                  padding: '0.32rem 0.9rem',
-                  borderRadius: '7px',
-                  border: '2px solid #dc2626',
-                  backgroundColor: '#ffffff',
-                  color: '#dc2626',
-                  fontWeight: 900,
-                  fontSize: '0.95rem',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.3rem',
-                  boxShadow: '0 2px 4px rgba(220,38,38,0.18)'
-                }}
-              >
-                Right ➡️
-              </button>
-            </div>
-          </div>
 
           {/* ===================================================================
               VIEW MODE 1: HORIZONTAL LEFT-TO-RIGHT MONTHLY DIET SHEET (ALL ITEMS)
@@ -2417,18 +2065,18 @@ export default function MonthlyDietSheetModal({
 
           {/* ===================================================================
               VIEW MODE 2: COMPLETE ITEM-WISE DATE-WISE MONTHLY DIET SHEET
-              + SEPARATE ITEM-WISE ABSTRACT FOR EVERY DIET ITEM
+              + SEPARATE ITEM-WISE ABSTRACT FOR EVERY DIET ITEM (10 COLUMNS PER IMAGE 2)
           =================================================================== */}
           {viewMode === 'ITEM_WISE' && (
             <div>
-              {/* Item Selector Bar */}
+              {/* Item Selector Bar with Prev (←) & Next (→) Navigation */}
               <div
                 className="no-print"
                 style={{
                   backgroundColor: '#f1f5f9',
                   border: '1.5px solid #cbd5e1',
                   borderRadius: '10px',
-                  padding: '0.55rem 0.9rem',
+                  padding: '0.5rem 0.85rem',
                   marginBottom: '0.75rem',
                   display: 'flex',
                   alignItems: 'center',
@@ -2437,7 +2085,30 @@ export default function MonthlyDietSheetModal({
                   gap: '0.5rem'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (filteredItemsComputed.length === 0) return;
+                      const curIdx = filteredItemsComputed.findIndex(c => String(c.item.itemId) === String(selectedItemId));
+                      const prevIdx = curIdx > 0 ? curIdx - 1 : filteredItemsComputed.length - 1;
+                      setSelectedItemId(String(filteredItemsComputed[prevIdx].item.itemId));
+                    }}
+                    title="Previous Diet Item"
+                    style={{
+                      padding: '0.35rem 0.75rem',
+                      borderRadius: '8px',
+                      border: 'none',
+                      backgroundColor: '#1e3a8a',
+                      color: '#ffffff',
+                      fontWeight: 900,
+                      fontSize: '0.95rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    ←
+                  </button>
+
                   <span style={{ fontWeight: 900, fontSize: '0.9rem', color: '#0f3b8c' }}>
                     Select Diet Item :
                   </span>
@@ -2455,28 +2126,47 @@ export default function MonthlyDietSheetModal({
                     }}
                   >
                     <option value="ALL_ITEMS">📑 Show All Diet Items Sequentially ({filteredItemsComputed.length} Items)</option>
-                    {filteredItemsComputed.map((comp, idx) => {
-                      const isSavedItem = !!savedItemsMap[getItemSavedKey(comp.item.contractorId, comp.item.itemId)];
-                      return (
-                        <option key={comp.item.itemId} value={String(comp.item.itemId)}>
-                          {idx + 1}. {comp.item.itemName} ({comp.item.itemNameEn || ''}) — C{comp.item.contractorId} {isSavedItem ? '✔ Saved' : ''}
-                        </option>
-                      );
-                    })}
+                    {filteredItemsComputed.map((comp, idx) => (
+                      <option key={comp.item.itemId} value={String(comp.item.itemId)}>
+                        {idx + 1}. {comp.item.itemName} ({comp.item.itemNameEn || ''}) — C{comp.item.contractorId}
+                      </option>
+                    ))}
                   </select>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (filteredItemsComputed.length === 0) return;
+                      const curIdx = filteredItemsComputed.findIndex(c => String(c.item.itemId) === String(selectedItemId));
+                      const nextIdx = curIdx >= 0 && curIdx < filteredItemsComputed.length - 1 ? curIdx + 1 : 0;
+                      setSelectedItemId(String(filteredItemsComputed[nextIdx].item.itemId));
+                    }}
+                    title="Next Diet Item"
+                    style={{
+                      padding: '0.35rem 0.75rem',
+                      borderRadius: '8px',
+                      border: 'none',
+                      backgroundColor: '#1e3a8a',
+                      color: '#ffffff',
+                      fontWeight: 900,
+                      fontSize: '0.95rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    →
+                  </button>
                 </div>
 
                 <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#334155' }}>
-                  Saved Items in View:{' '}
+                  Total Items in View:{' '}
                   <strong style={{ color: '#15803d' }}>
-                    {filteredItemsComputed.filter(c => !!savedItemsMap[getItemSavedKey(c.item.contractorId, c.item.itemId)]).length} / {filteredItemsComputed.length}
+                    {filteredItemsComputed.length} / {filteredItemsComputed.length}
                   </strong>
                 </div>
               </div>
 
               {itemsToRenderInItemWise.map((comp) => {
                 const u = comp.isBanana ? 'Kg' : (comp.item.unit || 'Kg');
-                const itemSaved = !!savedItemsMap[getItemSavedKey(comp.item.contractorId, comp.item.itemId)];
                 return (
                   <div
                     key={comp.item.itemId}
@@ -2488,7 +2178,7 @@ export default function MonthlyDietSheetModal({
                       backgroundColor: '#ffffff'
                     }}
                   >
-                    {/* Item Header */}
+                    {/* Item Header (✔ Item Saved removed per Image 2; Item PDF & Item Excel retained) */}
                     <div
                       style={{
                         background: 'linear-gradient(90deg, #0f3b8c 0%, #1d4ed8 100%)',
@@ -2506,26 +2196,14 @@ export default function MonthlyDietSheetModal({
                           {comp.item.itemName} ({comp.item.itemNameEn || 'Diet Item'}) — Unit: {u}
                         </span>
                         <span style={{ marginLeft: '1rem', fontSize: '0.86rem', color: '#bae6fd', fontWeight: 800 }}>
-                          Contractor {comp.item.contractorId} ({comp.item.contractorName}) | Wastage Rule: {comp.wastageLabel}
+                          Contractor {comp.item.contractorId} ({comp.item.contractorName}) | Wastage Rule: {comp.wastageLabel} | Rate: ₹{comp.approvedRate.toFixed(2)}
                         </span>
                       </div>
 
                       <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                        <span
-                          style={{
-                            padding: '2px 10px',
-                            borderRadius: '999px',
-                            backgroundColor: itemSaved ? '#dcfce7' : '#fef3c7',
-                            color: itemSaved ? '#166534' : '#92400e',
-                            fontWeight: 900,
-                            fontSize: '0.78rem'
-                          }}
-                        >
-                          {itemSaved ? '✔ Item Saved' : 'Pending Save'}
-                        </span>
                         <button
                           type="button"
-                          onClick={() => handleDownloadSingleItemPdf(comp)}
+                          onClick={() => handleDownloadSingleItemPdf(comp, 'landscape')}
                           style={{
                             padding: '0.28rem 0.7rem',
                             borderRadius: '6px',
@@ -2538,6 +2216,22 @@ export default function MonthlyDietSheetModal({
                           }}
                         >
                           📄 Item PDF (A4 Landscape)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadSingleItemPdf(comp, 'portrait')}
+                          style={{
+                            padding: '0.28rem 0.7rem',
+                            borderRadius: '6px',
+                            border: '1.5px solid #ffffff',
+                            backgroundColor: '#b91c1c',
+                            color: '#ffffff',
+                            fontWeight: 800,
+                            fontSize: '0.78rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          📄 Item PDF (A4 Portrait)
                         </button>
                         <button
                           type="button"
@@ -2558,20 +2252,41 @@ export default function MonthlyDietSheetModal({
                       </div>
                     </div>
 
-                    {/* 9-Column Date-wise Monthly Diet Sheet (No S.No column, Date = dd) */}
+                    {/* 10-Column Date-wise Monthly Diet Sheet matching Image 2 (Cols 1 to 10) */}
                     <div style={{ overflowX: 'auto' }}>
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}>
                         <thead>
                           <tr style={{ backgroundColor: '#e0f2fe', color: '#0f172a', fontWeight: 900 }}>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'center', width: '64px' }}>Date (dd)</th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'center', width: '95px' }}>No.of Diet</th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right' }}>Required Qty ({u})</th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right' }}>Received Qty ({u})</th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right' }}>Short Supply ({u})</th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right' }}>Wastage Qty ({u})</th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right', backgroundColor: '#fef08a' }}>Net Required Qty ({u})</th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right' }}>Net Received Qty ({u})</th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right', backgroundColor: '#dcfce7' }}>Net Payable Weight ({u})</th>
+                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'center', width: '64px' }}>
+                              Date (dd)<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(1)</span>
+                            </th>
+                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'center', width: '90px' }}>
+                              No.of Diet<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(2)</span>
+                            </th>
+                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right' }}>
+                              Required Qty ({u})<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(3)</span>
+                            </th>
+                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right' }}>
+                              Wastage Qty ({u})<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(4)</span>
+                            </th>
+                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right', backgroundColor: '#fef08a' }}>
+                              Net Required Qty ({u})<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(5) (3+4)</span>
+                            </th>
+                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right' }}>
+                              Received Qty ({u})<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(6)</span>
+                            </th>
+                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right' }}>
+                              Short Supply ({u})<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(7) (5-6)</span>
+                            </th>
+                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right', backgroundColor: '#dbeafe' }}>
+                              Accepted to payment ({u})<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(8) &#123;6-(3+7)&#125;</span>
+                            </th>
+                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right', backgroundColor: '#ffedd5' }}>
+                              Rate<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(9)</span>
+                            </th>
+                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right', backgroundColor: '#dcfce7' }}>
+                              Eligible Amount<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(10) (8×9)</span>
+                            </th>
                           </tr>
                         </thead>
                         <tbody>
@@ -2583,9 +2298,21 @@ export default function MonthlyDietSheetModal({
                                 : formatFinishLess3(r.receivedQty);
                             return (
                               <tr key={r.isoDate} style={{ backgroundColor: rIdx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 6px', textAlign: 'center', fontWeight: 900 }}>{r.ddOnly}</td>
-                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 6px', textAlign: 'right', fontWeight: 900 }}>{r.dietCount}</td>
-                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 800 }}>{formatFinishLess3(r.requiredQty)}</td>
+                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 6px', textAlign: 'center', fontWeight: 900, color: '#0f172a' }}>
+                                  {r.ddOnly}
+                                </td>
+                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 6px', textAlign: 'right', fontWeight: 900 }}>
+                                  {r.dietCount}
+                                </td>
+                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 800 }}>
+                                  {formatFinishLess3(r.requiredQty)}
+                                </td>
+                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 800 }}>
+                                  {formatFinishLess3(r.wastageQty)}
+                                </td>
+                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 900, backgroundColor: '#fefce8' }}>
+                                  {formatFinishLess3(r.netRequiredQty)}
+                                </td>
                                 <td style={{ border: '1px solid #cbd5e1', padding: '3px 6px', textAlign: 'right', fontWeight: 800 }}>
                                   {isEditing && !isLocked ? (
                                     <input
@@ -2616,17 +2343,14 @@ export default function MonthlyDietSheetModal({
                                 <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 800, color: r.shortSupply > 0 ? '#dc2626' : '#0f172a' }}>
                                   {formatFinishLess3(r.shortSupply)}
                                 </td>
-                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 800 }}>
-                                  {formatFinishLess3(r.wastageQty)}
+                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 900, backgroundColor: '#eff6ff', color: '#1e3a8a' }}>
+                                  {formatFinishLess3(r.netPayableWeight)}
                                 </td>
-                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 900, backgroundColor: '#fefce8' }}>
-                                  {formatFinishLess3(r.netRequiredQty)}
-                                </td>
-                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 800 }}>
-                                  {formatFinishLess3(r.netReceivedQty)}
+                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 800, backgroundColor: '#fff7ed', color: '#9a3412' }}>
+                                  {r.approvedRate.toFixed(2)}
                                 </td>
                                 <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 900, backgroundColor: '#f0fdf4', color: '#14532d' }}>
-                                  {formatFinishLess3(r.netPayableWeight)}
+                                  {r.claimAmount.toFixed(2)}
                                 </td>
                               </tr>
                             );
@@ -2639,12 +2363,13 @@ export default function MonthlyDietSheetModal({
                             </td>
                             <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{comp.totals.totalDiet}</td>
                             <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{formatFinishLess3(comp.totals.totalRequired)}</td>
+                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{formatFinishLess3(comp.totals.totalWastage)}</td>
+                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right', backgroundColor: '#facc15' }}>{formatFinishLess3(comp.totals.totalToBeSupplied)}</td>
                             <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{formatFinishLess3(comp.totals.totalReceived)}</td>
                             <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{formatFinishLess3(comp.totals.totalShortSupply)}</td>
-                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{formatFinishLess3(comp.totals.totalWastage)}</td>
-                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{formatFinishLess3(comp.totals.totalToBeSupplied)}</td>
-                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{formatFinishLess3(comp.totals.totalNetReceived)}</td>
                             <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{formatFinishLess3(comp.totals.totalNetPayable)}</td>
+                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{comp.approvedRate.toFixed(2)}</td>
+                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{comp.totals.totalClaimAmount.toFixed(2)}</td>
                           </tr>
                         </tfoot>
                       </table>
@@ -2661,6 +2386,14 @@ export default function MonthlyDietSheetModal({
                           <div style={{ fontSize: '1rem', fontWeight: 900, color: '#0f172a' }}>{formatFinishLess3(comp.totals.totalRequired)} {u}</div>
                         </div>
                         <div style={{ backgroundColor: '#ffffff', border: '1px solid #d8b4fe', borderRadius: '8px', padding: '0.4rem 0.7rem' }}>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Total Wastage</div>
+                          <div style={{ fontSize: '1rem', fontWeight: 900, color: '#b45309' }}>{formatFinishLess3(comp.totals.totalWastage)} {u}</div>
+                        </div>
+                        <div style={{ backgroundColor: '#fefce8', border: '1px solid #fde047', borderRadius: '8px', padding: '0.4rem 0.7rem' }}>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#854d0e' }}>Net Required Qty (3+4)</div>
+                          <div style={{ fontSize: '1rem', fontWeight: 900, color: '#713f12' }}>{formatFinishLess3(comp.totals.totalToBeSupplied)} {u}</div>
+                        </div>
+                        <div style={{ backgroundColor: '#ffffff', border: '1px solid #d8b4fe', borderRadius: '8px', padding: '0.4rem 0.7rem' }}>
                           <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Total Received Quantity</div>
                           <div style={{ fontSize: '1rem', fontWeight: 900, color: '#0f172a' }}>{formatFinishLess3(comp.totals.totalReceived)} {u}</div>
                         </div>
@@ -2668,20 +2401,16 @@ export default function MonthlyDietSheetModal({
                           <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Total Short Supply</div>
                           <div style={{ fontSize: '1rem', fontWeight: 900, color: '#dc2626' }}>{formatFinishLess3(comp.totals.totalShortSupply)} {u}</div>
                         </div>
-                        <div style={{ backgroundColor: '#ffffff', border: '1px solid #d8b4fe', borderRadius: '8px', padding: '0.4rem 0.7rem' }}>
-                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Total Wastage</div>
-                          <div style={{ fontSize: '1rem', fontWeight: 900, color: '#b45309' }}>{formatFinishLess3(comp.totals.totalWastage)} {u}</div>
-                        </div>
                         <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #22c55e', borderRadius: '8px', padding: '0.4rem 0.7rem' }}>
-                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#166534' }}>Net Payable Weight</div>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#166534' }}>Accepted to Payment ({u})</div>
                           <div style={{ fontSize: '1rem', fontWeight: 900, color: '#14532d' }}>{formatFinishLess3(comp.totals.totalNetPayable)} {u}</div>
                         </div>
                         <div style={{ backgroundColor: '#ffffff', border: '1px solid #d8b4fe', borderRadius: '8px', padding: '0.4rem 0.7rem' }}>
-                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Approved Rate</div>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Rate</div>
                           <div style={{ fontSize: '1rem', fontWeight: 900, color: '#1e3a8a' }}>₹{comp.approvedRate.toFixed(2)} / {u}</div>
                         </div>
                         <div style={{ backgroundColor: '#fdf2f8', border: '1.5px solid #db2777', borderRadius: '8px', padding: '0.4rem 0.7rem' }}>
-                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#9d174d' }}>Total Amount for Claim</div>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#9d174d' }}>Eligible Amount</div>
                           <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#831843' }}>
                             ₹{comp.totals.totalClaimAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </div>
@@ -2911,7 +2640,7 @@ export default function MonthlyDietSheetModal({
 
             <button
               type="button"
-              onClick={handleDownloadFullPdf}
+              onClick={() => window.print()}
               style={{
                 padding: '0.45rem 1.05rem',
                 borderRadius: '8px',
@@ -2925,6 +2654,88 @@ export default function MonthlyDietSheetModal({
             >
               🖨️ Print (PDF)
             </button>
+
+            {/* PDF Download Button with A4 Landscape / A4 Portrait Dropdown (Added per Image 1 & Image 2) */}
+            <div style={{ position: 'relative', display: 'inline-block' }}>
+              <button
+                type="button"
+                onClick={() => setShowPdfMenu(prev => !prev)}
+                style={{
+                  padding: '0.45rem 1.1rem',
+                  borderRadius: '8px',
+                  border: '2px solid #991b1b',
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  fontWeight: 900,
+                  fontSize: '0.88rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  boxShadow: '0 2px 6px rgba(220,38,38,0.28)'
+                }}
+              >
+                ⬇️ PDF Download ▾
+              </button>
+              {showPdfMenu && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    bottom: '110%',
+                    left: 0,
+                    backgroundColor: '#ffffff',
+                    border: '2px solid #cbd5e1',
+                    borderRadius: '8px',
+                    boxShadow: '0 10px 25px rgba(15,23,42,0.25)',
+                    zIndex: 999,
+                    minWidth: '175px',
+                    overflow: 'hidden'
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPdfMenu(false);
+                      handleDownloadFullPdf('landscape');
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '0.55rem 0.9rem',
+                      border: 'none',
+                      borderBottom: '1px solid #e2e8f0',
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
+                      fontWeight: 800,
+                      fontSize: '0.86rem',
+                      textAlign: 'left',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    📄 A4 – Landscape
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPdfMenu(false);
+                      handleDownloadFullPdf('portrait');
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '0.55rem 0.9rem',
+                      border: 'none',
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
+                      fontWeight: 800,
+                      fontSize: '0.86rem',
+                      textAlign: 'left',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    📄 A4 – Portrait
+                  </button>
+                </div>
+              )}
+            </div>
 
             <button
               type="button"
@@ -2962,7 +2773,7 @@ export default function MonthlyDietSheetModal({
 
             <button
               type="button"
-              onClick={() => setViewMode('SAMPLE_COMBINED')}
+              onClick={() => setViewMode('ITEM_WISE')}
               style={{
                 padding: '0.45rem 1.05rem',
                 borderRadius: '8px',
