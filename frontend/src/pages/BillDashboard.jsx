@@ -511,6 +511,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [isValidated, setIsValidated] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null);
   const [showBulkSuccessModal, setShowBulkSuccessModal] = useState(false);
+  const [showBulkWorkflowGuide, setShowBulkWorkflowGuide] = useState(true);
+  const [editingBulkRowIndex, setEditingBulkRowIndex] = useState(null);
+  const [editingBulkRowDraft, setEditingBulkRowDraft] = useState({
+    companyName: '',
+    address: '',
+    invoiceDate: '',
+    invoiceNo: '',
+    amount: ''
+  });
 
   const [isManualBillNo, setIsManualBillNo] = useState(false);
   const [predictedNextId, setPredictedNextId] = useState('Loading...');
@@ -2200,7 +2209,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
   };
 
-  // Strict DD-MM-YYYY validation for Mandatory Invoice Date (rejects invalid formats like YYYY-MM-DD, slashes, invalid calendar dates)
+  // Strict DD-MM-YYYY validation for Mandatory Invoice Date (normalizes DD/MM/YYYY or DD.MM.YYYY to DD-MM-YYYY; rejects invalid calendar dates)
   const validateStrictDMYDate = (rawCell) => {
     if (rawCell === undefined || rawCell === null) return { valid: false, dmy: '', iso: '', rawStr: '' };
     if (typeof rawCell === 'object' && rawCell.__excelDateDMY) {
@@ -2221,7 +2230,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     if (!str || str === '-' || str === '—' || str.toUpperCase() === 'NIL' || str.toUpperCase() === 'NULL') {
       return { valid: false, dmy: '', iso: '', rawStr: '' };
     }
-    const match = str.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+    const match = str.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
     if (!match) {
       return { valid: false, dmy: '', iso: '', rawStr: str };
     }
@@ -2398,8 +2407,12 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         errors.push(`Invalid Invoice Date "${invDateCheck.rawStr}" — Required format: DD-MM-YYYY`);
       }
 
-      // 5. Invoice No. – Mandatory (Format: YYYY-NO, e.g. 2026-124; validate Duplicate Invoice Numbers)
-      const cleanInvoiceNo = invoiceNoRaw.trim();
+      // 5. Invoice No. – Mandatory (Format: YYYY-NO or YYYY|NO, e.g. 2026-124; validate Duplicate Invoice Numbers)
+      let cleanInvoiceNo = invoiceNoRaw.trim().replace(/\s*[|/]\s*/g, '-').replace(/\s+/g, '');
+      const invYearPrefix = invDateCheck.valid ? invDateCheck.dmy.split('-')[2] : String(new Date().getFullYear());
+      if (/^\d+$/.test(cleanInvoiceNo) && invYearPrefix) {
+        cleanInvoiceNo = `${invYearPrefix}-${cleanInvoiceNo}`;
+      }
       if (!cleanInvoiceNo) {
         errors.push('Invoice No. is mandatory (Format: YYYY-NO, e.g. 2026-124)');
       } else if (!/^(19|20)\d{2}-\d+$/.test(cleanInvoiceNo)) {
@@ -2571,6 +2584,58 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const handleReValidate = () => {
     if (bulkData.length > 0) {
       const result = validateBulkRows(bulkData);
+      setValidatedRows(result.validatedRows);
+      setValidationSummary(result.validationSummary);
+      setIsValidated(true);
+    }
+  };
+
+  const handleStartEditBulkRow = (rowObj, idx) => {
+    setEditingBulkRowIndex(idx);
+    setEditingBulkRowDraft({
+      companyName: rowObj.data.companyName || '',
+      address: rowObj.data.address || '',
+      invoiceDate: rowObj.invoiceDateDMY && rowObj.invoiceDateDMY !== '—' ? rowObj.invoiceDateDMY : '',
+      invoiceNo: rowObj.data.invoiceNo || '',
+      amount: rowObj.data.amount != null ? String(rowObj.data.amount) : ''
+    });
+  };
+
+  const handleSaveEditBulkRow = (idx) => {
+    const nextBulkData = [...bulkData];
+    if (nextBulkData[idx]) {
+      const matchedComp = (Array.isArray(dbCompanyList) ? dbCompanyList : []).find(
+        c => c && c.name && c.name.trim().toUpperCase() === (editingBulkRowDraft.companyName || '').trim().toUpperCase()
+      );
+      nextBulkData[idx] = {
+        ...nextBulkData[idx],
+        'Company Name': editingBulkRowDraft.companyName.trim().toUpperCase(),
+        'Address': matchedComp?.address || editingBulkRowDraft.address.trim().toUpperCase(),
+        'Invoice Date': parseCustomDate(editingBulkRowDraft.invoiceDate.trim()),
+        'Invoice No': editingBulkRowDraft.invoiceNo.trim(),
+        'Invoice No.': editingBulkRowDraft.invoiceNo.trim(),
+        'Amount': editingBulkRowDraft.amount.trim(),
+        'Invoice Amount (₹)': editingBulkRowDraft.amount.trim()
+      };
+      setBulkData(nextBulkData);
+      const result = validateBulkRows(nextBulkData);
+      setValidatedRows(result.validatedRows);
+      setValidationSummary(result.validationSummary);
+      setIsValidated(true);
+    }
+    setEditingBulkRowIndex(null);
+  };
+
+  const handleDeleteBulkRow = (idx) => {
+    const nextBulkData = bulkData.filter((_, i) => i !== idx);
+    setBulkData(nextBulkData);
+    setEditingBulkRowIndex(null);
+    if (nextBulkData.length === 0) {
+      setValidatedRows([]);
+      setValidationSummary(null);
+      setIsValidated(false);
+    } else {
+      const result = validateBulkRows(nextBulkData);
       setValidatedRows(result.validatedRows);
       setValidationSummary(result.validationSummary);
       setIsValidated(true);
@@ -2816,22 +2881,141 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           )}
 
           {activeTab === 'NEW_BILL' && (
-            <div className="bill-entry-split-layout">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', height: '100%' }}>
+              {/* Top 8-Step Horizontal Workflow Banner when in Bulk Upload Mode */}
+              {entryMode === 'bulk' && (
+                <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #cbd5e1', borderRadius: '0.75rem', padding: '0.85rem 1.1rem', boxShadow: '0 2px 8px rgba(15, 23, 42, 0.06)', flexShrink: 0 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.65rem', paddingBottom: '0.5rem', borderBottom: '1px solid #e2e8f0' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                      <span style={{ backgroundColor: '#0f2942', color: '#ffffff', padding: '0.3rem 0.85rem', borderRadius: '999px', fontWeight: '800', fontSize: '0.85rem', letterSpacing: '0.3px' }}>
+                        Government Hospital Virudhachalam
+                      </span>
+                      <span style={{ fontWeight: '900', fontSize: '0.98rem', color: '#1e3a8a' }}>
+                        Billing Entry – Bulk Bill Upload – <span style={{ color: '#d97706' }}>Workflow</span>
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => setShowBulkWorkflowGuide(prev => !prev)}
+                        style={{ padding: '0.3rem 0.7rem', borderRadius: '0.4rem', border: '1px solid #93c5fd', backgroundColor: '#eff6ff', color: '#1d4ed8', fontWeight: '700', fontSize: '0.76rem', cursor: 'pointer' }}
+                      >
+                        {showBulkWorkflowGuide ? 'Hide Process Flow & Guide' : 'Show Process Flow & Guide'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setEntryMode('single'); setError(''); setSuccessMsg(''); }}
+                        style={{ padding: '0.3rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', color: '#334155', fontWeight: '700', fontSize: '0.76rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                      >
+                        <ArrowLeft size={13} /> Back to Single Bill Entry
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 8-Step Horizontal Workflow Bar */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(110px, 1fr))', gap: '0.4rem', overflowX: 'auto', paddingBottom: '0.2rem' }}>
+                    {[
+                      { step: 1, title: 'Login Hospital System', done: true, icon: '🖥️' },
+                      { step: 2, title: 'Billing Entry Menu', done: true, icon: '📋' },
+                      { step: 3, title: 'Click Bulk Bill Upload', done: true, icon: '☁️' },
+                      { step: 4, title: 'Download Excel Template', done: Boolean(bulkFile), active: !bulkFile, icon: '📊', onClick: downloadTemplate },
+                      { step: 5, title: 'Fill Invoice Details', done: Boolean(bulkFile), active: !bulkFile, icon: '✏️' },
+                      { step: 6, title: 'Upload Excel File (Bulk)', done: Boolean(bulkFile), active: !bulkFile, icon: '📤', onClick: triggerBulkFileInput },
+                      { step: 7, title: 'Validate & Preview Records', done: Boolean(isValidated && validationSummary && validationSummary.errorRecords === 0 && validationSummary.validRecords > 0), active: Boolean(bulkFile), icon: '🔍' },
+                      { step: 8, title: 'Submit & Create Bills', done: showBulkSuccessModal, active: Boolean(isValidated && validationSummary && validationSummary.validRecords > 0 && validationSummary.errorRecords === 0), icon: '✅' }
+                    ].map((s) => (
+                      <div
+                        key={s.step}
+                        onClick={s.onClick}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.4rem',
+                          padding: '0.45rem 0.55rem',
+                          borderRadius: '0.5rem',
+                          border: s.active ? '1.5px solid #2563eb' : (s.done ? '1.5px solid #86efac' : '1px solid #cbd5e1'),
+                          backgroundColor: s.active ? '#eff6ff' : (s.done ? '#f0fdf4' : '#f8fafc'),
+                          cursor: s.onClick ? 'pointer' : 'default',
+                          transition: 'all 0.15s'
+                        }}
+                        title={s.title}
+                      >
+                        <span style={{
+                          width: '22px',
+                          height: '22px',
+                          borderRadius: '50%',
+                          backgroundColor: s.done ? '#16a34a' : (s.active ? '#2563eb' : '#1e3a8a'),
+                          color: '#ffffff',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontWeight: '800',
+                          fontSize: '0.72rem',
+                          flexShrink: 0
+                        }}>
+                          {s.step}
+                        </span>
+                        <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#0f172a', lineHeight: 1.2 }}>
+                          <span style={{ marginRight: '0.2rem' }}>{s.icon}</span>
+                          {s.title}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+            <div className="bill-entry-split-layout" style={{ flex: 1, minHeight: 0 }}>
               {/* Left Column: Form Section */}
               <div className="bill-form-scroll-container">
-                <div className="bill-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.25rem' }}>
+                <div className="bill-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '1.1rem' }}>
                   <div>
-                    <h1 style={{ margin: 0, fontSize: '1.5rem', fontWeight: '800', color: '#1e293b' }}>New Bill Entry</h1>
-                    <p style={{ margin: '0.2rem 0 0 0', color: '#64748b', fontSize: '0.85rem' }}>Register bills into the system</p>
+                    <h1 style={{ margin: 0, fontSize: '1.45rem', fontWeight: '800', color: '#1e293b' }}>New Bill Entry</h1>
+                    <p style={{ margin: '0.15rem 0 0 0', color: '#64748b', fontSize: '0.82rem' }}>Register the bill entry by system</p>
                   </div>
-                  <button 
-                    type="button"
-                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); setActiveTab('COMPANY_MASTER'); }}
-                    style={{ padding: '0.55rem 1.1rem', borderRadius: '0.5rem', border: '1.5px solid #6366f1', backgroundColor: '#eef2ff', color: '#4f46e5', fontWeight: '700', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: '0.4rem', boxShadow: '0 1px 3px rgba(99, 102, 241, 0.15)', fontSize: '0.88rem' }}
-                    title="Open Company Details Master List"
-                  >
-                    <Building2 size={16} /> 🏢 Company Details
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button 
+                      type="button"
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); setActiveTab('COMPANY_MASTER'); }}
+                      style={{ padding: '0.5rem 0.9rem', borderRadius: '0.5rem', border: '1.5px solid #6366f1', backgroundColor: '#eef2ff', color: '#4f46e5', fontWeight: '700', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: '0.35rem', boxShadow: '0 1px 3px rgba(99, 102, 241, 0.15)', fontSize: '0.84rem' }}
+                      title="Open Company Details Master List"
+                    >
+                      <Building2 size={15} /> Company Details
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setEntryMode(prev => prev === 'bulk' ? 'single' : 'bulk');
+                        setError('');
+                        setSuccessMsg('');
+                      }}
+                      style={{
+                        padding: '0.5rem 0.95rem',
+                        borderRadius: '0.5rem',
+                        border: entryMode === 'bulk' ? '2px solid #dc2626' : '2px solid #2563eb',
+                        background: entryMode === 'bulk'
+                          ? 'linear-gradient(135deg, #1d4ed8 0%, #4f46e5 100%)'
+                          : 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
+                        color: '#ffffff',
+                        fontWeight: '800',
+                        cursor: 'pointer',
+                        transition: 'all 0.2s',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.4rem',
+                        boxShadow: entryMode === 'bulk'
+                          ? '0 0 0 3px rgba(220, 38, 38, 0.22), 0 4px 10px rgba(37, 99, 235, 0.3)'
+                          : '0 3px 8px rgba(37, 99, 235, 0.28)',
+                        fontSize: '0.84rem'
+                      }}
+                      title="Click Bulk Bill Upload to upload multiple invoices via Excel template"
+                    >
+                      <UploadCloud size={16} />
+                      {entryMode === 'bulk' ? 'Single Bill Entry' : 'Bulk Bill Upload'}
+                    </button>
+                  </div>
                 </div>
 
                 {error && (
@@ -3374,22 +3558,22 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                   </div>
                 </form>
                 ) : (
-                  <div className="bulk-upload-container" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', height: '100%', overflowY: 'auto', paddingRight: '0.25rem' }}>
+                  <div className="bulk-upload-container" style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem', height: '100%', overflowY: 'auto', paddingRight: '0.25rem' }}>
                         {/* Bulk Header Card */}
-                        <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.75rem', padding: '1rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                        <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '0.75rem', padding: '0.9rem 1.15rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
                           <div>
-                            <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '800', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                              <FileSpreadsheet size={22} color="#059669" /> Bulk Excel / CSV Upload
+                            <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                              <FileSpreadsheet size={22} color="#059669" /> Bulk Bill Upload (Excel / CSV)
                             </h2>
-                            <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.82rem', color: '#64748b' }}>
-                              Upload multiple bills using Excel or CSV • .xlsx, .xls, .csv supported
+                            <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.8rem', color: '#64748b' }}>
+                              Step 4 → Download Excel Template • Step 5 → Fill Invoice Details • Step 6 → Upload Excel File
                             </p>
                           </div>
                           <button 
                             type="button" 
                             onClick={downloadTemplate} 
                             className="btn btn-outline"
-                            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#ecfdf5', color: '#059669', borderColor: '#a7f3d0', fontWeight: '700', padding: '0.45rem 0.9rem', fontSize: '0.85rem' }}
+                            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#ecfdf5', color: '#047857', border: '1.5px solid #6ee7b7', fontWeight: '800', padding: '0.5rem 0.95rem', fontSize: '0.85rem', borderRadius: '0.5rem', boxShadow: '0 2px 4px rgba(5, 150, 105, 0.12)' }}
                             title="Download the official 18-column Excel template with sample data"
                           >
                             <Download size={15} /> Download Excel Template
@@ -3401,11 +3585,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           <div 
                             onClick={triggerBulkFileInput}
                             style={{ 
-                              border: '2px dashed #cbd5e1', 
+                              border: '2px dashed #6366f1', 
                               borderRadius: '0.75rem', 
-                              padding: '2rem 1.25rem', 
+                              padding: '1.6rem 1.25rem', 
                               textAlign: 'center', 
-                              backgroundColor: '#faf5ff', 
+                              backgroundColor: '#eff6ff', 
                               cursor: 'pointer',
                               transition: 'all 0.2s ease',
                               display: 'flex',
@@ -3413,18 +3597,18 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               alignItems: 'center',
                               justifyContent: 'center'
                             }}
-                            onMouseEnter={e => { e.currentTarget.style.borderColor = '#9333ea'; e.currentTarget.style.backgroundColor = '#f3e8ff'; }}
-                            onMouseLeave={e => { e.currentTarget.style.borderColor = '#cbd5e1'; e.currentTarget.style.backgroundColor = '#faf5ff'; }}
+                            onMouseEnter={e => { e.currentTarget.style.borderColor = '#2563eb'; e.currentTarget.style.backgroundColor = '#dbeafe'; }}
+                            onMouseLeave={e => { e.currentTarget.style.borderColor = '#6366f1'; e.currentTarget.style.backgroundColor = '#eff6ff'; }}
                           >
-                            <UploadCloud size={40} color="#9333ea" style={{ marginBottom: '0.5rem' }} />
-                            <h3 style={{ margin: '0 0 0.2rem 0', fontSize: '1.05rem', fontWeight: '700', color: '#581c87' }}>
-                              Choose Excel / CSV File
+                            <UploadCloud size={38} color="#2563eb" style={{ marginBottom: '0.4rem' }} />
+                            <h3 style={{ margin: '0 0 0.2rem 0', fontSize: '1.02rem', fontWeight: '800', color: '#1e3a8a' }}>
+                              Step 6: Upload Excel File (Bulk)
                             </h3>
-                            <p style={{ margin: 0, fontSize: '0.82rem', color: '#6b21a8' }}>
-                              Drag & drop or browse to select your billing file (.xlsx, .xls, .csv)
+                            <p style={{ margin: 0, fontSize: '0.8rem', color: '#1d4ed8', fontWeight: '600' }}>
+                              Click or drag &amp; drop your filled Official Excel Template (.xlsx, .xls, .csv)
                             </p>
-                            <span style={{ marginTop: '0.6rem', fontSize: '0.75rem', backgroundColor: '#e9d5ff', color: '#6b21a8', padding: '0.2rem 0.5rem', borderRadius: '0.25rem', fontWeight: '600' }}>
-                              Bill Register No. &amp; Received Date Auto-Generated • Mandatory: Company Name, Invoice Date (DD-MM-YYYY), Invoice No. (YYYY-NO), Invoice Amount (₹)
+                            <span style={{ marginTop: '0.55rem', fontSize: '0.73rem', backgroundColor: '#dbeafe', color: '#1e40af', padding: '0.25rem 0.6rem', borderRadius: '0.35rem', fontWeight: '700' }}>
+                              Auto-Validates: Mandatory Fields • Duplicate Invoice No. • Company Master Match • Whole Rupees
                             </span>
                             <input 
                               type="file" 
@@ -3435,7 +3619,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             />
                           </div>
                         ) : (
-                          <div style={{ backgroundColor: 'white', border: '1.5px solid #e2e8f0', borderRadius: '0.75rem', padding: '0.85rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                          <div style={{ backgroundColor: 'white', border: '1.5px solid #cbd5e1', borderRadius: '0.75rem', padding: '0.85rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                               <div style={{ backgroundColor: '#ecfdf5', padding: '0.5rem', borderRadius: '0.5rem', color: '#059669' }}>
                                 <FileSpreadsheet size={22} />
@@ -3443,7 +3627,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               <div>
                                 <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '0.92rem' }}>{bulkFile.name}</div>
                                 <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                                  {(bulkFile.size / 1024).toFixed(1)} KB • {bulkData.length} records found
+                                  {(bulkFile.size / 1024).toFixed(1)} KB • {bulkData.length} records loaded
                                 </div>
                               </div>
                             </div>
@@ -3452,16 +3636,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                 type="button" 
                                 onClick={handleReValidate}
                                 className="btn btn-outline"
-                                style={{ padding: '0.35rem 0.65rem', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                                style={{ padding: '0.35rem 0.65rem', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '0.3rem', fontWeight: '700', color: '#1d4ed8', borderColor: '#93c5fd', backgroundColor: '#eff6ff' }}
                                 title="Re-validate rows against current registry"
                               >
-                                <RefreshCw size={13} /> Validate Excel
+                                <RefreshCw size={13} /> Validate &amp; Preview
                               </button>
                               <button 
                                 type="button" 
                                 onClick={clearBulkFile}
                                 className="btn btn-outline"
-                                style={{ padding: '0.35rem 0.65rem', fontSize: '0.82rem', color: '#dc2626', borderColor: '#fca5a5', backgroundColor: '#fef2f2', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                                style={{ padding: '0.35rem 0.65rem', fontSize: '0.82rem', color: '#dc2626', borderColor: '#fca5a5', backgroundColor: '#fef2f2', display: 'flex', alignItems: 'center', gap: '0.3rem', fontWeight: '700' }}
                               >
                                 <X size={13} /> Clear File
                               </button>
@@ -3471,24 +3655,24 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
                         {/* Validation Summary Badges */}
                         {validationSummary && (
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.5rem' }}>
-                            <div style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '0.5rem', padding: '0.6rem', textAlign: 'center' }}>
-                              <div style={{ fontSize: '0.72rem', fontWeight: '600', color: '#64748b' }}>Total Found</div>
-                              <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#1e293b' }}>{validationSummary.totalRecords}</div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(125px, 1fr))', gap: '0.5rem' }}>
+                            <div style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center' }}>
+                              <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#475569' }}>Total Records</div>
+                              <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#1e293b' }}>{validationSummary.totalRecords}</div>
                             </div>
-                            <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '0.5rem', padding: '0.6rem', textAlign: 'center' }}>
-                              <div style={{ fontSize: '0.72rem', fontWeight: '600', color: '#059669' }}>Valid Records</div>
-                              <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#047857' }}>✅ {validationSummary.validRecords}</div>
+                            <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center' }}>
+                              <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#059669' }}>Valid Records</div>
+                              <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#047857' }}>✅ {validationSummary.validRecords}</div>
                             </div>
-                            <div style={{ backgroundColor: validationSummary.errorRecords > 0 ? '#fef2f2' : '#f8fafc', border: validationSummary.errorRecords > 0 ? '1px solid #fca5a5' : '1px solid #e2e8f0', borderRadius: '0.5rem', padding: '0.6rem', textAlign: 'center' }}>
-                              <div style={{ fontSize: '0.72rem', fontWeight: '600', color: validationSummary.errorRecords > 0 ? '#b91c1c' : '#64748b' }}>Errors Found</div>
-                              <div style={{ fontSize: '1.2rem', fontWeight: '800', color: validationSummary.errorRecords > 0 ? '#dc2626' : '#64748b' }}>
+                            <div style={{ backgroundColor: validationSummary.errorRecords > 0 ? '#fef2f2' : '#f8fafc', border: validationSummary.errorRecords > 0 ? '1px solid #fca5a5' : '1px solid #e2e8f0', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center' }}>
+                              <div style={{ fontSize: '0.72rem', fontWeight: '700', color: validationSummary.errorRecords > 0 ? '#b91c1c' : '#64748b' }}>Invalid / Remarks</div>
+                              <div style={{ fontSize: '1.15rem', fontWeight: '800', color: validationSummary.errorRecords > 0 ? '#dc2626' : '#64748b' }}>
                                 {validationSummary.errorRecords > 0 ? `❌ ${validationSummary.errorRecords}` : '0'}
                               </div>
                             </div>
-                            <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.5rem', padding: '0.6rem', textAlign: 'center' }}>
-                              <div style={{ fontSize: '0.72rem', fontWeight: '600', color: '#1d4ed8' }}>Total Amount</div>
-                              <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#1e40af' }}>
+                            <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center' }}>
+                              <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#1d4ed8' }}>Valid Total (₹)</div>
+                              <div style={{ fontSize: '1.1rem', fontWeight: '800', color: '#1e40af' }}>
                                 ₹{validationSummary.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                               </div>
                             </div>
@@ -3497,13 +3681,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
                         {/* Row-by-Row Error List Banner */}
                         {validationSummary && validationSummary.errorList.length > 0 && (
-                          <div style={{ backgroundColor: '#fff1f2', border: '1.5px solid #fecdd3', borderRadius: '0.5rem', padding: '0.85rem', color: '#9f1239' }}>
-                            <div style={{ fontWeight: '800', fontSize: '0.88rem', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                              ⚠️ Validation Errors to Resolve ({validationSummary.errorList.length}):
+                          <div style={{ backgroundColor: '#fff1f2', border: '1.5px solid #fecdd3', borderRadius: '0.5rem', padding: '0.75rem 0.9rem', color: '#9f1239' }}>
+                            <div style={{ fontWeight: '800', fontSize: '0.84rem', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.35rem' }}>
+                              <span>⚠️ Invalid Records with Remarks for Correction ({validationSummary.errorList.length}):</span>
+                              <span style={{ fontSize: '0.74rem', color: '#be123c' }}>Click "Edit" in the Preview Table below to fix any row inline</span>
                             </div>
-                            <div style={{ maxHeight: '110px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.78rem' }}>
+                            <div style={{ maxHeight: '105px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: '0.76rem' }}>
                               {validationSummary.errorList.map((err, idx) => (
-                                <div key={idx} style={{ backgroundColor: 'white', padding: '0.3rem 0.5rem', borderRadius: '0.25rem', border: '1px solid #ffe4e6' }}>
+                                <div key={idx} style={{ backgroundColor: 'white', padding: '0.28rem 0.5rem', borderRadius: '0.25rem', border: '1px solid #ffe4e6' }}>
                                   <strong>Row {err.rowNumber} ({err.regNo}):</strong> {err.message}
                                 </div>
                               ))}
@@ -3511,91 +3696,188 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           </div>
                         )}
 
-                        {/* Live Preview Table */}
+                        {/* Step 7: Live Validate & Preview Table with Inline Correction */}
                         {validatedRows.length > 0 && (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                              <span style={{ fontSize: '0.88rem', fontWeight: '700', color: '#1e293b' }}>
-                                📋 Preview Table ({validatedRows.length} rows)
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.35rem' }}>
+                              <span style={{ fontSize: '0.86rem', fontWeight: '800', color: '#1e293b' }}>
+                                🔍 Step 7: Validate &amp; Preview Records ({validatedRows.length} rows)
                               </span>
-                              <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                                Scroll horizontally to view all 18 columns
+                              <span style={{ fontSize: '0.74rem', color: '#475569', fontWeight: '600' }}>
+                                Click ✏️ Edit on any row to fix remarks inline
                               </span>
                             </div>
-                            <div style={{ border: '1px solid #cbd5e1', borderRadius: '0.5rem', overflow: 'auto', maxHeight: '340px', backgroundColor: 'white' }}>
-                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', textAlign: 'left', minWidth: '1300px' }}>
+                            <div style={{ border: '1px solid #cbd5e1', borderRadius: '0.5rem', overflow: 'auto', maxHeight: '320px', backgroundColor: 'white' }}>
+                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', textAlign: 'left', minWidth: '1150px' }}>
                                 <thead style={{ backgroundColor: '#f1f5f9', position: 'sticky', top: 0, zIndex: 5, borderBottom: '2px solid #cbd5e1' }}>
                                   <tr>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>#</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Status</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Bill Register No</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Received Date</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Company Name</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Address</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Invoice No</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Invoice Date</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700', textAlign: 'right' }}>Amount (₹)</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Supply Order No</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Supply Order Date</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Supply To</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Expenditure Head</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Sub Head</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Detail Head</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Forward To</th>
-                                    <th style={{ padding: '0.55rem 0.7rem', color: '#475569', fontWeight: '700' }}>Remarks / Errors</th>
+                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>#</th>
+                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Status</th>
+                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Bill Reg No</th>
+                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Received Date</th>
+                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Company Name *</th>
+                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Address</th>
+                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Invoice No *</th>
+                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Invoice Date *</th>
+                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700', textAlign: 'right' }}>Amount (₹) *</th>
+                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Remarks / Validation</th>
+                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700', textAlign: 'center' }}>Actions</th>
                                   </tr>
                                 </thead>
                                 <tbody>
-                                  {validatedRows.map((r) => (
-                                    <tr 
-                                      key={r.rowNumber} 
-                                      style={{ 
-                                        borderBottom: '1px solid #e2e8f0', 
-                                        backgroundColor: r.isValid ? 'white' : '#fef2f2',
-                                        transition: 'background-color 0.15s' 
-                                      }}
-                                    >
-                                      <td style={{ padding: '0.45rem 0.7rem', fontWeight: '600', color: '#64748b' }}>{r.rowNumber}</td>
-                                      <td style={{ padding: '0.45rem 0.7rem' }}>
-                                        {r.isValid ? (
-                                          <span style={{ backgroundColor: '#dcfce7', color: '#15803d', padding: '0.15rem 0.45rem', borderRadius: '0.25rem', fontWeight: '700', fontSize: '0.72rem', whiteSpace: 'nowrap' }}>
-                                            ✓ Valid
-                                          </span>
-                                        ) : (
-                                          <span style={{ backgroundColor: '#fee2e2', color: '#b91c1c', padding: '0.15rem 0.45rem', borderRadius: '0.25rem', fontWeight: '700', fontSize: '0.72rem', whiteSpace: 'nowrap' }}>
-                                            ✕ Error
-                                          </span>
-                                        )}
-                                      </td>
-                                      <td style={{ padding: '0.45rem 0.7rem', fontWeight: '700', fontFamily: 'monospace' }}>
-                                        {r.data.billRegisterNo || '—'}
-                                      </td>
-                                      <td style={{ padding: '0.45rem 0.7rem', whiteSpace: 'nowrap' }}>{r.receivedDateDMY || formatDateToDMY(r.data.receivedDate) || '—'}</td>
-                                      <td style={{ padding: '0.45rem 0.7rem', fontWeight: '600', color: '#1e293b' }}>{r.data.companyName || '—'}</td>
-                                      <td style={{ padding: '0.45rem 0.7rem', color: '#64748b', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.data.address}>
-                                        {r.data.address || '—'}
-                                      </td>
-                                      <td style={{ padding: '0.45rem 0.7rem', fontWeight: '600' }}>{r.data.invoiceNo || '—'}</td>
-                                      <td style={{ padding: '0.45rem 0.7rem', whiteSpace: 'nowrap' }}>{r.invoiceDateDMY || formatDateToDMY(r.data.invoiceDate) || '—'}</td>
-                                      <td style={{ padding: '0.45rem 0.7rem', fontWeight: '700', color: '#047857', textAlign: 'right' }} title={!isNaN(r.uploadedAmount) && r.uploadedAmount !== r.data.amount ? `Uploaded: ₹${r.uploadedAmount} → Rounded: ₹${Number(r.data.amount).toFixed(2)}` : undefined}>
-                                        ₹{Number(r.data.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                      </td>
-                                      <td style={{ padding: '0.45rem 0.7rem' }}>{r.data.supplyOrderNo || '—'}</td>
-                                      <td style={{ padding: '0.45rem 0.7rem', whiteSpace: 'nowrap' }}>{r.data.supplyOrderDate || '—'}</td>
-                                      <td style={{ padding: '0.45rem 0.7rem' }}>{r.data.supplyTo || '—'}</td>
-                                      <td style={{ padding: '0.45rem 0.7rem' }}>{r.data.expenditureHead || '—'}</td>
-                                      <td style={{ padding: '0.45rem 0.7rem' }}>{r.data.subHead || '—'}</td>
-                                      <td style={{ padding: '0.45rem 0.7rem' }}>{r.data.detailHead || '—'}</td>
-                                      <td style={{ padding: '0.45rem 0.7rem', color: '#4338ca', fontWeight: '500' }}>{r.data.billForwardTo || '—'}</td>
-                                      <td style={{ padding: '0.45rem 0.7rem' }}>
-                                        {r.isValid ? (
-                                          <span style={{ color: '#059669', fontWeight: '600', fontSize: '0.75rem' }}>Ready to import</span>
-                                        ) : (
-                                          <span style={{ color: '#dc2626', fontWeight: '600', fontSize: '0.75rem' }}>{r.errors.join('; ')}</span>
-                                        )}
-                                      </td>
-                                    </tr>
-                                  ))}
+                                  {validatedRows.map((r, rowIdx) => {
+                                    const isEditingRow = editingBulkRowIndex === rowIdx;
+                                    return (
+                                      <tr 
+                                        key={r.rowNumber} 
+                                        style={{ 
+                                          borderBottom: '1px solid #e2e8f0', 
+                                          backgroundColor: isEditingRow ? '#eff6ff' : (r.isValid ? 'white' : '#fef2f2'),
+                                          transition: 'background-color 0.15s' 
+                                        }}
+                                      >
+                                        <td style={{ padding: '0.45rem 0.6rem', fontWeight: '700', color: '#64748b' }}>{r.rowNumber}</td>
+                                        <td style={{ padding: '0.45rem 0.6rem' }}>
+                                          {r.isValid ? (
+                                            <span style={{ backgroundColor: '#dcfce7', color: '#15803d', padding: '0.15rem 0.45rem', borderRadius: '0.25rem', fontWeight: '700', fontSize: '0.72rem', whiteSpace: 'nowrap' }}>
+                                              ✓ Valid
+                                            </span>
+                                          ) : (
+                                            <span style={{ backgroundColor: '#fee2e2', color: '#b91c1c', padding: '0.15rem 0.45rem', borderRadius: '0.25rem', fontWeight: '700', fontSize: '0.72rem', whiteSpace: 'nowrap' }}>
+                                              ✕ Invalid
+                                            </span>
+                                          )}
+                                        </td>
+                                        <td style={{ padding: '0.45rem 0.6rem', fontWeight: '700', fontFamily: 'monospace', color: '#1e293b' }}>
+                                          {r.data.billRegisterNo || '—'}
+                                        </td>
+                                        <td style={{ padding: '0.45rem 0.6rem', whiteSpace: 'nowrap' }}>{r.receivedDateDMY || formatDateToDMY(r.data.receivedDate) || '—'}</td>
+                                        <td style={{ padding: '0.45rem 0.6rem', fontWeight: '600', color: '#1e293b' }}>
+                                          {isEditingRow ? (
+                                            <select
+                                              value={editingBulkRowDraft.companyName}
+                                              onChange={(e) => {
+                                                const selName = e.target.value;
+                                                const found = (dbCompanyList || []).find(c => c && c.name && c.name.trim().toUpperCase() === selName.toUpperCase());
+                                                setEditingBulkRowDraft(prev => ({
+                                                  ...prev,
+                                                  companyName: selName,
+                                                  address: found?.address || prev.address
+                                                }));
+                                              }}
+                                              style={{ width: '180px', padding: '0.25rem', fontSize: '0.76rem', borderRadius: '0.25rem', border: '1px solid #3b82f6' }}
+                                            >
+                                              <option value="">-- Select Company --</option>
+                                              {(dbCompanyList || []).map((c, ci) => (
+                                                <option key={c.id || ci} value={(c.name || '').trim().toUpperCase()}>
+                                                  {c.name}
+                                                </option>
+                                              ))}
+                                            </select>
+                                          ) : (
+                                            r.data.companyName || '—'
+                                          )}
+                                        </td>
+                                        <td style={{ padding: '0.45rem 0.6rem', color: '#64748b', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.data.address}>
+                                          {isEditingRow ? (
+                                            <input
+                                              type="text"
+                                              value={editingBulkRowDraft.address}
+                                              onChange={(e) => setEditingBulkRowDraft(prev => ({ ...prev, address: e.target.value }))}
+                                              style={{ width: '110px', padding: '0.25rem', fontSize: '0.76rem', borderRadius: '0.25rem', border: '1px solid #93c5fd' }}
+                                            />
+                                          ) : (
+                                            r.data.address || '—'
+                                          )}
+                                        </td>
+                                        <td style={{ padding: '0.45rem 0.6rem', fontWeight: '700', color: '#1e3a8a' }}>
+                                          {isEditingRow ? (
+                                            <input
+                                              type="text"
+                                              value={editingBulkRowDraft.invoiceNo}
+                                              onChange={(e) => setEditingBulkRowDraft(prev => ({ ...prev, invoiceNo: e.target.value }))}
+                                              placeholder="2026-124"
+                                              style={{ width: '95px', padding: '0.25rem', fontSize: '0.76rem', borderRadius: '0.25rem', border: '1px solid #3b82f6' }}
+                                            />
+                                          ) : (
+                                            r.data.invoiceNo || '—'
+                                          )}
+                                        </td>
+                                        <td style={{ padding: '0.45rem 0.6rem', whiteSpace: 'nowrap' }}>
+                                          {isEditingRow ? (
+                                            <input
+                                              type="text"
+                                              value={editingBulkRowDraft.invoiceDate}
+                                              onChange={(e) => setEditingBulkRowDraft(prev => ({ ...prev, invoiceDate: e.target.value }))}
+                                              placeholder="DD-MM-YYYY"
+                                              style={{ width: '95px', padding: '0.25rem', fontSize: '0.76rem', borderRadius: '0.25rem', border: '1px solid #3b82f6' }}
+                                            />
+                                          ) : (
+                                            r.invoiceDateDMY || formatDateToDMY(r.data.invoiceDate) || '—'
+                                          )}
+                                        </td>
+                                        <td style={{ padding: '0.45rem 0.6rem', fontWeight: '700', color: '#047857', textAlign: 'right' }}>
+                                          {isEditingRow ? (
+                                            <input
+                                              type="text"
+                                              value={editingBulkRowDraft.amount}
+                                              onChange={(e) => setEditingBulkRowDraft(prev => ({ ...prev, amount: e.target.value.replace(/[^\d.]/g, '') }))}
+                                              placeholder="200"
+                                              style={{ width: '75px', padding: '0.25rem', fontSize: '0.76rem', borderRadius: '0.25rem', border: '1px solid #3b82f6', textAlign: 'right' }}
+                                            />
+                                          ) : (
+                                            `₹${Number(r.data.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                          )}
+                                        </td>
+                                        <td style={{ padding: '0.45rem 0.6rem' }}>
+                                          {r.isValid ? (
+                                            <span style={{ color: '#059669', fontWeight: '700', fontSize: '0.74rem' }}>✓ Valid — Ready to create bill</span>
+                                          ) : (
+                                            <span style={{ color: '#dc2626', fontWeight: '700', fontSize: '0.74rem' }}>{r.errors.join('; ')}</span>
+                                          )}
+                                        </td>
+                                        <td style={{ padding: '0.45rem 0.6rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                          {isEditingRow ? (
+                                            <div style={{ display: 'inline-flex', gap: '0.25rem' }}>
+                                              <button
+                                                type="button"
+                                                onClick={() => handleSaveEditBulkRow(rowIdx)}
+                                                style={{ padding: '0.2rem 0.45rem', backgroundColor: '#16a34a', color: 'white', border: 'none', borderRadius: '0.25rem', fontSize: '0.72rem', fontWeight: '700', cursor: 'pointer' }}
+                                              >
+                                                Save
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => setEditingBulkRowIndex(null)}
+                                                style={{ padding: '0.2rem 0.45rem', backgroundColor: '#e2e8f0', color: '#334155', border: 'none', borderRadius: '0.25rem', fontSize: '0.72rem', fontWeight: '700', cursor: 'pointer' }}
+                                              >
+                                                Cancel
+                                              </button>
+                                            </div>
+                                          ) : (
+                                            <div style={{ display: 'inline-flex', gap: '0.3rem' }}>
+                                              <button
+                                                type="button"
+                                                onClick={() => handleStartEditBulkRow(r, rowIdx)}
+                                                style={{ padding: '0.2rem 0.45rem', backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '0.25rem', fontSize: '0.72rem', fontWeight: '700', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}
+                                                title="Edit Row"
+                                              >
+                                                <Pencil size={11} /> Edit
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => handleDeleteBulkRow(rowIdx)}
+                                                style={{ padding: '0.2rem 0.45rem', backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', borderRadius: '0.25rem', fontSize: '0.72rem', fontWeight: '700', cursor: 'pointer' }}
+                                                title="Remove Row"
+                                              >
+                                                <Trash2 size={11} />
+                                              </button>
+                                            </div>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
                                 </tbody>
                               </table>
                             </div>
@@ -3615,8 +3897,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           </div>
                         )}
 
-                        {/* Action Buttons */}
-                        <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.25rem' }}>
+                        {/* Step 8: Action Buttons */}
+                        <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.15rem' }}>
                           <button 
                             type="button" 
                             onClick={handleBulkSubmit}
@@ -3625,29 +3907,31 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             style={{ 
                               flex: 1,
                               padding: '0.75rem 1.25rem',
-                              fontSize: '0.95rem',
-                              fontWeight: '700',
+                              fontSize: '0.92rem',
+                              fontWeight: '800',
+                              backgroundColor: (validationSummary && validationSummary.validRecords > 0 && validationSummary.errorRecords === 0) ? '#16a34a' : '#4f46e5',
                               opacity: (isSubmitting || !validationSummary || validationSummary.validRecords === 0 || validationSummary.errorRecords > 0) ? 0.6 : 1,
                               cursor: (isSubmitting || !validationSummary || validationSummary.validRecords === 0 || validationSummary.errorRecords > 0) ? 'not-allowed' : 'pointer',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
-                              gap: '0.5rem'
+                              gap: '0.5rem',
+                              borderRadius: '0.5rem'
                             }}
                           >
                             {isSubmitting ? (
                               <>
                                 <RefreshCw size={16} className="spin-animation" />
-                                {uploadProgress ? `Importing Bills (${uploadProgress.percent}%)...` : 'Processing Import...'}
+                                {uploadProgress ? `Creating Bills (${uploadProgress.percent}%)...` : 'Submitting & Creating Bills...'}
                               </>
                             ) : (
                               <>
-                                <UploadCloud size={16} />
+                                <CheckCircle2 size={17} />
                                 {validationSummary && validationSummary.errorRecords > 0
-                                  ? `Fix ${validationSummary.errorRecords} Error(s) Before Upload`
+                                  ? `Step 8: Fix ${validationSummary.errorRecords} Invalid Record(s) Before Submit`
                                   : (validationSummary && validationSummary.validRecords > 0
-                                      ? `Confirm & Upload ${validationSummary.validRecords} Bills`
-                                      : 'Import Bills')}
+                                      ? `Step 8: Submit & Create ${validationSummary.validRecords} Bills`
+                                      : 'Step 8: Submit & Create Bills')}
                               </>
                             )}
                           </button>
@@ -3656,12 +3940,71 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               type="button" 
                               onClick={clearBulkFile}
                               className="btn btn-outline btn-large"
-                              style={{ padding: '0.75rem 1.25rem' }}
+                              style={{ padding: '0.75rem 1.15rem' }}
                             >
                               Cancel
                             </button>
                           )}
                         </div>
+
+                        {/* Visual Process Flow + Detailed Step-by-Step Workflow + Key Points */}
+                        {showBulkWorkflowGuide && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.25rem', paddingTop: '0.75rem', borderTop: '1px dashed #cbd5e1' }}>
+                            {/* Bulk Upload Process Flow (Visual) */}
+                            <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '0.75rem', padding: '0.75rem 0.9rem' }}>
+                              <div style={{ display: 'inline-block', backgroundColor: '#1e3a8a', color: '#ffffff', fontWeight: '800', fontSize: '0.78rem', padding: '0.25rem 0.75rem', borderRadius: '999px', marginBottom: '0.65rem' }}>
+                                Bulk Upload Process Flow (Visual)
+                              </div>
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(95px, 1fr))', gap: '0.4rem', overflowX: 'auto' }}>
+                                {[
+                                  { icon: '📊', label: 'Download Excel Template', bg: '#ecfdf5', border: '#86efac' },
+                                  { icon: '📝', label: 'Enter Invoice Details in Excel', bg: '#f0fdf4', border: '#86efac' },
+                                  { icon: '☁️', label: 'Upload Excel File (Bulk)', bg: '#eff6ff', border: '#93c5fd' },
+                                  { icon: '🔍', label: 'Validate & Preview Records', bg: '#eff6ff', border: '#93c5fd' },
+                                  { icon: '✅', label: 'Submit & Create Bills', bg: '#f0fdf4', border: '#86efac' },
+                                  { icon: '📄', label: 'Bills Added in Registered Bills', bg: '#eef2ff', border: '#a5b4fc' }
+                                ].map((item, i) => (
+                                  <div key={i} style={{ backgroundColor: item.bg, border: `1px solid ${item.border}`, borderRadius: '0.5rem', padding: '0.5rem 0.4rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.25rem' }}>
+                                    <span style={{ fontSize: '1.15rem' }}>{item.icon}</span>
+                                    <span style={{ fontSize: '0.7rem', fontWeight: '700', color: '#1e293b', lineHeight: 1.25 }}>{item.label}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Detailed Workflow (Step by Step) & Key Points */}
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem' }}>
+                              <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '0.75rem', padding: '0.75rem 0.9rem' }}>
+                                <div style={{ backgroundColor: '#1e3a8a', color: '#ffffff', fontWeight: '800', fontSize: '0.78rem', padding: '0.3rem 0.7rem', borderRadius: '0.4rem', marginBottom: '0.55rem' }}>
+                                  Detailed Workflow (Step by Step)
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: '0.74rem', color: '#1e293b' }}>
+                                  <div><strong>1. Login</strong> to the Hospital Billing System.</div>
+                                  <div><strong>2.</strong> Go to <strong>Billing Entry → New Bill Details</strong>.</div>
+                                  <div><strong>3.</strong> Click the <strong>Bulk Bill Upload</strong> button.</div>
+                                  <div><strong>4.</strong> Download the <strong>Excel Template</strong> (standard format).</div>
+                                  <div><strong>5.</strong> Fill in the invoice details in the Excel file (Company Name, Invoice No., Invoice Date, Amount, etc.).</div>
+                                  <div><strong>6.</strong> Click <strong>Upload</strong> and select the filled Excel file.</div>
+                                  <div><strong>7.</strong> System will <strong>Validate</strong> the data and show a <strong>Preview of records</strong> (valid / invalid with remarks, if any).</div>
+                                  <div><strong>8.</strong> Click <strong>Submit / Save</strong> to create multiple bills at once.</div>
+                                </div>
+                              </div>
+
+                              <div style={{ backgroundColor: '#f0fdf4', border: '1px solid #86efac', borderRadius: '0.75rem', padding: '0.75rem 0.9rem' }}>
+                                <div style={{ display: 'inline-block', backgroundColor: '#15803d', color: '#ffffff', fontWeight: '800', fontSize: '0.78rem', padding: '0.25rem 0.75rem', borderRadius: '999px', marginBottom: '0.55rem' }}>
+                                  ✓ Key Points
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', fontSize: '0.75rem', color: '#14532d', fontWeight: '600' }}>
+                                  <div>✔ Upload multiple invoices in one go.</div>
+                                  <div>✔ Use only the official Excel template.</div>
+                                  <div>✔ System will validate duplicate <strong>Invoice No.</strong> and mandatory fields.</div>
+                                  <div>✔ Invalid records will be shown with remarks for correction.</div>
+                                  <div>✔ After successful upload, all bills will appear in <strong>Registered Bills</strong>.</div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       </div>
                 )}
               </div>
@@ -3916,6 +4259,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                   </table>
                 </div>
               </div>
+            </div>
             </div>
           )}
 
@@ -4226,6 +4570,78 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Centered Status / Validation Notification Overlay (All Messages Display in Center) */}
+      {(error || successMsg) && (
+        <div
+          onClick={() => { setError(''); setSuccessMsg(''); }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.45)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 10050,
+            padding: '1rem'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '0.85rem',
+              border: error ? '2px solid #ef4444' : '2px solid #10b981',
+              boxShadow: '0 20px 35px -5px rgba(0, 0, 0, 0.25)',
+              padding: '1.5rem 1.75rem',
+              maxWidth: '520px',
+              width: '100%',
+              textAlign: 'center',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '0.75rem'
+            }}
+          >
+            <div style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '50%',
+              backgroundColor: error ? '#fef2f2' : '#ecfdf5',
+              color: error ? '#dc2626' : '#059669',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}>
+              {error ? <AlertCircle size={28} /> : <CheckCircle2 size={28} />}
+            </div>
+            <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: error ? '#991b1b' : '#065f46' }}>
+              {error ? 'Validation / Action Notice' : 'Success'}
+            </h3>
+            <p style={{ margin: 0, fontSize: '0.92rem', fontWeight: '600', color: '#334155', lineHeight: 1.5 }}>
+              {error || successMsg}
+            </p>
+            <button
+              type="button"
+              onClick={() => { setError(''); setSuccessMsg(''); }}
+              style={{
+                marginTop: '0.35rem',
+                padding: '0.55rem 2rem',
+                backgroundColor: error ? '#dc2626' : '#059669',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '0.5rem',
+                fontWeight: '800',
+                fontSize: '0.9rem',
+                cursor: 'pointer'
+              }}
+            >
+              OK
+            </button>
           </div>
         </div>
       )}

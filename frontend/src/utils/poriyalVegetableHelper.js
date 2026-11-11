@@ -296,8 +296,10 @@ export const saveStoredPoriyalLock = (dateStr, isLocked) => {
   }
 };
 
+import { finishLessDecimal } from './activePatientsHelper';
+
 /**
- * Calculate Poriyal supplies for a date and patient count
+ * Calculate Poriyal supplies for a date and patient count using FINISH LESS decimal precision
  */
 export const calculatePoriyalSupplies = (totalDietPatients, dateStr, currentSelection = null) => {
   const config = getPoriyalConfigForDate(dateStr);
@@ -311,9 +313,9 @@ export const calculatePoriyalSupplies = (totalDietPatients, dateStr, currentSele
   const contractorNameTamil = contractorCode === 2 ? 'திரு. ஜாமூனாளி' : 'திரு. பி. சீனிவாசன்';
 
   const patientCount = Math.max(0, parseInt(totalDietPatients, 10) || 0);
-  const autoQty = parseFloat((patientCount * PORIYAL_PER_PERSON_QTY).toFixed(3));
+  const autoQty = finishLessDecimal(patientCount * PORIYAL_PER_PERSON_QTY);
   const hasCustomQty = rawSelected?.customQty !== undefined && rawSelected?.customQty !== null && rawSelected?.customQty !== '' && !isNaN(parseFloat(rawSelected.customQty)) && parseFloat(rawSelected.customQty) >= 0;
-  const totalQty = hasCustomQty ? parseFloat(parseFloat(rawSelected.customQty).toFixed(3)) : autoQty;
+  const totalQty = hasCustomQty ? finishLessDecimal(parseFloat(rawSelected.customQty)) : autoQty;
   const rate = rawSelected?.rate !== undefined && !isNaN(parseFloat(rawSelected.rate)) && parseFloat(rawSelected.rate) > 0
     ? parseFloat(rawSelected.rate)
     : PORIYAL_UNIFORM_RATE;

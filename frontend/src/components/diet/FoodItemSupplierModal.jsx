@@ -3302,29 +3302,32 @@ export default function FoodItemSupplierModal({
         onSetCountChange={() => {}}
       />
 
-      {/* Floating Save Toast for immediate visual confirmation */}
+      {/* Centered Save Toast for immediate visual confirmation ("all message display in center") */}
       {saveSuccessMsg && (
         <div
           style={{
             position: 'fixed',
-            bottom: '2.5rem',
-            right: '2.5rem',
+            top: '50%',
+            left: '50%',
+            transform: 'translate(-50%, -50%)',
             zIndex: 99999999,
             backgroundColor: '#065f46',
             color: '#ffffff',
-            padding: '0.9rem 1.6rem',
-            borderRadius: '12px',
+            padding: '1.25rem 2.2rem',
+            borderRadius: '16px',
             display: 'flex',
             alignItems: 'center',
-            gap: '0.65rem',
-            fontWeight: 800,
-            fontSize: '1.05rem',
-            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.4), 0 8px 10px -6px rgba(0, 0, 0, 0.3)',
-            border: '2px solid #34d399',
+            justifyContent: 'center',
+            textAlign: 'center',
+            gap: '0.75rem',
+            fontWeight: 900,
+            fontSize: '1.12rem',
+            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+            border: '3px solid #34d399',
             pointerEvents: 'none'
           }}
         >
-          <Check size={22} color="#34d399" />
+          <Check size={26} color="#34d399" />
           <span>{saveSuccessMsg}</span>
         </div>
       )}

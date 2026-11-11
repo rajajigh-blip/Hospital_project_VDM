@@ -105,8 +105,10 @@ export const CHILLI_SET_MASTER_ITEM = {
   components: CHILLI_GRINDING_ITEMS
 };
 
+import { finishLessDecimal } from './activePatientsHelper';
+
 /**
- * Calculate the exact quantities for a given number of sets
+ * Calculate the exact quantities for a given number of sets using FINISH LESS decimal precision
  * @param {number} setCount Number of sets (e.g. 1, 2, 3)
  * @returns {object} Calculated breakdown with totals and per-contractor splits
  */
@@ -114,9 +116,9 @@ export const calculateChilliGrindingSupplies = (setCount = 1) => {
   const count = Math.max(0, parseFloat(setCount) || 0);
 
   const calculatedItems = CHILLI_GRINDING_ITEMS.map((item) => {
-    const baseTotal = item.baseQty * count;
-    const wastageTotal = item.wastageQty * count;
-    const supplyTotal = item.totalQtyPerSet * count;
+    const baseTotal = finishLessDecimal(item.baseQty * count);
+    const wastageTotal = item.wastageQty > 0 ? finishLessDecimal(item.wastageQty * count) : 0;
+    const supplyTotal = finishLessDecimal(baseTotal + wastageTotal);
 
     return {
       ...item,
@@ -134,13 +136,12 @@ export const calculateChilliGrindingSupplies = (setCount = 1) => {
     };
   });
 
-  const totalKg = count * TOTAL_SET_WEIGHT_KG;
-
   const contractor1Items = calculatedItems.filter(i => i.contractorId === 1);
   const contractor2Items = calculatedItems.filter(i => i.contractorId === 2);
 
-  const contractor1Total = contractor1Items.reduce((sum, i) => sum + i.supplyVal, 0);
-  const contractor2Total = contractor2Items.reduce((sum, i) => sum + i.supplyVal, 0);
+  const contractor1Total = finishLessDecimal(contractor1Items.reduce((sum, i) => sum + i.supplyVal, 0));
+  const contractor2Total = finishLessDecimal(contractor2Items.reduce((sum, i) => sum + i.supplyVal, 0));
+  const totalKg = finishLessDecimal(contractor1Total + contractor2Total);
 
   return {
     setCount: count,

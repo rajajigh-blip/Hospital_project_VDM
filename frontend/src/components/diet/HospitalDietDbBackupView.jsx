@@ -515,23 +515,25 @@ export default function HospitalDietDbBackupView({ onClose }) {
 
         </div>
 
-        {/* Status Alert Banner */}
+        {/* Status Alert Banner — Centered */}
         {statusMsg.text && (
           <div style={{
             padding: '12px 18px',
-            borderRadius: '8px',
+            borderRadius: '10px',
             marginBottom: '20px',
             display: 'flex',
             alignItems: 'center',
+            justifyContent: 'center',
+            textAlign: 'center',
             gap: '10px',
-            fontSize: '0.92rem',
-            fontWeight: '600',
+            fontSize: '0.96rem',
+            fontWeight: '800',
             backgroundColor: statusMsg.type === 'error' ? '#fee2e2' : '#ecfdf5',
             color: statusMsg.type === 'error' ? '#b91c1c' : '#047857',
-            border: `1px solid ${statusMsg.type === 'error' ? '#fecaca' : '#a7f3d0'}`
+            border: `2px solid ${statusMsg.type === 'error' ? '#ef4444' : '#10b981'}`
           }}>
             {statusMsg.type === 'error' ? <AlertTriangle size={18} /> : <CheckCircle2 size={18} />}
-            {statusMsg.text}
+            <span>{statusMsg.text}</span>
           </div>
         )}
 

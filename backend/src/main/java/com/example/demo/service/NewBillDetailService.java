@@ -869,7 +869,17 @@ public class NewBillDetailService {
                 throw new RuntimeException("Row " + rowIndex + ": Company Name is mandatory.");
             }
             if (!existingCompanyNames.isEmpty() && !existingCompanyNames.contains(normCompName)) {
-                throw new RuntimeException("Row " + rowIndex + ": Company Name \"" + compNameOnly + "\" does not match Registered Company Master.");
+                // Auto-register into Company Master if it was validated from frontend default master list
+                try {
+                    Company newComp = new Company();
+                    newComp.setName(compNameOnly.toUpperCase());
+                    String addrPart = rawInputComp.contains(",") ? rawInputComp.substring(rawInputComp.indexOf(",") + 1).trim() : "";
+                    newComp.setAddress(addrPart);
+                    companyRepository.save(newComp);
+                    existingCompanyNames.add(normCompName);
+                } catch (Exception ignored) {
+                    existingCompanyNames.add(normCompName);
+                }
             }
 
             cleanCompanyAddress(bill);
@@ -879,10 +889,11 @@ public class NewBillDetailService {
             if (bill.getInvoiceDate() == null) {
                 throw new RuntimeException("Row " + rowIndex + ": Invoice Date is mandatory (DD-MM-YYYY).");
             }
-            String invoiceNo = bill.getInvoiceNo() != null ? bill.getInvoiceNo().trim() : "";
+            String invoiceNo = bill.getInvoiceNo() != null ? bill.getInvoiceNo().trim().replaceAll("\\s*[|/]\\s*", "-").replaceAll("\\s+", "") : "";
             if (invoiceNo.isBlank() || !invoiceNo.matches("^(19|20)\\d{2}-\\d+$")) {
                 throw new RuntimeException("Row " + rowIndex + ": Invoice No. is mandatory and must be in YYYY-NO format (e.g. 2026-124).");
             }
+            bill.setInvoiceNo(invoiceNo);
             String normInv = invoiceNo.replaceAll("\\s*[|/]\\s*", "-").replaceAll("\\s+", "").toUpperCase();
             if (batchInvoices.contains(normInv)) {
                 throw new RuntimeException("Row " + rowIndex + ": Duplicate Invoice No. \"" + invoiceNo + "\" in uploaded file.");

@@ -152,6 +152,7 @@ public class NewBillDetailController {
                 b.setCompanyNameAndAddress(compAndAddr);
 
                 String invNo = map.get("invoiceNo") != null ? map.get("invoiceNo").toString().trim() : "";
+                invNo = invNo.replaceAll("\\s*[|/]\\s*", "-").replaceAll("\\s+", "");
                 if (invNo.isEmpty() || !invNo.matches("^(19|20)\\d{2}-\\d+$")) {
                     throw new IllegalArgumentException("Row " + rowIdx + ": Invoice No. is mandatory and must be in YYYY-NO format (e.g. 2026-124).");
                 }

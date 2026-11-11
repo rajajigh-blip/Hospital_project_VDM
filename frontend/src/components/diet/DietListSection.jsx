@@ -4,7 +4,7 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import html2canvas from 'html2canvas';
-import { calculateDietSupplies, getStoredContractors, getStoredDietItems, saveStoredContractors, saveStoredDietItems, isRemovedIndividualVegetableItem, enforceSrinivasanDailyFourItems, WARD_MASTER_14_DETAILS, DIET_WARD_OPTIONS_14, mapToCanonicalWard, getWardDisplayWithFull, isEggEligibleWard, buildLiveDietRowsFromActivePatients } from '../../utils/activePatientsHelper';
+import { calculateDietSupplies, finishLessDecimal, formatFinishLess3, getStoredContractors, getStoredDietItems, saveStoredContractors, saveStoredDietItems, isRemovedIndividualVegetableItem, enforceSrinivasanDailyFourItems, WARD_MASTER_14_DETAILS, DIET_WARD_OPTIONS_14, mapToCanonicalWard, getWardDisplayWithFull, isEggEligibleWard, buildLiveDietRowsFromActivePatients } from '../../utils/activePatientsHelper';
 import MonthlyDietSheetModal from './MonthlyDietSheetModal';
 import FoodItemSupplierModal from './FoodItemSupplierModal';
 import HospitalDietDbBackupView from './HospitalDietDbBackupView';
@@ -2343,12 +2343,12 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     return cleaned;
   };
 
-  // Format quantity with 3 decimal places e.g. 0.800, 40.000, 195.000
+  // Format quantity with 3 decimal places using FINISH LESS decimal precision rule
   const formatQty = (val) => {
     if (val === null || val === undefined || val === '') return '0.000';
     const num = typeof val === 'number' ? val : parseFloat(String(val).replace(/,/g, ''));
     if (isNaN(num)) return '0.000';
-    return num.toFixed(3);
+    return finishLessDecimal(num).toFixed(3);
   };
 
   // Filter out items where quantity is 0 (value = 0 so not shown)
@@ -2391,9 +2391,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
         // Fallback calculation if values were not yet computed for positive counts
         if (supVal <= 0.00001 && !item.isChilliGrinding && count > 0 && perPerson > 0) {
-          reqVal = count * perPerson;
-          wastVal = reqVal * wRate;
-          supVal = reqVal + wastVal;
+          const rawReq = count * perPerson;
+          reqVal = finishLessDecimal(rawReq);
+          wastVal = wRate > 0 ? finishLessDecimal(rawReq * wRate) : 0;
+          supVal = finishLessDecimal(reqVal + wastVal);
+        } else {
+          reqVal = finishLessDecimal(reqVal);
+          wastVal = wastVal > 0.00001 ? finishLessDecimal(wastVal) : 0;
+          supVal = finishLessDecimal(reqVal + wastVal);
         }
 
         const reqFmt = formatQty(reqVal);
@@ -3709,34 +3714,116 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               })}
             </div>
 
-            {/* Global Save / Action Notification Banner */}
+            {/* Global Save / Action Notification Banner — Centered in Screen & Inline as requested */}
             {saveSuccessMsg && (
-              <div
-                style={{
-                  margin: '0.85rem 1.5rem 0 1.5rem',
-                  padding: '0.75rem 1.15rem',
-                  backgroundColor: saveSuccessMsg.startsWith('⚠️') ? '#fef2f2' : '#ecfdf5',
-                  color: saveSuccessMsg.startsWith('⚠️') ? '#991b1b' : '#065f46',
-                  border: saveSuccessMsg.startsWith('⚠️') ? '2px solid #ef4444' : '2px solid #10b981',
-                  borderRadius: '10px',
-                  fontWeight: 900,
-                  fontSize: '0.98rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  boxShadow: '0 2px 8px rgba(16, 185, 129, 0.15)'
-                }}
-              >
-                <span>{saveSuccessMsg}</span>
-                <button
-                  type="button"
-                  onClick={() => setSaveSuccessMsg('')}
-                  title="Dismiss notification"
-                  style={{ background: 'none', border: 'none', color: 'inherit', fontWeight: 900, cursor: 'pointer', fontSize: '1.05rem' }}
+              <>
+                <div
+                  style={{
+                    margin: '0.85rem auto 0 auto',
+                    maxWidth: '920px',
+                    padding: '0.8rem 1.4rem',
+                    backgroundColor: saveSuccessMsg.startsWith('⚠️') ? '#fef2f2' : '#ecfdf5',
+                    color: saveSuccessMsg.startsWith('⚠️') ? '#991b1b' : '#065f46',
+                    border: saveSuccessMsg.startsWith('⚠️') ? '2.5px solid #ef4444' : '2.5px solid #10b981',
+                    borderRadius: '12px',
+                    fontWeight: 900,
+                    fontSize: '1.02rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    textAlign: 'center',
+                    gap: '0.85rem',
+                    boxShadow: '0 4px 14px rgba(16, 185, 129, 0.2)'
+                  }}
                 >
-                  ✕
-                </button>
-              </div>
+                  <span style={{ flex: 1, textAlign: 'center' }}>{saveSuccessMsg}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSaveSuccessMsg('')}
+                    title="Dismiss notification"
+                    style={{ background: 'none', border: 'none', color: 'inherit', fontWeight: 900, cursor: 'pointer', fontSize: '1.1rem' }}
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {/* Centered Viewport Popup Overlay ("Need Centre" / all message display in center) */}
+                <div
+                  className="no-print"
+                  onClick={() => setSaveSuccessMsg('')}
+                  style={{
+                    position: 'fixed',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    backgroundColor: 'rgba(15, 23, 42, 0.38)',
+                    backdropFilter: 'blur(2px)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    zIndex: 99999999,
+                    padding: '1rem'
+                  }}
+                >
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      backgroundColor: saveSuccessMsg.startsWith('⚠️') ? '#fef2f2' : '#ecfdf5',
+                      color: saveSuccessMsg.startsWith('⚠️') ? '#991b1b' : '#065f46',
+                      border: saveSuccessMsg.startsWith('⚠️') ? '3px solid #ef4444' : '3px solid #10b981',
+                      borderRadius: '18px',
+                      padding: '1.5rem 2.25rem',
+                      maxWidth: '680px',
+                      width: '100%',
+                      textAlign: 'center',
+                      boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.45)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.9rem'
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: '54px',
+                        height: '54px',
+                        borderRadius: '50%',
+                        backgroundColor: saveSuccessMsg.startsWith('⚠️') ? '#fee2e2' : '#d1fae5',
+                        border: saveSuccessMsg.startsWith('⚠️') ? '2.5px solid #ef4444' : '2.5px solid #10b981',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '1.65rem'
+                      }}
+                    >
+                      {saveSuccessMsg.startsWith('⚠️') ? '⚠️' : '✅'}
+                    </div>
+                    <div style={{ fontWeight: 900, fontSize: '1.18rem', lineHeight: 1.45, textAlign: 'center' }}>
+                      {saveSuccessMsg.replace(/^✅\s*/, '').replace(/^⚠️\s*/, '')}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSaveSuccessMsg('')}
+                      style={{
+                        marginTop: '0.25rem',
+                        padding: '0.55rem 2rem',
+                        borderRadius: '999px',
+                        border: 'none',
+                        backgroundColor: saveSuccessMsg.startsWith('⚠️') ? '#dc2626' : '#059669',
+                        color: '#ffffff',
+                        fontWeight: 900,
+                        fontSize: '0.98rem',
+                        cursor: 'pointer',
+                        boxShadow: '0 4px 10px rgba(5, 150, 105, 0.3)'
+                      }}
+                    >
+                      OK
+                    </button>
+                  </div>
+                </div>
+              </>
             )}
 
             {/* =====================================================================
@@ -6345,13 +6432,13 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           return (
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10pt', tableLayout: 'fixed' }}>
               <thead>
-                <tr style={{ backgroundColor: '#e0f2fe', borderBottom: '1.5px solid #0284c7', height: '22px' }}>
-                  <th style={{ borderRight: '1px solid #7dd3fc', width: '38px', textAlign: 'center', padding: '2px', fontWeight: 'bold', fontSize: '9pt', color: '#0369a1' }}>Sl.No</th>
-                  <th style={{ borderRight: '1px solid #7dd3fc', textAlign: 'left', padding: '2px 6px', fontWeight: 'bold', fontSize: '9pt', color: '#0369a1' }}>பொருள்</th>
-                  <th style={{ borderRight: '1px solid #7dd3fc', width: '38px', textAlign: 'center', padding: '2px', fontWeight: 'bold', fontSize: '9pt', color: '#0369a1' }}>Unit</th>
-                  <th style={{ borderRight: '1px solid #7dd3fc', width: '58px', textAlign: 'right', padding: '2px 4px', fontWeight: 'bold', fontSize: '9pt', color: '#0369a1' }}>Rq. Qty</th>
-                  <th style={{ borderRight: '1px solid #7dd3fc', width: '52px', textAlign: 'center', padding: '2px', fontWeight: 'bold', fontSize: '9pt', color: '#0369a1' }}>Wast. Qty</th>
-                  <th style={{ width: '58px', textAlign: 'right', padding: '2px 4px', fontWeight: 'bold', fontSize: '9pt', color: '#0369a1' }}>To. Rq. Qty</th>
+                <tr style={{ background: 'linear-gradient(180deg, #0284c7 0%, #0369a1 100%)', borderBottom: '1.5px solid #0284c7', height: '26px' }}>
+                  <th style={{ borderRight: '1px solid #7dd3fc', width: '38px', textAlign: 'center', padding: '2px', fontWeight: 'bold', fontSize: '9pt', color: '#ffffff' }}>Sl.No</th>
+                  <th style={{ borderRight: '1px solid #7dd3fc', textAlign: 'left', padding: '2px 6px', fontWeight: 'bold', fontSize: '9pt', color: '#ffffff' }}>பொருள்</th>
+                  <th style={{ borderRight: '1px solid #7dd3fc', width: '38px', textAlign: 'center', padding: '2px', fontWeight: 'bold', fontSize: '9pt', color: '#ffffff' }}>Unit</th>
+                  <th style={{ borderRight: '1px solid #7dd3fc', width: '58px', textAlign: 'right', padding: '2px 4px', fontWeight: 'bold', fontSize: '9pt', color: '#ffffff' }}>Rq. Qty</th>
+                  <th style={{ borderRight: '1px solid #7dd3fc', width: '52px', textAlign: 'center', padding: '2px', fontWeight: 'bold', fontSize: '9pt', color: '#ffffff' }}>Wast. Qty</th>
+                  <th style={{ width: '58px', textAlign: 'right', padding: '2px 4px', fontWeight: 'bold', fontSize: '9pt', color: '#ffffff' }}>To. Rq. Qty</th>
                 </tr>
               </thead>
               <tbody>
@@ -6387,25 +6474,25 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                         height: '22px',
                         borderBottom: rIdx === rows.length - 1 ? 'none' : '1px solid #bae6fd',
                         borderTop: isUnitTransition ? '2px dashed #0284c7' : undefined,
-                        backgroundColor: isChilliItem ? '#fff1f2' : '#ffffff'
+                        backgroundColor: isChilliItem ? '#ffe4e6' : '#ffffff'
                       }}
                     >
-                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'center', padding: '2px', fontWeight: isChilliItem ? '800' : '500', color: isChilliItem ? '#dc2626' : '#0f172a' }}>
+                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'center', padding: '2px', fontWeight: isChilliItem ? '800' : '600', color: isChilliItem ? '#dc2626' : '#0f172a' }}>
                         {slNo}
                       </td>
-                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'left', padding: '2px 6px', fontWeight: isChilliItem ? '800' : '600', color: isChilliItem ? '#dc2626' : '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={tamilName}>
+                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'left', padding: '2px 6px', fontWeight: isChilliItem ? '800' : '700', color: isChilliItem ? '#dc2626' : '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={tamilName}>
                         {tamilName}
                       </td>
-                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'center', padding: '2px', fontWeight: isChilliItem ? '700' : '500', color: isChilliItem ? '#dc2626' : '#0f172a' }}>
+                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'center', padding: '2px', fontWeight: isChilliItem ? '800' : '600', color: isChilliItem ? '#dc2626' : '#0f172a' }}>
                         {unitDisplay}
                       </td>
-                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'right', padding: '2px 5px', fontWeight: isChilliItem ? '700' : '500', color: isChilliItem ? '#dc2626' : '#0f172a' }}>
+                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'right', padding: '2px 5px', fontWeight: isChilliItem ? '800' : '600', color: isChilliItem ? '#dc2626' : '#0f172a' }}>
                         {reqQty}
                       </td>
-                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'center', padding: '2px', color: isChilliItem ? '#dc2626' : (wastQty !== '—' ? '#b45309' : '#64748b'), fontWeight: isChilliItem || wastQty !== '—' ? '800' : 'normal' }}>
+                      <td style={{ borderRight: '1px solid #bae6fd', textAlign: 'center', padding: '2px', color: isChilliItem ? '#dc2626' : (wastQty !== '—' ? '#d97706' : '#64748b'), fontWeight: isChilliItem || wastQty !== '—' ? '800' : 'normal' }}>
                         {wastQty}
                       </td>
-                      <td style={{ textAlign: 'right', padding: '2px 5px', fontWeight: '800', color: isChilliItem ? '#dc2626' : '#0f172a' }}>
+                      <td style={{ textAlign: 'right', padding: '2px 5px', fontWeight: '900', color: isChilliItem ? '#dc2626' : '#0f172a' }}>
                         {toReqQty}
                       </td>
                     </tr>
@@ -6444,37 +6531,125 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           while (paddedRight.length < 10) paddedRight.push(null);
 
           return (
-            <div key={`contractor-block-${cCode}`} style={{ marginBottom: '4px', pageBreakInside: 'avoid' }}>
-              {/* Header */}
-              <div style={{ textAlign: 'center', marginBottom: '3px' }}>
-                <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#0f3b8c', lineHeight: 1.15 }}>
+            <div
+              key={`contractor-block-${cCode}`}
+              style={{
+                marginBottom: '6px',
+                pageBreakInside: 'avoid',
+                border: '2px solid #0284c7',
+                borderRadius: '14px',
+                overflow: 'hidden',
+                backgroundColor: '#ffffff',
+                boxShadow: '0 4px 14px rgba(2, 132, 199, 0.12)'
+              }}
+            >
+              {/* Royal Blue Header Banner matching Image 1 */}
+              <div
+                style={{
+                  background: 'linear-gradient(90deg, #0a2a66 0%, #0f3b8c 50%, #1d4ed8 100%)',
+                  padding: '6px 14px 8px 14px',
+                  textAlign: 'center',
+                  borderBottom: '2.5px solid #facc15',
+                  position: 'relative'
+                }}
+              >
+                <div style={{ fontSize: '1.22rem', fontWeight: '900', color: '#ffffff', lineHeight: 1.15 }}>
                   அரசு மருத்துவமனை, விருத்தாசலம்
                 </div>
-                <div style={{ fontSize: '0.92rem', fontWeight: '700', color: '#1e3a8a', lineHeight: 1.15 }}>
+                <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#fde047', lineHeight: 1.15, marginTop: '1px' }}>
                   கடலூர் மாவட்டம்
                 </div>
-              </div>
-
-              {/* Title & Metadata Row */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px', fontSize: '0.85rem', fontWeight: 'bold', color: '#0f172a' }}>
-                <div style={{ minWidth: '120px' }}>
-                  தேதி : <span style={{ fontWeight: '800' }}>{formattedSelectedDate}</span>
-                </div>
-                <div style={{ border: '1.5px solid #0284c7', padding: '2px 10px', borderRadius: '4px', fontWeight: '800', fontSize: '0.92rem', color: '#0369a1', letterSpacing: '0.5px', backgroundColor: '#f0f9ff' }}>
+                <div
+                  style={{
+                    display: 'inline-block',
+                    marginTop: '4px',
+                    background: 'linear-gradient(90deg, #6b21a8 0%, #9333ea 50%, #6b21a8 100%)',
+                    color: '#ffffff',
+                    padding: '2px 18px',
+                    borderRadius: '999px',
+                    border: '1.5px solid #facc15',
+                    fontWeight: '900',
+                    fontSize: '0.88rem',
+                    letterSpacing: '0.8px',
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.25)'
+                  }}
+                >
                   CONTRACTOR-WISE DIET REQUIREMENT
                 </div>
-                <div style={{ minWidth: '260px', textAlign: 'right', fontSize: '0.82rem' }}>
-                  மொத்த உணவு உண்ணும் நோயாளிகள் : <span style={{ fontWeight: '800' }}>{totalDietPatientsCount}</span> &nbsp;&nbsp; மொத்த முட்டை எண்ணிக்கை : <span style={{ fontWeight: '800' }}>{totalEggPatientsCount}</span>
+              </div>
+
+              {/* Date Pill & Patient/Egg Summary Pill Row matching Image 1 */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: '5px 10px',
+                  gap: '8px',
+                  backgroundColor: '#f8fafc',
+                  flexWrap: 'wrap'
+                }}
+              >
+                <div
+                  style={{
+                    backgroundColor: '#e0f2fe',
+                    border: '1.5px solid #0284c7',
+                    borderRadius: '10px',
+                    padding: '4px 12px',
+                    fontWeight: '900',
+                    fontSize: '0.88rem',
+                    color: '#0f172a',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <span>📅</span>
+                  <span>தேதி : <strong>{formattedSelectedDate}</strong></span>
+                </div>
+
+                <div
+                  style={{
+                    background: 'linear-gradient(90deg, #fef9c3 0%, #fde68a 100%)',
+                    border: '1.5px solid #d97706',
+                    borderRadius: '10px',
+                    padding: '4px 14px',
+                    fontWeight: '900',
+                    fontSize: '0.84rem',
+                    color: '#0f172a',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  <span>🍴 மொத்த உணவு உண்ணும் நோயாளிகள் : <strong>{totalDietPatientsCount}</strong></span>
+                  <span style={{ color: '#b45309' }}>|</span>
+                  <span>மொத்த முட்டை எண்ணிக்கைகள் : <strong>{totalEggPatientsCount}</strong></span>
                 </div>
               </div>
 
-              {/* Contractor Blue Bar */}
-              <div style={{ backgroundColor: '#e0f2fe', border: '1.5px solid #0284c7', borderBottom: 'none', padding: '2px 8px', fontWeight: '800', fontSize: '0.9rem', color: '#0369a1' }}>
-                Contractor No.: {cCode} ({displayName})
+              {/* Green Contractor Ribbon matching Image 1 */}
+              <div
+                style={{
+                  background: 'linear-gradient(90deg, #14532d 0%, #16a34a 70%, #86efac 100%)',
+                  borderTop: '1.5px solid #15803d',
+                  borderBottom: '1.5px solid #15803d',
+                  padding: '4px 12px',
+                  fontWeight: '900',
+                  fontSize: '0.94rem',
+                  color: '#ffffff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+              >
+                <span>🤝</span>
+                <span>Contractor No.: {cCode} ({displayName})</span>
               </div>
 
               {/* 2-Column Table Container */}
-              <div style={{ display: 'flex', width: '100%', border: '1.5px solid #0284c7', boxSizing: 'border-box' }}>
+              <div style={{ display: 'flex', width: '100%', borderBottom: '1.5px solid #0284c7', boxSizing: 'border-box' }}>
                 {/* Left Column (Sl.No 1-10) */}
                 <div style={{ width: '50%', borderRight: '1.5px solid #0284c7' }}>
                   {renderContractorTableHalf(paddedLeft, 0)}
@@ -6485,28 +6660,49 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 </div>
               </div>
 
-              {/* Bottom Summary & Signature Area */}
-              <div style={{ display: 'flex', width: '100%', border: '1.5px solid #0284c7', borderTop: 'none', boxSizing: 'border-box' }}>
-                {/* Left Half (aligned with left table) */}
-                <div style={{ width: '50%', borderRight: '1.5px solid #0284c7', backgroundColor: '#ffffff', display: 'flex', alignItems: 'flex-end', padding: '6px 8px' }}>
-                  <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#0369a1' }}>
-                    Total Items : {items.length}
+              {/* Bottom Summary & Signature Area matching Image 1 */}
+              <div style={{ display: 'flex', width: '100%', padding: '6px 10px', gap: '10px', backgroundColor: '#f8fafc', boxSizing: 'border-box', alignItems: 'stretch' }}>
+                {/* Left Half: Green Total Items Box */}
+                <div
+                  style={{
+                    width: '44%',
+                    background: 'linear-gradient(90deg, #f0fdf4 0%, #dcfce7 100%)',
+                    border: '1.5px solid #16a34a',
+                    borderRadius: '10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    padding: '6px 14px',
+                    gap: '8px'
+                  }}
+                >
+                  <span style={{ fontSize: '1.25rem' }}>🧺</span>
+                  <span style={{ fontWeight: '900', fontSize: '1.05rem', color: '#0f172a' }}>
+                    Total Items : <span style={{ color: '#4c1d95', fontSize: '1.2rem' }}>{items.length}</span>
                   </span>
                 </div>
 
-                {/* Right Half (aligned with right table) */}
-                <div style={{ width: '50%', backgroundColor: '#f0f9ff', padding: '6px 14px 4px 14px', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
-                  {/* Space above for signatures */}
-                  <div style={{ height: '36px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingBottom: '3px' }}>
-                    <div style={{ width: '22%', borderBottom: '1.2px dotted #64748b' }}></div>
-                    <div style={{ width: '22%', borderBottom: '1.2px dotted #64748b' }}></div>
-                    <div style={{ width: '38%', borderBottom: '1.2px dotted #64748b' }}></div>
+                {/* Right Half: Purple-bordered Signature Box */}
+                <div
+                  style={{
+                    width: '56%',
+                    backgroundColor: '#faf5ff',
+                    border: '1.5px solid #9333ea',
+                    borderRadius: '10px',
+                    padding: '6px 14px 4px 14px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'flex-end'
+                  }}
+                >
+                  <div style={{ height: '28px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingBottom: '2px' }}>
+                    <div style={{ width: '24%', borderBottom: '1.2px dotted #64748b' }}></div>
+                    <div style={{ width: '24%', borderBottom: '1.2px dotted #64748b' }}></div>
+                    <div style={{ width: '40%', borderBottom: '1.2px dotted #64748b' }}></div>
                   </div>
-                  {/* Officer Labels with wide spacing requested by user */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#dc2626', fontWeight: '800', fontSize: '8.8pt', letterSpacing: '0.5px', marginTop: '3px' }}>
-                    <span style={{ width: '22%', textAlign: 'center' }}>RC</span>
-                    <span style={{ width: '22%', textAlign: 'center' }}>OS</span>
-                    <span style={{ width: '38%', textAlign: 'center' }}>JAO &nbsp; (or) &nbsp; CMO</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#dc2626', fontWeight: '900', fontSize: '9pt', letterSpacing: '0.5px', marginTop: '2px' }}>
+                    <span style={{ width: '24%', textAlign: 'center' }}>RC</span>
+                    <span style={{ width: '24%', textAlign: 'center' }}>OS</span>
+                    <span style={{ width: '40%', textAlign: 'center' }}>JAO &nbsp; (or) &nbsp; CMO</span>
                   </div>
                 </div>
               </div>
