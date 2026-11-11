@@ -631,8 +631,14 @@ export default function MonthlyDietSheetModal({
     setReceivedMap(prev => {
       const nextReceived = { ...prev, ...updates };
       const nextSavedItems = { ...savedItemsMap };
-      if (meta.contractorId && meta.itemId && meta.itemId !== 'ALL') {
+      if (meta.contractorId && meta.itemId && meta.itemId !== 'ALL' && !meta.markAllContractorItems) {
         nextSavedItems[getItemSavedKey(meta.contractorId, meta.itemId)] = true;
+      } else if (meta.contractorId && meta.contractorId !== 'ALL' && meta.markAllContractorItems) {
+        dietItems
+          .filter(it => String(it.contractorId) === String(meta.contractorId))
+          .forEach(it => {
+            nextSavedItems[getItemSavedKey(it.contractorId, it.itemId)] = true;
+          });
       } else {
         dietItems.forEach(it => {
           nextSavedItems[getItemSavedKey(it.contractorId, it.itemId)] = true;

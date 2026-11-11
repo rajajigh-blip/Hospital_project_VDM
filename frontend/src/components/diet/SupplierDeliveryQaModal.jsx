@@ -71,6 +71,10 @@ export default function SupplierDeliveryQaModal({
   // Q2: Have all other items, except the marked short supply items, been received fully today? ('YES' | 'NO')
   const [q2OthersReceivedFully, setQ2OthersReceivedFully] = useState('YES');
 
+  // Track whether the user has selected/confirmed the Date in Step 1 before clicking Q2
+  const [hasSelectedDate, setHasSelectedDate] = useState(Boolean(initialDateIso));
+  const [datePromptWarning, setDatePromptWarning] = useState('');
+
   // Step 5 Confirmation banner state
   const [savedBannerText, setSavedBannerText] = useState('');
   const [isDateCompleted, setIsDateCompleted] = useState(true);
@@ -106,6 +110,8 @@ export default function SupplierDeliveryQaModal({
   useEffect(() => {
     if (isOpen) {
       setActiveDateIso(defaultIsoDate);
+      setHasSelectedDate(Boolean(initialDateIso));
+      setDatePromptWarning('');
       if (initialContractorId && initialContractorId !== 'ALL') {
         setActiveContractorId(String(initialContractorId));
       }
@@ -114,7 +120,7 @@ export default function SupplierDeliveryQaModal({
       }
       setOpenDropdown(null);
     }
-  }, [isOpen, defaultIsoDate, initialContractorId, initialItemId]);
+  }, [isOpen, defaultIsoDate, initialDateIso, initialContractorId, initialItemId]);
 
   /**
    * CORE MOBILE TOUCH SCREEN – AUTO SCROLL TO TOP FUNCTION
@@ -376,16 +382,48 @@ export default function SupplierDeliveryQaModal({
   };
 
   // Step 4 -> Step 5: Save single item (and if Q2 is YES, ensure all other items have their required/saved values persisted in Monthly Diet Sheet Image 4)
-  const handleSaveCurrentItem = (advanceToNext = false) => {
+  const handleSaveCurrentItem = (advanceToNext = false, forcedQ2 = null) => {
+    const q2Val = forcedQ2 || q2OthersReceivedFully;
     const updates = {};
+    const dietCount = Number(activeDateObj?.dietCount) || 0;
+    const eggCount = Number(activeDateObj?.eggCount) || dietCount;
 
-    // If Q2 === 'YES', mark all other items of this contractor on this date that don't have an explicit entry as fully supplied (netRequiredQty)
-    if (q2OthersReceivedFully === 'YES') {
+    // If Q2 === 'YES', mark all other items on this date that don't have an explicit entry as fully supplied (netRequiredQty)
+    if (q2Val === 'YES') {
       computedDayItems.forEach(row => {
         if (String(row.itemId) !== String(currentItemCalc.itemId)) {
           updates[row.cellKey] = row.hasSavedVal ? row.deliveredQty : row.netRequiredQty;
         }
       });
+
+      // Also ensure all dietItems across contractors on activeDateIso without an explicit saved value are persisted as 100% received
+      if (Array.isArray(dietItems)) {
+        dietItems.forEach(it => {
+          const cId = Number(it.contractorId) || 1;
+          const cellKey = getCellRecordKey(activeDateIso, cId, it.itemId);
+          if (String(it.itemId) === String(currentItemCalc.itemId) && String(cId) === String(currentItemCalc.contractorId)) {
+            return;
+          }
+          const hasExisting =
+            receivedMap[cellKey] !== undefined &&
+            receivedMap[cellKey] !== null &&
+            receivedMap[cellKey] !== '';
+          if (hasExisting) {
+            updates[cellKey] = finishLessDecimal(Math.max(0, parseFloat(receivedMap[cellKey]) || 0));
+          } else {
+            const isBanana = isBananaDietItem(it);
+            const isEgg = it.isEgg === true || Number(it.itemId) === 35 || it.itemName === 'முட்டை';
+            const wRate = Number(it.wastageRate) || 0;
+            const baseCount = isEgg ? eggCount : dietCount;
+            const rawReq = isBanana
+              ? calculateBananaRequiredKg(baseCount)
+              : baseCount * (Number(it.perPersonQty) || 0);
+            const reqQty = isBanana ? rawReq : finishLessDecimal(rawReq);
+            const wastQty = wRate > 0 ? finishLessDecimal(rawReq * wRate) : 0;
+            updates[cellKey] = finishLessDecimal(reqQty + wastQty);
+          }
+        });
+      }
     }
 
     // Save the active item's Delivered Qty into the Monthly Diet Sheet (Image 4: Rd Kg column 6)
@@ -400,7 +438,7 @@ export default function SupplierDeliveryQaModal({
       },
       [`${activeDateIso}_C${activeContractorId}_Q`]: {
         q1: liveShortageQty > 0.0001 || summaryStats.shortSupplyCount > 0 ? 'YES' : q1HasShortSupply,
-        q2: q2OthersReceivedFully,
+        q2: q2Val,
         completed: true,
         updatedAt: new Date().toISOString()
       }
@@ -411,13 +449,16 @@ export default function SupplierDeliveryQaModal({
       onSaveDeliveryEntries(updates, {
         dateIso: activeDateIso,
         contractorId: currentItemCalc.contractorId,
-        itemId: currentItemCalc.itemId,
+        itemId: q2Val === 'YES' ? 'ALL' : currentItemCalc.itemId,
+        markAllContractorItems: q2Val === 'YES',
         silent: true
       });
     }
 
     showSavedBanner(
-      `Saved Successfully ! பதிவு வெற்றிகரமாக சேமிக்கப்பட்டது. (${currentItemCalc.shortTamilName}: Rd ${formatFinishLess3(liveDeliveredQty)} ${currentItemCalc.unit}, Sho ${formatFinishLess3(liveShortageQty)} ${currentItemCalc.unit} → Monthly Sheet Updated)`
+      q2Val === 'YES'
+        ? `Saved Successfully ! பதிவு வெற்றிகரமாக சேமிக்கப்பட்டது. (தேதி: ${formatDateSlash(activeDateIso)} — ${currentItemCalc.shortTamilName}: Rd ${formatFinishLess3(liveDeliveredQty)} ${currentItemCalc.unit}, Sho ${formatFinishLess3(liveShortageQty)} ${currentItemCalc.unit} & மற்ற அனைத்து பொருட்களும் முழுமையாகப் பெறப்பட்டதாக Monthly Diet Sheet-ல் சேமிக்கப்பட்டது)`
+        : `Saved Successfully ! பதிவு வெற்றிகரமாக சேமிக்கப்பட்டது. (${currentItemCalc.shortTamilName}: Rd ${formatFinishLess3(liveDeliveredQty)} ${currentItemCalc.unit}, Sho ${formatFinishLess3(liveShortageQty)} ${currentItemCalc.unit} → Monthly Sheet Updated)`
     );
 
     if (advanceToNext && computedDayItems.length > 1) {
@@ -426,6 +467,8 @@ export default function SupplierDeliveryQaModal({
       const nextItem = computedDayItems[nextIdx];
       setActiveItemId(String(nextItem.itemId));
       scrollFieldToTop(itemFieldRef, null, deliveredQtyInputRef);
+    } else if (!advanceToNext && modalScrollContainerRef?.current) {
+      modalScrollContainerRef.current.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
@@ -631,128 +674,6 @@ export default function SupplierDeliveryQaModal({
             padding: '0.55rem 0.75rem 62vh 0.75rem'
           }}
         >
-          {/* ===================================================================
-              STEPS WORKFLOW HORIZONTAL BANNER (Image 2)
-          =================================================================== */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.35rem',
-              overflowX: 'auto',
-              padding: '0.35rem 0.5rem',
-              marginBottom: '0.5rem',
-              backgroundColor: '#ffffff',
-              borderRadius: '10px',
-              border: '1.5px solid #cbd5e1',
-              boxShadow: '0 2px 5px rgba(0,0,0,0.04)'
-            }}
-          >
-            <div
-              style={{
-                background: 'linear-gradient(90deg, #0f296b 0%, #1e40af 100%)',
-                color: '#ffffff',
-                padding: '0.35rem 0.75rem',
-                borderRadius: '8px',
-                fontWeight: 900,
-                fontSize: '0.8rem',
-                whiteSpace: 'nowrap',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem'
-              }}
-            >
-              <span>⚙️</span>
-              <div>
-                <div>Steps Workflow /</div>
-                <div style={{ fontSize: '0.73rem', color: '#fde047' }}>பதிவு செய்யும் படிநிலைகள்</div>
-              </div>
-            </div>
-
-            {[
-              {
-                num: '1',
-                en: 'Date Select',
-                ta: '(தேதி தேர்வு)',
-                onClick: () => scrollFieldToTop(dateFieldRef, 'DATE')
-              },
-              {
-                num: '2',
-                en: 'Item Select',
-                ta: '(பொருள் தேர்வு)',
-                onClick: () => scrollFieldToTop(itemFieldRef, 'ITEM')
-              },
-              {
-                num: '3',
-                en: 'Enter Delivered Qty',
-                ta: '(வழங்கப்பட்ட அளவு)',
-                onClick: () => scrollFieldToTop(deliveredQtyFieldRef, null, deliveredQtyInputRef)
-              },
-              {
-                num: '4',
-                en: 'Save',
-                ta: '(பதிவு)',
-                onClick: () => handleSaveCurrentItem(false)
-              },
-              {
-                num: '5',
-                en: 'Confirmation',
-                ta: '(உறுதிசெய்தல்)',
-                onClick: () => handleSaveCurrentItem(false)
-              },
-              {
-                num: '2',
-                en: 'Next Item',
-                ta: '(அடுத்த பொருள்)',
-                onClick: () => handleNextItem()
-              }
-            ].map((st, idx) => (
-              <React.Fragment key={`${st.en}-${idx}`}>
-                {idx > 0 && (
-                  <span style={{ color: '#2563eb', fontWeight: 900, fontSize: '1rem' }}>➔</span>
-                )}
-                <button
-                  type="button"
-                  onClick={st.onClick}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                    padding: '0.3rem 0.65rem',
-                    borderRadius: '999px',
-                    border: '1.5px solid #d8b4fe',
-                    background: 'linear-gradient(180deg, #fdf4ff 0%, #f3e8ff 100%)',
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                    textAlign: 'left'
-                  }}
-                >
-                  <span
-                    style={{
-                      width: '22px',
-                      height: '22px',
-                      borderRadius: '50%',
-                      backgroundColor: '#dc2626',
-                      color: '#ffffff',
-                      fontWeight: 900,
-                      fontSize: '0.78rem',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0
-                    }}
-                  >
-                    {st.num}
-                  </span>
-                  <span style={{ lineHeight: 1.15 }}>
-                    <div style={{ fontWeight: 900, fontSize: '0.78rem', color: '#0f172a' }}>{st.en}</div>
-                    <div style={{ fontWeight: 800, fontSize: '0.72rem', color: '#475569' }}>{st.ta}</div>
-                  </span>
-                </button>
-              </React.Fragment>
-            ))}
-          </div>
-
           {/* ===================================================================
               STEP 5 SAVED CONFIRMATION BANNER (Image 3)
           =================================================================== */}
@@ -1100,8 +1021,19 @@ export default function SupplierDeliveryQaModal({
                   </div>
 
                   <div style={{ position: 'relative' }}>
-                    <div style={{ fontWeight: 900, fontSize: '0.82rem', color: '#0f172a', marginBottom: '3px' }}>
-                      தேதி / Date <span style={{ color: '#dc2626' }}>*</span>
+                    <div style={{ fontWeight: 900, fontSize: '0.82rem', color: '#0f172a', marginBottom: '3px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem' }}>
+                      <span>
+                        தேதி / Date <span style={{ color: '#dc2626' }}>*</span>
+                      </span>
+                      {hasSelectedDate ? (
+                        <span style={{ fontSize: '0.74rem', color: '#15803d', backgroundColor: '#dcfce7', padding: '1px 7px', borderRadius: '999px', border: '1px solid #86efac' }}>
+                          ✔ தேதி தேர்வு செய்யப்பட்டது
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: '0.74rem', color: '#b91c1c', backgroundColor: '#fee2e2', padding: '1px 7px', borderRadius: '999px', border: '1px solid #fca5a5' }}>
+                          1. முதலில் தேதி தேர்வு செய்க
+                        </span>
+                      )}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                       <span
@@ -1124,15 +1056,17 @@ export default function SupplierDeliveryQaModal({
 
                       <button
                         type="button"
-                        onClick={() =>
-                          scrollFieldToTop(dateFieldRef, openDropdown === 'DATE' ? null : 'DATE')
-                        }
+                        onClick={() => {
+                          setHasSelectedDate(true);
+                          setDatePromptWarning('');
+                          scrollFieldToTop(dateFieldRef, openDropdown === 'DATE' ? null : 'DATE');
+                        }}
                         style={{
                           flex: 1,
                           padding: '0.5rem 0.75rem',
                           borderRadius: '8px',
-                          border: '2px solid #1e3a8a',
-                          backgroundColor: '#ffffff',
+                          border: hasSelectedDate ? '2px solid #16a34a' : '2px solid #1e3a8a',
+                          backgroundColor: hasSelectedDate ? '#f0fdf4' : '#ffffff',
                           color: '#0f172a',
                           fontWeight: 900,
                           fontSize: '1rem',
@@ -1205,6 +1139,8 @@ export default function SupplierDeliveryQaModal({
                                   onChangeMonthYear(yrNum, moNum);
                                 }
                                 setActiveDateIso(val);
+                                setHasSelectedDate(true);
+                                setDatePromptWarning('');
                                 setOpenDropdown(null);
                                 scrollFieldToTop(itemFieldRef, 'ITEM');
                               }
@@ -1228,6 +1164,8 @@ export default function SupplierDeliveryQaModal({
                                 type="button"
                                 onClick={() => {
                                   setActiveDateIso(dObj.isoDate);
+                                  setHasSelectedDate(true);
+                                  setDatePromptWarning('');
                                   setOpenDropdown(null);
                                   // Auto advance & scroll Step 2 (Item Selection) to top of viewport
                                   scrollFieldToTop(itemFieldRef, 'ITEM');
@@ -2074,511 +2012,239 @@ export default function SupplierDeliveryQaModal({
                   </div>
                 </div>
 
-                {/* Q2 Row */}
+                {/* Q2 Row (Must be clicked after selecting Date in Step 1) */}
                 <div
                   ref={q2FieldRef}
                   style={{
                     display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '0.65rem',
-                    flexWrap: 'wrap',
+                    flexDirection: 'column',
+                    gap: '0.4rem',
                     position: 'relative'
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flex: 1, minWidth: '240px' }}>
-                    <span
+                  {datePromptWarning && (
+                    <div
                       style={{
-                        width: '34px',
-                        height: '34px',
-                        borderRadius: '50%',
-                        backgroundColor: '#b91c1c',
-                        color: '#ffffff',
-                        fontWeight: 900,
-                        fontSize: '0.9rem',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0
-                      }}
-                    >
-                      Q2
-                    </span>
-                    <div style={{ lineHeight: 1.28 }}>
-                      <div style={{ fontWeight: 900, fontSize: '0.86rem', color: '#0f172a' }}>
-                        Short Supply எனக் குறிக்கப்பட்ட பொருட்களைத் தவிர, மற்ற அனைத்து பொருட்களும் ஒப்பந்தப்படி முழுமையாகப் பெறப்பட்டுள்ளனவா ?
-                      </div>
-                      <div style={{ fontWeight: 800, fontSize: '0.78rem', color: '#1e3a8a' }}>
-                        Have all other items, except the marked short supply items, been received fully today ?
-                      </div>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', position: 'relative' }}>
-                    <span style={{ color: '#1d4ed8', fontWeight: 900, fontSize: '1.1rem' }}>➔</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        scrollFieldToTop(q2FieldRef, openDropdown === 'Q2' ? null : 'Q2')
-                      }
-                      style={{
-                        minWidth: '155px',
-                        padding: '0.45rem 0.8rem',
+                        backgroundColor: '#fef2f2',
+                        border: '2px solid #dc2626',
+                        color: '#991b1b',
                         borderRadius: '8px',
-                        border: '2px solid #16a34a',
-                        backgroundColor: q2OthersReceivedFully === 'YES' ? '#dcfce7' : '#fee2e2',
-                        color: q2OthersReceivedFully === 'YES' ? '#14532d' : '#991b1b',
+                        padding: '0.45rem 0.75rem',
                         fontWeight: 900,
-                        fontSize: '0.92rem',
-                        cursor: 'pointer',
+                        fontSize: '0.86rem',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: '0.5rem'
                       }}
                     >
-                      <span>{q2OthersReceivedFully === 'YES' ? 'ஆம் / Yes' : 'இல்லை / No'}</span>
-                      <span>▼</span>
-                    </button>
+                      <span>{datePromptWarning}</span>
+                      <button
+                        type="button"
+                        onClick={() => scrollFieldToTop(dateFieldRef, 'DATE')}
+                        style={{
+                          padding: '0.28rem 0.65rem',
+                          borderRadius: '6px',
+                          border: 'none',
+                          backgroundColor: '#dc2626',
+                          color: '#ffffff',
+                          fontWeight: 900,
+                          fontSize: '0.78rem',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        📅 படி 1: தேதி தேர்வு செய்க →
+                      </button>
+                    </div>
+                  )}
 
-                    {openDropdown === 'Q2' && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.65rem',
+                      flexWrap: 'wrap',
+                      position: 'relative'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flex: 1, minWidth: '240px' }}>
+                      <span
+                        style={{
+                          width: '34px',
+                          height: '34px',
+                          borderRadius: '50%',
+                          backgroundColor: '#b91c1c',
+                          color: '#ffffff',
+                          fontWeight: 900,
+                          fontSize: '0.9rem',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0
+                        }}
+                      >
+                        Q2
+                      </span>
+                      <div style={{ lineHeight: 1.28 }}>
+                        <div style={{ fontWeight: 900, fontSize: '0.86rem', color: '#0f172a' }}>
+                          Short Supply எனக் குறிக்கப்பட்ட பொருட்களைத் தவிர, மற்ற அனைத்து பொருட்களும் ஒப்பந்தப்படி முழுமையாகப் பெறப்பட்டுள்ளனவா ?
+                        </div>
+                        <div style={{ fontWeight: 800, fontSize: '0.78rem', color: '#1e3a8a' }}>
+                          Have all other items, except the marked short supply items, been received fully today ?
+                          <span
+                            style={{
+                              marginLeft: '6px',
+                              fontSize: '0.74rem',
+                              padding: '1px 6px',
+                              borderRadius: '6px',
+                              backgroundColor: hasSelectedDate ? '#dcfce7' : '#fef3c7',
+                              color: hasSelectedDate ? '#15803d' : '#b45309',
+                              border: hasSelectedDate ? '1px solid #86efac' : '1px solid #fcd34d'
+                            }}
+                          >
+                            {hasSelectedDate
+                              ? `✔ தேதி (${formatDateSlash(activeDateIso)}) தேர்வு செய்யப்பட்டது — கிளிக் செய்து சேமிக்கவும்`
+                              : '⚠ முதலில் தேதி தேர்வு செய்த பிறகு இதனை கிளிக் செய்யவும்'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', position: 'relative' }}>
+                      <span style={{ color: '#1d4ed8', fontWeight: 900, fontSize: '1.1rem' }}>➔</span>
                       <div
                         style={{
-                          position: 'absolute',
-                          top: '100%',
-                          right: 0,
-                          marginTop: '5px',
-                          width: '260px',
-                          backgroundColor: '#ffffff',
-                          border: '2.5px solid #15803d',
-                          borderRadius: '10px',
-                          boxShadow: '0 15px 30px rgba(0,0,0,0.28)',
-                          zIndex: 420,
+                          display: 'inline-flex',
+                          alignItems: 'stretch',
+                          borderRadius: '8px',
+                          border: hasSelectedDate ? '2.5px solid #16a34a' : '2px dashed #94a3b8',
+                          backgroundColor: q2OthersReceivedFully === 'YES' ? '#dcfce7' : '#fee2e2',
+                          boxShadow: hasSelectedDate ? '0 3px 10px rgba(22, 163, 74, 0.22)' : 'none',
                           overflow: 'hidden'
                         }}
                       >
-                        {[
-                          { val: 'YES', label: 'ஆம் / Yes (All Other Items Received Fully)' },
-                          { val: 'NO', label: 'இல்லை / No (Enter Remaining Items)' }
-                        ].map(opt => (
-                          <button
-                            key={opt.val}
-                            type="button"
-                            onClick={() => {
-                              setQ2OthersReceivedFully(opt.val);
-                              setOpenDropdown(null);
-                              if (opt.val === 'YES') {
-                                handleSaveCurrentItem(false);
-                              } else {
-                                scrollFieldToTop(itemFieldRef, 'ITEM');
-                              }
-                            }}
-                            style={{
-                              width: '100%',
-                              padding: '0.65rem 0.85rem',
-                              border: 'none',
-                              borderBottom: '1px solid #e2e8f0',
-                              backgroundColor: q2OthersReceivedFully === opt.val ? '#dcfce7' : '#ffffff',
-                              color: '#0f172a',
-                              fontWeight: 900,
-                              fontSize: '0.9rem',
-                              textAlign: 'left',
-                              cursor: 'pointer'
-                            }}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!hasSelectedDate) {
+                              setDatePromptWarning(
+                                '⚠️ முதலில் படி 1 (Step 1)-ல் தேதியைத் தேர்வு செய்யவும்! தேதி தேர்வு செய்த பிறகு இந்த Q2 பட்டனை கிளிக் செய்யவும்.'
+                              );
+                              scrollFieldToTop(dateFieldRef, 'DATE');
+                              return;
+                            }
+                            setDatePromptWarning('');
+                            setQ2OthersReceivedFully('YES');
+                            setOpenDropdown(null);
+                            handleSaveCurrentItem(false, 'YES');
+                          }}
+                          title="தேதி தேர்வு செய்த பிறகு இதனை கிளிக் செய்தால் மற்ற அனைத்து பொருட்களும் முழுமையாகப் பெறப்பட்டதாக Monthly Diet Sheet-ல் சேமிக்கப்படும்"
+                          style={{
+                            minWidth: '125px',
+                            padding: '0.45rem 0.75rem',
+                            border: 'none',
+                            backgroundColor: 'transparent',
+                            color: q2OthersReceivedFully === 'YES' ? '#14532d' : '#991b1b',
+                            fontWeight: 900,
+                            fontSize: '0.94rem',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '0.35rem'
+                          }}
+                        >
+                          <span>{q2OthersReceivedFully === 'YES' ? 'ஆம் / Yes' : 'இல்லை / No'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!hasSelectedDate) {
+                              setDatePromptWarning(
+                                '⚠️ முதலில் படி 1 (Step 1)-ல் தேதியைத் தேர்வு செய்யவும்! தேதி தேர்வு செய்த பிறகு இந்த Q2 பட்டனை கிளிக் செய்யவும்.'
+                              );
+                              scrollFieldToTop(dateFieldRef, 'DATE');
+                              return;
+                            }
+                            setDatePromptWarning('');
+                            scrollFieldToTop(q2FieldRef, openDropdown === 'Q2' ? null : 'Q2');
+                          }}
+                          title="தேர்வு மாற்ற / Change Option"
+                          style={{
+                            padding: '0.45rem 0.55rem',
+                            border: 'none',
+                            borderLeft: '1.5px solid #86efac',
+                            backgroundColor: 'rgba(255,255,255,0.45)',
+                            color: q2OthersReceivedFully === 'YES' ? '#14532d' : '#991b1b',
+                            fontWeight: 900,
+                            fontSize: '0.85rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          ▼
+                        </button>
                       </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
 
-            {/* =================================================================
-                MIDDLE PANEL: TODAY SUPPLIED ITEMS – SUMMARY (CONTRACTOR-WISE)
-            ================================================================= */}
-            <div
-              ref={summarySectionRef}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '0.55rem',
-                minWidth: 0
-              }}
-            >
-              <div
-                style={{
-                  backgroundColor: '#ffffff',
-                  border: '2px solid #1e3a8a',
-                  borderRadius: '12px',
-                  overflow: 'hidden',
-                  display: 'flex',
-                  flexDirection: 'column'
-                }}
-              >
-                <div
-                  style={{
-                    background: 'linear-gradient(90deg, #0f296b 0%, #1d4ed8 100%)',
-                    color: '#ffffff',
-                    padding: '0.45rem 0.65rem',
-                    textAlign: 'center',
-                    fontWeight: 900,
-                    lineHeight: 1.25
-                  }}
-                >
-                  <div style={{ fontSize: '0.88rem', color: '#fde047' }}>
-                    இன்றைய வழங்கல் – சுருக்கம்
-                  </div>
-                  <div style={{ fontSize: '0.82rem' }}>
-                    Today Supplied Items – Summary (Contractor-wise)
-                  </div>
-                </div>
-
-                <div style={{ maxHeight: '260px', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
-                    <thead>
-                      <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff', fontWeight: 900, position: 'sticky', top: 0 }}>
-                        <th style={{ border: '1px solid #64748b', padding: '4px', textAlign: 'center' }}>Sl.<br />No.</th>
-                        <th style={{ border: '1px solid #64748b', padding: '4px', textAlign: 'left' }}>பொருள் / Item</th>
-                        <th style={{ border: '1px solid #64748b', padding: '4px', textAlign: 'center' }}>வழங்க வேண்டியது<br />Req. Qty</th>
-                        <th style={{ border: '1px solid #64748b', padding: '4px', textAlign: 'center' }}>வழங்கப்பட்ட அளவு<br />Del. Qty</th>
-                        <th style={{ border: '1px solid #64748b', padding: '4px', textAlign: 'center' }}>Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {computedDayItems.map(row => {
-                        const isCur = String(row.itemId) === String(currentItemCalc.itemId);
-                        const delVal = isCur ? liveDeliveredQty : row.deliveredQty;
-                        const shortVal = isCur ? liveShortageQty : row.shortageQty;
-                        const isShort = shortVal > 0.0001;
-                        return (
-                          <tr
-                            key={row.itemId}
-                            onClick={() => {
-                              setActiveItemId(String(row.itemId));
-                              scrollFieldToTop(deliveredQtyFieldRef, null, deliveredQtyInputRef);
-                            }}
-                            style={{
-                              backgroundColor: isCur ? '#fef9c3' : '#ffffff',
-                              cursor: 'pointer',
-                              fontWeight: 800
-                            }}
-                          >
-                            <td style={{ border: '1px solid #cbd5e1', padding: '4px', textAlign: 'center' }}>
-                              {row.idx}
-                            </td>
-                            <td style={{ border: '1px solid #cbd5e1', padding: '4px', color: '#0f172a' }}>
-                              {row.shortTamilName}
-                            </td>
-                            <td style={{ border: '1px solid #cbd5e1', padding: '4px', textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
-                              {formatFinishLess3(row.netRequiredQty)}
-                            </td>
-                            <td style={{ border: '1px solid #cbd5e1', padding: '4px', textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
-                              {formatFinishLess3(delVal)}
-                            </td>
-                            <td style={{ border: '1px solid #cbd5e1', padding: '4px', textAlign: 'center' }}>
-                              <span
-                                style={{
-                                  display: 'inline-block',
-                                  padding: '2px 7px',
-                                  borderRadius: '6px',
-                                  backgroundColor: isShort ? '#fee2e2' : '#dcfce7',
-                                  color: isShort ? '#b91c1c' : '#15803d',
-                                  fontWeight: 900,
-                                  fontSize: '0.74rem'
-                                }}
-                              >
-                                {isShort ? 'Shortage' : 'OK'}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Today's Status (Auto) */}
-                <div
-                  style={{
-                    padding: '0.55rem 0.65rem',
-                    backgroundColor: '#f8fafc',
-                    borderTop: '1.5px solid #cbd5e1'
-                  }}
-                >
-                  <div style={{ fontWeight: 900, fontSize: '0.84rem', color: '#1e3a8a' }}>
-                    இன்றைய நிலை (தானியங்கி)
-                  </div>
-                  <div style={{ fontWeight: 800, fontSize: '0.78rem', color: '#334155', marginBottom: '0.4rem' }}>
-                    Today&apos;s Status (Auto):
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '0.3rem 0.65rem',
-                        borderRadius: '999px',
-                        backgroundColor: '#fee2e2',
-                        border: '1px solid #fca5a5',
-                        color: '#991b1b',
-                        fontWeight: 900,
-                        fontSize: '0.82rem'
-                      }}
-                    >
-                      <span>🔴 Short Supply Items :</span>
-                      <span>{summaryStats.shortSupplyCount}</span>
-                    </div>
-
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '0.3rem 0.65rem',
-                        borderRadius: '999px',
-                        backgroundColor: '#dcfce7',
-                        border: '1px solid #86efac',
-                        color: '#166534',
-                        fontWeight: 900,
-                        fontSize: '0.82rem'
-                      }}
-                    >
-                      <span>🟢 Fully Supplied Items :</span>
-                      <span>{summaryStats.fullySuppliedCount}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Date Process Completion Card (Image 5) */}
-              {isDateCompleted && (
-                <div
-                  style={{
-                    backgroundColor: '#f0fdf4',
-                    border: '2px solid #22c55e',
-                    borderRadius: '12px',
-                    padding: '0.65rem 0.75rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.65rem',
-                    boxShadow: '0 4px 10px rgba(34, 197, 94, 0.12)'
-                  }}
-                >
-                  <div
-                    style={{
-                      width: '40px',
-                      height: '40px',
-                      borderRadius: '50%',
-                      backgroundColor: '#16a34a',
-                      color: '#ffffff',
-                      fontWeight: 900,
-                      fontSize: '1.3rem',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0
-                    }}
-                  >
-                    ✔
-                  </div>
-                  <div style={{ lineHeight: 1.3 }}>
-                    <div style={{ fontWeight: 900, fontSize: '0.86rem', color: '#0f172a' }}>
-                      இந்த தேதிக்கான பொருள் வழங்கல் நடைமுறை முழுமையாக நிறைவடைந்தது.
-                    </div>
-                    <div style={{ fontWeight: 800, fontSize: '0.78rem', color: '#14532d', marginTop: '3px' }}>
-                      The delivery entry process for this date has been completed.
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* =================================================================
-                RIGHT PANEL: STEP-BY-STEP VISUAL WORKFLOW FLOWCHART (Image 5)
-            ================================================================= */}
-            <div
-              style={{
-                backgroundColor: '#ffffff',
-                border: '2px solid #1e3a8a',
-                borderRadius: '12px',
-                overflow: 'hidden',
-                display: 'flex',
-                flexDirection: 'column'
-              }}
-            >
-              <div
-                style={{
-                  background: 'linear-gradient(90deg, #0f296b 0%, #1d4ed8 100%)',
-                  color: '#ffffff',
-                  padding: '0.45rem 0.65rem',
-                  textAlign: 'center',
-                  fontWeight: 900,
-                  lineHeight: 1.25
-                }}
-              >
-                <div style={{ fontSize: '0.88rem', color: '#fde047' }}>
-                  ⚙️ செயல்பாட்டு நடைமுறை
-                </div>
-                <div style={{ fontSize: '0.82rem' }}>
-                  Workflow – Step by Step
-                </div>
-              </div>
-
-              <div style={{ padding: '0.55rem', display: 'flex', flexDirection: 'column', gap: '0.4rem', fontSize: '0.76rem' }}>
-                {/* Step 1 Node */}
-                <div
-                  onClick={() => scrollFieldToTop(dateFieldRef, 'DATE')}
-                  style={{
-                    backgroundColor: '#eff6ff',
-                    border: '1.5px solid #93c5fd',
-                    borderRadius: '8px',
-                    padding: '0.4rem 0.55rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.45rem',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <span style={{ width: '22px', height: '22px', borderRadius: '50%', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 900, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>1</span>
-                  <div style={{ fontWeight: 900, color: '#0f172a' }}>
-                    <div>தேதி &amp; ஒப்பந்ததாரர் தேர்வு</div>
-                    <div style={{ color: '#1e3a8a' }}>Select Date &amp; Contractor</div>
-                  </div>
-                </div>
-
-                <div style={{ textAlign: 'center', color: '#1d4ed8', fontWeight: 900, lineHeight: 1 }}>↓</div>
-
-                {/* Step 2 Node */}
-                <div
-                  style={{
-                    backgroundColor: '#eff6ff',
-                    border: '1.5px solid #93c5fd',
-                    borderRadius: '8px',
-                    padding: '0.4rem 0.55rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.45rem'
-                  }}
-                >
-                  <span style={{ width: '22px', height: '22px', borderRadius: '50%', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 900, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>2</span>
-                  <div style={{ fontWeight: 900, color: '#0f172a' }}>
-                    <div>இன்றைய Short Supply உள்ளதா ?</div>
-                    <div style={{ color: '#1e3a8a' }}>Is there any Short Supply today ?</div>
-                  </div>
-                </div>
-
-                {/* Step 2 Branches: No vs Yes */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.35rem' }}>
-                  <div
-                    onClick={() => handleNoChangeAllForToday('Workflow: No Short Supply')}
-                    style={{
-                      backgroundColor: '#f0fdf4',
-                      border: '1.5px solid #4ade80',
-                      borderRadius: '8px',
-                      padding: '0.35rem',
-                      textAlign: 'center',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <div style={{ backgroundColor: '#bbf7d0', borderRadius: '6px', padding: '2px 4px', fontWeight: 900, color: '#14532d', marginBottom: '4px' }}>
-                      இல்லை / No
-                    </div>
-                    <div style={{ fontWeight: 800, color: '#0f172a', lineHeight: 1.2 }}>
-                      No Change All / Today No Short Supply
-                      <div style={{ fontSize: '0.7rem', color: '#166534' }}>(அனைத்து பொருட்களும் முழுமையாக வழங்கப்பட்டது)</div>
-                      <div style={{ marginTop: '3px', fontWeight: 900, color: '#15803d' }}>✔ Save ➔ Process Completed</div>
-                    </div>
-                  </div>
-
-                  <div
-                    onClick={() => scrollFieldToTop(itemFieldRef, 'ITEM')}
-                    style={{
-                      backgroundColor: '#fef2f2',
-                      border: '1.5px solid #f87171',
-                      borderRadius: '8px',
-                      padding: '0.35rem',
-                      textAlign: 'center',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <div style={{ backgroundColor: '#fecaca', borderRadius: '6px', padding: '2px 4px', fontWeight: 900, color: '#991b1b', marginBottom: '4px' }}>
-                      ஆம் / Yes
-                    </div>
-                    <div style={{ fontWeight: 800, color: '#7f1d1d', lineHeight: 1.2 }}>
-                      ✖ Short Supply பொருட்களை மட்டும் தேர்வு செய்து வழங்கப்பட்ட அளவு உள்ளிடவும்.
-                      <div style={{ marginTop: '3px', fontWeight: 900, color: '#15803d' }}>✔ Save</div>
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ textAlign: 'center', color: '#1d4ed8', fontWeight: 900, lineHeight: 1 }}>↓</div>
-
-                {/* Step 3 Node */}
-                <div
-                  style={{
-                    backgroundColor: '#eff6ff',
-                    border: '1.5px solid #93c5fd',
-                    borderRadius: '8px',
-                    padding: '0.4rem 0.55rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.45rem'
-                  }}
-                >
-                  <span style={{ width: '22px', height: '22px', borderRadius: '50%', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 900, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>3</span>
-                  <div style={{ fontWeight: 900, color: '#0f172a' }}>
-                    <div>மற்ற அனைத்து பொருட்களும் முழுமையாகப் பெறப்பட்டுள்ளனவா ?</div>
-                    <div style={{ color: '#1e3a8a' }}>Have all other items been received fully ?</div>
-                  </div>
-                </div>
-
-                {/* Step 3 Branches: Yes vs No */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.35rem' }}>
-                  <div
-                    onClick={() => {
-                      setQ2OthersReceivedFully('YES');
-                      handleSaveCurrentItem(false);
-                    }}
-                    style={{
-                      backgroundColor: '#f0fdf4',
-                      border: '1.5px solid #4ade80',
-                      borderRadius: '8px',
-                      padding: '0.35rem',
-                      textAlign: 'center',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <div style={{ backgroundColor: '#bbf7d0', borderRadius: '6px', padding: '2px 4px', fontWeight: 900, color: '#14532d', marginBottom: '4px' }}>
-                      ஆம் / Yes
-                    </div>
-                    <div style={{ fontWeight: 900, color: '#15803d' }}>
-                      ✔ Process Completed
-                      <div style={{ fontSize: '0.7rem' }}>(நடைமுறை முடிந்தது)</div>
-                    </div>
-                  </div>
-
-                  <div
-                    onClick={() => scrollFieldToTop(itemFieldRef, 'ITEM')}
-                    style={{
-                      backgroundColor: '#fef2f2',
-                      border: '1.5px solid #f87171',
-                      borderRadius: '8px',
-                      padding: '0.35rem',
-                      textAlign: 'center',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <div style={{ backgroundColor: '#fecaca', borderRadius: '6px', padding: '2px 4px', fontWeight: 900, color: '#991b1b', marginBottom: '4px' }}>
-                      இல்லை / No
-                    </div>
-                    <div style={{ fontWeight: 800, color: '#7f1d1d', lineHeight: 1.2 }}>
-                      மீதமுள்ள பொருட்களை பதிவு செய்து Save செய்யவும்.
-                      <div style={{ fontSize: '0.7rem' }}>Enter remaining items and Save</div>
+                      {openDropdown === 'Q2' && (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            top: '100%',
+                            right: 0,
+                            marginTop: '5px',
+                            width: '280px',
+                            backgroundColor: '#ffffff',
+                            border: '2.5px solid #15803d',
+                            borderRadius: '10px',
+                            boxShadow: '0 15px 30px rgba(0,0,0,0.28)',
+                            zIndex: 420,
+                            overflow: 'hidden'
+                          }}
+                        >
+                          {[
+                            { val: 'YES', label: 'ஆம் / Yes (All Other Items Received Fully → Save to Monthly Sheet)' },
+                            { val: 'NO', label: 'இல்லை / No (Enter Remaining Short Supply Items)' }
+                          ].map(opt => (
+                            <button
+                              key={opt.val}
+                              type="button"
+                              onClick={() => {
+                                if (!hasSelectedDate) {
+                                  setDatePromptWarning(
+                                    '⚠️ முதலில் படி 1 (Step 1)-ல் தேதியைத் தேர்வு செய்யவும்! தேதி தேர்வு செய்த பிறகு இந்த Q2 பட்டனை கிளிக் செய்யவும்.'
+                                  );
+                                  scrollFieldToTop(dateFieldRef, 'DATE');
+                                  return;
+                                }
+                                setDatePromptWarning('');
+                                setQ2OthersReceivedFully(opt.val);
+                                setOpenDropdown(null);
+                                if (opt.val === 'YES') {
+                                  handleSaveCurrentItem(false, 'YES');
+                                } else {
+                                  scrollFieldToTop(itemFieldRef, 'ITEM');
+                                }
+                              }}
+                              style={{
+                                width: '100%',
+                                padding: '0.65rem 0.85rem',
+                                border: 'none',
+                                borderBottom: '1px solid #e2e8f0',
+                                backgroundColor: q2OthersReceivedFully === opt.val ? '#dcfce7' : '#ffffff',
+                                color: '#0f172a',
+                                fontWeight: 900,
+                                fontSize: '0.9rem',
+                                textAlign: 'left',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -2800,19 +2466,14 @@ export default function SupplierDeliveryQaModal({
         <style>{`
           .supplier-qa-main-grid {
             display: grid;
-            grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.9fr) minmax(0, 0.85fr);
+            grid-template-columns: 1fr;
             gap: 0.65rem;
             align-items: start;
           }
           .supplier-qa-row-grid {
             display: grid;
-            grid-template-columns: 82px minmax(0, 1.15fr) minmax(0, 1fr);
-            gap: 0.6rem;
-          }
-          @media (max-width: 1180px) {
-            .supplier-qa-main-grid {
-              grid-template-columns: 1fr;
-            }
+            grid-template-columns: 90px minmax(0, 1.25fr) minmax(0, 1fr);
+            gap: 0.75rem;
           }
           @media (max-width: 720px) {
             .supplier-qa-row-grid {
