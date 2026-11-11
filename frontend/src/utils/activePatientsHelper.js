@@ -823,8 +823,8 @@ export const getMoveAuditLogs = () => {
 export const MASTER_APPROVED_RATES = {
   // Contractor 1: Eggs & Bananas
   'முட்டை': 5.50, 'Egg': 5.50,
-  'வாழைப்பழம்': 4.00, 'Banana': 4.00,
-  'வாழைப்பழம் – பூவன்': 4.00, 'Banana (Poovan)': 4.00,
+  'வாழைப்பழம்': 40.00, 'Banana': 40.00,
+  'வாழைப்பழம் – பூவன்': 40.00, 'Banana (Poovan)': 40.00,
   'உருளைக்கிழங்கு': 25.00, 'Potato': 25.00,
   'அவரைக்காய்': 30.00, 'Broad Beans': 30.00,
   'முருங்கைக்காய்': 25.00, 'Drumstick': 25.00,
@@ -1230,7 +1230,7 @@ export const DIET_ITEM_MASTER = [
     rate: 45.00,
     isEgg: false
   },
-  // 34. வாழைப்பழம் – பூவன்
+  // 34. வாழைப்பழம் – பூவன் (1 Kg = 10 Bananas, 1 Patient = 0.100 Kg, Approved Rate = ₹40/Kg)
   {
     itemId: 34,
     serialNo: 1,
@@ -1238,11 +1238,11 @@ export const DIET_ITEM_MASTER = [
     contractorName: 'Srinivasan B',
     itemName: 'வாழைப்பழம் – பூவன்',
     itemNameEn: 'Banana (Poovan)',
-    perPersonQty: 1,
+    perPersonQty: 0.100,
     wastageRate: 0.0000,
-    unit: 'No',
-    approvedRate: 4.00,
-    rate: 4.00,
+    unit: 'Kg',
+    approvedRate: 40.00,
+    rate: 40.00,
     isEgg: false
   },
   // 35. முட்டை
@@ -1313,9 +1313,9 @@ export const DEFAULT_CONTRACTORS = [
 ];
 
 export const CONTRACTORS_VERSION = 'v3_srinivasan_jamunali';
-export const DIET_ITEMS_VERSION = 'v8_srinivasan_4_daily_vegs';
+export const DIET_ITEMS_VERSION = 'v9_banana_kg_40_srinivasan';
 
-// Enforce daily Srinivasan B items: பீன்ஸ் (₹40), கேரட் (₹30), தக்காளி (₹24.40), வெங்காயம் பெல்லாரி (₹30.00)
+// Enforce daily Srinivasan B items: பீன்ஸ் (₹40), கேரட் (₹30), தக்காளி (₹24.40), வெங்காயம் பெல்லாரி (₹30.00), வாழைப்பழம் – பூவன் (Kg, ₹40)
 export const enforceSrinivasanDailyFourItems = (itemsList) => {
   if (!Array.isArray(itemsList)) return [];
   const list = [...itemsList];
@@ -1323,7 +1323,8 @@ export const enforceSrinivasanDailyFourItems = (itemsList) => {
     { itemId: 17, serialNo: 4, contractorId: 1, contractorName: 'Srinivasan B', itemName: 'வெங்காயம்  பெல்லாரி', itemNameEn: 'Bellary Onion', perPersonQty: 0.050, wastageRate: 0.1250, unit: 'Kg', approvedRate: 30.00, rate: 30.00, isEgg: false, isLocked: true },
     { itemId: 21, serialNo: 5, contractorId: 1, contractorName: 'Srinivasan B', itemName: 'தக்காளி', itemNameEn: 'Tomato', perPersonQty: 0.050, wastageRate: 0.1250, unit: 'Kg', approvedRate: 24.40, rate: 24.40, isEgg: false, isLocked: true },
     { itemId: 22, serialNo: 11, contractorId: 1, contractorName: 'Srinivasan B', itemName: 'பீன்ஸ்', itemNameEn: 'Beans', perPersonQty: 0.025, wastageRate: 0.2500, unit: 'Kg', approvedRate: 40.00, rate: 40.00, isEgg: false, isLocked: true },
-    { itemId: 23, serialNo: 12, contractorId: 1, contractorName: 'Srinivasan B', itemName: 'கேரட்', itemNameEn: 'Carrot', perPersonQty: 0.025, wastageRate: 0.2500, unit: 'Kg', approvedRate: 30.00, rate: 30.00, isEgg: false, isLocked: true }
+    { itemId: 23, serialNo: 12, contractorId: 1, contractorName: 'Srinivasan B', itemName: 'கேரட்', itemNameEn: 'Carrot', perPersonQty: 0.025, wastageRate: 0.2500, unit: 'Kg', approvedRate: 30.00, rate: 30.00, isEgg: false, isLocked: true },
+    { itemId: 34, serialNo: 1, contractorId: 1, contractorName: 'Srinivasan B', itemName: 'வாழைப்பழம் – பூவன்', itemNameEn: 'Banana (Poovan)', perPersonQty: 0.100, wastageRate: 0.0000, unit: 'Kg', approvedRate: 40.00, rate: 40.00, isEgg: false, isLocked: true }
   ];
   mandatorySpecs.forEach(spec => {
     const idx = list.findIndex(i => Number(i.itemId) === spec.itemId || String(i.itemName || '').trim() === spec.itemName);
@@ -1514,27 +1515,41 @@ export const isBananaDietItem = (item) => {
   );
 };
 
+// Banana (வாழைப்பழம்) Custom Kg Calculation Rule:
+// 1 Kg = 10 Bananas (No.of Diet / 10), truncated to integer Kg (.000):
+// e.g., 16463 / 10 = 1646.000, 1646 / 10 = 164.000, 164 / 10 = 16.000, 454 / 10 = 45.000, 87 / 10 = 8.000
+export const calculateBananaRequiredKg = (dietCount) => {
+  const c = Math.max(0, parseInt(dietCount, 10) || 0);
+  if (c === 0) return 0;
+  if (c < 10) return finishLessDecimal(c / 10.0);
+  return Math.floor(c / 10);
+};
+
 // Helper to compute calculated quantities given Diet Count and Egg Count using FINISH LESS rule
 export const calculateDietSupplies = (totalDietCount, totalEggCount, customItemsList = null) => {
   const rawItems = (Array.isArray(customItemsList) && customItemsList.length > 0) ? customItemsList : getStoredDietItems();
   const items = enforceSrinivasanDailyFourItems(rawItems.filter(it => !isRemovedIndividualVegetableItem(it)));
   return items.map((item, idx) => {
     const isEggItem = item.isEgg === true || item.itemName === 'முட்டை' || item.itemNameEn === 'Egg' || item.itemId === 35;
+    const isBanana = isBananaDietItem(item);
     const count = isEggItem ? totalEggCount : totalDietCount;
-    const qty = Number(item.perPersonQty) || 0;
-    const rawRequired = count * qty;
-    const required = finishLessDecimal(rawRequired);
+    const qty = isBanana ? 0.100 : (Number(item.perPersonQty) || 0);
+    const rawRequired = isBanana ? calculateBananaRequiredKg(count) : (count * qty);
+    const required = isBanana ? rawRequired : finishLessDecimal(rawRequired);
     const wRate = Number(item.wastageRate) || 0;
     const rawWastage = rawRequired * wRate;
     const wastage = wRate > 0 ? finishLessDecimal(rawWastage) : 0;
     const supply = finishLessDecimal(required + wastage);
 
+    const effectiveUnit = isBanana ? 'Kg' : item.unit;
     const wastageFractionStr = wRate === 0.25 ? '1/4' : (wRate === 0.125 ? '1/8' : (wRate === 0 ? '—' : `${(wRate * 100).toFixed(0)}%`));
-    const isNoUnit = item.unit === 'Nos' || item.unit === 'No';
+    const isNoUnit = effectiveUnit === 'Nos' || effectiveUnit === 'No';
 
     return {
       slNo: idx + 1,
       ...item,
+      unit: effectiveUnit,
+      perPersonQty: qty,
       isEgg: isEggItem,
       count,
       requiredFormatted: required.toFixed(3),

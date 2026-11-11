@@ -1346,23 +1346,32 @@ public class ManualDietController {
         if (supVal <= 0.00001) supVal = parseDoubleSafe(item.get("totalRequiredQty"));
         if (supVal <= 0.00001) supVal = parseDoubleSafe(item.get("roundedQty"));
 
+        boolean isBanana = itemId == 34 || name.contains("வாழைப்பழம்") || name.contains("வாழை பழம்") || name.toLowerCase().contains("banana");
+
         // Calculate from totalDiet / totalEgg if quantities were not pre-populated
-        if (supVal <= 0.00001 && !isChilliGrinding) {
+        if ((supVal <= 0.00001 || isBanana) && !isChilliGrinding) {
             int count = isEgg ? totalEgg : totalDiet;
             if (count > 0) {
-                double perPersonQty = parseDoubleSafe(item.get("perPersonQty"));
-                if (perPersonQty <= 0.00001) {
-                    perPersonQty = getDefaultPerPersonQty(itemId, name);
-                }
-                double wastageRate = parseDoubleSafe(item.get("wastageRate"));
-                if (wastageRate <= 0.00001 && item.get("wastageRate") == null) {
-                    wastageRate = getDefaultWastageRate(itemId, name);
-                }
-                if (perPersonQty > 0.00001) {
-                    double rawReq = count * perPersonQty;
-                    reqVal = finishLessDecimal(rawReq);
-                    wastVal = wastageRate > 0 ? finishLessDecimal(rawReq * wastageRate) : 0.0;
-                    supVal = finishLessDecimal(reqVal + wastVal);
+                if (isBanana) {
+                    reqVal = count >= 10 ? Math.floor(count / 10.0) : finishLessDecimal(count / 10.0);
+                    wastVal = 0.0;
+                    supVal = reqVal;
+                    item.put("unit", "Kg");
+                } else {
+                    double perPersonQty = parseDoubleSafe(item.get("perPersonQty"));
+                    if (perPersonQty <= 0.00001) {
+                        perPersonQty = getDefaultPerPersonQty(itemId, name);
+                    }
+                    double wastageRate = parseDoubleSafe(item.get("wastageRate"));
+                    if (wastageRate <= 0.00001 && item.get("wastageRate") == null) {
+                        wastageRate = getDefaultWastageRate(itemId, name);
+                    }
+                    if (perPersonQty > 0.00001) {
+                        double rawReq = count * perPersonQty;
+                        reqVal = finishLessDecimal(rawReq);
+                        wastVal = wastageRate > 0 ? finishLessDecimal(rawReq * wastageRate) : 0.0;
+                        supVal = finishLessDecimal(reqVal + wastVal);
+                    }
                 }
             }
         }
@@ -1446,13 +1455,13 @@ public class ManualDietController {
             case 22: return 0.025; // பீன்ஸ்
             case 23: return 0.025; // கேரட்
             case 24: return 0.020; // சின்ன வெங்காயம்
-            case 34: return 1.000; // வாழைப்பழம் – பூவன்
+            case 34: return 0.100; // வாழைப்பழம் – பூவன் (1 Kg = 10 Bananas, 0.100 Kg/patient)
             case 35: return 1.000; // முட்டை
             case 998: return 0.100; // காய்கறி (Vegetables)
             default: break;
         }
-        if (name.contains("வாழைப்பழம்") || name.contains("முட்டை")) return 1.000;
-        if (name.contains("காய்கறி") || name.contains("கீரை")) return 0.100;
+        if (name.contains("முட்டை")) return 1.000;
+        if (name.contains("வாழைப்பழம்") || name.contains("வாழை பழம்") || name.contains("காய்கறி") || name.contains("கீரை")) return 0.100;
         if (name.contains("ரவை")) return 0.075;
         if (name.contains("துவரம்") || name.contains("பெல்லாரி") || name.contains("தக்காளி")) return 0.050;
         if (name.contains("உளுத்தம்") || name.contains("கொண்டைக்கடலை")) return 0.030;

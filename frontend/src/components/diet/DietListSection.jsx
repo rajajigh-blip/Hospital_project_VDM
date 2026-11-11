@@ -4,7 +4,7 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import html2canvas from 'html2canvas';
-import { calculateDietSupplies, finishLessDecimal, formatFinishLess3, getStoredContractors, getStoredDietItems, saveStoredContractors, saveStoredDietItems, isRemovedIndividualVegetableItem, enforceSrinivasanDailyFourItems, WARD_MASTER_14_DETAILS, DIET_WARD_OPTIONS_14, mapToCanonicalWard, getWardDisplayWithFull, isEggEligibleWard, buildLiveDietRowsFromActivePatients } from '../../utils/activePatientsHelper';
+import { calculateDietSupplies, calculateBananaRequiredKg, isBananaDietItem, finishLessDecimal, formatFinishLess3, getStoredContractors, getStoredDietItems, saveStoredContractors, saveStoredDietItems, isRemovedIndividualVegetableItem, enforceSrinivasanDailyFourItems, WARD_MASTER_14_DETAILS, DIET_WARD_OPTIONS_14, mapToCanonicalWard, getWardDisplayWithFull, isEggEligibleWard, buildLiveDietRowsFromActivePatients } from '../../utils/activePatientsHelper';
 import MonthlyDietSheetModal from './MonthlyDietSheetModal';
 import FoodItemSupplierModal from './FoodItemSupplierModal';
 import HospitalDietDbBackupView from './HospitalDietDbBackupView';
@@ -2317,8 +2317,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     }
   };
 
-  // Unit priority rank: Kg -> Lr (Litre) -> Nos -> other
-  const getUnitRank = (unit) => {
+  // Unit priority rank: Kg -> Lr (Litre) -> Banana (Kg at Sl.No 17) -> Nos -> other
+  const getUnitRank = (unit, item = null) => {
+    if (item && isBananaDietItem(item)) return 2.5;
     const u = String(unit || '').toLowerCase().trim();
     if (u === 'kg' || u === 'kilogram') return 1;
     if (u === 'litre' || u === 'lr' || u === 'ltr' || u === 'l') return 2;
@@ -2327,7 +2328,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   };
 
   // Unit display format: Kg, Lr, Nos
-  const formatUnitDisplay = (unit) => {
+  const formatUnitDisplay = (unit, item = null) => {
+    if (item && isBananaDietItem(item)) return 'Kg';
     const u = String(unit || '').toLowerCase().trim();
     if (u === 'kg' || u === 'kilogram') return 'Kg';
     if (u === 'litre' || u === 'lr' || u === 'ltr' || u === 'l') return 'Lr';
@@ -2373,30 +2375,37 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       })
       .map(item => {
         const isEggItem = item.isEgg === true || item.itemName === 'முட்டை' || item.itemNameEn === 'Egg' || item.itemId === 35;
+        const isBanana = isBananaDietItem(item);
         const count = isEggItem ? manualTotalEgg : manualTotalDiet;
-        const perPerson = typeof item.perPersonQty === 'number'
-          ? item.perPersonQty
-          : (item.isPoriyal ? 0.100 : (parseFloat(String(item.perPersonQty || '0')) || 0));
+        const perPerson = isBanana
+          ? 0.100
+          : (typeof item.perPersonQty === 'number'
+              ? item.perPersonQty
+              : (item.isPoriyal ? 0.100 : (parseFloat(String(item.perPersonQty || '0')) || 0)));
         const wRate = Number(item.wastageRate) || 0;
 
-        let reqVal = typeof item.requiredVal === 'number' && item.requiredVal > 0
-          ? item.requiredVal
-          : parseFloat(String(item.requiredFormatted || item.requiredQty || '0').replace(/,/g, '')) || 0;
+        let reqVal = isBanana
+          ? calculateBananaRequiredKg(count)
+          : (typeof item.requiredVal === 'number' && item.requiredVal > 0
+              ? item.requiredVal
+              : parseFloat(String(item.requiredFormatted || item.requiredQty || '0').replace(/,/g, '')) || 0);
         let wastVal = typeof item.wastageVal === 'number' && item.wastageVal > 0
           ? item.wastageVal
           : parseFloat(String(item.wastageFormatted || item.wastageQty || '0').replace(/,/g, '')) || 0;
-        let supVal = typeof item.supplyVal === 'number' && item.supplyVal > 0
-          ? item.supplyVal
-          : parseFloat(String(item.supplyFormatted || item.totalQty || item.roundedQty || '0').replace(/,/g, '')) || 0;
+        let supVal = isBanana
+          ? reqVal
+          : (typeof item.supplyVal === 'number' && item.supplyVal > 0
+              ? item.supplyVal
+              : parseFloat(String(item.supplyFormatted || item.totalQty || item.roundedQty || '0').replace(/,/g, '')) || 0);
 
         // Fallback calculation if values were not yet computed for positive counts
         if (supVal <= 0.00001 && !item.isChilliGrinding && count > 0 && perPerson > 0) {
-          const rawReq = count * perPerson;
-          reqVal = finishLessDecimal(rawReq);
+          const rawReq = isBanana ? calculateBananaRequiredKg(count) : (count * perPerson);
+          reqVal = isBanana ? rawReq : finishLessDecimal(rawReq);
           wastVal = wRate > 0 ? finishLessDecimal(rawReq * wRate) : 0;
           supVal = finishLessDecimal(reqVal + wastVal);
         } else {
-          reqVal = finishLessDecimal(reqVal);
+          reqVal = isBanana ? reqVal : finishLessDecimal(reqVal);
           wastVal = wastVal > 0.00001 ? finishLessDecimal(wastVal) : 0;
           supVal = finishLessDecimal(reqVal + wastVal);
         }
@@ -2407,7 +2416,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
         return {
           ...item,
-          unit: formatUnitDisplay(item.unit),
+          unit: formatUnitDisplay(item.unit, item),
           requiredVal: reqVal,
           wastageVal: wastVal,
           supplyVal: supVal,
@@ -2423,8 +2432,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       })
       .filter(item => item.supplyVal > 0.00001)
       .sort((a, b) => {
-        const rankA = getUnitRank(a.unit);
-        const rankB = getUnitRank(b.unit);
+        const rankA = getUnitRank(a.unit, a);
+        const rankB = getUnitRank(b.unit, b);
         if (rankA !== rankB) return rankA - rankB;
         return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
       });
@@ -2880,12 +2889,13 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         // Data Rows
         items.forEach((item, idx) => {
           const isChilliItem = !!item.isChilliGrinding || (item.itemName && item.itemName.includes('அறவை'));
+          const isBanana = isBananaDietItem(item);
           const slNo = idx + 1;
           const itemName = cleanTamilName(item.itemName);
-          const unit = formatUnitDisplay(item.unit);
-          const reqVal = parseFloat(item.requiredFormatted || 0);
+          const unit = formatUnitDisplay(item.unit, item);
+          const reqVal = isBanana ? calculateBananaRequiredKg(totalDietPatientsCount) : parseFloat(item.requiredFormatted || 0);
           const wastVal = item.wastageFormatted && parseFloat(item.wastageFormatted) > 0 ? parseFloat(item.wastageFormatted) : '—';
-          const toReqVal = parseFloat(item.supplyFormatted || 0);
+          const toReqVal = isBanana ? calculateBananaRequiredKg(totalDietPatientsCount) : parseFloat(item.supplyFormatted || 0);
 
           const rowData = showContractorCol
             ? [slNo, `Contractor ${item.contractorId}`, itemName, unit, reqVal, wastVal, toReqVal]
@@ -2943,8 +2953,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       const c1Items = calculatedItems
         .filter(item => String(item.contractorId) === '1' && isPositiveDietItem(item))
         .sort((a, b) => {
-          const rankA = getUnitRank(a.unit);
-          const rankB = getUnitRank(b.unit);
+          const rankA = getUnitRank(a.unit, a);
+          const rankB = getUnitRank(b.unit, b);
           if (rankA !== rankB) return rankA - rankB;
           return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
         });
@@ -2963,8 +2973,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       const c2Items = calculatedItems
         .filter(item => String(item.contractorId) === '2' && isPositiveDietItem(item))
         .sort((a, b) => {
-          const rankA = getUnitRank(a.unit);
-          const rankB = getUnitRank(b.unit);
+          const rankA = getUnitRank(a.unit, a);
+          const rankB = getUnitRank(b.unit, b);
           if (rankA !== rankB) return rankA - rankB;
           return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
         });
@@ -2983,8 +2993,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         .filter(item => isPositiveDietItem(item))
         .sort((a, b) => {
           if (a.contractorId !== b.contractorId) return a.contractorId - b.contractorId;
-          const rankA = getUnitRank(a.unit);
-          const rankB = getUnitRank(b.unit);
+          const rankA = getUnitRank(a.unit, a);
+          const rankB = getUnitRank(b.unit, b);
           if (rankA !== rankB) return rankA - rankB;
           return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
         });
@@ -6457,15 +6467,16 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   }
 
                   const prevRow = rIdx > 0 ? rows[rIdx - 1] : null;
-                  const isUnitTransition = prevRow && prevRow.unit && row.unit && getUnitRank(prevRow.unit) !== getUnitRank(row.unit);
+                  const isUnitTransition = prevRow && prevRow.unit && row.unit && getUnitRank(prevRow.unit, prevRow) !== getUnitRank(row.unit, row);
                   const isChilliItem = !!row.isChilliGrinding || (row.itemName && row.itemName.includes('அறவை'));
+                  const isBanana = isBananaDietItem(row);
 
                   const slNo = offsetIndex + rIdx + 1;
                   const tamilName = cleanTamilName(row.itemName);
-                  const unitDisplay = formatUnitDisplay(row.unit);
-                  const reqQty = formatQty(row.requiredFormatted);
+                  const unitDisplay = formatUnitDisplay(row.unit, row);
+                  const reqQty = isBanana ? formatQty(calculateBananaRequiredKg(totalDietPatientsCount)) : formatQty(row.requiredFormatted);
                   const wastQty = row.wastageFormatted && parseFloat(row.wastageFormatted) > 0 ? formatQty(row.wastageFormatted) : '—';
-                  const toReqQty = formatQty(row.supplyFormatted);
+                  const toReqQty = isBanana ? formatQty(calculateBananaRequiredKg(totalDietPatientsCount)) : formatQty(row.supplyFormatted);
 
                   return (
                     <tr
@@ -6515,8 +6526,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             return String(cid) === String(cCode) && isPositiveDietItem(item);
           });
           const items = [...rawItems].sort((a, b) => {
-            const rankA = getUnitRank(a.unit);
-            const rankB = getUnitRank(b.unit);
+            const rankA = getUnitRank(a.unit, a);
+            const rankB = getUnitRank(b.unit, b);
             if (rankA !== rankB) return rankA - rankB;
             return (a.serialNo || a.itemId || 0) - (b.serialNo || b.itemId || 0);
           });
