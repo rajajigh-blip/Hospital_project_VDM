@@ -742,8 +742,8 @@ export default function MonthlyDietSheetModal({
           );
 
           const headRow1 = [
-            { content: 'Date\n(dd)', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 59, 140], textColor: [255, 255, 255] } },
-            { content: 'No.of\nDiet', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 59, 140], textColor: [255, 255, 255] } }
+            { content: 'Date (dd)\n(1)', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 59, 140], textColor: [255, 255, 255] } },
+            { content: 'T.Diet\n(2)', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [15, 59, 140], textColor: [255, 255, 255] } }
           ];
           const headRow2 = [];
 
@@ -754,26 +754,21 @@ export default function MonthlyDietSheetModal({
             const headerFill = idxInChunk === 0 ? [131, 24, 67] : [113, 63, 18];
 
             headRow1.push({
-              content: `${itemEn} (${u}${hasWastage ? ` | Wastage ${comp.wastageLabel}` : ''})`,
-              colSpan: hasWastage ? 5 : 3,
+              content: `${itemEn} (${u}${hasWastage ? ` | Wastage ${comp.wastageLabel}` : ''} | Rate: Rs.${comp.approvedRate.toFixed(2)})`,
+              colSpan: 8,
               styles: { halign: 'center', fillColor: headerFill, textColor: [255, 255, 255], fontStyle: 'bold' }
             });
 
-            if (hasWastage) {
-              headRow2.push(
-                `Required\n(${u})`,
-                `Wastage\n(${comp.wastageLabel}) (${u})`,
-                `Total Req\n(${u})`,
-                `Actual Rec\n(${u})`,
-                `Short Sup\n(${u})`
-              );
-            } else {
-              headRow2.push(
-                `Required Qty\n(${u})`,
-                `Actual Rec\n(${u})`,
-                `Short Sup\n(${u})`
-              );
-            }
+            headRow2.push(
+              `Rq. ${u}\n(3)`,
+              `Wa ${u}\n(4)`,
+              `T.Rq\n(5) (3+4)`,
+              `Rd ${u}\n(6)`,
+              `Sho ${u}\n(7) (5-6)`,
+              `Rd ${u} Payment\n(8) {6-(3+7)}`,
+              `Rate\n(9)`,
+              `Elig Rs.\n(10) (8x9)`
+            );
           });
 
           const body = calendarDates.map((dObj, rIdx) => {
@@ -783,22 +778,16 @@ export default function MonthlyDietSheetModal({
             ];
             chunk.forEach((comp) => {
               const r = comp.rows[rIdx];
-              const hasWastage = Number(comp.item.wastageRate) > 0;
-              if (hasWastage) {
-                rowCells.push(
-                  formatFinishLess3(r.requiredQty),
-                  formatFinishLess3(r.wastageQty),
-                  formatFinishLess3(r.netRequiredQty),
-                  formatFinishLess3(r.receivedQty),
-                  formatFinishLess3(r.shortSupply)
-                );
-              } else {
-                rowCells.push(
-                  formatFinishLess3(r.requiredQty),
-                  formatFinishLess3(r.receivedQty),
-                  formatFinishLess3(r.shortSupply)
-                );
-              }
+              rowCells.push(
+                formatFinishLess3(r.requiredQty),
+                formatFinishLess3(r.wastageQty),
+                formatFinishLess3(r.netRequiredQty),
+                formatFinishLess3(r.receivedQty),
+                formatFinishLess3(r.shortSupply),
+                formatFinishLess3(r.netPayableWeight),
+                r.approvedRate.toFixed(2),
+                r.claimAmount.toFixed(2)
+              );
             });
             return rowCells;
           });
@@ -808,22 +797,16 @@ export default function MonthlyDietSheetModal({
             bananaSheet.totals.totalDiet
           ];
           chunk.forEach((comp) => {
-            const hasWastage = Number(comp.item.wastageRate) > 0;
-            if (hasWastage) {
-              totalCells.push(
-                formatFinishLess3(comp.totals.totalRequired),
-                formatFinishLess3(comp.totals.totalWastage),
-                formatFinishLess3(comp.totals.totalToBeSupplied),
-                formatFinishLess3(comp.totals.totalReceived),
-                formatFinishLess3(comp.totals.totalShortSupply)
-              );
-            } else {
-              totalCells.push(
-                formatFinishLess3(comp.totals.totalRequired),
-                formatFinishLess3(comp.totals.totalReceived),
-                formatFinishLess3(comp.totals.totalShortSupply)
-              );
-            }
+            totalCells.push(
+              formatFinishLess3(comp.totals.totalRequired),
+              formatFinishLess3(comp.totals.totalWastage),
+              formatFinishLess3(comp.totals.totalToBeSupplied),
+              formatFinishLess3(comp.totals.totalReceived),
+              formatFinishLess3(comp.totals.totalShortSupply),
+              formatFinishLess3(comp.totals.totalNetPayable),
+              comp.approvedRate.toFixed(2),
+              comp.totals.totalClaimAmount.toFixed(2)
+            );
           });
           body.push(totalCells);
 
@@ -902,15 +885,15 @@ export default function MonthlyDietSheetModal({
           const head = [
             [
               'Date (dd)\n(1)',
-              'No.of Diet\n(2)',
-              `Required Qty (${unitLabel})\n(3)`,
-              `Wastage Qty (${unitLabel})\n(4)`,
-              `Net Required Qty (${unitLabel})\n(5) (3+4)`,
-              `Received Qty (${unitLabel})\n(6)`,
-              `Short Supply (${unitLabel})\n(7) (5-6)`,
-              `Accepted to Payment (${unitLabel})\n(8) {6-(3+7)}`,
+              'T.Diet\n(2)',
+              `Rq. ${unitLabel}\n(3)`,
+              `Wa ${unitLabel}\n(4)`,
+              'T.Rq\n(5) (3+4)',
+              `Rd ${unitLabel}\n(6)`,
+              `Sho ${unitLabel}\n(7) (5-6)`,
+              `Rd ${unitLabel} Payment\n(8) {6-(3+7)}`,
               'Rate\n(9)',
-              'Eligible Amount\n(10) (8x9)'
+              'Elig Rs.\n(10) (8x9)'
             ]
           ];
 
@@ -1268,15 +1251,15 @@ export default function MonthlyDietSheetModal({
         [],
         [
           'Date (dd) (1)',
-          'No.of Diet (2)',
-          `Required Qty (${u}) (3)`,
-          `Wastage Qty (${u}) (4)`,
-          `Net Required Qty (${u}) (5 = 3+4)`,
-          `Received Qty (${u}) (6)`,
-          `Short Supply (${u}) (7 = 5-6)`,
-          `Accepted to Payment (${u}) (8 = {6-(3+7)})`,
+          'T.Diet (2)',
+          `Rq. ${u} (3)`,
+          `Wa ${u} (4)`,
+          'T.Rq (5 = 3+4)',
+          `Rd ${u} (6)`,
+          `Sho ${u} (7 = 5-6)`,
+          `Rd ${u} Payment (8 = {6-(3+7)})`,
           'Rate (9)',
-          'Eligible Amount (10 = 8x9)'
+          'Elig Rs. (10 = 8x9)'
         ]
       ];
 
@@ -1600,11 +1583,8 @@ export default function MonthlyDietSheetModal({
 
           {/* ===================================================================
               VIEW MODE 1: HORIZONTAL LEFT-TO-RIGHT MONTHLY DIET SHEET (ALL ITEMS)
-              - No S.No column (வரிசை எண்- தேவையில்லை)
-              - Date displayed as dd only (01..31)
-              - Sticky Date & No.of Diet on the left
-              - All food items flowing horizontally from left to right
-              - No Rate or Claim Amount in Monthly Sheet (Rate in Abstract only)
+              - All items have the same 10 columns (Date + T.Diet + 8 item columns)
+              - Shortened headers & Auto-alignment fitted to values
           =================================================================== */}
           {viewMode === 'SAMPLE_COMBINED' && (
             <div>
@@ -1631,93 +1611,87 @@ export default function MonthlyDietSheetModal({
                           zIndex: 5,
                           backgroundColor: '#bae6fd',
                           border: '1px solid #64748b',
-                          padding: '6px 8px',
+                          padding: '5px 8px',
                           textAlign: 'center',
-                          width: '56px',
-                          minWidth: '56px'
+                          width: '62px',
+                          minWidth: '62px'
                         }}
                       >
-                        Date<br />(dd)
+                        Date (dd)<br /><span style={{ fontSize: '0.76rem', color: '#dc2626' }}>(1)</span>
                       </th>
                       <th
                         rowSpan={2}
                         style={{
                           position: 'sticky',
-                          left: '56px',
+                          left: '62px',
                           zIndex: 5,
                           backgroundColor: '#bae6fd',
                           border: '1px solid #64748b',
                           borderRight: '2.5px solid #0f3b8c',
-                          padding: '6px 8px',
+                          padding: '5px 8px',
                           textAlign: 'center',
-                          width: '96px',
-                          minWidth: '96px'
+                          width: '78px',
+                          minWidth: '78px'
                         }}
                       >
-                        No.of Diet
+                        T.Diet<br /><span style={{ fontSize: '0.76rem', color: '#dc2626' }}>(2)</span>
                       </th>
                       {filteredItemsComputed.map((comp, itemIdx) => {
                         const u = comp.isBanana ? 'Kg' : (comp.item.unit || 'Kg');
-                        const hasWastage = Number(comp.item.wastageRate) > 0;
                         const isPink = comp.isBanana || itemIdx % 2 === 0;
+                        const nameLabel = comp.item.itemNameEn && !String(comp.item.itemName || '').includes(comp.item.itemNameEn)
+                          ? `${comp.item.itemName} (${comp.item.itemNameEn})`
+                          : comp.item.itemName;
                         return (
                           <th
                             key={`head-top-${comp.item.itemId}`}
-                            colSpan={hasWastage ? 5 : 3}
+                            colSpan={8}
                             style={{
                               border: '1px solid #64748b',
                               borderRight: '2.5px solid #334155',
-                              padding: '6px 10px',
+                              padding: '5px 10px',
                               textAlign: 'center',
                               backgroundColor: isPink ? '#fce7f3' : '#fef9c3',
                               color: isPink ? '#831843' : '#713f12',
-                              fontSize: '0.94rem',
+                              fontSize: '0.92rem',
                               whiteSpace: 'nowrap'
                             }}
                           >
-                            {itemIdx + 1}. {comp.item.itemName} ({comp.item.itemNameEn || 'Item'} – {u}
-                            {comp.isBanana ? ' | 1 Kg = 10 Bananas' : ''})
+                            {itemIdx + 1}. {nameLabel} — Unit: {u} | Rate: ₹{comp.approvedRate.toFixed(2)}
                           </th>
                         );
                       })}
                     </tr>
-                    <tr style={{ backgroundColor: '#f8fafc', color: '#0f172a', fontWeight: 800, fontSize: '0.8rem' }}>
+                    <tr style={{ backgroundColor: '#f8fafc', color: '#0f172a', fontWeight: 900, fontSize: '0.82rem' }}>
                       {filteredItemsComputed.map((comp, itemIdx) => {
                         const u = comp.isBanana ? 'Kg' : (comp.item.unit || 'Kg');
-                        const hasWastage = Number(comp.item.wastageRate) > 0;
                         const isPink = comp.isBanana || itemIdx % 2 === 0;
                         const subBg = isPink ? '#fdf2f8' : '#fefce8';
-                        if (hasWastage) {
-                          return (
-                            <React.Fragment key={`head-sub-${comp.item.itemId}`}>
-                              <th style={{ border: '1px solid #64748b', padding: '5px 6px', textAlign: 'center', backgroundColor: subBg, minWidth: '105px' }}>
-                                வழங்க வேண்டியவை<br />(To Be Supplied) ({u})
-                              </th>
-                              <th style={{ border: '1px solid #64748b', padding: '5px 6px', textAlign: 'center', backgroundColor: subBg, minWidth: '95px' }}>
-                                {comp.wastageLabel} கழிவு<br />(Wastage) ({u})
-                              </th>
-                              <th style={{ border: '1px solid #64748b', padding: '5px 6px', textAlign: 'center', backgroundColor: '#fef08a', minWidth: '105px' }}>
-                                வழங்க வேண்டியவை<br />(Total) ({u})
-                              </th>
-                              <th style={{ border: '1px solid #64748b', padding: '5px 6px', textAlign: 'center', backgroundColor: subBg, minWidth: '110px' }}>
-                                Received (சரிபார்த்தது)<br />Actual Received ({u})
-                              </th>
-                              <th style={{ border: '1px solid #64748b', borderRight: '2.5px solid #334155', padding: '5px 6px', textAlign: 'center', backgroundColor: subBg, minWidth: '90px' }}>
-                                Short Supply ({u})
-                              </th>
-                            </React.Fragment>
-                          );
-                        }
                         return (
                           <React.Fragment key={`head-sub-${comp.item.itemId}`}>
-                            <th style={{ border: '1px solid #64748b', padding: '5px 6px', textAlign: 'center', backgroundColor: subBg, minWidth: '115px' }}>
-                              வழங்க வேண்டியவை<br />Required Quantity ({u})
+                            <th style={{ border: '1px solid #64748b', padding: '4px 6px', textAlign: 'center', backgroundColor: subBg, minWidth: '76px' }}>
+                              Rq. {u}<br /><span style={{ fontSize: '0.74rem', color: '#dc2626' }}>(3)</span>
                             </th>
-                            <th style={{ border: '1px solid #64748b', padding: '5px 6px', textAlign: 'center', backgroundColor: subBg, minWidth: '115px' }}>
-                              Received (சரிபார்த்தது)<br />Actual Received ({u})
+                            <th style={{ border: '1px solid #64748b', padding: '4px 6px', textAlign: 'center', backgroundColor: subBg, minWidth: '74px' }}>
+                              Wa {u}<br /><span style={{ fontSize: '0.74rem', color: '#dc2626' }}>(4)</span>
                             </th>
-                            <th style={{ border: '1px solid #64748b', borderRight: '2.5px solid #334155', padding: '5px 6px', textAlign: 'center', backgroundColor: '#ffe4e6', minWidth: '95px' }}>
-                              Short Supply ({u})
+                            <th style={{ border: '1px solid #64748b', padding: '4px 6px', textAlign: 'center', backgroundColor: '#fef08a', minWidth: '82px' }}>
+                              T.Rq<br /><span style={{ fontSize: '0.74rem', color: '#dc2626' }}>(5) (3+4)</span>
+                            </th>
+                            <th style={{ border: '1px solid #64748b', padding: '4px 6px', textAlign: 'center', backgroundColor: subBg, minWidth: '88px' }}>
+                              Rd {u}<br /><span style={{ fontSize: '0.74rem', color: '#dc2626' }}>(6)</span>
+                            </th>
+                            <th style={{ border: '1px solid #64748b', padding: '4px 6px', textAlign: 'center', backgroundColor: subBg, minWidth: '76px' }}>
+                              Sho {u}<br /><span style={{ fontSize: '0.74rem', color: '#dc2626' }}>(7) (5-6)</span>
+                            </th>
+                            <th style={{ border: '1px solid #64748b', padding: '4px 6px', textAlign: 'center', backgroundColor: '#dbeafe', minWidth: '98px' }}>
+                              Rd {u} Payment<br /><span style={{ fontSize: '0.74rem', color: '#dc2626' }}>(8) &#123;6-(3+7)&#125;</span>
+                            </th>
+                            <th style={{ border: '1px solid #64748b', padding: '4px 6px', textAlign: 'center', backgroundColor: '#ffedd5', minWidth: '66px' }}>
+                              Rate<br /><span style={{ fontSize: '0.74rem', color: '#dc2626' }}>(9)</span>
+                            </th>
+                            <th style={{ border: '1px solid #64748b', borderRight: '2.5px solid #334155', padding: '4px 6px', textAlign: 'center', backgroundColor: '#dcfce7', minWidth: '86px' }}>
+                              Elig Rs.<br /><span style={{ fontSize: '0.74rem', color: '#dc2626' }}>(10) (8×9)</span>
                             </th>
                           </React.Fragment>
                         );
@@ -1747,7 +1721,7 @@ export default function MonthlyDietSheetModal({
                           <td
                             style={{
                               position: 'sticky',
-                              left: '56px',
+                              left: '62px',
                               zIndex: 3,
                               backgroundColor: idx % 2 === 0 ? '#f0f9ff' : '#e0f2fe',
                               border: '1px solid #94a3b8',
@@ -1765,11 +1739,11 @@ export default function MonthlyDietSheetModal({
                                 value={dObj.dietCount}
                                 onChange={(e) => handleDailyDietCountChange(dObj.isoDate, e.target.value)}
                                 style={{
-                                  width: '78px',
+                                  width: '66px',
                                   padding: '2px 4px',
                                   textAlign: 'center',
                                   fontWeight: 900,
-                                  fontSize: '0.86rem',
+                                  fontSize: '0.85rem',
                                   border: '1px solid #93c5fd',
                                   borderRadius: '4px',
                                   backgroundColor: '#ffffff'
@@ -1782,65 +1756,24 @@ export default function MonthlyDietSheetModal({
 
                           {filteredItemsComputed.map((comp) => {
                             const row = comp.rows[idx];
-                            const hasWastage = Number(comp.item.wastageRate) > 0;
                             const cellKey = `${dObj.isoDate}_${comp.item.contractorId}_${comp.item.itemId}`;
                             const displayReceivedVal =
                               editingCell.key === cellKey
                                 ? editingCell.val
                                 : formatFinishLess3(row.receivedQty);
 
-                            if (hasWastage) {
-                              return (
-                                <React.Fragment key={`cell-${comp.item.itemId}-${dObj.isoDate}`}>
-                                  <td style={{ border: '1px solid #94a3b8', padding: '4px 8px', textAlign: 'right', fontWeight: 800 }}>
-                                    {formatFinishLess3(row.requiredQty)}
-                                  </td>
-                                  <td style={{ border: '1px solid #94a3b8', padding: '4px 8px', textAlign: 'right', fontWeight: 800 }}>
-                                    {formatFinishLess3(row.wastageQty)}
-                                  </td>
-                                  <td style={{ border: '1px solid #94a3b8', padding: '4px 8px', textAlign: 'right', fontWeight: 900, backgroundColor: '#fef08a' }}>
-                                    {formatFinishLess3(row.netRequiredQty)}
-                                  </td>
-                                  <td style={{ border: '1px solid #94a3b8', padding: '3px 6px', textAlign: 'right', fontWeight: 800 }}>
-                                    {isEditing && !isLocked ? (
-                                      <input
-                                        type="text"
-                                        inputMode="decimal"
-                                        value={displayReceivedVal}
-                                        onFocus={() => setEditingCell({ key: cellKey, val: formatFinishLess3(row.receivedQty) })}
-                                        onChange={(e) => {
-                                          setEditingCell({ key: cellKey, val: e.target.value });
-                                          handleReceivedChange(dObj.isoDate, comp.item.contractorId, comp.item.itemId, e.target.value);
-                                        }}
-                                        onBlur={() => setEditingCell({ key: null, val: '' })}
-                                        style={{
-                                          width: '92px',
-                                          padding: '2px 5px',
-                                          textAlign: 'right',
-                                          fontWeight: 800,
-                                          fontSize: '0.85rem',
-                                          border: '1px solid #eab308',
-                                          borderRadius: '4px',
-                                          backgroundColor: '#fefce8'
-                                        }}
-                                      />
-                                    ) : (
-                                      formatFinishLess3(row.receivedQty)
-                                    )}
-                                  </td>
-                                  <td style={{ border: '1px solid #94a3b8', borderRight: '2.5px solid #334155', padding: '4px 8px', textAlign: 'right', fontWeight: 800, color: row.shortSupply > 0 ? '#dc2626' : '#0f172a' }}>
-                                    {formatFinishLess3(row.shortSupply)}
-                                  </td>
-                                </React.Fragment>
-                              );
-                            }
-
                             return (
                               <React.Fragment key={`cell-${comp.item.itemId}-${dObj.isoDate}`}>
-                                <td style={{ border: '1px solid #94a3b8', padding: '4px 8px', textAlign: 'right', fontWeight: 800, color: '#0f172a' }}>
+                                <td style={{ border: '1px solid #94a3b8', padding: '4px 6px', textAlign: 'right', fontWeight: 800 }}>
                                   {formatFinishLess3(row.requiredQty)}
                                 </td>
-                                <td style={{ border: '1px solid #94a3b8', padding: '3px 6px', textAlign: 'right', fontWeight: 800 }}>
+                                <td style={{ border: '1px solid #94a3b8', padding: '4px 6px', textAlign: 'right', fontWeight: 800 }}>
+                                  {formatFinishLess3(row.wastageQty)}
+                                </td>
+                                <td style={{ border: '1px solid #94a3b8', padding: '4px 6px', textAlign: 'right', fontWeight: 900, backgroundColor: '#fefce8' }}>
+                                  {formatFinishLess3(row.netRequiredQty)}
+                                </td>
+                                <td style={{ border: '1px solid #94a3b8', padding: '3px 5px', textAlign: 'center', fontWeight: 800 }}>
                                   {isEditing && !isLocked ? (
                                     <input
                                       type="text"
@@ -1853,22 +1786,31 @@ export default function MonthlyDietSheetModal({
                                       }}
                                       onBlur={() => setEditingCell({ key: null, val: '' })}
                                       style={{
-                                        width: '92px',
-                                        padding: '2px 5px',
+                                        width: '76px',
+                                        padding: '2px 4px',
                                         textAlign: 'right',
                                         fontWeight: 800,
-                                        fontSize: '0.85rem',
-                                        border: '1px solid #f472b6',
+                                        fontSize: '0.84rem',
+                                        border: '1px solid #3b82f6',
                                         borderRadius: '4px',
-                                        backgroundColor: '#fdf2f8'
+                                        backgroundColor: '#eff6ff'
                                       }}
                                     />
                                   ) : (
                                     formatFinishLess3(row.receivedQty)
                                   )}
                                 </td>
-                                <td style={{ border: '1px solid #94a3b8', borderRight: '2.5px solid #334155', padding: '4px 8px', textAlign: 'right', fontWeight: 800, backgroundColor: '#fff1f2', color: row.shortSupply > 0 ? '#dc2626' : '#0f172a' }}>
+                                <td style={{ border: '1px solid #94a3b8', padding: '4px 6px', textAlign: 'right', fontWeight: 800, color: row.shortSupply > 0 ? '#dc2626' : '#0f172a' }}>
                                   {formatFinishLess3(row.shortSupply)}
+                                </td>
+                                <td style={{ border: '1px solid #94a3b8', padding: '4px 6px', textAlign: 'right', fontWeight: 900, backgroundColor: '#eff6ff', color: '#1e3a8a' }}>
+                                  {formatFinishLess3(row.netPayableWeight)}
+                                </td>
+                                <td style={{ border: '1px solid #94a3b8', padding: '4px 6px', textAlign: 'right', fontWeight: 800, backgroundColor: '#fff7ed', color: '#9a3412' }}>
+                                  {row.approvedRate.toFixed(2)}
+                                </td>
+                                <td style={{ border: '1px solid #94a3b8', borderRight: '2.5px solid #334155', padding: '4px 6px', textAlign: 'right', fontWeight: 900, backgroundColor: '#f0fdf4', color: '#14532d' }}>
+                                  {row.claimAmount.toFixed(2)}
                                 </td>
                               </React.Fragment>
                             );
@@ -1879,7 +1821,7 @@ export default function MonthlyDietSheetModal({
                   </tbody>
                   <tfoot>
                     {/* TOTAL ROW after the last calendar date of the month */}
-                    <tr style={{ backgroundColor: '#bbf7d0', color: '#0f172a', fontWeight: 900, fontSize: '0.92rem', borderTop: '2.5px solid #15803d' }}>
+                    <tr style={{ backgroundColor: '#bbf7d0', color: '#0f172a', fontWeight: 900, fontSize: '0.9rem', borderTop: '2.5px solid #15803d' }}>
                       <td
                         style={{
                           position: 'sticky',
@@ -1887,7 +1829,7 @@ export default function MonthlyDietSheetModal({
                           zIndex: 4,
                           backgroundColor: '#86efac',
                           border: '1px solid #15803d',
-                          padding: '7px 6px',
+                          padding: '6px 6px',
                           textAlign: 'center'
                         }}
                       >
@@ -1896,54 +1838,45 @@ export default function MonthlyDietSheetModal({
                       <td
                         style={{
                           position: 'sticky',
-                          left: '56px',
+                          left: '62px',
                           zIndex: 4,
                           backgroundColor: '#86efac',
                           border: '1px solid #15803d',
                           borderRight: '2.5px solid #0f3b8c',
-                          padding: '7px 8px',
+                          padding: '6px 6px',
                           textAlign: 'center'
                         }}
                       >
                         {bananaSheet.totals.totalDiet}
                       </td>
-                      {filteredItemsComputed.map((comp) => {
-                        const hasWastage = Number(comp.item.wastageRate) > 0;
-                        if (hasWastage) {
-                          return (
-                            <React.Fragment key={`foot-${comp.item.itemId}`}>
-                              <td style={{ border: '1px solid #15803d', padding: '7px 8px', textAlign: 'right' }}>
-                                {formatFinishLess3(comp.totals.totalRequired)}
-                              </td>
-                              <td style={{ border: '1px solid #15803d', padding: '7px 8px', textAlign: 'right' }}>
-                                {formatFinishLess3(comp.totals.totalWastage)}
-                              </td>
-                              <td style={{ border: '1px solid #15803d', padding: '7px 8px', textAlign: 'right', backgroundColor: '#facc15' }}>
-                                {formatFinishLess3(comp.totals.totalToBeSupplied)}
-                              </td>
-                              <td style={{ border: '1px solid #15803d', padding: '7px 8px', textAlign: 'right' }}>
-                                {formatFinishLess3(comp.totals.totalReceived)}
-                              </td>
-                              <td style={{ border: '1px solid #15803d', borderRight: '2.5px solid #334155', padding: '7px 8px', textAlign: 'right' }}>
-                                {formatFinishLess3(comp.totals.totalShortSupply)}
-                              </td>
-                            </React.Fragment>
-                          );
-                        }
-                        return (
-                          <React.Fragment key={`foot-${comp.item.itemId}`}>
-                            <td style={{ border: '1px solid #15803d', padding: '7px 8px', textAlign: 'right' }}>
-                              {formatFinishLess3(comp.totals.totalRequired)}
-                            </td>
-                            <td style={{ border: '1px solid #15803d', padding: '7px 8px', textAlign: 'right' }}>
-                              {formatFinishLess3(comp.totals.totalReceived)}
-                            </td>
-                            <td style={{ border: '1px solid #15803d', borderRight: '2.5px solid #334155', padding: '7px 8px', textAlign: 'right' }}>
-                              {formatFinishLess3(comp.totals.totalShortSupply)}
-                            </td>
-                          </React.Fragment>
-                        );
-                      })}
+                      {filteredItemsComputed.map((comp) => (
+                        <React.Fragment key={`foot-${comp.item.itemId}`}>
+                          <td style={{ border: '1px solid #15803d', padding: '6px 6px', textAlign: 'right' }}>
+                            {formatFinishLess3(comp.totals.totalRequired)}
+                          </td>
+                          <td style={{ border: '1px solid #15803d', padding: '6px 6px', textAlign: 'right' }}>
+                            {formatFinishLess3(comp.totals.totalWastage)}
+                          </td>
+                          <td style={{ border: '1px solid #15803d', padding: '6px 6px', textAlign: 'right', backgroundColor: '#facc15' }}>
+                            {formatFinishLess3(comp.totals.totalToBeSupplied)}
+                          </td>
+                          <td style={{ border: '1px solid #15803d', padding: '6px 6px', textAlign: 'right' }}>
+                            {formatFinishLess3(comp.totals.totalReceived)}
+                          </td>
+                          <td style={{ border: '1px solid #15803d', padding: '6px 6px', textAlign: 'right' }}>
+                            {formatFinishLess3(comp.totals.totalShortSupply)}
+                          </td>
+                          <td style={{ border: '1px solid #15803d', padding: '6px 6px', textAlign: 'right' }}>
+                            {formatFinishLess3(comp.totals.totalNetPayable)}
+                          </td>
+                          <td style={{ border: '1px solid #15803d', padding: '6px 6px', textAlign: 'right' }}>
+                            {comp.approvedRate.toFixed(2)}
+                          </td>
+                          <td style={{ border: '1px solid #15803d', borderRight: '2.5px solid #334155', padding: '6px 6px', textAlign: 'right' }}>
+                            {comp.totals.totalClaimAmount.toFixed(2)}
+                          </td>
+                        </React.Fragment>
+                      ))}
                     </tr>
                   </tfoot>
                 </table>
@@ -2126,11 +2059,16 @@ export default function MonthlyDietSheetModal({
                     }}
                   >
                     <option value="ALL_ITEMS">📑 Show All Diet Items Sequentially ({filteredItemsComputed.length} Items)</option>
-                    {filteredItemsComputed.map((comp, idx) => (
-                      <option key={comp.item.itemId} value={String(comp.item.itemId)}>
-                        {idx + 1}. {comp.item.itemName} ({comp.item.itemNameEn || ''}) — C{comp.item.contractorId}
-                      </option>
-                    ))}
+                    {filteredItemsComputed.map((comp, idx) => {
+                      const optName = comp.item.itemNameEn && !String(comp.item.itemName || '').includes(comp.item.itemNameEn)
+                        ? `${comp.item.itemName} (${comp.item.itemNameEn})`
+                        : comp.item.itemName;
+                      return (
+                        <option key={comp.item.itemId} value={String(comp.item.itemId)}>
+                          {idx + 1}. {optName} — C{comp.item.contractorId}
+                        </option>
+                      );
+                    })}
                   </select>
 
                   <button
@@ -2167,6 +2105,9 @@ export default function MonthlyDietSheetModal({
 
               {itemsToRenderInItemWise.map((comp) => {
                 const u = comp.isBanana ? 'Kg' : (comp.item.unit || 'Kg');
+                const headerTitleName = comp.item.itemNameEn && !String(comp.item.itemName || '').includes(comp.item.itemNameEn)
+                  ? `${comp.item.itemName} (${comp.item.itemNameEn})`
+                  : comp.item.itemName;
                 return (
                   <div
                     key={comp.item.itemId}
@@ -2178,7 +2119,7 @@ export default function MonthlyDietSheetModal({
                       backgroundColor: '#ffffff'
                     }}
                   >
-                    {/* Item Header (✔ Item Saved removed per Image 2; Item PDF & Item Excel retained) */}
+                    {/* Item Header */}
                     <div
                       style={{
                         background: 'linear-gradient(90deg, #0f3b8c 0%, #1d4ed8 100%)',
@@ -2193,7 +2134,7 @@ export default function MonthlyDietSheetModal({
                     >
                       <div>
                         <span style={{ fontWeight: 900, fontSize: '1.05rem' }}>
-                          {comp.item.itemName} ({comp.item.itemNameEn || 'Diet Item'}) — Unit: {u}
+                          {headerTitleName} — Unit: {u}
                         </span>
                         <span style={{ marginLeft: '1rem', fontSize: '0.86rem', color: '#bae6fd', fontWeight: 800 }}>
                           Contractor {comp.item.contractorId} ({comp.item.contractorName}) | Wastage Rule: {comp.wastageLabel} | Rate: ₹{comp.approvedRate.toFixed(2)}
@@ -2252,40 +2193,52 @@ export default function MonthlyDietSheetModal({
                       </div>
                     </div>
 
-                    {/* 10-Column Date-wise Monthly Diet Sheet matching Image 2 (Cols 1 to 10) */}
+                    {/* 10-Column Date-wise Monthly Diet Sheet (Short Headers & Auto-Alignment per Value) */}
                     <div style={{ overflowX: 'auto' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}>
+                      <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
+                        <colgroup>
+                          <col style={{ width: '7%' }} />
+                          <col style={{ width: '8%' }} />
+                          <col style={{ width: '10.5%' }} />
+                          <col style={{ width: '10%' }} />
+                          <col style={{ width: '11%' }} />
+                          <col style={{ width: '11.5%' }} />
+                          <col style={{ width: '10%' }} />
+                          <col style={{ width: '12%' }} />
+                          <col style={{ width: '9%' }} />
+                          <col style={{ width: '11%' }} />
+                        </colgroup>
                         <thead>
                           <tr style={{ backgroundColor: '#e0f2fe', color: '#0f172a', fontWeight: 900 }}>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'center', width: '64px' }}>
+                            <th style={{ border: '1px solid #64748b', padding: '5px 4px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                               Date (dd)<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(1)</span>
                             </th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'center', width: '90px' }}>
-                              No.of Diet<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(2)</span>
+                            <th style={{ border: '1px solid #64748b', padding: '5px 4px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              T.Diet<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(2)</span>
                             </th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right' }}>
-                              Required Qty ({u})<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(3)</span>
+                            <th style={{ border: '1px solid #64748b', padding: '5px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              Rq. {u}<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(3)</span>
                             </th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right' }}>
-                              Wastage Qty ({u})<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(4)</span>
+                            <th style={{ border: '1px solid #64748b', padding: '5px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              Wa {u}<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(4)</span>
                             </th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right', backgroundColor: '#fef08a' }}>
-                              Net Required Qty ({u})<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(5) (3+4)</span>
+                            <th style={{ border: '1px solid #64748b', padding: '5px 6px', textAlign: 'center', backgroundColor: '#fef08a', whiteSpace: 'nowrap' }}>
+                              T.Rq<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(5) (3+4)</span>
                             </th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right' }}>
-                              Received Qty ({u})<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(6)</span>
+                            <th style={{ border: '1px solid #64748b', padding: '5px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              Rd {u}<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(6)</span>
                             </th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right' }}>
-                              Short Supply ({u})<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(7) (5-6)</span>
+                            <th style={{ border: '1px solid #64748b', padding: '5px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              Sho {u}<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(7) (5-6)</span>
                             </th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right', backgroundColor: '#dbeafe' }}>
-                              Accepted to payment ({u})<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(8) &#123;6-(3+7)&#125;</span>
+                            <th style={{ border: '1px solid #64748b', padding: '5px 6px', textAlign: 'center', backgroundColor: '#dbeafe', whiteSpace: 'nowrap' }}>
+                              Rd {u} Payment<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(8) &#123;6-(3+7)&#125;</span>
                             </th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right', backgroundColor: '#ffedd5' }}>
+                            <th style={{ border: '1px solid #64748b', padding: '5px 6px', textAlign: 'center', backgroundColor: '#ffedd5', whiteSpace: 'nowrap' }}>
                               Rate<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(9)</span>
                             </th>
-                            <th style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'right', backgroundColor: '#dcfce7' }}>
-                              Eligible Amount<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(10) (8×9)</span>
+                            <th style={{ border: '1px solid #64748b', padding: '5px 6px', textAlign: 'center', backgroundColor: '#dcfce7', whiteSpace: 'nowrap' }}>
+                              Elig Rs.<br /><span style={{ fontSize: '0.78rem', color: '#dc2626' }}>(10) (8×9)</span>
                             </th>
                           </tr>
                         </thead>
@@ -2301,19 +2254,19 @@ export default function MonthlyDietSheetModal({
                                 <td style={{ border: '1px solid #cbd5e1', padding: '4px 6px', textAlign: 'center', fontWeight: 900, color: '#0f172a' }}>
                                   {r.ddOnly}
                                 </td>
-                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 6px', textAlign: 'right', fontWeight: 900 }}>
+                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 6px', textAlign: 'center', fontWeight: 900, fontVariantNumeric: 'tabular-nums' }}>
                                   {r.dietCount}
                                 </td>
-                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 800 }}>
+                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 10px', textAlign: 'center', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
                                   {formatFinishLess3(r.requiredQty)}
                                 </td>
-                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 800 }}>
+                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 10px', textAlign: 'center', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
                                   {formatFinishLess3(r.wastageQty)}
                                 </td>
-                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 900, backgroundColor: '#fefce8' }}>
+                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 10px', textAlign: 'center', fontWeight: 900, backgroundColor: '#fefce8', fontVariantNumeric: 'tabular-nums' }}>
                                   {formatFinishLess3(r.netRequiredQty)}
                                 </td>
-                                <td style={{ border: '1px solid #cbd5e1', padding: '3px 6px', textAlign: 'right', fontWeight: 800 }}>
+                                <td style={{ border: '1px solid #cbd5e1', padding: '3px 6px', textAlign: 'center', fontWeight: 800 }}>
                                   {isEditing && !isLocked ? (
                                     <input
                                       type="text"
@@ -2326,12 +2279,13 @@ export default function MonthlyDietSheetModal({
                                       }}
                                       onBlur={() => setEditingCell({ key: null, val: '' })}
                                       style={{
-                                        width: '92px',
-                                        padding: '2px 5px',
-                                        textAlign: 'right',
+                                        width: '88px',
+                                        padding: '2px 6px',
+                                        textAlign: 'center',
                                         fontWeight: 800,
-                                        fontSize: '0.86rem',
-                                        border: '1px solid #3b82f6',
+                                        fontSize: '0.88rem',
+                                        fontVariantNumeric: 'tabular-nums',
+                                        border: '1.5px solid #3b82f6',
                                         borderRadius: '4px',
                                         backgroundColor: '#eff6ff'
                                       }}
@@ -2340,16 +2294,16 @@ export default function MonthlyDietSheetModal({
                                     formatFinishLess3(r.receivedQty)
                                   )}
                                 </td>
-                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 800, color: r.shortSupply > 0 ? '#dc2626' : '#0f172a' }}>
+                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 10px', textAlign: 'center', fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: r.shortSupply > 0 ? '#dc2626' : '#0f172a' }}>
                                   {formatFinishLess3(r.shortSupply)}
                                 </td>
-                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 900, backgroundColor: '#eff6ff', color: '#1e3a8a' }}>
+                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 10px', textAlign: 'center', fontWeight: 900, backgroundColor: '#eff6ff', color: '#1e3a8a', fontVariantNumeric: 'tabular-nums' }}>
                                   {formatFinishLess3(r.netPayableWeight)}
                                 </td>
-                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 800, backgroundColor: '#fff7ed', color: '#9a3412' }}>
+                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'center', fontWeight: 800, backgroundColor: '#fff7ed', color: '#9a3412', fontVariantNumeric: 'tabular-nums' }}>
                                   {r.approvedRate.toFixed(2)}
                                 </td>
-                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 900, backgroundColor: '#f0fdf4', color: '#14532d' }}>
+                                <td style={{ border: '1px solid #cbd5e1', padding: '4px 10px', textAlign: 'center', fontWeight: 900, backgroundColor: '#f0fdf4', color: '#14532d', fontVariantNumeric: 'tabular-nums' }}>
                                   {r.claimAmount.toFixed(2)}
                                 </td>
                               </tr>
@@ -2357,19 +2311,19 @@ export default function MonthlyDietSheetModal({
                           })}
                         </tbody>
                         <tfoot>
-                          <tr style={{ backgroundColor: '#bbf7d0', color: '#0f172a', fontWeight: 900, fontSize: '0.94rem' }}>
-                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'center' }}>
-                              TOTAL ({comp.rows.length} Days)
+                          <tr style={{ backgroundColor: '#bbf7d0', color: '#0f172a', fontWeight: 900, fontSize: '0.92rem', fontVariantNumeric: 'tabular-nums' }}>
+                            <td style={{ border: '1px solid #15803d', padding: '6px 4px', textAlign: 'center' }}>
+                              TOTAL
                             </td>
-                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{comp.totals.totalDiet}</td>
-                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{formatFinishLess3(comp.totals.totalRequired)}</td>
-                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{formatFinishLess3(comp.totals.totalWastage)}</td>
-                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right', backgroundColor: '#facc15' }}>{formatFinishLess3(comp.totals.totalToBeSupplied)}</td>
-                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{formatFinishLess3(comp.totals.totalReceived)}</td>
-                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{formatFinishLess3(comp.totals.totalShortSupply)}</td>
-                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{formatFinishLess3(comp.totals.totalNetPayable)}</td>
-                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{comp.approvedRate.toFixed(2)}</td>
-                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'right' }}>{comp.totals.totalClaimAmount.toFixed(2)}</td>
+                            <td style={{ border: '1px solid #15803d', padding: '6px 6px', textAlign: 'center' }}>{comp.totals.totalDiet}</td>
+                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'center' }}>{formatFinishLess3(comp.totals.totalRequired)}</td>
+                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'center' }}>{formatFinishLess3(comp.totals.totalWastage)}</td>
+                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'center', backgroundColor: '#facc15' }}>{formatFinishLess3(comp.totals.totalToBeSupplied)}</td>
+                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'center' }}>{formatFinishLess3(comp.totals.totalReceived)}</td>
+                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'center' }}>{formatFinishLess3(comp.totals.totalShortSupply)}</td>
+                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'center' }}>{formatFinishLess3(comp.totals.totalNetPayable)}</td>
+                            <td style={{ border: '1px solid #15803d', padding: '6px 6px', textAlign: 'center' }}>{comp.approvedRate.toFixed(2)}</td>
+                            <td style={{ border: '1px solid #15803d', padding: '6px 8px', textAlign: 'center' }}>{comp.totals.totalClaimAmount.toFixed(2)}</td>
                           </tr>
                         </tfoot>
                       </table>
@@ -2378,39 +2332,39 @@ export default function MonthlyDietSheetModal({
                     {/* Separate Item-wise Abstract immediately below the item's Monthly Diet Sheet */}
                     <div style={{ backgroundColor: '#faf5ff', borderTop: '2px solid #7e22ce', padding: '0.65rem 1rem' }}>
                       <div style={{ fontWeight: 900, fontSize: '0.95rem', color: '#581c87', marginBottom: '0.4rem' }}>
-                        📑 Separate Item-wise Abstract — {comp.item.itemName} ({comp.item.itemNameEn})
+                        📑 Separate Item-wise Abstract — {headerTitleName}
                       </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.5rem' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: '0.5rem' }}>
                         <div style={{ backgroundColor: '#ffffff', border: '1px solid #d8b4fe', borderRadius: '8px', padding: '0.4rem 0.7rem' }}>
-                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Total Required Quantity</div>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Rq. {u} (3)</div>
                           <div style={{ fontSize: '1rem', fontWeight: 900, color: '#0f172a' }}>{formatFinishLess3(comp.totals.totalRequired)} {u}</div>
                         </div>
                         <div style={{ backgroundColor: '#ffffff', border: '1px solid #d8b4fe', borderRadius: '8px', padding: '0.4rem 0.7rem' }}>
-                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Total Wastage</div>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Wa {u} (4)</div>
                           <div style={{ fontSize: '1rem', fontWeight: 900, color: '#b45309' }}>{formatFinishLess3(comp.totals.totalWastage)} {u}</div>
                         </div>
                         <div style={{ backgroundColor: '#fefce8', border: '1px solid #fde047', borderRadius: '8px', padding: '0.4rem 0.7rem' }}>
-                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#854d0e' }}>Net Required Qty (3+4)</div>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#854d0e' }}>T.Rq (5) (3+4)</div>
                           <div style={{ fontSize: '1rem', fontWeight: 900, color: '#713f12' }}>{formatFinishLess3(comp.totals.totalToBeSupplied)} {u}</div>
                         </div>
                         <div style={{ backgroundColor: '#ffffff', border: '1px solid #d8b4fe', borderRadius: '8px', padding: '0.4rem 0.7rem' }}>
-                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Total Received Quantity</div>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Rd {u} (6)</div>
                           <div style={{ fontSize: '1rem', fontWeight: 900, color: '#0f172a' }}>{formatFinishLess3(comp.totals.totalReceived)} {u}</div>
                         </div>
                         <div style={{ backgroundColor: '#ffffff', border: '1px solid #d8b4fe', borderRadius: '8px', padding: '0.4rem 0.7rem' }}>
-                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Total Short Supply</div>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Sho {u} (7) (5-6)</div>
                           <div style={{ fontSize: '1rem', fontWeight: 900, color: '#dc2626' }}>{formatFinishLess3(comp.totals.totalShortSupply)} {u}</div>
                         </div>
                         <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #22c55e', borderRadius: '8px', padding: '0.4rem 0.7rem' }}>
-                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#166534' }}>Accepted to Payment ({u})</div>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#166534' }}>Rd {u} Payment (8)</div>
                           <div style={{ fontSize: '1rem', fontWeight: 900, color: '#14532d' }}>{formatFinishLess3(comp.totals.totalNetPayable)} {u}</div>
                         </div>
                         <div style={{ backgroundColor: '#ffffff', border: '1px solid #d8b4fe', borderRadius: '8px', padding: '0.4rem 0.7rem' }}>
-                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Rate</div>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#6b21a8' }}>Rate (9)</div>
                           <div style={{ fontSize: '1rem', fontWeight: 900, color: '#1e3a8a' }}>₹{comp.approvedRate.toFixed(2)} / {u}</div>
                         </div>
                         <div style={{ backgroundColor: '#fdf2f8', border: '1.5px solid #db2777', borderRadius: '8px', padding: '0.4rem 0.7rem' }}>
-                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#9d174d' }}>Eligible Amount</div>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#9d174d' }}>Elig Rs. (10) (8×9)</div>
                           <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#831843' }}>
                             ₹{comp.totals.totalClaimAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </div>
