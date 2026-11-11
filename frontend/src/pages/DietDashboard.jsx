@@ -363,6 +363,32 @@ export default function DietDashboard() {
             </button>
           ))}
 
+          {/* Diet Short Supply (Supplier Delivery Entry Q&A -> Monthly Diet Sheet) */}
+          <button
+            type="button"
+            onClick={() => setShowMonthlyModal(true)}
+            title="Open Diet Short Supply – Supplier Delivery Entry (Question & Answer Form)"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.65rem',
+              width: '100%',
+              padding: '0.58rem 0.8rem',
+              borderRadius: '8px',
+              border: '2px solid #dc2626',
+              backgroundColor: '#7dd3fc',
+              color: '#dc2626',
+              fontWeight: 900,
+              fontSize: '0.86rem',
+              cursor: 'pointer',
+              textAlign: 'left',
+              marginTop: '0.2rem'
+            }}
+          >
+            <PackageCheck size={17} color="#dc2626" />
+            <span>Diet Short Supply</span>
+          </button>
+
           {/* Additional Register & Report Links */}
           <button
             type="button"
@@ -544,12 +570,13 @@ export default function DietDashboard() {
         </main>
       </div>
 
-      {/* MONTHLY DIET SHEET MODAL */}
+      {/* MONTHLY DIET SHEET MODAL (WITH SUPPLIER DELIVERY ENTRY Q&A FORM) */}
       <MonthlyDietSheetModal
         isOpen={showMonthlyModal}
         onClose={() => setShowMonthlyModal(false)}
         activePatients={activePatients}
         currentSelectedDate={new Date().toISOString().split('T')[0]}
+        initialOpenQaForm={true}
       />
 
       {/* FOOD ITEM SUPPLIER & CONTRACTOR MODAL */}

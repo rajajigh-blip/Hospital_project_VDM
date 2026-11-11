@@ -3,6 +3,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import HospitalDietDbBackupView from './HospitalDietDbBackupView';
+import SupplierDeliveryQaModal from './SupplierDeliveryQaModal';
 import {
   getStoredDietItems,
   getStoredContractors,
@@ -38,7 +39,8 @@ export default function MonthlyDietSheetModal({
   isOpen,
   onClose,
   activePatients = [],
-  currentSelectedDate = ''
+  currentSelectedDate = '',
+  initialOpenQaForm = false
 }) {
   const initDate = currentSelectedDate ? new Date(currentSelectedDate) : new Date();
   const [selectedMonth, setSelectedMonth] = useState(
@@ -78,13 +80,44 @@ export default function MonthlyDietSheetModal({
   const [isLocked, setIsLocked] = useState(false);
   const [isEditing, setIsEditing] = useState(true);
 
-  // Sub-modals: Approved Rate editor, Excel View preview, Email Send modal, and Hospital Diet DB Backup modal
+  // Sub-modals: Approved Rate editor, Excel View preview, Email Send modal, DB Backup modal, and Supplier Delivery Entry (Q&A Form)
   const [showRateModal, setShowRateModal] = useState(false);
   const [showExcelViewModal, setShowExcelViewModal] = useState(false);
   const [showEmailModal, setShowEmailModal] = useState(false);
   const [dbBackupLookupDate, setDbBackupLookupDate] = useState(null);
+  const [supplierQaContext, setSupplierQaContext] = useState(null); // { dateIso, contractorId, itemId } | null
+  const [openMobileDropdown, setOpenMobileDropdown] = useState(null); // 'ITEM' | null
   const [emailTo, setEmailTo] = useState('viruthachalamgh@gmail.com, rajaji.gh@gmail.com');
   const [emailSending, setEmailSending] = useState(false);
+
+  // Mobile Touch Screen – Auto Scroll to Top helper for Monthly Diet Sheet fields
+  const printableAreaRef = useRef(null);
+  const itemSelectorBarRef = useRef(null);
+
+  const scrollElementToViewportTop = (el) => {
+    if (!el) return;
+    setTimeout(() => {
+      const container = printableAreaRef.current;
+      if (container && container.contains(el)) {
+        const cRect = container.getBoundingClientRect();
+        const eRect = el.getBoundingClientRect();
+        const nextTop = container.scrollTop + (eRect.top - cRect.top) - 12;
+        container.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
+      } else {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 35);
+  };
+
+  useEffect(() => {
+    if (isOpen && initialOpenQaForm) {
+      setSupplierQaContext({
+        dateIso: currentSelectedDate || '',
+        contractorId: selectedContractor === 'ALL' ? '1' : String(selectedContractor),
+        itemId: selectedItemId === 'ALL_ITEMS' ? '34' : String(selectedItemId)
+      });
+    }
+  }, [isOpen, initialOpenQaForm]);
 
   // Centered Notification Message ("all message display in center")
   const [centerMessage, setCenterMessage] = useState(null); // { text, type: 'success' | 'warning' | 'error' }
@@ -591,6 +624,29 @@ export default function MonthlyDietSheetModal({
       return next;
     });
     setIsSheetSaved(true);
+  };
+
+  // Batch save handler called directly by SupplierDeliveryQaModal (Saves into Image 4 Monthly Diet Sheet)
+  const handleBatchSaveFromQaModal = (updates = {}, meta = {}) => {
+    setReceivedMap(prev => {
+      const nextReceived = { ...prev, ...updates };
+      const nextSavedItems = { ...savedItemsMap };
+      if (meta.contractorId && meta.itemId && meta.itemId !== 'ALL') {
+        nextSavedItems[getItemSavedKey(meta.contractorId, meta.itemId)] = true;
+      } else {
+        dietItems.forEach(it => {
+          nextSavedItems[getItemSavedKey(it.contractorId, it.itemId)] = true;
+        });
+      }
+      setSavedItemsMap(nextSavedItems);
+      setIsSheetSaved(true);
+      persistMonthSheetState({
+        receivedMap: nextReceived,
+        savedItemsMap: nextSavedItems,
+        isSheetSaved: true
+      });
+      return nextReceived;
+    });
   };
 
   // Update daily No.of Diet count manually if needed (auto-saves immediately)
@@ -1519,21 +1575,55 @@ export default function MonthlyDietSheetModal({
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <div
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() =>
+                setSupplierQaContext({
+                  dateIso: '',
+                  contractorId: selectedContractor === 'ALL' ? '1' : String(selectedContractor),
+                  itemId: selectedItemId === 'ALL_ITEMS' ? '34' : String(selectedItemId)
+                })
+              }
+              title="Open Supplier Delivery Entry (Question & Answer Form) – Diet Short Supply"
+              style={{
+                background: 'linear-gradient(180deg, #bae6fd 0%, #7dd3fc 100%)',
+                border: '2px solid #dc2626',
+                borderRadius: '8px',
+                padding: '0.42rem 1rem',
+                fontWeight: 900,
+                fontSize: '0.96rem',
+                color: '#dc2626',
+                cursor: 'pointer',
+                boxShadow: '0 3px 8px rgba(0,0,0,0.22)'
+              }}
+            >
+              📝 Diet Short Supply (Q&amp;A Entry)
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setSupplierQaContext({
+                  dateIso: '',
+                  contractorId: selectedContractor === 'ALL' ? '1' : String(selectedContractor),
+                  itemId: selectedItemId === 'ALL_ITEMS' ? '34' : String(selectedItemId)
+                })
+              }
               style={{
                 background: 'linear-gradient(180deg, #15803d 0%, #166534 100%)',
                 border: '2px solid #ffffff',
                 borderRadius: '8px',
-                padding: '0.48rem 1.4rem',
+                padding: '0.48rem 1.2rem',
                 fontWeight: 900,
-                fontSize: '1.08rem',
+                fontSize: '1.02rem',
                 color: '#ffffff',
+                cursor: 'pointer',
                 boxShadow: '0 3px 8px rgba(0,0,0,0.2)'
               }}
             >
               Food Items Supplier Assignment
-            </div>
+            </button>
 
             <button
               type="button"
@@ -1577,6 +1667,7 @@ export default function MonthlyDietSheetModal({
               Month :{' '}
               <select
                 value={selectedMonth}
+                onFocus={(e) => scrollElementToViewportTop(e.currentTarget)}
                 onChange={(e) => setSelectedMonth(Number(e.target.value))}
                 style={{
                   padding: '0.35rem 0.7rem',
@@ -1597,6 +1688,7 @@ export default function MonthlyDietSheetModal({
               Year :{' '}
               <select
                 value={selectedYear}
+                onFocus={(e) => scrollElementToViewportTop(e.currentTarget)}
                 onChange={(e) => setSelectedYear(Number(e.target.value))}
                 style={{
                   padding: '0.35rem 0.7rem',
@@ -1617,6 +1709,7 @@ export default function MonthlyDietSheetModal({
               Contractor :{' '}
               <select
                 value={selectedContractor}
+                onFocus={(e) => scrollElementToViewportTop(e.currentTarget)}
                 onChange={(e) => handleSelectContractor(e.target.value)}
                 style={{
                   padding: '0.35rem 0.7rem',
@@ -1646,10 +1739,12 @@ export default function MonthlyDietSheetModal({
         ===================================================================== */}
         <div
           id="monthly-diet-printable-area"
+          ref={printableAreaRef}
           style={{
             flex: 1,
             overflowY: 'auto',
-            padding: '0.25rem 0.5rem',
+            WebkitOverflowScrolling: 'touch',
+            padding: '0.25rem 0.5rem 45vh 0.5rem',
             backgroundColor: '#ffffff'
           }}
         >
@@ -1962,8 +2057,9 @@ export default function MonthlyDietSheetModal({
           =================================================================== */}
           {viewMode === 'ITEM_WISE' && (
             <div>
-              {/* Compact Item Selector Bar with Prev (←) & Next (→) Navigation */}
+              {/* Compact Item Selector Bar with Prev (←) & Next (→) Navigation + Mobile Touch Auto-Scroll-to-Top */}
               <div
+                ref={itemSelectorBarRef}
                 className="no-print"
                 style={{
                   backgroundColor: '#f1f5f9',
@@ -1975,7 +2071,8 @@ export default function MonthlyDietSheetModal({
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   flexWrap: 'wrap',
-                  gap: '0.4rem'
+                  gap: '0.4rem',
+                  position: 'relative'
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
@@ -2007,6 +2104,7 @@ export default function MonthlyDietSheetModal({
                   </span>
                   <select
                     value={selectedItemId}
+                    onFocus={() => scrollElementToViewportTop(itemSelectorBarRef.current)}
                     onChange={(e) => setSelectedItemId(e.target.value)}
                     style={{
                       padding: '0.3rem 0.7rem',
@@ -2034,6 +2132,27 @@ export default function MonthlyDietSheetModal({
                   <button
                     type="button"
                     onClick={() => {
+                      scrollElementToViewportTop(itemSelectorBarRef.current);
+                      setOpenMobileDropdown(prev => (prev === 'ITEM' ? null : 'ITEM'));
+                    }}
+                    title="Touch to Auto-Scroll to Top & Show Full Item List"
+                    style={{
+                      padding: '0.28rem 0.6rem',
+                      borderRadius: '6px',
+                      border: '1.5px solid #1d4ed8',
+                      backgroundColor: '#dbeafe',
+                      color: '#1e3a8a',
+                      fontWeight: 900,
+                      fontSize: '0.8rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    📋 Full List {openMobileDropdown === 'ITEM' ? '▲' : '▼'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
                       if (filteredItemsComputed.length === 0) return;
                       const curIdx = filteredItemsComputed.findIndex(c => String(c.item.itemId) === String(selectedItemId));
                       const nextIdx = curIdx >= 0 && curIdx < filteredItemsComputed.length - 1 ? curIdx + 1 : 0;
@@ -2055,7 +2174,30 @@ export default function MonthlyDietSheetModal({
                   </button>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '0.84rem', fontWeight: 800, color: '#334155' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.84rem', fontWeight: 800, color: '#334155', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSupplierQaContext({
+                        dateIso: '',
+                        contractorId: selectedContractor === 'ALL' ? '1' : String(selectedContractor),
+                        itemId: selectedItemId === 'ALL_ITEMS' ? '34' : String(selectedItemId)
+                      })
+                    }
+                    style={{
+                      padding: '0.26rem 0.7rem',
+                      borderRadius: '6px',
+                      border: '1.5px solid #dc2626',
+                      backgroundColor: '#bae6fd',
+                      color: '#b91c1c',
+                      fontWeight: 900,
+                      fontSize: '0.8rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    📝 Diet Short Supply (Q&amp;A Form)
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => setDbBackupLookupDate('')}
@@ -2079,6 +2221,78 @@ export default function MonthlyDietSheetModal({
                     </strong>
                   </span>
                 </div>
+
+                {/* Mobile Touch Full-List Dropdown Drawer for Select Diet Item */}
+                {openMobileDropdown === 'ITEM' && (
+                  <div
+                    style={{
+                      width: '100%',
+                      marginTop: '0.35rem',
+                      backgroundColor: '#ffffff',
+                      border: '2px solid #1d4ed8',
+                      borderRadius: '8px',
+                      maxHeight: '300px',
+                      overflowY: 'auto',
+                      WebkitOverflowScrolling: 'touch',
+                      boxShadow: '0 14px 28px rgba(0,0,0,0.22)',
+                      zIndex: 50
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedItemId('ALL_ITEMS');
+                        setOpenMobileDropdown(null);
+                      }}
+                      style={{
+                        width: '100%',
+                        padding: '0.55rem 0.8rem',
+                        border: 'none',
+                        borderBottom: '1px solid #e2e8f0',
+                        backgroundColor: selectedItemId === 'ALL_ITEMS' ? '#dbeafe' : '#ffffff',
+                        fontWeight: 900,
+                        fontSize: '0.88rem',
+                        textAlign: 'left',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      📑 Show All Diet Items Sequentially ({filteredItemsComputed.length} Items)
+                    </button>
+                    {filteredItemsComputed.map((comp, idx) => {
+                      const optName = comp.item.itemNameEn && !String(comp.item.itemName || '').includes(comp.item.itemNameEn)
+                        ? `${comp.item.itemName} (${comp.item.itemNameEn})`
+                        : comp.item.itemName;
+                      const isSel = String(comp.item.itemId) === String(selectedItemId);
+                      return (
+                        <button
+                          key={comp.item.itemId}
+                          type="button"
+                          onClick={() => {
+                            setSelectedItemId(String(comp.item.itemId));
+                            setOpenMobileDropdown(null);
+                          }}
+                          style={{
+                            width: '100%',
+                            padding: '0.55rem 0.8rem',
+                            border: 'none',
+                            borderBottom: '1px solid #e2e8f0',
+                            backgroundColor: isSel ? '#dbeafe' : '#ffffff',
+                            color: '#0f172a',
+                            fontWeight: 900,
+                            fontSize: '0.88rem',
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            justifyContent: 'space-between'
+                          }}
+                        >
+                          <span>{idx + 1}. {optName} — C{comp.item.contractorId}</span>
+                          {isSel && <span style={{ color: '#16a34a' }}>✔</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {itemsToRenderInItemWise.map((comp) => {
@@ -2120,7 +2334,29 @@ export default function MonthlyDietSheetModal({
                         </span>
                       </div>
 
-                      <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSupplierQaContext({
+                              dateIso: '',
+                              contractorId: String(comp.item.contractorId || 1),
+                              itemId: String(comp.item.itemId)
+                            })
+                          }
+                          style={{
+                            padding: '0.24rem 0.65rem',
+                            borderRadius: '6px',
+                            border: '1.5px solid #fde047',
+                            backgroundColor: '#7e22ce',
+                            color: '#ffffff',
+                            fontWeight: 900,
+                            fontSize: '0.76rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          💬 Delivery Q&amp;A Entry
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleDownloadSingleItemPdf(comp, 'landscape')}
@@ -2216,8 +2452,25 @@ export default function MonthlyDietSheetModal({
                             <th style={{ border: '1px solid #64748b', padding: '4px 4px', textAlign: 'center', backgroundColor: '#ca8a04', whiteSpace: 'nowrap' }}>
                               T.Rq<br /><span style={{ fontSize: '0.78rem', color: '#ffffff' }}>(5) (3+4)</span>
                             </th>
-                            <th style={{ border: '1px solid #64748b', padding: '4px 4px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                              Rd {u}<br /><span style={{ fontSize: '0.78rem', color: '#fde047' }}>(6)</span>
+                            <th
+                              onClick={() =>
+                                setSupplierQaContext({
+                                  dateIso: '',
+                                  contractorId: String(comp.item.contractorId || 1),
+                                  itemId: String(comp.item.itemId)
+                                })
+                              }
+                              title="Click to open Supplier Delivery Entry (Question & Answer Form)"
+                              style={{
+                                border: '1px solid #64748b',
+                                padding: '4px 4px',
+                                textAlign: 'center',
+                                whiteSpace: 'nowrap',
+                                cursor: 'pointer',
+                                textDecoration: 'underline'
+                              }}
+                            >
+                              Rd {u} 💬<br /><span style={{ fontSize: '0.78rem', color: '#fde047' }}>(6)</span>
                             </th>
                             <th style={{ border: '1px solid #64748b', padding: '4px 4px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                               Sho {u}<br /><span style={{ fontSize: '0.78rem', color: '#fde047' }}>(7) (5-6)</span>
@@ -2277,7 +2530,10 @@ export default function MonthlyDietSheetModal({
                                       type="text"
                                       inputMode="decimal"
                                       value={displayRec}
-                                      onFocus={() => setEditingCell({ key: cellKey, val: formatFinishLess3(r.receivedQty) })}
+                                      onFocus={(e) => {
+                                        setEditingCell({ key: cellKey, val: formatFinishLess3(r.receivedQty) });
+                                        scrollElementToViewportTop(e.currentTarget.closest('tr') || e.currentTarget);
+                                      }}
                                       onChange={(e) => {
                                         setEditingCell({ key: cellKey, val: e.target.value });
                                         handleReceivedChange(r.isoDate, comp.item.contractorId, comp.item.itemId, e.target.value);
@@ -3032,6 +3288,38 @@ export default function MonthlyDietSheetModal({
             </div>
           </div>
         </div>
+      )}
+
+      {/* =====================================================================
+          SUPPLIER DELIVERY ENTRY (QUESTION & ANSWER FORM) – DIET SHORT SUPPLY MODAL
+          Saves directly into Monthly Diet Sheet (4-படம்) with Mobile Touch Auto-Scroll-to-Top
+      ===================================================================== */}
+      {supplierQaContext !== null && (
+        <SupplierDeliveryQaModal
+          isOpen={true}
+          onClose={() => setSupplierQaContext(null)}
+          selectedYear={selectedYear}
+          selectedMonth={selectedMonth}
+          initialDateIso={supplierQaContext.dateIso || ''}
+          initialContractorId={supplierQaContext.contractorId || '1'}
+          initialItemId={supplierQaContext.itemId || '34'}
+          calendarDates={calendarDates}
+          dietItems={dietItems}
+          contractors={contractors}
+          receivedMap={receivedMap}
+          onSaveDeliveryEntries={handleBatchSaveFromQaModal}
+          onChangeMonthYear={(yr, mo) => {
+            if (yr) setSelectedYear(Number(yr));
+            if (mo) setSelectedMonth(Number(mo));
+          }}
+          onViewMonthlySheet={(dateIso, cId, itId) => {
+            if (itId && itId !== 'ALL_ITEMS' && itId !== 'ALL') {
+              setSelectedItemId(String(itId));
+            }
+            setViewMode('ITEM_WISE');
+            setSupplierQaContext(null);
+          }}
+        />
       )}
 
       {/* =====================================================================

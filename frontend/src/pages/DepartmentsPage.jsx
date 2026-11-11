@@ -23,12 +23,14 @@ import {
   UtensilsCrossed,
   Home
 } from 'lucide-react';
+import MonthlyDietSheetModal from '../components/diet/MonthlyDietSheetModal';
 import './DepartmentsPage.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
 const DepartmentsPage = () => {
   const navigate = useNavigate();
+  const [showDietShortSupplyModal, setShowDietShortSupplyModal] = useState(false);
   const [pipelineStats, setPipelineStats] = useState({
     so1: { pending: 0 },
     so2: { pending: 0 },
@@ -392,8 +394,50 @@ const DepartmentsPage = () => {
               <span>E-Tender</span>
               <ChevronRight size={18} color="#dc2626" />
             </button>
+
+            {/* DIET SHORT SUPPLY BUTTON (Opens Supplier Delivery Entry Q&A Form & Saves Directly to Monthly Diet Sheet) */}
+            <button
+              type="button"
+              onClick={() => setShowDietShortSupplyModal(true)}
+              style={{
+                backgroundColor: '#7dd3fc',
+                color: '#dc2626',
+                border: '2px solid #0284c7',
+                borderRadius: '8px',
+                padding: '0.7rem 1.85rem',
+                fontSize: '1.05rem',
+                fontWeight: '900',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.65rem',
+                boxShadow: '0 4px 12px rgba(2, 132, 199, 0.35)',
+                transition: 'all 0.2s ease',
+                letterSpacing: '0.02em',
+                lineHeight: 1.15
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = '#38bdf8';
+                e.currentTarget.style.transform = 'translateY(-2px)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = '#7dd3fc';
+                e.currentTarget.style.transform = 'none';
+              }}
+            >
+              <PackageCheck size={22} color="#dc2626" />
+              <span>Diet Short Supply</span>
+              <ChevronRight size={18} color="#dc2626" />
+            </button>
           </div>
         </div>
+
+        {/* HOSPITAL DIET MODEL – MONTHLY DIET SHEET + SUPPLIER DELIVERY ENTRY (Q&A FORM) */}
+        <MonthlyDietSheetModal
+          isOpen={showDietShortSupplyModal}
+          onClose={() => setShowDietShortSupplyModal(false)}
+          initialOpenQaForm={true}
+        />
 
         {/* Footer */}
         <footer className="dept-footer">
