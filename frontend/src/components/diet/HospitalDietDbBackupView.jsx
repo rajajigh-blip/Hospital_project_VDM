@@ -40,7 +40,7 @@ const getTimestampString = () => {
   return `${y}${m}${day}_${h}${min}${s}`;
 };
 
-export default function HospitalDietDbBackupView({ onClose }) {
+export default function HospitalDietDbBackupView({ onClose, initialExpandedDate = null }) {
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState('');
   const [manualRecords, setManualRecords] = useState([]);
@@ -48,9 +48,15 @@ export default function HospitalDietDbBackupView({ onClose }) {
   const [dietItems, setDietItems] = useState(() => getStoredDietItems());
   const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
   const [lastBackupTime, setLastBackupTime] = useState(null);
-  const [expandedDate, setExpandedDate] = useState(null);
+  const [expandedDate, setExpandedDate] = useState(initialExpandedDate || null);
 
-  // Fetch full Hospital Diet dataset from PostgreSQL Database
+  useEffect(() => {
+    if (initialExpandedDate) {
+      setExpandedDate(initialExpandedDate);
+    }
+  }, [initialExpandedDate]);
+
+  // Fetch full Hospital Diet dataset from PostgreSQL Database + LocalStorage DB Backup
   const fetchAllData = useCallback(async () => {
     setLoading(true);
     setStatusMsg({ type: '', text: '' });
@@ -62,59 +68,118 @@ export default function HospitalDietDbBackupView({ onClose }) {
         fetch(`${API_BASE_URL}/api/diet/config?_t=${Date.now()}`, { headers }).catch(() => null)
       ]);
 
-      let loadedRecords = [];
-      if (recordsRes && recordsRes.ok) {
-        const data = await recordsRes.json();
-        if (Array.isArray(data) && data.length > 0) {
-          loadedRecords = data;
-        }
-      }
+      const mergedByDate = {};
 
-      // If backend has no records yet, scan localStorage for saved dates
-      if (loadedRecords.length === 0) {
-        const localList = [];
+      // 1. Scan localStorage for saved manual diet / direct total dates
+      try {
         for (let i = 0; i < localStorage.length; i++) {
           const key = localStorage.key(i);
-          if (key && key.startsWith('gh_manual_diet_')) {
-            const dateStr = key.replace('gh_manual_diet_', '');
+          if (key && key.startsWith('gh_manual_diet_') && !key.startsWith('gh_manual_diet_locked_')) {
+            const dateStr = key.replace('gh_manual_diet_', '').trim();
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
             try {
               const rows = JSON.parse(localStorage.getItem(key));
               if (Array.isArray(rows) && rows.length > 0) {
                 const totalDiet = rows.reduce((s, r) => s + (parseInt(r.dietCount, 10) || 0), 0);
                 const totalSelfFood = rows.reduce((s, r) => s + (parseInt(r.selfFoodCount, 10) || 0), 0);
                 const totalEgg = rows.reduce((s, r) => s + (parseInt(r.eggCount, 10) || 0), 0);
-                localList.push({
-                  dietDate: dateStr,
-                  dataJson: JSON.stringify(rows),
-                  totalDiet,
-                  totalSelfFood,
-                  totalEgg,
-                  updatedAt: new Date().toISOString()
-                });
+                // Ignore legacy dummy 800/102/195 or 401/178 templates
+                const hasUserSaved = rows.some(r => r && r.userSaved === true);
+                if (totalDiet === 800 && totalSelfFood === 102 && totalEgg === 195) continue;
+                if (!hasUserSaved && totalDiet === 401 && totalSelfFood === 178) continue;
+                if (totalDiet > 0 || totalEgg > 0 || totalSelfFood > 0) {
+                  mergedByDate[dateStr] = {
+                    dietDate: dateStr,
+                    dataJson: JSON.stringify(rows),
+                    totalDiet,
+                    totalSelfFood,
+                    totalEgg,
+                    updatedAt: new Date().toISOString()
+                  };
+                }
               }
             } catch (e) {}
           }
         }
+        // Check DIRECT_TOTAL overrides if any
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith('gh_diet_direct_totals_')) {
+            const dateStr = key.replace('gh_diet_direct_totals_', '').trim();
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
+            const calcMethod = localStorage.getItem(`gh_diet_calc_method_${dateStr}`);
+            if (calcMethod === 'DIRECT_TOTAL') {
+              try {
+                const parsedDirect = JSON.parse(localStorage.getItem(key));
+                const dDiet = parseInt(parsedDirect?.totalPatients, 10) || 0;
+                const dEgg = parseInt(parsedDirect?.totalEgg, 10) || 0;
+                const dSelf = parseInt(parsedDirect?.totalSelfFood, 10) || 0;
+                if (dDiet > 0 || dEgg > 0 || dSelf > 0) {
+                  mergedByDate[dateStr] = {
+                    ...(mergedByDate[dateStr] || { dietDate: dateStr, dataJson: '[]', updatedAt: new Date().toISOString() }),
+                    dietDate: dateStr,
+                    totalDiet: dDiet,
+                    totalSelfFood: dSelf,
+                    totalEgg: dEgg
+                  };
+                }
+              } catch (e) {}
+            }
+          }
+        }
+      } catch (e) {}
 
-        // If even local storage is empty, add today's default template so user has immediate data
-        if (localList.length === 0) {
-          const today = new Date().toISOString().slice(0, 10);
-          const defRows = DEFAULT_MANUAL_DIET_ROWS;
-          const totalDiet = defRows.reduce((s, r) => s + (parseInt(r.dietCount, 10) || 0), 0);
-          const totalSelfFood = defRows.reduce((s, r) => s + (parseInt(r.selfFoodCount, 10) || 0), 0);
-          const totalEgg = defRows.reduce((s, r) => s + (parseInt(r.eggCount, 10) || 0), 0);
-          localList.push({
-            dietDate: today,
-            dataJson: JSON.stringify(defRows),
-            totalDiet,
-            totalSelfFood,
-            totalEgg,
-            updatedAt: new Date().toISOString()
+      // 2. Merge backend PostgreSQL records (`/api/diet/records`)
+      if (recordsRes && recordsRes.ok) {
+        const data = await recordsRes.json();
+        if (Array.isArray(data) && data.length > 0) {
+          data.forEach(rec => {
+            const rawDate = String(rec.dietDate || rec.date || '').trim().slice(0, 10);
+            if (!rawDate) return;
+            let wardSumDiet = 0;
+            let wardSumSelf = 0;
+            let wardSumEgg = 0;
+            try {
+              const parsedWards = rec.dataJson ? JSON.parse(rec.dataJson) : [];
+              if (Array.isArray(parsedWards)) {
+                wardSumDiet = parsedWards.reduce((s, w) => s + (parseInt(w.dietCount, 10) || 0), 0);
+                wardSumSelf = parsedWards.reduce((s, w) => s + (parseInt(w.selfFoodCount, 10) || 0), 0);
+                wardSumEgg = parsedWards.reduce((s, w) => s + (parseInt(w.eggCount, 10) || 0), 0);
+              }
+            } catch (e) {}
+            const tDiet = parseInt(rec.totalDiet, 10) || wardSumDiet || 0;
+            const tSelf = parseInt(rec.totalSelfFood, 10) || wardSumSelf || 0;
+            const tEgg = parseInt(rec.totalEgg, 10) || wardSumEgg || 0;
+            mergedByDate[rawDate] = {
+              ...rec,
+              dietDate: rawDate,
+              totalDiet: tDiet,
+              totalSelfFood: tSelf,
+              totalEgg: tEgg
+            };
           });
         }
+      }
 
-        localList.sort((a, b) => b.dietDate.localeCompare(a.dietDate));
-        loadedRecords = localList;
+      let loadedRecords = Object.values(mergedByDate).sort((a, b) =>
+        String(b.dietDate || '').localeCompare(String(a.dietDate || ''))
+      );
+
+      // If both backend and local storage are empty, add today's default template
+      if (loadedRecords.length === 0) {
+        const today = new Date().toISOString().slice(0, 10);
+        const defRows = DEFAULT_MANUAL_DIET_ROWS;
+        const totalDiet = defRows.reduce((s, r) => s + (parseInt(r.dietCount, 10) || 0), 0);
+        const totalSelfFood = defRows.reduce((s, r) => s + (parseInt(r.selfFoodCount, 10) || 0), 0);
+        const totalEgg = defRows.reduce((s, r) => s + (parseInt(r.eggCount, 10) || 0), 0);
+        loadedRecords = [{
+          dietDate: today,
+          dataJson: JSON.stringify(defRows),
+          totalDiet,
+          totalSelfFood,
+          totalEgg,
+          updatedAt: new Date().toISOString()
+        }];
       }
 
       setManualRecords(loadedRecords);
@@ -662,17 +727,18 @@ export default function HospitalDietDbBackupView({ onClose }) {
                   manualRecords.map((rec, idx) => {
                     const wards = getParsedWardRows(rec);
                     const isExpanded = expandedDate === rec.dietDate;
+                    const isHighlighted = initialExpandedDate && rec.dietDate === initialExpandedDate;
 
                     return (
                       <React.Fragment key={rec.dietDate || idx}>
-                        <tr style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                        <tr style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: isHighlighted ? '#fef9c3' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc') }}>
                           <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>
                             {idx + 1}
                           </td>
                           <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 800, color: '#1e40af' }}>
                             {rec.dietDate}
                           </td>
-                          <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 800, color: '#2563eb' }}>
+                          <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 900, fontSize: '1.02rem', color: '#1d4ed8', backgroundColor: isHighlighted ? '#fef08a' : 'transparent' }}>
                             {rec.totalDiet}
                           </td>
                           <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>
