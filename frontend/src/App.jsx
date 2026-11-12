@@ -350,7 +350,7 @@ const HIDE_HEADER_PATHS = [
   '/accounts-map', '/plan-map',
   '/bill-section-login', '/bill-section-register',
   '/discharge-login', '/discharge-register', '/discharge-module',
-  '/departments', '/discharge', '/admin', '/stock-dashboard', '/bill-section-dashboard',
+  '/departments', '/diet-short-supply', '/supplier-delivery', '/discharge', '/admin', '/stock-dashboard', '/bill-section-dashboard',
 
 ];
 
@@ -385,6 +385,8 @@ function AppLayout() {
 
           {/* Admission Admin routes */}
           <Route path="/departments" element={<DepartmentsPage />} />
+          <Route path="/diet-short-supply" element={<DepartmentsPage initialOpenDietShortSupply={true} />} />
+          <Route path="/supplier-delivery" element={<DepartmentsPage initialOpenDietShortSupply={true} />} />
           <Route path="/login" element={
             <PublicRoute targetRole="ADMIN">
               <LoginPage />

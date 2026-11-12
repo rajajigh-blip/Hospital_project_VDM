@@ -28,9 +28,23 @@ import './DepartmentsPage.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
-const DepartmentsPage = () => {
+const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
   const navigate = useNavigate();
-  const [showDietShortSupplyModal, setShowDietShortSupplyModal] = useState(false);
+  const [showDietShortSupplyModal, setShowDietShortSupplyModal] = useState(() => {
+    if (initialOpenDietShortSupply) return true;
+    try {
+      const path = window.location.pathname.toLowerCase();
+      const params = new URLSearchParams(window.location.search);
+      if (
+        path.includes('diet-short-supply') ||
+        path.includes('supplier-delivery') ||
+        params.get('open') === 'diet-short-supply'
+      ) {
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  });
   const [pipelineStats, setPipelineStats] = useState({
     so1: { pending: 0 },
     so2: { pending: 0 },
