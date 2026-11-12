@@ -52,6 +52,16 @@ public class PatientController {
         }
     }
 
+    @GetMapping("/ip-ranges")
+    public ResponseEntity<java.util.Map<String, Object>> getDynamicIpRanges() {
+        try {
+            return ResponseEntity.ok(patientService.getDynamicIpRangesMetadata());
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
     @GetMapping("/missing-ip-numbers")
     public ResponseEntity<java.util.Map<String, Object>> getMissingIpNumbers(
             @org.springframework.web.bind.annotation.RequestParam(required = false) Integer year) {

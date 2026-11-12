@@ -99,6 +99,15 @@ public class DataSeeder implements CommandLineRunner {
         try { jdbcTemplate.execute("ALTER TABLE master_admission_table_of_patients ADD COLUMN IF NOT EXISTS egg_required BOOLEAN DEFAULT TRUE;"); } catch (Exception e) {}
         try { jdbcTemplate.execute("ALTER TABLE master_admission_table_of_patients ADD COLUMN IF NOT EXISTS diet_remarks VARCHAR(255) DEFAULT '';"); } catch (Exception e) {}
 
+        // Performance indexes for fast IP Number Range queries and dynamic max IP detection
+        try {
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_master_adm_patient_id ON master_admission_table_of_patients (patient_id);");
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_master_adm_ip_seq ON master_admission_table_of_patients ((CAST(CASE WHEN POSITION('-' IN TRIM(patient_id)) > 0 THEN split_part(TRIM(patient_id), '-', 2) ELSE TRIM(patient_id) END AS INTEGER))) WHERE patient_id IS NOT NULL AND TRIM(patient_id) ~ '^([0-9]+-)?[0-9]{1,8}$';");
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_active_patients_patient_id ON active_patients (patient_id);");
+        } catch (Exception e) {
+            System.out.println("Startup Migration: IP sequence index creation notice - " + e.getMessage());
+        }
+
         // Drop both possible FK constraints that block patient discharge (Hibernate re-adds them on update)
         try {
             jdbcTemplate.execute("ALTER TABLE discharge_entry DROP CONSTRAINT IF EXISTS fkc4xnbbu1vvuk88e6h5uoqcpvc");

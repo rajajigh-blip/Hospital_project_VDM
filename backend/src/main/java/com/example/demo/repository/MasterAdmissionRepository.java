@@ -35,21 +35,33 @@ public interface MasterAdmissionRepository extends JpaRepository<MasterAdmission
     @Query("SELECT m FROM MasterAdmission m WHERE m.admissionDate <= :endDate ORDER BY m.id DESC")
     java.util.List<MasterAdmission> findDietEligibleAdmissions(@Param("endDate") java.time.LocalDate endDate);
 
+    @Query(value = "SELECT COALESCE(MAX(CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER)), 17036) " +
+           "FROM master_admission_table_of_patients m " +
+           "WHERE m.patient_id IS NOT NULL AND TRIM(m.patient_id) ~ '^([0-9]+-)?[0-9]{1,8}$'",
+           nativeQuery = true)
+    Integer findMaxIpSequence();
+
     @Query(value = "SELECT * FROM master_admission_table_of_patients m " +
-           "WHERE m.patient_id ~ '^[0-9]+-[0-9]+$' " +
-           "AND CAST(split_part(m.patient_id, '-', 2) AS INTEGER) >= :fromIp " +
-           "AND CAST(split_part(m.patient_id, '-', 2) AS INTEGER) <= :toIp " +
+           "WHERE m.patient_id IS NOT NULL AND TRIM(m.patient_id) ~ '^([0-9]+-)?[0-9]{1,8}$' " +
+           "AND CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) >= :fromIp " +
+           "AND CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) <= :toIp " +
            "AND (:query IS NULL OR :query = '' OR " +
            "     LOWER(m.patient_id) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
-           "     LOWER(m.patient_name) LIKE LOWER(CONCAT('%', :query, '%'))) " +
-           "ORDER BY CAST(split_part(m.patient_id, '-', 2) AS INTEGER) DESC",
+           "     LOWER(COALESCE(m.patient_name, '')) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "     LOWER(COALESCE(m.ward_name, '')) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "     LOWER(COALESCE(m.mobile_no, '')) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "     LOWER(COALESCE(m.case_type, '')) LIKE LOWER(CONCAT('%', :query, '%'))) " +
+           "ORDER BY CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) DESC",
            countQuery = "SELECT COUNT(*) FROM master_admission_table_of_patients m " +
-           "WHERE m.patient_id ~ '^[0-9]+-[0-9]+$' " +
-           "AND CAST(split_part(m.patient_id, '-', 2) AS INTEGER) >= :fromIp " +
-           "AND CAST(split_part(m.patient_id, '-', 2) AS INTEGER) <= :toIp " +
+           "WHERE m.patient_id IS NOT NULL AND TRIM(m.patient_id) ~ '^([0-9]+-)?[0-9]{1,8}$' " +
+           "AND CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) >= :fromIp " +
+           "AND CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) <= :toIp " +
            "AND (:query IS NULL OR :query = '' OR " +
            "     LOWER(m.patient_id) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
-           "     LOWER(m.patient_name) LIKE LOWER(CONCAT('%', :query, '%')))",
+           "     LOWER(COALESCE(m.patient_name, '')) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "     LOWER(COALESCE(m.ward_name, '')) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "     LOWER(COALESCE(m.mobile_no, '')) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "     LOWER(COALESCE(m.case_type, '')) LIKE LOWER(CONCAT('%', :query, '%')))",
            nativeQuery = true)
     org.springframework.data.domain.Page<MasterAdmission> findByIpRange(
         @Param("fromIp") int fromIp, 
@@ -59,10 +71,10 @@ public interface MasterAdmissionRepository extends JpaRepository<MasterAdmission
     );
 
     @Query(value = "SELECT * FROM master_admission_table_of_patients m " +
-           "WHERE m.patient_id ~ '^[0-9]+-[0-9]+$' " +
-           "AND CAST(split_part(m.patient_id, '-', 2) AS INTEGER) >= :fromIp " +
-           "AND CAST(split_part(m.patient_id, '-', 2) AS INTEGER) <= :toIp " +
-           "ORDER BY CAST(split_part(m.patient_id, '-', 2) AS INTEGER) ASC",
+           "WHERE m.patient_id IS NOT NULL AND TRIM(m.patient_id) ~ '^([0-9]+-)?[0-9]{1,8}$' " +
+           "AND CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) >= :fromIp " +
+           "AND CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) <= :toIp " +
+           "ORDER BY CAST(CASE WHEN POSITION('-' IN TRIM(m.patient_id)) > 0 THEN split_part(TRIM(m.patient_id), '-', 2) ELSE TRIM(m.patient_id) END AS INTEGER) ASC",
            nativeQuery = true)
     java.util.List<MasterAdmission> findAllByIpRangeAsc(
         @Param("fromIp") int fromIp, 

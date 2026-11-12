@@ -212,49 +212,115 @@ public class PatientService {
         }
     }
 
-    public synchronized String generateNextPatientId() {
-        int currentYear = java.time.Year.now().getValue();
-        String prefix = currentYear + "-";
+    public int getHighestIpSequence() {
+        int maxSequence = MIN_VALID_IP_NUMBER - 1; // 17033, so next is at least 17034/17036
+
+        // 1. Fast native SQL MAX on master_admission_table_of_patients (across all year prefixes)
         try {
-            int maxSequence = MIN_VALID_IP_NUMBER - 1; // 17035, so next is at least 17036
+            Integer masterMax = masterAdmissionRepository.findMaxIpSequence();
+            if (masterMax != null && masterMax > maxSequence && masterMax < 10000000) {
+                maxSequence = masterMax;
+            }
+        } catch (Exception ignored) {
+        }
 
-            // 1. Query master table
-            try {
-                java.util.List<String> masterIds = masterAdmissionRepository.findPatientIdsWithPrefix(prefix);
-                if (masterIds != null) {
-                    for (String id : masterIds) {
-                        int seq = extractNumericIp(id);
-                        if (seq > maxSequence) {
-                            maxSequence = seq;
+        // 2. Fast native SQL MAX on active_patients (across all year prefixes)
+        try {
+            Integer activeMax = jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(MAX(CAST(CASE WHEN POSITION('-' IN TRIM(patient_id)) > 0 THEN split_part(TRIM(patient_id), '-', 2) ELSE TRIM(patient_id) END AS INTEGER)), 0) " +
+                    "FROM active_patients " +
+                    "WHERE patient_id IS NOT NULL AND TRIM(patient_id) ~ '^([0-9]+-)?[0-9]{1,8}$'",
+                    Integer.class);
+            if (activeMax != null && activeMax > maxSequence && activeMax < 10000000) {
+                maxSequence = activeMax;
+            }
+        } catch (Exception ignored) {
+        }
+
+        // 3. Fallback scan if native regex query was unsupported by underlying DB dialect
+        if (maxSequence <= 17036) {
+            String[] prefixes = new String[] { "2026-", java.time.Year.now().getValue() + "-" };
+            for (String pfx : prefixes) {
+                try {
+                    java.util.List<String> masterIds = masterAdmissionRepository.findPatientIdsWithPrefix(pfx);
+                    if (masterIds != null) {
+                        for (String id : masterIds) {
+                            int seq = extractNumericIp(id);
+                            if (seq > maxSequence && seq < 10000000) {
+                                maxSequence = seq;
+                            }
                         }
                     }
+                } catch (Exception ignored) {
                 }
-            } catch (Exception ignored) {
-            }
-
-            // 2. Query active table
-            try {
-                java.util.List<String> patientIds = patientRepository.findPatientIdsWithPrefix(prefix);
-                if (patientIds != null) {
-                    for (String id : patientIds) {
-                        int seq = extractNumericIp(id);
-                        if (seq > maxSequence) {
-                            maxSequence = seq;
+                try {
+                    java.util.List<String> patientIds = patientRepository.findPatientIdsWithPrefix(pfx);
+                    if (patientIds != null) {
+                        for (String id : patientIds) {
+                            int seq = extractNumericIp(id);
+                            if (seq > maxSequence && seq < 10000000) {
+                                maxSequence = seq;
+                            }
                         }
                     }
+                } catch (Exception ignored) {
                 }
-            } catch (Exception ignored) {
             }
+        }
 
-            int nextSequence = Math.max(maxSequence + 1, MIN_VALID_IP_NUMBER);
+        return Math.max(maxSequence, 17036);
+    }
+
+    public java.util.Map<String, Object> getDynamicIpRangesMetadata() {
+        int highestIp = getHighestIpSequence();
+        int effectiveYear = Math.max(2026, java.time.Year.now().getValue());
+        int nextSeq = Math.max(highestIp + 1, 17036);
+
+        java.util.List<java.util.Map<String, Object>> ranges = new java.util.ArrayList<>();
+        java.util.Map<String, Object> firstRange = new java.util.HashMap<>();
+        firstRange.put("from", 17036);
+        firstRange.put("to", 18000);
+        firstRange.put("label", "17036 - 18000");
+        ranges.add(firstRange);
+
+        int start = 18001;
+        int maxLimit = Math.max(18000, highestIp);
+        while (start <= maxLimit) {
+            int end = start + 999;
+            java.util.Map<String, Object> r = new java.util.HashMap<>();
+            r.put("from", start);
+            r.put("to", end);
+            r.put("label", start + " - " + end);
+            ranges.add(r);
+            start += 1000;
+        }
+
+        java.util.Map<String, Object> latestRange = ranges.get(ranges.size() - 1);
+        java.util.Map<String, Object> result = new java.util.HashMap<>();
+        result.put("minIp", 17036);
+        result.put("maxIp", highestIp);
+        result.put("nextSequence", nextSeq);
+        result.put("nextPatientId", effectiveYear + "-" + nextSeq);
+        result.put("latestRange", latestRange);
+        result.put("totalRanges", ranges.size());
+        result.put("ranges", ranges);
+        return result;
+    }
+
+    public synchronized String generateNextPatientId() {
+        int effectiveYear = Math.max(2026, java.time.Year.now().getValue());
+        String prefix = effectiveYear + "-";
+        try {
+            int maxSequence = getHighestIpSequence();
+            int nextSequence = Math.max(maxSequence + 1, 17036);
             return prefix + nextSequence;
         } catch (Exception e) {
-            return prefix + MIN_VALID_IP_NUMBER;
+            return prefix + 17036;
         }
     }
 
     public java.util.Map<String, Object> getMissingIpNumbers(Integer year) {
-        int targetYear = (year != null && year > 2000) ? year : java.time.Year.now().getValue();
+        int targetYear = (year != null && year > 2000) ? year : Math.max(2026, java.time.Year.now().getValue());
         String prefix = targetYear + "-";
 
         java.util.Map<Integer, java.util.Map<String, String>> existingMap = new java.util.HashMap<>();

@@ -150,11 +150,14 @@ const isTrueActivePatient = (p) => {
 // Helper to parse patientId like '2026-27272' for numeric operations
 const parsePatientId = (id) => {
   if (!id) return { year: 0, seq: 0 };
-  const parts = String(id).trim().split('-');
-  if (parts.length === 2) {
-    return { year: parseInt(parts[0], 10) || 0, seq: parseInt(parts[1], 10) || 0 };
+  const clean = String(id).trim();
+  if (clean.includes('-')) {
+    const parts = clean.split('-');
+    const yearVal = parseInt(parts[0].replace(/\D/g, ''), 10) || 0;
+    const seqVal = parseInt(parts[parts.length - 1].replace(/\D/g, ''), 10) || 0;
+    return { year: yearVal, seq: seqVal };
   }
-  return { year: 0, seq: parseInt(id, 10) || 0 };
+  return { year: 0, seq: parseInt(clean.replace(/\D/g, ''), 10) || 0 };
 };
 
 // Helper to parse IP from patient object or ID string
@@ -910,11 +913,7 @@ const AdminDashboard = ({ initialTab }) => {
       } catch (e) {}
 
       if (!fullList || fullList.length === 0) {
-        const res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=0&size=1000&query=${encodeURIComponent(effectiveQuery)}`);
-        if (res.ok) {
-          const data = await res.json();
-          fullList = data.content || [];
-        }
+        fullList = await fetchRangeRecordsViaPrefixFallback(selectedIpRange, '');
       }
 
       fullList = (fullList || []).filter(p => {
@@ -989,11 +988,7 @@ const AdminDashboard = ({ initialTab }) => {
       }
 
       // Attempt 2: Client-side PDF generation using jsPDF + autoTable (Immediate & exact)
-      const effectiveQuery = getRangePrefix(selectedIpRange);
-      const res = await fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=0&size=1000&query=${encodeURIComponent(effectiveQuery)}`);
-      if (!res.ok) throw new Error('Failed to fetch patient data for PDF');
-      const data = await res.json();
-      let list = data.content || [];
+      let list = await fetchRangeRecordsViaPrefixFallback(selectedIpRange, '');
 
       // Filter to exact range boundaries and sort ascending by Patient ID
       list = list.filter(p => {
@@ -1879,7 +1874,7 @@ const AdminDashboard = ({ initialTab }) => {
     };
   };
 
-  const fetchMissingIpNumbers = async (year = 2026) => {
+  const fetchMissingIpNumbers = async (year = 2026, allowFullScanFallback = false) => {
     setLoadingMissingIp(true);
     setMissingIpError('');
     try {
@@ -1888,16 +1883,16 @@ const AdminDashboard = ({ initialTab }) => {
         const res = await fetch(`${API_BASE_URL}/api/patients/missing-ip-numbers?year=${year}`);
         if (res.ok) {
           const json = await res.json();
-          if (json && json.missingList && json.missingList.length > 0) {
+          if (json && Array.isArray(json.missingList)) {
             data = json;
           }
         }
       } catch (backendErr) {
-        console.warn('Direct missing IP endpoint error, falling back to master scan:', backendErr);
+        console.warn('Direct missing IP endpoint error:', backendErr);
       }
 
-      if (!data || !data.missingList) {
-        // Fallback: authoritatively scan master admissions
+      if ((!data || !Array.isArray(data.missingList)) && allowFullScanFallback) {
+        // Fallback only when explicitly requested by user opening Missing IP modal
         const masterRes = await fetch(`${API_BASE_URL}/api/patients/master-admissions`);
         if (masterRes.ok) {
           const masterList = await masterRes.json();
@@ -1907,19 +1902,21 @@ const AdminDashboard = ({ initialTab }) => {
 
       if (data) {
         setMissingIpData(data);
-      } else {
+      } else if (allowFullScanFallback) {
         setMissingIpError('Failed to load missing IP numbers');
       }
     } catch (err) {
       console.error('Error fetching missing IP numbers:', err);
-      setMissingIpError('Network error connecting to server');
+      if (allowFullScanFallback) {
+        setMissingIpError('Network error connecting to server');
+      }
     } finally {
       setLoadingMissingIp(false);
     }
   };
 
   useEffect(() => {
-    fetchMissingIpNumbers();
+    fetchMissingIpNumbers(2026, false);
   }, []);
 
   useEffect(() => {
@@ -1938,7 +1935,7 @@ const AdminDashboard = ({ initialTab }) => {
 
   const handleToggleMissingIpDropdown = () => {
     if (!isMissingIpDropdownOpen && !missingIpData) {
-      fetchMissingIpNumbers();
+      fetchMissingIpNumbers(2026, true);
     }
     setIsMissingIpDropdownOpen(prev => !prev);
   };
@@ -1947,7 +1944,7 @@ const AdminDashboard = ({ initialTab }) => {
     setIsMissingIpDropdownOpen(false);
     setShowMissingIpModal(true);
     if (!missingIpData) {
-      fetchMissingIpNumbers();
+      fetchMissingIpNumbers(2026, true);
     }
   };
 
@@ -2047,11 +2044,12 @@ const AdminDashboard = ({ initialTab }) => {
   // Patient Records State
   const [patients, setPatients] = useState([]);
 
-  // 1000 IP Range System Helpers & States
-  const getIpRanges = (highestSeq = 28000) => {
+  // 1000 IP Range System Helpers & Dynamic Auto-Update States (No hardcoded upper limit)
+  const getIpRanges = (highestSeq = 18000) => {
     const ranges = [{ from: 17036, to: 18000, label: '17036 - 18000' }];
     let start = 18001;
-    const maxLimit = Math.max(28000, highestSeq);
+    const validSeq = (!isNaN(highestSeq) && highestSeq >= 17036 && highestSeq < 10000000) ? Number(highestSeq) : 18000;
+    const maxLimit = Math.max(18000, validSeq);
     while (start <= maxLimit) {
       let end = start + 999;
       ranges.push({
@@ -2064,31 +2062,91 @@ const AdminDashboard = ({ initialTab }) => {
     return ranges;
   };
 
-  const [availableIpRanges, setAvailableIpRanges] = useState(() => getIpRanges(28000));
+  const getInitialMaxIpSeq = () => {
+    let maxSeq = 18000;
+    try {
+      for (const item of VERIFIED_ACTIVE_156_SET) {
+        const parsed = parsePatientId(item);
+        if (parsed.seq > maxSeq && parsed.seq < 10000000) maxSeq = parsed.seq;
+      }
+      const cached = parseInt(localStorage.getItem('gh_highest_detected_ip_seq') || '0', 10);
+      if (!isNaN(cached) && cached > maxSeq && cached < 10000000) {
+        maxSeq = cached;
+      }
+    } catch (e) {}
+    return maxSeq;
+  };
+
+  const [highestDetectedIpSeq, setHighestDetectedIpSeq] = useState(getInitialMaxIpSeq);
+  const hasUserManuallySelectedRangeRef = useRef(false);
+  const hasUserManuallySelectedDischargeRangeRef = useRef(false);
+
+  const [availableIpRanges, setAvailableIpRanges] = useState(() => getIpRanges(getInitialMaxIpSeq()));
   const [selectedIpRange, setSelectedIpRange] = useState(() => {
-    const ranges = getIpRanges(28000);
-    return ranges[ranges.length - 1]; // Default to latest range 27001 - 28000
+    const ranges = getIpRanges(getInitialMaxIpSeq());
+    return ranges[ranges.length - 1]; // Dynamically defaults to latest range in DB
   });
   const [totalRangeRecords, setTotalRangeRecords] = useState(0);
   const [rangeGoToPage, setRangeGoToPage] = useState('1');
   // Range selection states for Active, Temporary Active, and Discharge Records
   const [selectedActiveIpRange, setSelectedActiveIpRange] = useState(() => ({
     from: 0,
-    to: 999999,
+    to: 99999999,
     label: 'All Ranges (அனைத்து Ranges)'
   }));
   const [selectedTemporaryIpRange, setSelectedTemporaryIpRange] = useState(() => ({
     from: 0,
-    to: 999999,
+    to: 99999999,
     label: 'All Ranges (அனைத்து Ranges)'
   }));
   const [selectedDischargeIpRange, setSelectedDischargeIpRange] = useState(() => {
-    const ranges = getIpRanges(28000);
-    return ranges[ranges.length - 1]; // Default 27001 - 28000
+    const ranges = getIpRanges(getInitialMaxIpSeq());
+    return ranges[ranges.length - 1]; // Dynamically defaults to latest range in DB
   });
   const [activeRangeGoToPage, setActiveRangeGoToPage] = useState('1');
   const [tempRangeGoToPage, setTempRangeGoToPage] = useState('1');
   const [dischargeRangeGoToPage, setDischargeRangeGoToPage] = useState('1');
+
+  const registerMaxIpSequence = (candidateSeq, forceSelectLatest = false) => {
+    const num = Number(candidateSeq);
+    if (isNaN(num) || num < 17036 || num >= 10000000) return;
+    setHighestDetectedIpSeq(prev => {
+      const nextMax = Math.max(prev, num);
+      if (nextMax !== prev) {
+        try {
+          localStorage.setItem('gh_highest_detected_ip_seq', String(nextMax));
+        } catch (e) {}
+      }
+      const newRanges = getIpRanges(nextMax);
+      setAvailableIpRanges(prevRanges => {
+        if (
+          prevRanges.length !== newRanges.length ||
+          prevRanges[prevRanges.length - 1]?.to !== newRanges[newRanges.length - 1]?.to
+        ) {
+          return newRanges;
+        }
+        return prevRanges;
+      });
+      const latestRange = newRanges[newRanges.length - 1];
+      if (latestRange && (!hasUserManuallySelectedRangeRef.current || forceSelectLatest)) {
+        setSelectedIpRange(prevSel => {
+          if (!prevSel || prevSel.from !== latestRange.from) {
+            return latestRange;
+          }
+          return prevSel;
+        });
+      }
+      if (latestRange && !hasUserManuallySelectedDischargeRangeRef.current) {
+        setSelectedDischargeIpRange(prevDis => {
+          if (prevDis && prevDis.from > 0 && prevDis.from !== latestRange.from) {
+            return latestRange;
+          }
+          return prevDis;
+        });
+      }
+      return nextMax;
+    });
+  };
 
   // Temporary Active Patients module states
   const [temporaryActivePatientsSort, setTemporaryActivePatientsSort] = useState({ column: 'Patient ID', direction: 'desc' });
@@ -3609,22 +3667,33 @@ const AdminDashboard = ({ initialTab }) => {
 
   // Dynamically auto-expand IP ranges when admissions exceed current range (Next 1000s blocks)
   useEffect(() => {
-    let currentMaxSeq = 28000;
-    if (predictedNextId && typeof predictedNextId === 'string' && predictedNextId.includes('-')) {
-      const num = parseInt(predictedNextId.split('-')[1].replace(/\D/g, ''), 10);
-      if (!isNaN(num) && num > currentMaxSeq) {
-        currentMaxSeq = num;
+    let currentMaxSeq = highestDetectedIpSeq || 18000;
+    if (missingIpData && missingIpData.currentHighestIpNo) {
+      const mMax = Number(missingIpData.currentHighestIpNo);
+      if (!isNaN(mMax) && mMax > currentMaxSeq && mMax < 10000000) {
+        currentMaxSeq = mMax;
+      }
+    }
+    if (submittedData && submittedData.patientId) {
+      const sParsed = parsePatientId(submittedData.patientId);
+      if (sParsed.seq > currentMaxSeq && sParsed.seq < 10000000) {
+        currentMaxSeq = sParsed.seq;
+      }
+    }
+    if (predictedNextId && typeof predictedNextId === 'string' && predictedNextId !== 'Loading...') {
+      const pParsed = parsePatientId(predictedNextId);
+      // predictedNextId is next admission IP; even if it starts a new 1000 block or reflects max+1
+      const candidateFromNext = pParsed.seq > 17036 ? pParsed.seq - 1 : pParsed.seq;
+      if (candidateFromNext > currentMaxSeq && candidateFromNext < 10000000) {
+        currentMaxSeq = candidateFromNext;
       }
     }
     const checkListForMax = (list) => {
       if (list && list.length > 0) {
         for (const p of list) {
-          const raw = String(p.patientId || p.customPatientId || '');
-          if (raw.includes('-')) {
-            const num = parseInt(raw.split('-')[1].replace(/\D/g, ''), 10);
-            if (!isNaN(num) && num > currentMaxSeq) {
-              currentMaxSeq = num;
-            }
+          const parsed = parsePatientIp(p);
+          if (parsed.seq > currentMaxSeq && parsed.seq < 10000000) {
+            currentMaxSeq = parsed.seq;
           }
         }
       }
@@ -3633,18 +3702,84 @@ const AdminDashboard = ({ initialTab }) => {
     checkListForMax(activePatients);
     checkListForMax(dischargeRecords);
 
-    const newRanges = getIpRanges(currentMaxSeq);
-    setAvailableIpRanges(prev => {
-      if (prev.length !== newRanges.length) {
-        return newRanges;
-      }
-      return prev;
-    });
-  }, [predictedNextId, patients, activePatients, dischargeRecords]);
+    if (currentMaxSeq >= 17036) {
+      registerMaxIpSequence(currentMaxSeq, false);
+    }
+  }, [predictedNextId, patients, activePatients, dischargeRecords, missingIpData, submittedData]);
 
-  // Fetch next ID on mount
+  const syncDynamicIpRanges = async (forceSelectLatest = false) => {
+    const effectiveYear = Math.max(2026, new Date().getFullYear());
+    let discoveredMax = highestDetectedIpSeq || 18000;
+
+    const tasks = [
+      // 1. Dedicated fast IP ranges metadata endpoint
+      fetch(`${API_BASE_URL}/api/patients/ip-ranges`)
+        .then(res => (res.ok ? res.json() : null))
+        .then(json => {
+          if (json && json.maxIp) {
+            const m = Number(json.maxIp);
+            if (!isNaN(m) && m > discoveredMax && m < 10000000) {
+              discoveredMax = m;
+            }
+          }
+        })
+        .catch(() => {}),
+
+      // 2. Fast paginated top-50 newest master admissions (works on all backend versions without full table load)
+      fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=0&size=50`)
+        .then(res => (res.ok ? res.json() : null))
+        .then(data => {
+          if (data) {
+            const list = data.content || [];
+            for (const p of list) {
+              const parsed = parsePatientIp(p);
+              if (parsed.seq > discoveredMax && parsed.seq < 10000000) {
+                discoveredMax = parsed.seq;
+              }
+            }
+            if (data.totalElements && !isNaN(Number(data.totalElements))) {
+              const estimatedMinMax = 17035 + Number(data.totalElements);
+              if (estimatedMinMax > discoveredMax && estimatedMinMax < 10000000) {
+                discoveredMax = estimatedMinMax;
+              }
+            }
+          }
+        })
+        .catch(() => {}),
+
+      // 3. Next ID endpoint
+      fetch(`${API_BASE_URL}/api/patients/next-id`)
+        .then(res => (res.ok ? res.text() : null))
+        .then(text => {
+          if (text && text.trim() && text !== 'Unknown') {
+            const parsed = parsePatientId(text.trim());
+            const actualMax = parsed.seq > 17036 ? parsed.seq - 1 : parsed.seq;
+            if (actualMax > discoveredMax && actualMax < 10000000) {
+              discoveredMax = actualMax;
+            }
+          }
+        })
+        .catch(() => {})
+    ];
+
+    await Promise.allSettled(tasks);
+
+    if (discoveredMax >= 17036) {
+      registerMaxIpSequence(discoveredMax, forceSelectLatest);
+      setPredictedNextId(prev => {
+        const prevParsed = parsePatientId(prev);
+        if (!prev || prev === 'Loading...' || prevParsed.seq <= discoveredMax) {
+          return `${effectiveYear}-${discoveredMax + 1}`;
+        }
+        return prev;
+      });
+    }
+  };
+
+  // Fetch next ID and dynamic IP ranges on mount
   React.useEffect(() => {
     fetchNextId();
+    syncDynamicIpRanges(false);
 
     // Read per-admin Patient ID edit permission from sessionStorage (set during login)
     const storedPermission = sessionStorage.getItem('patientIdEditEnabled');
@@ -3713,8 +3848,13 @@ const AdminDashboard = ({ initialTab }) => {
     let intervalId;
 
     if (activeTab === 'RECORDS') {
+      syncDynamicIpRanges(false);
       fetchPatients(false);
+      intervalId = setInterval(() => {
+        syncDynamicIpRanges(false);
+      }, 30000);
     } else if (activeTab === 'DISCHARGE_RECORDS') {
+      syncDynamicIpRanges(false);
       startDischargeBatchLoading(appliedDischargeFilters);
       fetchActiveMovements();
     } else if (activeTab === 'ACTIVE_PATIENTS' || activeTab === 'TEMPORARY_ACTIVE_PATIENTS') {
@@ -3787,6 +3927,7 @@ const AdminDashboard = ({ initialTab }) => {
   React.useEffect(() => {
     const handleSync = () => {
       fetchTodaysDischarges();
+      syncDynamicIpRanges(false);
     };
     window.addEventListener('gh_discharge_updated', handleSync);
     window.addEventListener('focus', handleSync);
@@ -3806,18 +3947,21 @@ const AdminDashboard = ({ initialTab }) => {
   }, []);
 
   const fetchNextId = async () => {
-    const currentYear = new Date().getFullYear();
-    const fallbackId = `${currentYear}-17036`;
+    const effectiveYear = Math.max(2026, new Date().getFullYear());
+    const minFallbackSeq = Math.max(17036, (highestDetectedIpSeq || 17035) + 1);
+    const fallbackId = `${effectiveYear}-${minFallbackSeq}`;
     try {
       const response = await fetch(`${API_BASE_URL}/api/patients/next-id`);
       if (response.ok) {
         const data = await response.text();
         let nextId = data && data.trim() && data !== 'Unknown' ? data.trim() : fallbackId;
-        if (nextId.includes('-')) {
-          const num = parseInt(nextId.split('-')[1].replace(/\D/g, ''), 10);
-          if (!isNaN(num) && num < 17036) {
-            nextId = `${currentYear}-17036`;
-          }
+        const parsed = parsePatientId(nextId);
+        if (!parsed.seq || parsed.seq < 17036) {
+          nextId = fallbackId;
+        } else if (parsed.seq <= highestDetectedIpSeq) {
+          nextId = `${effectiveYear}-${highestDetectedIpSeq + 1}`;
+        } else {
+          registerMaxIpSequence(parsed.seq - 1, false);
         }
         setPredictedNextId(nextId);
       } else {
@@ -3856,20 +4000,68 @@ const AdminDashboard = ({ initialTab }) => {
     return `2026-${prefix}`;
   };
 
+  // Helper to fetch all records for a specific 1,000 IP range if the primary /by-ip-range endpoint is unavailable
+  const fetchRangeRecordsViaPrefixFallback = async (targetRange, searchQuery = '') => {
+    if (!targetRange) return [];
+    const mainPrefix = getRangePrefix(targetRange);
+    const topBoundaryQuery = `2026-${targetRange.to}`;
+    const requests = [
+      fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=0&size=1005&query=${encodeURIComponent(mainPrefix)}`)
+        .then(r => (r.ok ? r.json() : null))
+        .catch(() => null),
+      fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=0&size=10&query=${encodeURIComponent(topBoundaryQuery)}`)
+        .then(r => (r.ok ? r.json() : null))
+        .catch(() => null)
+    ];
+    const results = await Promise.all(requests);
+    const map = new Map();
+    for (const res of results) {
+      const items = (res && res.content) || [];
+      for (const item of items) {
+        const parsed = parsePatientId(item.patientId);
+        if (parsed.seq >= targetRange.from && parsed.seq <= targetRange.to) {
+          const key = item.patientId || item.id;
+          if (!map.has(key)) {
+            map.set(key, item);
+          }
+        }
+      }
+    }
+    let combined = Array.from(map.values());
+    const cleanQ = (searchQuery || '').trim().toLowerCase();
+    if (cleanQ) {
+      combined = combined.filter(p =>
+        String(p.patientId || '').toLowerCase().includes(cleanQ) ||
+        String(p.patientName || '').toLowerCase().includes(cleanQ) ||
+        String(p.wardName || '').toLowerCase().includes(cleanQ) ||
+        String(p.mobileNo || '').toLowerCase().includes(cleanQ) ||
+        String(p.caseType || '').toLowerCase().includes(cleanQ)
+      );
+    }
+    combined.sort((a, b) => {
+      const pA = parsePatientId(a.patientId);
+      const pB = parsePatientId(b.patientId);
+      if (pB.year !== pA.year) return pB.year - pA.year;
+      return pB.seq - pA.seq;
+    });
+    return combined;
+  };
+
   const fetchPatients = async (isAutoRefresh = false, page = patientsPage, query = patientsQuery, range = selectedIpRange) => {
     if (!isAutoRefresh) {
       setLoadingRecords(true);
     }
     try {
       const targetRange = range || selectedIpRange;
+      const pageSize = rowsPerPage || 50;
       let pageContent = [];
       let totalPages = 1;
       let totalElements = 0;
 
-      // 1. First try dedicated range endpoint
+      // 1. Primary: Query database directly by IP Number Range with pagination (50 per page default)
       let isSuccess = false;
       try {
-        const response = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-ip-range?from=${targetRange.from}&to=${targetRange.to}&page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(query || '')}`);
+        const response = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-ip-range?from=${targetRange.from}&to=${targetRange.to}&page=${page}&size=${pageSize}&query=${encodeURIComponent(query || '')}`);
         if (response.ok) {
           const data = await response.json();
           pageContent = data.content || [];
@@ -3878,25 +4070,21 @@ const AdminDashboard = ({ initialTab }) => {
           isSuccess = true;
         }
       } catch (e) {
-        // Backend range endpoint pending
+        // Fallback below if range endpoint fails
       }
 
-      // 2. Resilient fallback to /master-admissions/paginated using prefix query
+      // 2. Resilient fallback to /master-admissions/paginated bounded strictly to targetRange
       if (!isSuccess) {
-        const effectiveQuery = (query && query.trim()) ? query.trim() : getRangePrefix(targetRange);
-        const fallbackRes = await fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=${page}&size=${rowsPerPage}&query=${encodeURIComponent(effectiveQuery)}`);
-        if (fallbackRes.ok) {
-          const data = await fallbackRes.json();
-          pageContent = data.content || [];
-          totalPages = data.totalPages || 1;
-          totalElements = data.totalElements ?? pageContent.length;
-        }
+        const fullRangeList = await fetchRangeRecordsViaPrefixFallback(targetRange, query);
+        totalElements = fullRangeList.length;
+        totalPages = Math.max(1, Math.ceil(totalElements / pageSize));
+        pageContent = fullRangeList.slice(page * pageSize, (page + 1) * pageSize);
       }
 
       setPatientsTotalPages(totalPages);
       setTotalRangeRecords(totalElements);
 
-      const sortedData = pageContent.sort((a, b) => {
+      const sortedData = [...pageContent].sort((a, b) => {
         const pA = parsePatientId(a.patientId);
         const pB = parsePatientId(b.patientId);
         if (pB.year !== pA.year) {
@@ -4907,6 +5095,12 @@ const isPatientActive = (p) => {
         const savedPatient = await response.json();
         setIsSubmitting(false);
         setSubmittedData(savedPatient);
+        const admittedIpSeq = parsePatientId(savedPatient?.patientId || payload?.patientId).seq;
+        if (admittedIpSeq >= 17036) {
+          registerMaxIpSequence(admittedIpSeq, false);
+        }
+        fetchNextId();
+        syncDynamicIpRanges(false);
         if (printImmediately) {
           setViewMode('PRINT');
           setTimeout(() => {
@@ -7111,10 +7305,11 @@ const isPatientActive = (p) => {
                           Select IP Number Range:
                         </label>
                         <select
-                          value={selectedIpRange ? selectedIpRange.from : 27001}
+                          value={selectedIpRange ? selectedIpRange.from : (availableIpRanges[availableIpRanges.length - 1]?.from || 17036)}
                           onChange={(e) => {
                             const found = availableIpRanges.find(r => r.from === Number(e.target.value));
                             if (found) {
+                              hasUserManuallySelectedRangeRef.current = true;
                               setSelectedIpRange(found);
                               setPatientsPage(0);
                               setRangeGoToPage('1');
@@ -7670,7 +7865,7 @@ const isPatientActive = (p) => {
                           onChange={(e) => {
                             const val = Number(e.target.value);
                             if (val === 0) {
-                              setSelectedActiveIpRange({ from: 0, to: 999999, label: 'All Ranges (அனைத்து Ranges)' });
+                              setSelectedActiveIpRange({ from: 0, to: 99999999, label: 'All Ranges (அனைத்து Ranges)' });
                             } else {
                               const found = availableIpRanges.find(r => r.from === val);
                               if (found) setSelectedActiveIpRange(found);
@@ -8228,7 +8423,7 @@ const isPatientActive = (p) => {
                           onChange={(e) => {
                             const val = Number(e.target.value);
                             if (val === 0) {
-                              setSelectedTemporaryIpRange({ from: 0, to: 999999, label: 'All Ranges (அனைத்து Ranges)' });
+                              setSelectedTemporaryIpRange({ from: 0, to: 99999999, label: 'All Ranges (அனைத்து Ranges)' });
                             } else {
                               const found = availableIpRanges.find(r => r.from === val);
                               if (found) setSelectedTemporaryIpRange(found);
@@ -8724,9 +8919,10 @@ const isPatientActive = (p) => {
                         <select
                           value={selectedDischargeIpRange ? selectedDischargeIpRange.from : 0}
                           onChange={(e) => {
+                            hasUserManuallySelectedDischargeRangeRef.current = true;
                             const val = Number(e.target.value);
                             if (val === 0) {
-                              setSelectedDischargeIpRange({ from: 0, to: 999999, label: 'All Ranges (அனைத்து Ranges)' });
+                              setSelectedDischargeIpRange({ from: 0, to: 99999999, label: 'All Ranges (அனைத்து Ranges)' });
                             } else {
                               const found = availableIpRanges.find(r => r.from === val);
                               if (found) setSelectedDischargeIpRange(found);
