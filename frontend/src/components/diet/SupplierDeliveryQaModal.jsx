@@ -204,9 +204,11 @@ export default function SupplierDeliveryQaModal({
   const modalScrollContainerRef = useRef(null);
 
   // Field wrapper refs for Mobile Touch Screen Auto-Scroll-to-Top
-  const contractorFieldRef = useRef(null);
+  const receiverFieldRef = useRef(null);
   const dateFieldRef = useRef(null);
   const itemFieldRef = useRef(null);
+  const entryModeFieldRef = useRef(null);
+  const entryModeSelectRef = useRef(null);
   const deliveredQtyFieldRef = useRef(null);
   const deliveredQtyInputRef = useRef(null);
   const remarksFieldRef = useRef(null);
@@ -214,9 +216,42 @@ export default function SupplierDeliveryQaModal({
   const photoFileInputRef = useRef(null);
   const ocrFileInputRef = useRef(null);
 
-  // Active open custom dropdown: 'CONTRACTOR' | 'DATE' | 'ITEM' | null
+  // Active open custom dropdown: 'RECEIVER' | 'DATE' | 'ITEM' | null
   const [openDropdown, setOpenDropdown] = useState(null);
   const [itemSearchQuery, setItemSearchQuery] = useState('');
+
+  // Receiver Name & Designation ("பொருள் பெறும் நபரின் பெயர் & பதவி") persisted in localStorage
+  const receiverStorageKey = 'gh_diet_receiver_profile_v1';
+  const receiverPresets = [
+    { name: 'உணவு முறை அலுவலர்', designation: 'Dietician' },
+    { name: 'உணவு மேற்பார்வையாளர்', designation: 'Catering Supervisor' },
+    { name: 'செவிலியர் கண்காணிப்பாளர்', designation: 'Nursing Superintendent' },
+    { name: 'பணி மருத்துவ அலுவலர்', designation: 'Duty Medical Officer' },
+    { name: 'கிடங்கு காப்பாளர்', designation: 'Store Keeper' }
+  ];
+  const [receiverInfo, setReceiverInfo] = useState(() => {
+    try {
+      const saved = localStorage.getItem(receiverStorageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && (parsed.name || parsed.designation)) return parsed;
+      }
+    } catch (e) {}
+    return { name: '', designation: '' };
+  });
+  const [receiverDraftName, setReceiverDraftName] = useState('');
+  const [receiverDraftDesignation, setReceiverDraftDesignation] = useState('');
+
+  const saveReceiverProfile = (nameVal, designationVal) => {
+    const clean = {
+      name: String(nameVal || '').trim(),
+      designation: String(designationVal || '').trim()
+    };
+    setReceiverInfo(clean);
+    try {
+      localStorage.setItem(receiverStorageKey, JSON.stringify(clean));
+    } catch (e) {}
+  };
 
   // Default ISO date
   const defaultIsoDate = useMemo(() => {
@@ -236,21 +271,26 @@ export default function SupplierDeliveryQaModal({
     initialContractorId && initialContractorId !== 'ALL' ? String(initialContractorId) : '1'
   );
 
-  // Step 4: Delivered Qty (OCR Auto-Fill + Manual Entry Checkbox + Confirmed Quantity for Shortage Calculation)
+  // Step 4.0: Manual / Scan Option List Box ('SCAN' | 'MANUAL' | '')
+  // Must be selected first before Scan / Is Correct button operates
+  const [entryModeOption, setEntryModeOption] = useState('');
+  const [entryModeWarning, setEntryModeWarning] = useState('');
+
+  // Step 4.2: Delivered Qty + Confirmed Quantity for Shortage Calculation
   const [deliveredInput, setDeliveredInput] = useState('');
   const [confirmedDeliveredQty, setConfirmedDeliveredQty] = useState(0);
   const [isQtyConfirmed, setIsQtyConfirmed] = useState(true);
   const [isManualEntry, setIsManualEntry] = useState(false);
   const [ocrWeightValue, setOcrWeightValue] = useState(0);
 
-  // Remarks / Note state + Lighter-order Note popup (Image 4)
+  // Remarks / Note state + Lighter-order Note popup
   const [remarksInput, setRemarksInput] = useState('');
   const [showLighterNoteModal, setShowLighterNoteModal] = useState(false);
 
-  // Single toggle for "Have all other items been received fully today?" (Q2 post-date selection)
+  // Date selection prompt state
   const [hasSelectedDate, setHasSelectedDate] = useState(Boolean(initialDateIso));
   const [datePromptWarning, setDatePromptWarning] = useState('');
-  const [allOthersReceivedFully, setAllOthersReceivedFully] = useState(true);
+  const [allOthersReceivedFully, setAllOthersReceivedFully] = useState(false);
 
   // Centered Save Confirmation Box (Image 3) & Next Item readiness (Condition 10 & 11)
   const [centeredSaveModal, setCenteredSaveModal] = useState(null);
@@ -542,6 +582,8 @@ export default function SupplierDeliveryQaModal({
       setOcrWeightValue(initQty);
       setIsQtyConfirmed(true);
       setIsManualEntry(false);
+      setEntryModeOption('');
+      setEntryModeWarning('');
       setRemarksInput(currentItemCalc.remarkText || '');
       setIsCurrentItemSaved(Boolean(currentItemCalc.hasSavedVal));
       setPhotoCaptureTime(formatTimeAmPm(new Date()));
@@ -609,9 +651,16 @@ export default function SupplierDeliveryQaModal({
   if (!isOpen) return null;
 
   // =========================================================================
-  // HANDLER: "✔ Is Correct (சரி)" Button — Confirms Quantity for Shortage Calculation (Condition 8)
+  // HANDLER: "✔ Is Correct (சரி)" Button — Confirms Quantity for Shortage Calculation
+  // Requires Manual / Scan Option to be selected first!
   // =========================================================================
   const handleConfirmQuantity = () => {
+    if (!entryModeOption) {
+      setEntryModeWarning('⚠️ முதலில் Manual / Scan Option-ஐ தேர்வு செய்ய வேண்டும்!');
+      scrollFieldToTop(entryModeFieldRef, null, entryModeSelectRef);
+      return;
+    }
+    setEntryModeWarning('');
     const exactQty = finishLessDecimal(parsedTypedDeliveredQty);
     setDeliveredInput(formatFinishLess3(exactQty));
     setConfirmedDeliveredQty(exactQty);
@@ -791,7 +840,7 @@ export default function SupplierDeliveryQaModal({
     // Active item's Confirmed Delivered Qty -> Column (6) Rd Kg in Monthly Diet Sheet
     updates[currentItemCalc.cellKey] = finalConfirmedQty;
 
-    // Single Atomic Transaction Record (Quantity + Note + Photo + Timestamp)
+    // Single Atomic Transaction Record (Quantity + Note + Photo + Timestamp + Receiver Info)
     const transactionRecord = {
       itemId: String(currentItemCalc.itemId),
       itemName: currentItemCalc.displayName,
@@ -802,6 +851,9 @@ export default function SupplierDeliveryQaModal({
       confirmedDeliveredQty: finalConfirmedQty,
       shortageQty: finalShortageQty,
       remarks: remarksInput,
+      entryMode: entryModeOption || (isManualEntry ? 'MANUAL' : 'SCAN'),
+      receiverName: receiverInfo.name || '',
+      receiverDesignation: receiverInfo.designation || '',
       photoTimestamp: `${dateStr} ${timeStr}`,
       savedAtIso: now.toISOString()
     };
@@ -852,6 +904,81 @@ export default function SupplierDeliveryQaModal({
     }
   };
 
+  // =========================================================================
+  // NEW BUTTON HANDLER: "Short supply Entry Completed"
+  // "பதிவு செய்யாத பொருட்கள் அனைத்தும் தேவைப்பட்டியலில் உள்ளவாறு தானாகவே பதிவு செய்யவேண்டும்"
+  // Automatically records all unrecorded items for the selected date with their Required Qty!
+  // =========================================================================
+  const handleShortSupplyEntryCompleted = () => {
+    const now = new Date();
+    const timeStr = formatTimeAmPm(now);
+    const dateStr = formatDateSlash(activeDateIso);
+    const updates = {};
+    const nextMeta = { ...qaMetaMap };
+    let autoRecordedCount = 0;
+
+    allComputedMasterItems.forEach(row => {
+      if (row.hasSavedVal) {
+        // Keep already recorded short-supply / delivered item value as is
+        updates[row.cellKey] = finishLessDecimal(row.deliveredQty);
+      } else {
+        // Unrecorded item: auto-record as per Requirement List (netRequiredQty)
+        const reqVal = finishLessDecimal(row.netRequiredQty);
+        updates[row.cellKey] = reqVal;
+        autoRecordedCount += 1;
+        nextMeta[row.remarkKey] = {
+          itemId: String(row.itemId),
+          itemName: row.displayName,
+          contractorId: String(row.contractorId),
+          contractorName: row.contractorName,
+          dateIso: activeDateIso,
+          requiredQty: reqVal,
+          confirmedDeliveredQty: reqVal,
+          shortageQty: 0,
+          remarks: nextMeta[row.remarkKey]?.remarks || '',
+          entryMode: 'AUTO_REQUIRED_LIST',
+          receiverName: receiverInfo.name || '',
+          receiverDesignation: receiverInfo.designation || '',
+          photoTimestamp: `${dateStr} ${timeStr}`,
+          savedAtIso: now.toISOString()
+        };
+      }
+    });
+
+    ['1', '2', '3'].forEach(cId => {
+      nextMeta[`${activeDateIso}_C${cId}_Q`] = {
+        q1: 'YES',
+        q2: 'YES',
+        completed: true,
+        updatedAt: now.toISOString()
+      };
+    });
+
+    saveQaMetaMap(nextMeta);
+
+    if (typeof onSaveDeliveryEntries === 'function') {
+      onSaveDeliveryEntries(updates, {
+        dateIso: activeDateIso,
+        contractorId: 'ALL',
+        itemId: 'ALL',
+        markAllContractorItems: true,
+        silent: true
+      });
+    }
+
+    setIsCurrentItemSaved(true);
+    setCenteredSaveModal({
+      itemName: `Short Supply Entry Completed (${autoRecordedCount} Unrecorded Items Auto-Saved as per Requirement List)`,
+      contractorName: receiverInfo.name
+        ? `${receiverInfo.name}${receiverInfo.designation ? ` (${receiverInfo.designation})` : ''}`
+        : 'All Contractors',
+      deliveredQty: formatFinishLess3(confirmedDeliveredQty),
+      shortageQty: formatFinishLess3(shortageQtyCalculated),
+      unit: currentItemCalc.unit,
+      timestamp: `${dateStr} ${timeStr}`
+    });
+  };
+
   // Condition 11: Next Item Button handler (Advances to next item in Master Data & auto-displays its Contractor)
   const handleNextItem = () => {
     if (allComputedMasterItems.length > 1) {
@@ -866,16 +993,6 @@ export default function SupplierDeliveryQaModal({
       setCenteredSaveModal(null);
       scrollFieldToTop(itemFieldRef, null);
     }
-  };
-
-  // Clear button handler
-  const handleClearCurrentItem = () => {
-    const reqQty = finishLessDecimal(currentItemCalc.netRequiredQty);
-    setDeliveredInput(formatFinishLess3(reqQty));
-    setConfirmedDeliveredQty(reqQty);
-    setOcrWeightValue(reqQty);
-    setIsQtyConfirmed(true);
-    setRemarksInput('');
   };
 
   return (
@@ -927,96 +1044,8 @@ export default function SupplierDeliveryQaModal({
         }}
       >
         {/* =====================================================================
-            TOP INSTITUTION HEADER BAR
-        ===================================================================== */}
-        <div
-          style={{
-            background: 'linear-gradient(90deg, #0a2a66 0%, #1d4ed8 52%, #0a2a66 100%)',
-            color: '#ffffff',
-            padding: '0.45rem 0.9rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '0.5rem',
-            borderBottom: '2px solid #38bdf8',
-            flexShrink: 0
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '50%',
-                backgroundColor: '#ffffff',
-                border: '2px solid #facc15',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '1.15rem',
-                flexShrink: 0
-              }}
-            >
-              🏛️
-            </div>
-            <div>
-              <div style={{ fontWeight: 900, fontSize: '1.02rem', letterSpacing: '0.2px', lineHeight: 1.2 }}>
-                Government Hospital, Virudhachalam, Cuddalore District
-              </div>
-              <div style={{ fontWeight: 800, fontSize: '0.8rem', color: '#bae6fd' }}>
-                Hospital Diet Model – Supplier Delivery Entry (Question &amp; Answer Form)
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={() => {
-                if (typeof onViewMonthlySheet === 'function') {
-                  onViewMonthlySheet(activeDateIso, activeContractorId, activeItemId);
-                } else {
-                  onClose();
-                }
-              }}
-              style={{
-                padding: '0.36rem 0.75rem',
-                borderRadius: '8px',
-                border: '1.5px solid #86efac',
-                backgroundColor: '#15803d',
-                color: '#ffffff',
-                fontWeight: 900,
-                fontSize: '0.82rem',
-                cursor: 'pointer'
-              }}
-            >
-              📅 Monthly Sheet (4-படம்)
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              title="Close Supplier Delivery Entry Form"
-              style={{
-                width: '34px',
-                height: '34px',
-                borderRadius: '8px',
-                border: '2px solid #ffffff',
-                backgroundColor: '#dc2626',
-                color: '#ffffff',
-                fontWeight: 900,
-                fontSize: '1.05rem',
-                cursor: 'pointer'
-              }}
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-
-        {/* =====================================================================
             SCROLLABLE BODY CONTAINER WITH MOBILE TOUCH AUTO-SCROLL-TO-TOP
+            (Pictures 3, 4, 5 removed as requested)
         ===================================================================== */}
         <div
           ref={modalScrollContainerRef}
@@ -1024,344 +1053,47 @@ export default function SupplierDeliveryQaModal({
             flex: 1,
             overflowY: 'auto',
             WebkitOverflowScrolling: 'touch',
-            padding: '0.5rem 0.75rem 55vh 0.75rem'
+            padding: '0.6rem 0.75rem 55vh 0.75rem',
+            position: 'relative'
           }}
         >
-          {/* ===================================================================
-              IMAGE 2: 7-STEP HORIZONTAL WORKFLOW BAR (செயல்முறை (Workflow) பதிவு படி வரிசை)
-          =================================================================== */}
+          {/* Compact Top-Right Close Button */}
           <div
             style={{
-              background: 'linear-gradient(90deg, #eff6ff 0%, #f5f3ff 50%, #eff6ff 100%)',
-              border: '2px solid #93c5fd',
-              borderRadius: '14px',
-              padding: '0.4rem 0.55rem',
-              marginBottom: '0.5rem',
               display: 'flex',
-              alignItems: 'center',
-              gap: '0.3rem',
-              overflowX: 'auto',
-              WebkitOverflowScrolling: 'touch',
-              boxShadow: '0 3px 10px rgba(30, 58, 138, 0.08)'
+              justifyContent: 'flex-end',
+              marginBottom: '0.35rem'
             }}
           >
-            {/* Title Pill */}
-            <div
+            <button
+              type="button"
+              onClick={onClose}
+              title="Close Supplier Delivery Entry Form"
               style={{
-                background: 'linear-gradient(180deg, #1d4ed8 0%, #0f296b 100%)',
+                width: '32px',
+                height: '32px',
+                borderRadius: '8px',
+                border: '2px solid #ffffff',
+                backgroundColor: '#dc2626',
                 color: '#ffffff',
-                padding: '0.4rem 0.75rem',
-                borderRadius: '10px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.45rem',
-                flexShrink: 0,
-                fontWeight: 900
+                fontWeight: 900,
+                fontSize: '1rem',
+                cursor: 'pointer',
+                boxShadow: '0 2px 6px rgba(220, 38, 38, 0.35)'
               }}
             >
-              <span style={{ fontSize: '1.2rem' }}>⚙️</span>
-              <div style={{ lineHeight: 1.2 }}>
-                <div style={{ fontSize: '0.82rem' }}>செயல்முறை (Workflow)</div>
-                <div style={{ fontSize: '0.75rem', color: '#bae6fd' }}>பதிவு படி வரிசை</div>
-              </div>
-            </div>
-
-            {[
-              {
-                step: '1',
-                icon: '📅',
-                ta: '1. தேதி தேர்வு',
-                en: 'Date Select',
-                onClick: () => scrollFieldToTop(dateFieldRef, 'DATE')
-              },
-              {
-                step: '2',
-                icon: '📦',
-                ta: '2. பொருள் தேர்வு',
-                en: 'Item Select',
-                onClick: () => scrollFieldToTop(itemFieldRef, 'ITEM')
-              },
-              {
-                step: '3',
-                icon: '⚖️',
-                ta: '3. அளவு பதிவு',
-                en: 'Enter Qty',
-                onClick: () => scrollFieldToTop(deliveredQtyFieldRef, null, deliveredQtyInputRef)
-              },
-              {
-                step: '4',
-                icon: '📷',
-                ta: '4. புகைப்படம்',
-                en: 'Capture Photo',
-                onClick: () => handleInstantCaptureOrRetake(true)
-              },
-              {
-                step: '5',
-                icon: '💾',
-                ta: '5. சேமி',
-                en: 'Save',
-                onClick: () => handleSaveCurrentItem(false)
-              },
-              {
-                step: '6',
-                icon: '✔',
-                ta: '6. உறுதி',
-                en: 'Confirmation',
-                onClick: () => handleConfirmQuantity()
-              },
-              {
-                step: '7',
-                icon: '▶',
-                ta: '7. அடுத்தது',
-                en: 'Next Item',
-                onClick: () => handleNextItem()
-              }
-            ].map((wf, idx) => (
-              <React.Fragment key={wf.step}>
-                <span style={{ color: '#2563eb', fontWeight: 900, fontSize: '0.95rem', flexShrink: 0 }}>
-                  ▶
-                </span>
-                <button
-                  type="button"
-                  onClick={wf.onClick}
-                  style={{
-                    background: 'linear-gradient(180deg, #ffffff 0%, #f5f3ff 100%)',
-                    border: '1.5px solid #c4b5fd',
-                    borderRadius: '12px',
-                    padding: '0.32rem 0.65rem',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                    cursor: 'pointer',
-                    flexShrink: 0,
-                    textAlign: 'left',
-                    boxShadow: '0 2px 5px rgba(139, 92, 246, 0.1)'
-                  }}
-                >
-                  <span style={{ fontSize: '1.15rem' }}>{wf.icon}</span>
-                  <div style={{ lineHeight: 1.18 }}>
-                    <div style={{ fontWeight: 900, fontSize: '0.78rem', color: '#0f172a' }}>{wf.ta}</div>
-                    <div style={{ fontWeight: 900, fontSize: '0.73rem', color: '#1e3a8a' }}>{wf.en}</div>
-                  </div>
-                </button>
-              </React.Fragment>
-            ))}
+              ✕
+            </button>
           </div>
 
           {/* ===================================================================
-              IMAGE 1 TOP TITLE BAR: Q&A TITLE + [C] CONTRACTOR AUTO/SELECT
-          =================================================================== */}
-          <div
-            ref={contractorFieldRef}
-            style={{
-              background: 'linear-gradient(90deg, #fdf2f8 0%, #fce7f3 50%, #f3e8ff 100%)',
-              border: '2px solid #f472b6',
-              borderRadius: '12px',
-              padding: '0.5rem 0.9rem',
-              marginBottom: '0.55rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '0.6rem',
-              position: 'relative'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                <span
-                  style={{
-                    backgroundColor: '#1d4ed8',
-                    color: '#ffffff',
-                    fontWeight: 900,
-                    fontSize: '0.98rem',
-                    padding: '0.22rem 0.55rem',
-                    borderRadius: '999px 999px 0 999px'
-                  }}
-                >
-                  Q
-                </span>
-                <span
-                  style={{
-                    backgroundColor: '#dc2626',
-                    color: '#ffffff',
-                    fontWeight: 900,
-                    fontSize: '0.98rem',
-                    padding: '0.22rem 0.55rem',
-                    borderRadius: '999px 999px 999px 0'
-                  }}
-                >
-                  A
-                </span>
-              </div>
-              <div>
-                <div style={{ fontWeight: 900, fontSize: '1.08rem', color: '#0f172a' }}>
-                  பொருள் வழங்கல் பதிவு – கேள்வி &amp; பதில்
-                </div>
-                <div style={{ fontWeight: 900, fontSize: '0.92rem', color: '#1e3a8a' }}>
-                  Supplier Delivery Entry – Question &amp; Answer
-                </div>
-              </div>
-            </div>
-
-            {/* [C] Contractor Dropdown (Circled in Red in Image 1 — Auto-synced with selected Item) */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                flexWrap: 'wrap',
-                position: 'relative',
-                padding: '0.25rem 0.65rem',
-                borderRadius: '999px',
-                border: '2.5px solid #dc2626',
-                backgroundColor: '#fff1f2'
-              }}
-            >
-              <span
-                style={{
-                  width: '30px',
-                  height: '30px',
-                  borderRadius: '50%',
-                  backgroundColor: '#dc2626',
-                  color: '#ffffff',
-                  fontWeight: 900,
-                  fontSize: '0.95rem',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
-                }}
-              >
-                C
-              </span>
-              <span style={{ fontWeight: 900, fontSize: '0.95rem', color: '#831843' }}>
-                ஒப்பந்ததாரர் / Contractor :
-              </span>
-
-              <button
-                type="button"
-                onClick={() =>
-                  scrollFieldToTop(
-                    contractorFieldRef,
-                    openDropdown === 'CONTRACTOR' ? null : 'CONTRACTOR'
-                  )
-                }
-                style={{
-                  padding: '0.38rem 0.85rem',
-                  borderRadius: '8px',
-                  border: '2px solid #dc2626',
-                  backgroundColor: '#ffffff',
-                  color: '#991b1b',
-                  fontWeight: 900,
-                  fontSize: '0.96rem',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '0.7rem',
-                  minWidth: '195px'
-                }}
-              >
-                <span>{currentItemCalc.contractorName}</span>
-                <span style={{ fontSize: '0.85rem', color: '#dc2626' }}>
-                  {openDropdown === 'CONTRACTOR' ? '▲' : '▼'}
-                </span>
-              </button>
-
-              {openDropdown === 'CONTRACTOR' && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: '100%',
-                    right: 0,
-                    marginTop: '6px',
-                    width: '320px',
-                    maxWidth: '92vw',
-                    backgroundColor: '#ffffff',
-                    border: '2.5px solid #dc2626',
-                    borderRadius: '12px',
-                    boxShadow: '0 20px 40px rgba(0,0,0,0.35)',
-                    zIndex: 500,
-                    overflow: 'hidden'
-                  }}
-                >
-                  <div
-                    style={{
-                      backgroundColor: '#dc2626',
-                      color: '#ffffff',
-                      padding: '0.45rem 0.85rem',
-                      fontWeight: 900,
-                      fontSize: '0.86rem',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center'
-                    }}
-                  >
-                    <span>ஒப்பந்ததாரர் தேர்வு / Contractor</span>
-                    <button
-                      type="button"
-                      onClick={() => setOpenDropdown(null)}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: '#ffffff',
-                        fontWeight: 900,
-                        cursor: 'pointer'
-                      }}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  {contractorOptions.map(cOpt => {
-                    const isSel = String(cOpt.id) === String(currentItemCalc.contractorId);
-                    return (
-                      <button
-                        key={cOpt.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveContractorId(String(cOpt.id));
-                          const firstItemForContractor = allComputedMasterItems.find(
-                            it => String(it.contractorId) === String(cOpt.id)
-                          );
-                          if (firstItemForContractor) {
-                            setActiveItemId(String(firstItemForContractor.itemId));
-                          }
-                          setOpenDropdown(null);
-                        }}
-                        style={{
-                          width: '100%',
-                          padding: '0.68rem 0.9rem',
-                          border: 'none',
-                          borderBottom: '1px solid #e2e8f0',
-                          backgroundColor: isSel ? '#fef2f2' : '#ffffff',
-                          color: isSel ? '#991b1b' : '#0f172a',
-                          fontWeight: 900,
-                          fontSize: '0.92rem',
-                          textAlign: 'left',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between'
-                        }}
-                      >
-                        <span>{cOpt.label}</span>
-                        {isSel && <span style={{ color: '#16a34a' }}>✔</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* ===================================================================
-              IMAGE 1 MAIN 2-COLUMN LAYOUT:
-              - LEFT PANEL: STEPS 1–5 + AUTO CONTRACTOR + REMARKS + ACTION BUTTONS
-              - RIGHT PANEL: DIGITAL WEIGHT (OCR READ) + DELIVERED ITEM PHOTO
+              MAIN 2-COLUMN LAYOUT:
+              - LEFT PANEL: RECEIVER BUTTON + DATE + ITEM (WITH AUTO CONTRACTOR) + MANUAL/SCAN LIST BOX + QTY + REMARKS + BUTTONS
+              - RIGHT PANEL: DIGITAL WEIGHT (WITH IS CORRECT BUTTON) + DELIVERED ITEM PHOTO
           =================================================================== */}
           <div className="supplier-qa-image1-grid">
             {/* =================================================================
-                LEFT PANEL: STEPS 1–5 + REMARKS + BUTTONS (MATCHING IMAGE 1)
+                LEFT PANEL
             ================================================================= */}
             <div
               style={{
@@ -1376,7 +1108,225 @@ export default function SupplierDeliveryQaModal({
               }}
             >
               {/* ---------------------------------------------------------------
-                  STEP 1: DATE SELECTION (படி 1 / Step 1: தேதி / Date *)
+                  NEW TOP BUTTON & SELECTOR: பொருள் பெறும் நபரின் பெயர் & பதவி
+                  (Blue box at top of Left Panel in Picture 2 + User Request)
+              --------------------------------------------------------------- */}
+              <div
+                ref={receiverFieldRef}
+                style={{
+                  padding: '0.5rem 0.65rem',
+                  borderRadius: '10px',
+                  border: '2px solid #0284c7',
+                  backgroundColor: '#f0f9ff',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.45rem',
+                  position: 'relative'
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '0.5rem'
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReceiverDraftName(receiverInfo.name || '');
+                      setReceiverDraftDesignation(receiverInfo.designation || '');
+                      scrollFieldToTop(
+                        receiverFieldRef,
+                        openDropdown === 'RECEIVER' ? null : 'RECEIVER'
+                      );
+                    }}
+                    style={{
+                      padding: '0.48rem 0.9rem',
+                      borderRadius: '8px',
+                      border: '2px solid #0369a1',
+                      background: 'linear-gradient(180deg, #0284c7 0%, #0369a1 100%)',
+                      color: '#ffffff',
+                      fontWeight: 900,
+                      fontSize: '0.92rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      boxShadow: '0 3px 8px rgba(2, 132, 199, 0.25)'
+                    }}
+                  >
+                    <span>👤</span>
+                    <span>பொருள் பெறும் நபரின் பெயர் &amp; பதவி</span>
+                    <span style={{ fontSize: '0.8rem' }}>
+                      {openDropdown === 'RECEIVER' ? '▲' : '▼'}
+                    </span>
+                  </button>
+
+                  <div
+                    onClick={() => {
+                      setReceiverDraftName(receiverInfo.name || '');
+                      setReceiverDraftDesignation(receiverInfo.designation || '');
+                      scrollFieldToTop(
+                        receiverFieldRef,
+                        openDropdown === 'RECEIVER' ? null : 'RECEIVER'
+                      );
+                    }}
+                    style={{
+                      flex: 1,
+                      minWidth: '180px',
+                      padding: '0.42rem 0.75rem',
+                      borderRadius: '8px',
+                      border: '1.5px solid #7dd3fc',
+                      backgroundColor: '#ffffff',
+                      color: receiverInfo.name || receiverInfo.designation ? '#0f172a' : '#64748b',
+                      fontWeight: 900,
+                      fontSize: '0.9rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.4rem'
+                    }}
+                  >
+                    <span>
+                      {receiverInfo.name || receiverInfo.designation
+                        ? `${receiverInfo.name || ''}${
+                            receiverInfo.name && receiverInfo.designation ? ' — ' : ''
+                          }${receiverInfo.designation || ''}`
+                        : 'பெயர் & பதவி தேர்வு செய்க / உள்ளிடுக...'}
+                    </span>
+                    <span style={{ color: '#0284c7', fontSize: '0.82rem', fontWeight: 900 }}>✎</span>
+                  </div>
+                </div>
+
+                {openDropdown === 'RECEIVER' && (
+                  <div
+                    style={{
+                      marginTop: '4px',
+                      padding: '0.65rem',
+                      borderRadius: '10px',
+                      border: '2px solid #0284c7',
+                      backgroundColor: '#ffffff',
+                      boxShadow: '0 12px 28px rgba(15, 23, 42, 0.18)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.55rem',
+                      zIndex: 420
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        fontWeight: 900,
+                        fontSize: '0.86rem',
+                        color: '#0369a1'
+                      }}
+                    >
+                      <span>👤 பொருள் பெறும் நபரின் பெயர் &amp; பதவி (Receiver Name &amp; Designation)</span>
+                      <button
+                        type="button"
+                        onClick={() => setOpenDropdown(null)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: '#dc2626',
+                          fontWeight: 900,
+                          fontSize: '0.95rem',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                      {receiverPresets.map((preset) => (
+                        <button
+                          key={preset.designation}
+                          type="button"
+                          onClick={() => {
+                            setReceiverDraftDesignation(`${preset.name} (${preset.designation})`);
+                            saveReceiverProfile(
+                              receiverDraftName || preset.name,
+                              preset.designation
+                            );
+                          }}
+                          style={{
+                            padding: '0.32rem 0.65rem',
+                            borderRadius: '999px',
+                            border: '1.5px solid #38bdf8',
+                            backgroundColor: '#e0f2fe',
+                            color: '#0c4a6e',
+                            fontWeight: 800,
+                            fontSize: '0.78rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {preset.name} ({preset.designation})
+                        </button>
+                      ))}
+                    </div>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      <input
+                        type="text"
+                        placeholder="பொருள் பெறும் நபரின் பெயர் / Receiver Name"
+                        value={receiverDraftName}
+                        onChange={(e) => setReceiverDraftName(e.target.value)}
+                        style={{
+                          flex: '1 1 180px',
+                          padding: '0.45rem 0.7rem',
+                          borderRadius: '8px',
+                          border: '1.5px solid #94a3b8',
+                          fontWeight: 800,
+                          fontSize: '0.88rem'
+                        }}
+                      />
+                      <input
+                        type="text"
+                        placeholder="பதவி / Designation (எ.கா: Dietician)"
+                        value={receiverDraftDesignation}
+                        onChange={(e) => setReceiverDraftDesignation(e.target.value)}
+                        style={{
+                          flex: '1 1 180px',
+                          padding: '0.45rem 0.7rem',
+                          borderRadius: '8px',
+                          border: '1.5px solid #94a3b8',
+                          fontWeight: 800,
+                          fontSize: '0.88rem'
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          saveReceiverProfile(receiverDraftName, receiverDraftDesignation);
+                          setOpenDropdown(null);
+                        }}
+                        style={{
+                          padding: '0.45rem 0.95rem',
+                          borderRadius: '8px',
+                          border: '2px solid #15803d',
+                          backgroundColor: '#16a34a',
+                          color: '#ffffff',
+                          fontWeight: 900,
+                          fontSize: '0.86rem',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        ✔ Save
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* ---------------------------------------------------------------
+                  DATE SELECTION (தேதி / Date *)
               --------------------------------------------------------------- */}
               <div
                 ref={dateFieldRef}
@@ -1389,11 +1339,6 @@ export default function SupplierDeliveryQaModal({
                   position: 'relative'
                 }}
               >
-                <div className="supplier-qa-step-badge">
-                  <span style={{ fontSize: '0.9rem' }}>படி 1</span>
-                  <span style={{ fontSize: '0.76rem', color: '#bae6fd' }}>Step 1</span>
-                </div>
-
                 <div style={{ fontWeight: 900, fontSize: '1rem', color: '#0f172a' }}>
                   தேதி / Date <span style={{ color: '#dc2626' }}>*</span>
                 </div>
@@ -1575,13 +1520,7 @@ export default function SupplierDeliveryQaModal({
               </div>
 
               {/* ---------------------------------------------------------------
-                  STEP 2: ITEM SELECTION + AUTO CONTRACTOR DISPLAY (IMAGE 1)
-                  புதிய செயல்முறை:
-                  1. பொருள் பெயரைத் தேர்வு செய்யவும்.
-                  2. அந்தப் பொருளுக்கு ஒதுக்கப்பட்ட ஒப்பந்ததாரர் பெயர் தானாகவே காண்பிக்கப்படும்.
-                  3. ஒப்பந்ததாரர் பெயர் Auto Display ஆகும்.
-                  4. பொருள்–ஒப்பந்ததாரர் Mapping Master Data அடிப்படையில் செயல்படும்.
-                  உதாரணம்: வாழைப்பழம் (Banana) தேர்வு செய்தவுடன் Srinivasan B தானாகவே காண்பிக்கப்படும்.
+                  ITEM SELECTION + AUTO CONTRACTOR DISPLAY (பொருள் / Item *)
               --------------------------------------------------------------- */}
               <div
                 ref={itemFieldRef}
@@ -1594,11 +1533,6 @@ export default function SupplierDeliveryQaModal({
                   position: 'relative'
                 }}
               >
-                <div className="supplier-qa-step-badge">
-                  <span style={{ fontSize: '0.9rem' }}>படி 2</span>
-                  <span style={{ fontSize: '0.76rem', color: '#bae6fd' }}>Step 2</span>
-                </div>
-
                 <div style={{ fontWeight: 900, fontSize: '1rem', color: '#0f172a' }}>
                   பொருள் / Item <span style={{ color: '#dc2626' }}>*</span>
                 </div>
@@ -1770,7 +1704,7 @@ export default function SupplierDeliveryQaModal({
                     )}
                   </div>
 
-                  {/* AUTO DISPLAY CONTRACTOR BOX (Exact match to Image 1 red-bordered box) */}
+                  {/* AUTO DISPLAY CONTRACTOR BOX */}
                   <div
                     style={{
                       border: '2px solid #dc2626',
@@ -1824,7 +1758,76 @@ export default function SupplierDeliveryQaModal({
               </div>
 
               {/* ---------------------------------------------------------------
-                  STEP 3: REQUIRED QTY WITH WASTAGE (படி 3 / Step 3)
+                  STEP 4.0 (PICTURE 2): MANUAL / SCAN OPTION LIST BOX
+                  "Manual / Scan Option-ஐ முதலில் தேர்வு செய்ய வேண்டும் பிறகு இந்த பட்டன் வேலை செய்ய வேண்டும்"
+              --------------------------------------------------------------- */}
+              <div
+                ref={entryModeFieldRef}
+                className="supplier-qa-step-row"
+                style={{
+                  padding: '0.55rem 0.65rem',
+                  borderRadius: '10px',
+                  border: entryModeWarning ? '2px solid #dc2626' : '1.5px solid #cbd5e1',
+                  backgroundColor: entryModeWarning ? '#fef2f2' : '#f8fafc'
+                }}
+              >
+                <div style={{ lineHeight: 1.25 }}>
+                  <div style={{ fontWeight: 900, fontSize: '0.95rem', color: '#0f172a' }}>
+                    Manual / Scan Option <span style={{ color: '#dc2626' }}>*</span>
+                  </div>
+                  <div style={{ fontWeight: 800, fontSize: '0.8rem', color: '#334155' }}>
+                    (கைமுறை பதிவு / ஸ்கேன் தேர்வு)
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', flex: 1 }}>
+                  <select
+                    ref={entryModeSelectRef}
+                    value={entryModeOption}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEntryModeOption(val);
+                      setEntryModeWarning('');
+                      if (val === 'MANUAL') {
+                        setIsManualEntry(true);
+                        setTimeout(() => {
+                          if (deliveredQtyInputRef.current) {
+                            deliveredQtyInputRef.current.focus();
+                            deliveredQtyInputRef.current.select();
+                          }
+                        }, 30);
+                      } else if (val === 'SCAN') {
+                        setIsManualEntry(false);
+                      }
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '0.5rem 0.75rem',
+                      borderRadius: '8px',
+                      border: '2px solid #2563eb',
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
+                      fontWeight: 900,
+                      fontSize: '0.96rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <option value="">-- Manual / Scan தேர்வு செய்க (Select Option) --</option>
+                    <option value="SCAN">Scan (டிஜிட்டல் எடை ஸ்கேன்)</option>
+                    <option value="MANUAL">Manual Entry (கைமுறை பதிவு)</option>
+                  </select>
+
+                  {entryModeWarning && (
+                    <div style={{ color: '#dc2626', fontWeight: 900, fontSize: '0.8rem' }}>
+                      {entryModeWarning}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* ---------------------------------------------------------------
+                  REQUIRED QTY WITH WASTAGE (வழங்கவேண்டிய அளவு / Required Qty (with Wastage))
+                  (Auto Fill (Read Only) badge removed per Picture 2)
               --------------------------------------------------------------- */}
               <div
                 className="supplier-qa-step-row"
@@ -1835,11 +1838,6 @@ export default function SupplierDeliveryQaModal({
                   backgroundColor: '#f8fafc'
                 }}
               >
-                <div className="supplier-qa-step-badge">
-                  <span style={{ fontSize: '0.9rem' }}>படி 3</span>
-                  <span style={{ fontSize: '0.76rem', color: '#bae6fd' }}>Step 3</span>
-                </div>
-
                 <div style={{ lineHeight: 1.25 }}>
                   <div style={{ fontWeight: 900, fontSize: '0.95rem', color: '#0f172a' }}>
                     வழங்கவேண்டிய அளவு /
@@ -1866,46 +1864,11 @@ export default function SupplierDeliveryQaModal({
                   >
                     {formatFinishLess3(currentItemCalc.netRequiredQty)} {currentItemCalc.unit}
                   </div>
-
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      padding: '0.38rem 0.7rem',
-                      borderRadius: '8px',
-                      backgroundColor: '#eff6ff',
-                      border: '1.5px solid #bfdbfe',
-                      color: '#1e40af',
-                      fontWeight: 900,
-                      fontSize: '0.78rem'
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: '24px',
-                        height: '24px',
-                        borderRadius: '50%',
-                        backgroundColor: '#1d4ed8',
-                        color: '#ffffff',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontWeight: 900
-                      }}
-                    >
-                      i
-                    </span>
-                    <span style={{ lineHeight: 1.15 }}>
-                      <div>Auto Fill</div>
-                      <div>(Read Only)</div>
-                    </span>
-                  </div>
                 </div>
               </div>
 
               {/* ---------------------------------------------------------------
-                  STEP 4: DELIVERED QTY + MANUAL ENTRY CHECKBOX (படி 4 / Step 4)
+                  DELIVERED QTY (வழங்கப்பட்ட அளவு ? / Delivered Qty *)
               --------------------------------------------------------------- */}
               <div
                 ref={deliveredQtyFieldRef}
@@ -1917,11 +1880,6 @@ export default function SupplierDeliveryQaModal({
                   backgroundColor: '#ffffff'
                 }}
               >
-                <div className="supplier-qa-step-badge">
-                  <span style={{ fontSize: '0.9rem' }}>படி 4</span>
-                  <span style={{ fontSize: '0.76rem', color: '#bae6fd' }}>Step 4</span>
-                </div>
-
                 <div style={{ lineHeight: 1.25 }}>
                   <div style={{ fontWeight: 900, fontSize: '0.95rem', color: '#0f172a' }}>
                     வழங்கப்பட்ட அளவு ?
@@ -1951,10 +1909,18 @@ export default function SupplierDeliveryQaModal({
                       min="0"
                       value={deliveredInput}
                       onFocus={() => {
+                        if (!entryModeOption) {
+                          setEntryModeOption('MANUAL');
+                        }
+                        setEntryModeWarning('');
                         setIsManualEntry(true);
                         scrollFieldToTop(deliveredQtyFieldRef, null);
                       }}
                       onChange={(e) => {
+                        if (!entryModeOption) {
+                          setEntryModeOption('MANUAL');
+                        }
+                        setEntryModeWarning('');
                         setDeliveredInput(e.target.value);
                         setIsQtyConfirmed(false);
                         const parsed = parseFloat(e.target.value);
@@ -1986,46 +1952,12 @@ export default function SupplierDeliveryQaModal({
                   <span style={{ fontWeight: 900, fontSize: '1.08rem', color: '#0f172a' }}>
                     {currentItemCalc.unit}
                   </span>
-
-                  {/* Manual Entry Checkbox (கைமுறை பதிவு) matching Image 1 */}
-                  <label
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.45rem',
-                      padding: '0.35rem 0.65rem',
-                      borderRadius: '8px',
-                      border: '1.5px solid #cbd5e1',
-                      backgroundColor: isManualEntry ? '#fef3c7' : '#f8fafc',
-                      cursor: 'pointer',
-                      fontWeight: 900,
-                      fontSize: '0.8rem',
-                      color: '#0f172a'
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isManualEntry}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setIsManualEntry(checked);
-                        if (checked && deliveredQtyInputRef.current) {
-                          deliveredQtyInputRef.current.focus();
-                          deliveredQtyInputRef.current.select();
-                        }
-                      }}
-                      style={{ width: '18px', height: '18px', cursor: 'pointer' }}
-                    />
-                    <span style={{ lineHeight: 1.15 }}>
-                      <div>Manual Entry</div>
-                      <div style={{ fontSize: '0.74rem', color: '#334155' }}>(கைமுறை பதிவு)</div>
-                    </span>
-                  </label>
                 </div>
               </div>
 
               {/* ---------------------------------------------------------------
-                  STEP 5: SHORTAGE QTY (AUTO CALCULATION FROM CONFIRMED QTY)
+                  SHORTAGE QTY (குறைவான அளவு / Shortage Qty (Auto))
+                  (Auto Calculation badge removed per Picture 2)
               --------------------------------------------------------------- */}
               <div
                 className="supplier-qa-step-row"
@@ -2036,11 +1968,6 @@ export default function SupplierDeliveryQaModal({
                   backgroundColor: '#f8fafc'
                 }}
               >
-                <div className="supplier-qa-step-badge">
-                  <span style={{ fontSize: '0.9rem' }}>படி 5</span>
-                  <span style={{ fontSize: '0.76rem', color: '#bae6fd' }}>Step 5</span>
-                </div>
-
                 <div style={{ lineHeight: 1.25 }}>
                   <div style={{ fontWeight: 900, fontSize: '0.95rem', color: '#0f172a' }}>
                     குறைவான அளவு /
@@ -2066,27 +1993,6 @@ export default function SupplierDeliveryQaModal({
                     }}
                   >
                     {formatFinishLess3(shortageQtyCalculated)} {currentItemCalc.unit}
-                  </div>
-
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      padding: '0.38rem 0.7rem',
-                      borderRadius: '8px',
-                      backgroundColor: isQtyConfirmed ? '#eff6ff' : '#fef3c7',
-                      border: isQtyConfirmed ? '1.5px solid #bfdbfe' : '1.5px solid #f59e0b',
-                      color: isQtyConfirmed ? '#1e3a8a' : '#b45309',
-                      fontWeight: 900,
-                      fontSize: '0.78rem'
-                    }}
-                  >
-                    <span style={{ fontSize: '1.1rem' }}>🧮</span>
-                    <span style={{ lineHeight: 1.15 }}>
-                      <div>{isQtyConfirmed ? 'Auto' : 'Click Is Correct'}</div>
-                      <div>{isQtyConfirmed ? 'Calculation' : '(உறுதி செய்க)'}</div>
-                    </span>
                   </div>
                 </div>
               </div>
@@ -2131,137 +2037,35 @@ export default function SupplierDeliveryQaModal({
               </div>
 
               {/* ---------------------------------------------------------------
-                  SINGLE TOGGLE BUTTON FOR REMAINING ITEMS (Q2 Post-Date Selection)
-              --------------------------------------------------------------- */}
-              <div
-                style={{
-                  padding: '0.4rem 0.65rem',
-                  borderRadius: '10px',
-                  backgroundColor: '#fffbeb',
-                  border: '1.5px solid #fcd34d',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '0.5rem'
-                }}
-              >
-                <div style={{ fontSize: '0.8rem', fontWeight: 900, color: '#0f172a' }}>
-                  Short Supply தவிர மற்ற அனைத்து பொருட்களும் முழுமையாகப் பெறப்பட்டுள்ளனவா ?
-                  {datePromptWarning && (
-                    <div style={{ color: '#dc2626', fontSize: '0.76rem', marginTop: '2px' }}>
-                      {datePromptWarning}
-                    </div>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!hasSelectedDate) {
-                      setDatePromptWarning('⚠️ முதலில் படி 1-ல் தேதியைத் தேர்வு செய்யவும்!');
-                      scrollFieldToTop(dateFieldRef, 'DATE');
-                      return;
-                    }
-                    setDatePromptWarning('');
-                    setAllOthersReceivedFully(true);
-                    handleSaveCurrentItem(false, true);
-                  }}
-                  style={{
-                    padding: '0.32rem 0.75rem',
-                    borderRadius: '8px',
-                    border: '2px solid #16a34a',
-                    backgroundColor: '#dcfce7',
-                    color: '#14532d',
-                    fontWeight: 900,
-                    fontSize: '0.84rem',
-                    cursor: 'pointer'
-                  }}
-                >
-                  ✔ ஆம் / Yes (Save All Other Items)
-                </button>
-              </div>
-
-              {/* ---------------------------------------------------------------
-                  IMAGE 1 BOTTOM 5 BUTTONS ROW + VIEW SAVED ENTRIES:
-                  1. ✔ Is Correct (சரி)
-                  2. 📝 Note (குறிப்பு)
-                  3. 💾 Save – பதிவு செய்
-                  4. ⏭ Next Item – அடுத்த பொருள்
-                  5. ✖ Clear – அழிக்க
+                  PRIMARY ACTION BUTTONS ROW (Save & Next Item per Picture 2)
               --------------------------------------------------------------- */}
               <div
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '0.45rem',
+                  gap: '0.55rem',
                   flexWrap: 'wrap',
                   paddingTop: '0.2rem'
                 }}
               >
-                {/* 1. Is Correct (சரி) */}
-                <button
-                  type="button"
-                  onClick={handleConfirmQuantity}
-                  style={{
-                    flex: '1 1 115px',
-                    padding: '0.48rem 0.65rem',
-                    borderRadius: '10px',
-                    border: '2px solid #14532d',
-                    background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
-                    color: '#ffffff',
-                    fontWeight: 900,
-                    fontSize: '0.86rem',
-                    cursor: 'pointer',
-                    textAlign: 'center',
-                    lineHeight: 1.2,
-                    boxShadow: '0 3px 8px rgba(21, 128, 61, 0.25)'
-                  }}
-                >
-                  <div>✔ Is Correct</div>
-                  <div style={{ fontSize: '0.76rem' }}>(சரி)</div>
-                </button>
-
-                {/* 2. Note (குறிப்பு) — Opens Image 4 Lighter-Order Reason Helper & Focuses Note */}
-                <button
-                  type="button"
-                  onClick={() => setShowLighterNoteModal(true)}
-                  style={{
-                    flex: '1 1 105px',
-                    padding: '0.48rem 0.65rem',
-                    borderRadius: '10px',
-                    border: '2px solid #1e3a8a',
-                    background: 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)',
-                    color: '#ffffff',
-                    fontWeight: 900,
-                    fontSize: '0.86rem',
-                    cursor: 'pointer',
-                    textAlign: 'center',
-                    lineHeight: 1.2,
-                    boxShadow: '0 3px 8px rgba(29, 78, 216, 0.25)'
-                  }}
-                >
-                  <div>📝 Note</div>
-                  <div style={{ fontSize: '0.76rem' }}>(குறிப்பு)</div>
-                </button>
-
-                {/* 3. Save – பதிவு செய் */}
+                {/* Save – பதிவு செய் */}
                 <button
                   type="button"
                   onClick={() => handleSaveCurrentItem(false)}
                   style={{
-                    flex: '1.3 1 145px',
-                    padding: '0.55rem 0.85rem',
+                    flex: '1 1 180px',
+                    padding: '0.6rem 0.95rem',
                     borderRadius: '10px',
                     border: '2px solid #14532d',
                     background: 'linear-gradient(180deg, #16a34a 0%, #14532d 100%)',
                     color: '#ffffff',
                     fontWeight: 900,
-                    fontSize: '0.92rem',
+                    fontSize: '0.95rem',
                     cursor: 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    gap: '0.4rem',
+                    gap: '0.45rem',
                     boxShadow: '0 4px 10px rgba(20, 83, 45, 0.3)'
                   }}
                 >
@@ -2269,24 +2073,24 @@ export default function SupplierDeliveryQaModal({
                   <span>Save – பதிவு செய்</span>
                 </button>
 
-                {/* 4. Next Item – அடுத்த பொருள் */}
+                {/* Next Item – அடுத்த பொருள் */}
                 <button
                   type="button"
                   onClick={handleNextItem}
                   style={{
-                    flex: '1.4 1 165px',
-                    padding: '0.55rem 0.85rem',
+                    flex: '1 1 180px',
+                    padding: '0.6rem 0.95rem',
                     borderRadius: '10px',
                     border: isCurrentItemSaved ? '2.5px solid #fde047' : '2px solid #1e3a8a',
                     background: 'linear-gradient(180deg, #2563eb 0%, #1e40af 100%)',
                     color: '#ffffff',
                     fontWeight: 900,
-                    fontSize: '0.9rem',
+                    fontSize: '0.95rem',
                     cursor: 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    gap: '0.35rem',
+                    gap: '0.4rem',
                     boxShadow: isCurrentItemSaved
                       ? '0 0 14px rgba(37, 99, 235, 0.55)'
                       : '0 3px 8px rgba(30, 64, 175, 0.25)'
@@ -2295,39 +2099,49 @@ export default function SupplierDeliveryQaModal({
                   <span>⏭</span>
                   <span>Next Item – அடுத்த பொருள்</span>
                 </button>
+              </div>
 
-                {/* 5. Clear – அழிக்க */}
+              {/* ---------------------------------------------------------------
+                  NEW BUTTON (PICTURE 2 BOTTOM-LEFT): "Short supply Entry Completed"
+                  "பதிவு செய்யாத பொருட்கள் அனைத்தும் தேவைப்பட்டியலில் உள்ளவாறு தானாகவே பதிவு செய்யவேண்டும்"
+              --------------------------------------------------------------- */}
+              <div style={{ paddingTop: '0.15rem' }}>
                 <button
                   type="button"
-                  onClick={handleClearCurrentItem}
+                  onClick={handleShortSupplyEntryCompleted}
                   style={{
-                    flex: '1 1 115px',
-                    padding: '0.55rem 0.7rem',
+                    width: '100%',
+                    padding: '0.6rem 1rem',
                     borderRadius: '10px',
-                    border: '2px solid #991b1b',
-                    background: 'linear-gradient(180deg, #ef4444 0%, #dc2626 100%)',
-                    color: '#ffffff',
+                    border: '2px solid #dc2626',
+                    background: 'linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%)',
+                    color: '#991b1b',
                     fontWeight: 900,
-                    fontSize: '0.88rem',
+                    fontSize: '0.95rem',
                     cursor: 'pointer',
-                    display: 'inline-flex',
+                    display: 'flex',
+                    flexDirection: 'column',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    gap: '0.3rem'
+                    gap: '0.15rem',
+                    boxShadow: '0 3px 10px rgba(220, 38, 38, 0.16)'
                   }}
                 >
-                  <span>✖</span>
-                  <span>Clear – அழிக்க</span>
+                  <div>✔ Short supply Entry Completed</div>
+                  <div style={{ fontSize: '0.78rem', color: '#b91c1c', fontWeight: 800 }}>
+                    (பதிவு செய்யாத பொருட்கள் அனைத்தும் தேவைப்பட்டியலில் உள்ளவாறு தானாகப் பதிவு செய்)
+                  </div>
                 </button>
               </div>
             </div>
 
             {/* =================================================================
-                RIGHT PANEL: DIGITAL WEIGHT (OCR) + DELIVERED ITEM PHOTO (IMAGE 1)
+                RIGHT PANEL: DIGITAL WEIGHT + DELIVERED ITEM PHOTO
             ================================================================= */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
               {/* ---------------------------------------------------------------
-                  CARD 1: டிஜிட்டல் எடை (OCR) / Digital Weight (OCR Read)
+                  CARD 1: டிஜிட்டல் எடை / Digital Weight
+                  ("OCR" label & OCR Value pill removed, "✔ Is Correct (சரி)" placed inside scale bar per Picture 2)
               --------------------------------------------------------------- */}
               <div
                 style={{
@@ -2350,17 +2164,27 @@ export default function SupplierDeliveryQaModal({
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
-                    <span style={{ fontSize: '1.35rem' }}>📷</span>
+                    <span style={{ fontSize: '1.35rem' }}>⚖️</span>
                     <div style={{ lineHeight: 1.2 }}>
-                      <div style={{ fontWeight: 900, fontSize: '0.92rem' }}>டிஜிட்டல் எடை (OCR)</div>
+                      <div style={{ fontWeight: 900, fontSize: '0.92rem' }}>டிஜிட்டல் எடை</div>
                       <div style={{ fontWeight: 800, fontSize: '0.8rem', color: '#bae6fd' }}>
-                        Digital Weight (OCR Read)
+                        Digital Weight
                       </div>
                     </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => ocrFileInputRef.current && ocrFileInputRef.current.click()}
+                    onClick={() => {
+                      if (!entryModeOption) {
+                        setEntryModeWarning('⚠️ முதலில் Manual / Scan Option-ஐ தேர்வு செய்ய வேண்டும்!');
+                        scrollFieldToTop(entryModeFieldRef, null, entryModeSelectRef);
+                        return;
+                      }
+                      setEntryModeWarning('');
+                      if (ocrFileInputRef.current) {
+                        ocrFileInputRef.current.click();
+                      }
+                    }}
                     style={{
                       padding: '0.28rem 0.65rem',
                       borderRadius: '6px',
@@ -2377,7 +2201,7 @@ export default function SupplierDeliveryQaModal({
                 </div>
 
                 <div style={{ padding: '0.65rem 0.85rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
-                  {/* Metallic Digital Scale LCD Readout (Matching Image 1) */}
+                  {/* Metallic Digital Scale LCD Readout + Inline "✔ Is Correct (சரி)" Button (Matching Picture 2) */}
                   <div
                     style={{
                       width: '100%',
@@ -2385,15 +2209,20 @@ export default function SupplierDeliveryQaModal({
                       borderRadius: '12px',
                       background: 'linear-gradient(180deg, #cbd5e1 0%, #94a3b8 100%)',
                       border: '2px solid #64748b',
-                      boxShadow: 'inset 0 2px 5px rgba(255,255,255,0.6)'
+                      boxShadow: 'inset 0 2px 5px rgba(255,255,255,0.6)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.55rem',
+                      flexWrap: 'wrap'
                     }}
                   >
                     <div
                       style={{
+                        flex: '1 1 180px',
                         backgroundColor: '#091e26',
                         border: '3px solid #1e293b',
                         borderRadius: '8px',
-                        padding: '0.55rem 1rem',
+                        padding: '0.55rem 0.85rem',
                         display: 'flex',
                         alignItems: 'baseline',
                         justifyContent: 'center',
@@ -2405,7 +2234,7 @@ export default function SupplierDeliveryQaModal({
                         style={{
                           fontFamily: "'Courier New', monospace",
                           fontWeight: 900,
-                          fontSize: '2.35rem',
+                          fontSize: '2.2rem',
                           letterSpacing: '3px',
                           color: '#4ade80',
                           textShadow: '0 0 12px rgba(74, 222, 128, 0.85)',
@@ -2418,48 +2247,43 @@ export default function SupplierDeliveryQaModal({
                         style={{
                           fontFamily: 'sans-serif',
                           fontWeight: 900,
-                          fontSize: '1.25rem',
+                          fontSize: '1.15rem',
                           color: '#e2e8f0'
                         }}
                       >
                         {currentItemCalc.unit.toLowerCase()}
                       </span>
                     </div>
-                  </div>
 
-                  {/* OCR Value Badge */}
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.45rem',
-                      padding: '0.32rem 1rem',
-                      borderRadius: '999px',
-                      backgroundColor: '#dcfce7',
-                      border: '1.5px solid #22c55e',
-                      color: '#0f172a',
-                      fontWeight: 900,
-                      fontSize: '0.92rem'
-                    }}
-                  >
-                    <span
+                    {/* "✔ Is Correct (சரி)" Button placed right beside the weight display (Picture 2) */}
+                    <button
+                      type="button"
+                      onClick={handleConfirmQuantity}
+                      title={
+                        entryModeOption
+                          ? 'Confirm Weight (சரி)'
+                          : 'முதலில் Manual / Scan Option-ஐ தேர்வு செய்ய வேண்டும்'
+                      }
                       style={{
-                        width: '22px',
-                        height: '22px',
-                        borderRadius: '50%',
-                        backgroundColor: '#16a34a',
+                        padding: '0.55rem 0.85rem',
+                        borderRadius: '8px',
+                        border: '2px solid #14532d',
+                        background: entryModeOption
+                          ? 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)'
+                          : 'linear-gradient(180deg, #4ade80 0%, #16a34a 100%)',
                         color: '#ffffff',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: '0.8rem'
+                        fontWeight: 900,
+                        fontSize: '0.88rem',
+                        cursor: 'pointer',
+                        textAlign: 'center',
+                        lineHeight: 1.2,
+                        boxShadow: '0 3px 8px rgba(21, 128, 61, 0.35)',
+                        flexShrink: 0
                       }}
                     >
-                      ✔
-                    </span>
-                    <span>
-                      OCR Value : {formatFinishLess3(ocrWeightValue)} {currentItemCalc.unit}
-                    </span>
+                      <div>✔ Is Correct</div>
+                      <div style={{ fontSize: '0.78rem' }}>(சரி)</div>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -3031,21 +2855,9 @@ export default function SupplierDeliveryQaModal({
           }
           .supplier-qa-step-row {
             display: grid;
-            grid-template-columns: 76px 195px minmax(0, 1fr);
+            grid-template-columns: 205px minmax(0, 1fr);
             gap: 0.65rem;
             align-items: center;
-          }
-          .supplier-qa-step-badge {
-            display: inline-flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            background: linear-gradient(180deg, #1d4ed8 0%, #1e3a8a 100%);
-            color: #ffffff;
-            padding: 0.35rem 0.6rem;
-            border-radius: 8px;
-            font-weight: 900;
-            text-align: center;
           }
           @media (max-width: 1024px) {
             .supplier-qa-image1-grid {
