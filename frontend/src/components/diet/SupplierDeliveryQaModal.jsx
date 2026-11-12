@@ -917,8 +917,35 @@ export default function SupplierDeliveryQaModal({
     const nextMeta = { ...qaMetaMap };
     let autoRecordedCount = 0;
 
+    // Check if the user has modified the currently active item's delivered quantity on screen
+    const currentScreenQty = isQtyConfirmed
+      ? finishLessDecimal(confirmedDeliveredQty)
+      : finishLessDecimal(parsedTypedDeliveredQty);
+    const isCurrentModified =
+      Math.abs(currentScreenQty - finishLessDecimal(currentItemCalc.netRequiredQty)) > 0.0001;
+
     allComputedMasterItems.forEach(row => {
-      if (row.hasSavedVal) {
+      if (String(row.itemId) === String(currentItemCalc.itemId) && (row.hasSavedVal || isCurrentModified)) {
+        // Save the active item's entered/confirmed value
+        const curShortage = finishLessDecimal(Math.max(0, row.netRequiredQty - currentScreenQty));
+        updates[row.cellKey] = currentScreenQty;
+        nextMeta[row.remarkKey] = {
+          itemId: String(row.itemId),
+          itemName: row.displayName,
+          contractorId: String(row.contractorId),
+          contractorName: row.contractorName,
+          dateIso: activeDateIso,
+          requiredQty: finishLessDecimal(row.netRequiredQty),
+          confirmedDeliveredQty: currentScreenQty,
+          shortageQty: curShortage,
+          remarks: remarksInput || nextMeta[row.remarkKey]?.remarks || '',
+          entryMode: entryModeOption || (isManualEntry ? 'MANUAL' : 'SCAN'),
+          receiverName: receiverInfo.name || '',
+          receiverDesignation: receiverInfo.designation || '',
+          photoTimestamp: `${dateStr} ${timeStr}`,
+          savedAtIso: now.toISOString()
+        };
+      } else if (row.hasSavedVal) {
         // Keep already recorded short-supply / delivered item value as is
         updates[row.cellKey] = finishLessDecimal(row.deliveredQty);
       } else {
@@ -968,11 +995,11 @@ export default function SupplierDeliveryQaModal({
 
     setIsCurrentItemSaved(true);
     setCenteredSaveModal({
-      itemName: `Short Supply Entry Completed (${autoRecordedCount} Unrecorded Items Auto-Saved as per Requirement List)`,
+      itemName: `Short supply Entry Completed — பதிவு செய்யாத ${autoRecordedCount} பொருட்களும் தேவைப்பட்டியலில் உள்ளவாறு தானாகவே பதிவு செய்யப்பட்டன`,
       contractorName: receiverInfo.name
         ? `${receiverInfo.name}${receiverInfo.designation ? ` (${receiverInfo.designation})` : ''}`
         : 'All Contractors',
-      deliveredQty: formatFinishLess3(confirmedDeliveredQty),
+      deliveredQty: formatFinishLess3(currentScreenQty),
       shortageQty: formatFinishLess3(shortageQtyCalculated),
       unit: currentItemCalc.unit,
       timestamp: `${dateStr} ${timeStr}`
