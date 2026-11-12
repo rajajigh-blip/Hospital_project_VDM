@@ -1949,10 +1949,23 @@ export default function SupplierDeliveryQaModal({
                         }
                         setEntryModeWarning('');
                         setDeliveredInput(e.target.value);
-                        setIsQtyConfirmed(false);
                         const parsed = parseFloat(e.target.value);
                         if (!isNaN(parsed) && parsed >= 0) {
-                          setOcrWeightValue(finishLessDecimal(parsed));
+                          const exactVal = finishLessDecimal(parsed);
+                          setOcrWeightValue(exactVal);
+                          if (entryModeOption === 'MANUAL' || !entryModeOption) {
+                            setConfirmedDeliveredQty(exactVal);
+                            setIsQtyConfirmed(true);
+                          } else {
+                            setIsQtyConfirmed(false);
+                          }
+                        } else if (e.target.value === '') {
+                          if (entryModeOption === 'MANUAL' || !entryModeOption) {
+                            setConfirmedDeliveredQty(0);
+                            setIsQtyConfirmed(true);
+                          } else {
+                            setIsQtyConfirmed(false);
+                          }
                         }
                       }}
                       onKeyDown={(e) => {
@@ -2129,8 +2142,9 @@ export default function SupplierDeliveryQaModal({
               </div>
 
               {/* ---------------------------------------------------------------
-                  NEW BUTTON (PICTURE 2 BOTTOM-LEFT): "Short supply Entry Completed"
+                  NEW BUTTON (PICTURE 2 BOTTOM-LEFT): "Short supply Entry Completed – SAVE"
                   "பதிவு செய்யாத பொருட்கள் அனைத்தும் தேவைப்பட்டியலில் உள்ளவாறு தானாகவே பதிவு செய்யவேண்டும்"
+                  (Button color updated & saves immediately)
               --------------------------------------------------------------- */}
               <div style={{ paddingTop: '0.15rem' }}>
                 <button
@@ -2138,24 +2152,27 @@ export default function SupplierDeliveryQaModal({
                   onClick={handleShortSupplyEntryCompleted}
                   style={{
                     width: '100%',
-                    padding: '0.6rem 1rem',
+                    padding: '0.68rem 1rem',
                     borderRadius: '10px',
-                    border: '2px solid #dc2626',
-                    background: 'linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%)',
-                    color: '#991b1b',
+                    border: '2px solid #4c1d95',
+                    background: 'linear-gradient(180deg, #7c3aed 0%, #5b21b6 100%)',
+                    color: '#ffffff',
                     fontWeight: 900,
-                    fontSize: '0.95rem',
+                    fontSize: '0.98rem',
                     cursor: 'pointer',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    gap: '0.15rem',
-                    boxShadow: '0 3px 10px rgba(220, 38, 38, 0.16)'
+                    gap: '0.2rem',
+                    boxShadow: '0 4px 12px rgba(91, 33, 182, 0.35)'
                   }}
                 >
-                  <div>✔ Short supply Entry Completed</div>
-                  <div style={{ fontSize: '0.78rem', color: '#b91c1c', fontWeight: 800 }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                    <span>💾</span>
+                    <span>✔ Short supply Entry Completed – SAVE</span>
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: '#fef08a', fontWeight: 800 }}>
                     (பதிவு செய்யாத பொருட்கள் அனைத்தும் தேவைப்பட்டியலில் உள்ளவாறு தானாகப் பதிவு செய்)
                   </div>
                 </button>
@@ -2168,152 +2185,154 @@ export default function SupplierDeliveryQaModal({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
               {/* ---------------------------------------------------------------
                   CARD 1: டிஜிட்டல் எடை / Digital Weight
-                  ("OCR" label & OCR Value pill removed, "✔ Is Correct (சரி)" placed inside scale bar per Picture 2)
+                  (Hidden when Manual Entry is selected in Manual / Scan Option List Box!)
               --------------------------------------------------------------- */}
-              <div
-                style={{
-                  backgroundColor: '#ffffff',
-                  border: '2px solid #cbd5e1',
-                  borderRadius: '14px',
-                  overflow: 'hidden',
-                  boxShadow: '0 4px 14px rgba(15, 23, 42, 0.06)'
-                }}
-              >
+              {entryModeOption !== 'MANUAL' && (
                 <div
                   style={{
-                    background: 'linear-gradient(90deg, #1d4ed8 0%, #1e40af 100%)',
-                    color: '#ffffff',
-                    padding: '0.45rem 0.85rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '0.5rem'
+                    backgroundColor: '#ffffff',
+                    border: '2px solid #cbd5e1',
+                    borderRadius: '14px',
+                    overflow: 'hidden',
+                    boxShadow: '0 4px 14px rgba(15, 23, 42, 0.06)'
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
-                    <span style={{ fontSize: '1.35rem' }}>⚖️</span>
-                    <div style={{ lineHeight: 1.2 }}>
-                      <div style={{ fontWeight: 900, fontSize: '0.92rem' }}>டிஜிட்டல் எடை</div>
-                      <div style={{ fontWeight: 800, fontSize: '0.8rem', color: '#bae6fd' }}>
-                        Digital Weight
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!entryModeOption) {
-                        setEntryModeWarning('⚠️ முதலில் Manual / Scan Option-ஐ தேர்வு செய்ய வேண்டும்!');
-                        scrollFieldToTop(entryModeFieldRef, null, entryModeSelectRef);
-                        return;
-                      }
-                      setEntryModeWarning('');
-                      if (ocrFileInputRef.current) {
-                        ocrFileInputRef.current.click();
-                      }
-                    }}
-                    style={{
-                      padding: '0.28rem 0.65rem',
-                      borderRadius: '6px',
-                      border: '1px solid #93c5fd',
-                      backgroundColor: 'rgba(255,255,255,0.18)',
-                      color: '#ffffff',
-                      fontWeight: 900,
-                      fontSize: '0.75rem',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    🔍 Scan Scale
-                  </button>
-                </div>
-
-                <div style={{ padding: '0.65rem 0.85rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
-                  {/* Metallic Digital Scale LCD Readout + Inline "✔ Is Correct (சரி)" Button (Matching Picture 2) */}
                   <div
                     style={{
-                      width: '100%',
-                      padding: '0.55rem',
-                      borderRadius: '12px',
-                      background: 'linear-gradient(180deg, #cbd5e1 0%, #94a3b8 100%)',
-                      border: '2px solid #64748b',
-                      boxShadow: 'inset 0 2px 5px rgba(255,255,255,0.6)',
+                      background: 'linear-gradient(90deg, #1d4ed8 0%, #1e40af 100%)',
+                      color: '#ffffff',
+                      padding: '0.45rem 0.85rem',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '0.55rem',
-                      flexWrap: 'wrap'
+                      justifyContent: 'space-between',
+                      gap: '0.5rem'
                     }}
                   >
-                    <div
-                      style={{
-                        flex: '1 1 180px',
-                        backgroundColor: '#091e26',
-                        border: '3px solid #1e293b',
-                        borderRadius: '8px',
-                        padding: '0.55rem 0.85rem',
-                        display: 'flex',
-                        alignItems: 'baseline',
-                        justifyContent: 'center',
-                        gap: '0.5rem',
-                        boxShadow: 'inset 0 4px 12px rgba(0,0,0,0.85)'
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontFamily: "'Courier New', monospace",
-                          fontWeight: 900,
-                          fontSize: '2.2rem',
-                          letterSpacing: '3px',
-                          color: '#4ade80',
-                          textShadow: '0 0 12px rgba(74, 222, 128, 0.85)',
-                          lineHeight: 1
-                        }}
-                      >
-                        {formatFinishLess3(ocrWeightValue)}
-                      </span>
-                      <span
-                        style={{
-                          fontFamily: 'sans-serif',
-                          fontWeight: 900,
-                          fontSize: '1.15rem',
-                          color: '#e2e8f0'
-                        }}
-                      >
-                        {currentItemCalc.unit.toLowerCase()}
-                      </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                      <span style={{ fontSize: '1.35rem' }}>⚖️</span>
+                      <div style={{ lineHeight: 1.2 }}>
+                        <div style={{ fontWeight: 900, fontSize: '0.92rem' }}>டிஜிட்டல் எடை</div>
+                        <div style={{ fontWeight: 800, fontSize: '0.8rem', color: '#bae6fd' }}>
+                          Digital Weight
+                        </div>
+                      </div>
                     </div>
-
-                    {/* "✔ Is Correct (சரி)" Button placed right beside the weight display (Picture 2) */}
                     <button
                       type="button"
-                      onClick={handleConfirmQuantity}
-                      title={
-                        entryModeOption
-                          ? 'Confirm Weight (சரி)'
-                          : 'முதலில் Manual / Scan Option-ஐ தேர்வு செய்ய வேண்டும்'
-                      }
+                      onClick={() => {
+                        if (!entryModeOption) {
+                          setEntryModeWarning('⚠️ முதலில் Manual / Scan Option-ஐ தேர்வு செய்ய வேண்டும்!');
+                          scrollFieldToTop(entryModeFieldRef, null, entryModeSelectRef);
+                          return;
+                        }
+                        setEntryModeWarning('');
+                        if (ocrFileInputRef.current) {
+                          ocrFileInputRef.current.click();
+                        }
+                      }}
                       style={{
-                        padding: '0.55rem 0.85rem',
-                        borderRadius: '8px',
-                        border: '2px solid #14532d',
-                        background: entryModeOption
-                          ? 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)'
-                          : 'linear-gradient(180deg, #4ade80 0%, #16a34a 100%)',
+                        padding: '0.28rem 0.65rem',
+                        borderRadius: '6px',
+                        border: '1px solid #93c5fd',
+                        backgroundColor: 'rgba(255,255,255,0.18)',
                         color: '#ffffff',
                         fontWeight: 900,
-                        fontSize: '0.88rem',
-                        cursor: 'pointer',
-                        textAlign: 'center',
-                        lineHeight: 1.2,
-                        boxShadow: '0 3px 8px rgba(21, 128, 61, 0.35)',
-                        flexShrink: 0
+                        fontSize: '0.75rem',
+                        cursor: 'pointer'
                       }}
                     >
-                      <div>✔ Is Correct</div>
-                      <div style={{ fontSize: '0.78rem' }}>(சரி)</div>
+                      🔍 Scan Scale
                     </button>
                   </div>
+
+                  <div style={{ padding: '0.65rem 0.85rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
+                    {/* Metallic Digital Scale LCD Readout + Inline "✔ Is Correct (சரி)" Button (Matching Picture 2) */}
+                    <div
+                      style={{
+                        width: '100%',
+                        padding: '0.55rem',
+                        borderRadius: '12px',
+                        background: 'linear-gradient(180deg, #cbd5e1 0%, #94a3b8 100%)',
+                        border: '2px solid #64748b',
+                        boxShadow: 'inset 0 2px 5px rgba(255,255,255,0.6)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.55rem',
+                        flexWrap: 'wrap'
+                      }}
+                    >
+                      <div
+                        style={{
+                          flex: '1 1 180px',
+                          backgroundColor: '#091e26',
+                          border: '3px solid #1e293b',
+                          borderRadius: '8px',
+                          padding: '0.55rem 0.85rem',
+                          display: 'flex',
+                          alignItems: 'baseline',
+                          justifyContent: 'center',
+                          gap: '0.5rem',
+                          boxShadow: 'inset 0 4px 12px rgba(0,0,0,0.85)'
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontFamily: "'Courier New', monospace",
+                            fontWeight: 900,
+                            fontSize: '2.2rem',
+                            letterSpacing: '3px',
+                            color: '#4ade80',
+                            textShadow: '0 0 12px rgba(74, 222, 128, 0.85)',
+                            lineHeight: 1
+                          }}
+                        >
+                          {formatFinishLess3(ocrWeightValue)}
+                        </span>
+                        <span
+                          style={{
+                            fontFamily: 'sans-serif',
+                            fontWeight: 900,
+                            fontSize: '1.15rem',
+                            color: '#e2e8f0'
+                          }}
+                        >
+                          {currentItemCalc.unit.toLowerCase()}
+                        </span>
+                      </div>
+
+                      {/* "✔ Is Correct (சரி)" Button placed right beside the weight display (Picture 2) */}
+                      <button
+                        type="button"
+                        onClick={handleConfirmQuantity}
+                        title={
+                          entryModeOption
+                            ? 'Confirm Weight (சரி)'
+                            : 'முதலில் Manual / Scan Option-ஐ தேர்வு செய்ய வேண்டும்'
+                        }
+                        style={{
+                          padding: '0.55rem 0.85rem',
+                          borderRadius: '8px',
+                          border: '2px solid #14532d',
+                          background: entryModeOption
+                            ? 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)'
+                            : 'linear-gradient(180deg, #4ade80 0%, #16a34a 100%)',
+                          color: '#ffffff',
+                          fontWeight: 900,
+                          fontSize: '0.88rem',
+                          cursor: 'pointer',
+                          textAlign: 'center',
+                          lineHeight: 1.2,
+                          boxShadow: '0 3px 8px rgba(21, 128, 61, 0.35)',
+                          flexShrink: 0
+                        }}
+                      >
+                        <div>✔ Is Correct</div>
+                        <div style={{ fontSize: '0.78rem' }}>(சரி)</div>
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* ---------------------------------------------------------------
                   CARD 2: வழங்கப்பட்ட பொருள் புகைப்படம் / Delivered Item Photo
