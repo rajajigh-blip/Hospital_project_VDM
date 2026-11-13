@@ -566,6 +566,36 @@ export default function DietDashboard() {
               </span>
               <ChevronRight size={17} color="#15803d" style={{ flexShrink: 0 }} />
             </button>
+
+            {/* Ward Diet Book (Pink Pill with Magenta Chevron) */}
+            <button
+              type="button"
+              onClick={() => navigate('/ward-diet-book')}
+              title="Open Ward Diet Book (By Ward Sevilyar) in Full Screen"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.55rem',
+                width: '100%',
+                padding: '0.52rem 0.85rem',
+                borderRadius: '999px',
+                border: '1.5px solid #ec4899',
+                background: 'linear-gradient(180deg, #fdf2f8 0%, #fbcfe8 100%)',
+                color: '#be185d',
+                fontWeight: 900,
+                fontSize: '0.88rem',
+                cursor: 'pointer',
+                textAlign: 'left',
+                boxShadow: '0 1px 3px rgba(219, 39, 119, 0.14)'
+              }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0 }}>
+                <FileText size={18} color="#db2777" style={{ flexShrink: 0 }} />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Ward Diet Book</span>
+              </span>
+              <ChevronRight size={17} color="#be185d" style={{ flexShrink: 0 }} />
+            </button>
           </aside>
         )}
 

@@ -406,6 +406,65 @@ public class ManualDietController {
         return ResponseEntity.ok(Map.of("success", true, "message", "Diet configuration saved to SQL database table successfully"));
     }
 
+    // --- WARD DIET BOOK (BY WARD SEVILYAR) ENDPOINTS ---
+
+    @GetMapping("/ward-diet-book")
+    public ResponseEntity<?> getWardDietBook(
+            @RequestParam(required = false) String date,
+            @RequestParam(required = false, defaultValue = "false") boolean all) {
+        if (all || date == null || date.trim().isEmpty()) {
+            List<DietConfigRecord> allConfigs = dietConfigRepository.findAll();
+            Map<String, Object> allRecords = new LinkedHashMap<>();
+            for (DietConfigRecord rec : allConfigs) {
+                if (rec.getConfigKey() != null && rec.getConfigKey().startsWith("wdb_")) {
+                    String dKey = rec.getConfigKey().substring(4);
+                    allRecords.put(dKey, rec.getConfigValue());
+                }
+            }
+            Optional<DietConfigRecord> metaRec = dietConfigRepository.findById("ward_diet_book_meta");
+            return ResponseEntity.ok(Map.of(
+                    "records", allRecords,
+                    "meta", metaRec.map(DietConfigRecord::getConfigValue).orElse("{}")
+            ));
+        }
+
+        String cleanDate = date.trim();
+        String key = "wdb_" + cleanDate;
+        Optional<DietConfigRecord> rec = dietConfigRepository.findById(key);
+        Optional<DietConfigRecord> metaRec = dietConfigRepository.findById("ward_diet_book_meta");
+        return ResponseEntity.ok(Map.of(
+                "found", rec.isPresent(),
+                "date", cleanDate,
+                "dataJson", rec.map(DietConfigRecord::getConfigValue).orElse(""),
+                "metaJson", metaRec.map(DietConfigRecord::getConfigValue).orElse("")
+        ));
+    }
+
+    @PostMapping("/ward-diet-book")
+    public ResponseEntity<?> saveWardDietBook(@RequestBody Map<String, Object> payload) {
+        String date = payload.get("date") != null ? payload.get("date").toString().trim() : "";
+        String dataJson = payload.get("dataJson") != null ? payload.get("dataJson").toString() : null;
+        String metaJson = payload.get("metaJson") != null ? payload.get("metaJson").toString() : null;
+
+        if (!date.isEmpty() && dataJson != null) {
+            String key = "wdb_" + date;
+            DietConfigRecord rec = dietConfigRepository.findById(key).orElse(new DietConfigRecord(key, ""));
+            rec.setConfigValue(dataJson);
+            rec.setUpdatedAt(LocalDateTime.now());
+            dietConfigRepository.save(rec);
+        }
+
+        if (metaJson != null) {
+            DietConfigRecord metaRec = dietConfigRepository.findById("ward_diet_book_meta")
+                    .orElse(new DietConfigRecord("ward_diet_book_meta", ""));
+            metaRec.setConfigValue(metaJson);
+            metaRec.setUpdatedAt(LocalDateTime.now());
+            dietConfigRepository.save(metaRec);
+        }
+
+        return ResponseEntity.ok(Map.of("success", true, "date", date));
+    }
+
     // --- SQL TABLE EXPORT ENDPOINT ---
 
     @GetMapping("/assignments/sql")

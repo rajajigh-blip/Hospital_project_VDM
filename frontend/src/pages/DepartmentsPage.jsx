@@ -21,6 +21,7 @@ import {
   Bed,
   Activity,
   UtensilsCrossed,
+  BookOpen,
   Home
 } from 'lucide-react';
 import MonthlyDietSheetModal from '../components/diet/MonthlyDietSheetModal';
@@ -441,6 +442,41 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
             >
               <PackageCheck size={22} color="#dc2626" />
               <span>Diet Short Supply</span>
+              <ChevronRight size={18} color="#dc2626" />
+            </button>
+
+            {/* WARD DIET BOOK BUTTON (Opens Ward Diet Entry by Ward Sevilyar in Full Screen) */}
+            <button
+              type="button"
+              onClick={() => navigate('/ward-diet-book')}
+              style={{
+                backgroundColor: '#fbcfe8',
+                color: '#dc2626',
+                border: '2px solid #db2777',
+                borderRadius: '8px',
+                padding: '0.7rem 1.85rem',
+                fontSize: '1.05rem',
+                fontWeight: '900',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.65rem',
+                boxShadow: '0 4px 12px rgba(219, 39, 119, 0.3)',
+                transition: 'all 0.2s ease',
+                letterSpacing: '0.02em',
+                lineHeight: 1.15
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = '#f9a8d4';
+                e.currentTarget.style.transform = 'translateY(-2px)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = '#fbcfe8';
+                e.currentTarget.style.transform = 'none';
+              }}
+            >
+              <BookOpen size={22} color="#dc2626" />
+              <span>Ward Diet Book</span>
               <ChevronRight size={18} color="#dc2626" />
             </button>
           </div>

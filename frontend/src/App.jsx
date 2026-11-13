@@ -50,6 +50,7 @@ import DietLoginPage from './pages/DietLoginPage';
 import DietRegisterPage from './pages/DietRegisterPage';
 import DietDashboard from './pages/DietDashboard';
 import DietItemsReceivedPage from './pages/DietItemsReceivedPage';
+import WardDietBookPage from './pages/WardDietBookPage';
 
 
 
@@ -341,7 +342,7 @@ const HIDE_HEADER_PATHS = [
   '/bill-login', '/bill-register',
   '/paid-bill-login', '/paid-bill-register', '/paid-bill-dashboard',
   '/patient-summary-login', '/patient-summary-dashboard', '/patient-summary',
-  '/diet-login', '/diet-register', '/diet', '/diet-dashboard', '/diet-items-received',
+  '/diet-login', '/diet-register', '/diet', '/diet-dashboard', '/diet-items-received', '/ward-diet-book', '/ward-diet-entry',
   '/stock-login', '/stock-register',
   '/distribute-login', '/distribute-register',
   '/assistant-login', '/assistant-register',
@@ -595,6 +596,8 @@ function AppLayout() {
             </DietProtectedRoute>
           } />
           <Route path="/diet-dashboard" element={<Navigate to="/diet" replace />} />
+          <Route path="/ward-diet-book" element={<ErrorBoundary><WardDietBookPage /></ErrorBoundary>} />
+          <Route path="/ward-diet-entry" element={<ErrorBoundary><WardDietBookPage /></ErrorBoundary>} />
           <Route path="/diet-items-received" element={
             <ErrorBoundary>
               <DietItemsReceivedPage />
