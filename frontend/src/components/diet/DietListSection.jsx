@@ -336,7 +336,7 @@ const saveStoredUnlockAuditLogs = (dateStr, logs) => {
   } catch (e) {}
 };
 
-const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePatient }) => {
+const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePatient, hideWizardShell = false, onReturnToMainMenu = null }) => {
   const datePickerRef = useRef(null);
   const [selectedDate, setSelectedDate] = useState(() => {
     return localStorage.getItem('gh_diet_selected_date') || (() => {
@@ -378,7 +378,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   };
 
   const handleDirectTotalChange = (field, rawVal) => {
-    if (isDietLocked || savedWorkflowSteps[3]) return;
+    if (isDietLocked) return;
     const cleanVal = rawVal === '' ? '' : Math.max(0, parseInt(rawVal, 10) || 0);
     setDirectTotals(prev => {
       const next = { ...prev, [field]: cleanVal };
@@ -2952,12 +2952,19 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     }
   };
 
-  // Listen for Left Main Menu actions dispatched from DietDashboard.jsx
+  // Listen for Main Menu actions dispatched from DietDashboard.jsx
   useEffect(() => {
     const handleMainMenuAction = (e) => {
       const action = e?.detail?.action;
       if (!action) return;
-      if (action === 'MONTHLY_SHEET') {
+      if (action === 'OPEN_WIZARD_STEP_1') {
+        setShowMonthlySheetModal(false);
+        setShowSupplierModal(false);
+        setShowDbBackupModal(false);
+        setActiveContractorModal(null);
+        setActiveWorkflowStep(1);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (action === 'MONTHLY_SHEET') {
         setShowMonthlySheetModal(true);
       } else if (action === 'FOOD_SUPPLIER') {
         setSupplierModalTab('assignment');
@@ -2986,7 +2993,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const formattedSelectedDate = selectedDate.split('-').reverse().join('-');
 
   return (
-    <div style={{ padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0', width: '100%', boxSizing: 'border-box' }} className="diet-list-section">
+    <div style={{ padding: 0, backgroundColor: 'transparent', width: '100%', minHeight: 'calc(100dvh - 72px)', boxSizing: 'border-box' }} className="diet-list-section">
       
       {/* =========================================================================================
           HOSPITAL DIET MODULE — 7 SEPARATE FULL-SCREEN WIDTH WINDOWS
@@ -3251,6 +3258,11 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               });
               setSaveSuccessMsg('✅ Data saved successfully. All Diet details have been verified and saved. Record has been LOCKED.');
             }
+            // Sequential Full-Screen Auto-Advance: Hides current screen and automatically opens the next screen (Screen 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7)
+            if (stepNum < 7) {
+              setActiveWorkflowStep(stepNum + 1);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
             setTimeout(() => setSaveSuccessMsg(''), 4500);
           } catch (err) {
             console.error('Error saving workflow step:', err);
@@ -3262,7 +3274,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         };
 
         const handleUnDimStep = (stepNum) => {
-          if (isDietLocked || (stepNum === 3 && savedWorkflowSteps[3])) {
+          if (isDietLocked) {
             setOtpUnlockTarget('ALL');
             setShowUnlockOtpModal(true);
             return;
@@ -3276,17 +3288,29 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           saveStoredSavedWorkflowSteps(selectedDate, nextSteps);
         };
 
-        // Navigation Rule: NEXT button requires current step to be SAVED first!
-        const goNextSlide = () => {
-          if (!savedWorkflowSteps[activeWorkflowStep] && !isDietLocked) {
-            alert(`Please click SAVE to save Step ${activeWorkflowStep} / 7 data before proceeding to NEXT.`);
-            return;
+        // Sequential Navigation: NEXT button saves current screen (if needed) and immediately opens the next screen in Full Screen
+        const goNextSlide = async () => {
+          if (activeWorkflowStep < 7) {
+            if (!savedWorkflowSteps[activeWorkflowStep] && !isDietLocked) {
+              await handleSaveStepAndDim(activeWorkflowStep);
+              return;
+            }
+            setActiveWorkflowStep(prev => (prev < 7 ? prev + 1 : 7));
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          } else if (onReturnToMainMenu) {
+            onReturnToMainMenu();
           }
-          setActiveWorkflowStep(prev => (prev < 7 ? prev + 1 : 7));
         };
-        const goPrevSlide = () => setActiveWorkflowStep(prev => (prev > 1 ? prev - 1 : 1));
+        const goPrevSlide = () => {
+          if (activeWorkflowStep > 1) {
+            setActiveWorkflowStep(prev => prev - 1);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          } else if (onReturnToMainMenu) {
+            onReturnToMainMenu();
+          }
+        };
 
-        // Reusable Dimmed Status Banner for each of the 7 Windows (English Only)
+        // Reusable Status Banner for each of the 7 Windows
         const renderStepDimBanner = (stepNum) => {
           const isStepSaved = !!savedWorkflowSteps[stepNum];
           if (!isStepSaved) return null;
@@ -3295,7 +3319,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               style={{
                 backgroundColor: '#1e293b',
                 color: '#facc15',
-                padding: '0.6rem 1.35rem',
+                padding: '0.5rem 1rem',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -3303,39 +3327,41 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 gap: '0.5rem',
                 borderBottom: '2px solid #475569',
                 fontWeight: 900,
-                fontSize: '0.95rem'
+                fontSize: '0.88rem'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <span>✅</span>
                 <span>Step {stepNum} / 7 Saved &amp; Verified (Batch: {singleBatchNo})</span>
               </div>
-              <button
-                type="button"
-                onClick={() => handleUnDimStep(stepNum)}
-                title={`Click to unlock and edit Step ${stepNum}`}
-                style={{
-                  padding: '0.32rem 0.95rem',
-                  borderRadius: '999px',
-                  border: '1.5px solid #facc15',
-                  backgroundColor: '#334155',
-                  color: '#ffffff',
-                  fontWeight: 800,
-                  fontSize: '0.82rem',
-                  cursor: 'pointer'
-                }}
-              >
-                {isDietLocked || stepNum === 3 ? '🔒 LOCKED (OTP REQUIRED TO EDIT)' : `✏️ EDIT STEP ${stepNum}`}
-              </button>
+              {isDietLocked && (
+                <button
+                  type="button"
+                  onClick={() => handleUnDimStep(stepNum)}
+                  title="Click to unlock via OTP"
+                  style={{
+                    padding: '0.28rem 0.85rem',
+                    borderRadius: '999px',
+                    border: '1.5px solid #facc15',
+                    backgroundColor: '#334155',
+                    color: '#ffffff',
+                    fontWeight: 800,
+                    fontSize: '0.78rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  🔒 LOCKED (OTP REQUIRED TO EDIT)
+                </button>
+              )}
             </div>
           );
         };
 
-        // Reusable Glossy Green Save Button (Mandatory on every Window 1..7, Dimmed after save)
+        // Reusable Glossy Green Save Button (Saves current screen and automatically opens the next screen in Full Screen)
         const renderMandatoryStepSaveButton = (stepNum, customLabel = null) => {
           const isStepSaved = !!savedWorkflowSteps[stepNum];
           const isDuplicateBlocked = stepNum === 1 && isDietLocked;
-          const isDisabled = isSaving || isDuplicateBlocked || isStepSaved;
+          const isDisabled = isSaving || isDuplicateBlocked;
           return (
             <button
               type="button"
@@ -3343,26 +3369,23 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               disabled={isDisabled}
               onClick={() => handleSaveStepAndDim(stepNum)}
               title={
-                isStepSaved
-                  ? `Step ${stepNum} is already saved and dimmed`
-                  : (isDuplicateBlocked ? 'Manual Diet Entry already exists for this date' : `Save Step ${stepNum} to Database`)
+                isDuplicateBlocked
+                  ? 'Manual Diet Entry already exists for this date'
+                  : `Save Step ${stepNum} and proceed to the next screen`
               }
               style={{
                 padding: '0.62rem 1.45rem',
                 borderRadius: '11px',
-                border: isStepSaved ? '2px solid #64748b' : '2px solid #065f46',
+                border: '2px solid #065f46',
                 background: isDuplicateBlocked
                   ? '#94a3b8'
-                  : isStepSaved
-                    ? 'linear-gradient(180deg, #64748b 0%, #475569 100%)'
-                    : 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
+                  : 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
                 color: '#ffffff',
                 fontWeight: 900,
                 fontSize: '0.98rem',
                 cursor: isDisabled ? 'not-allowed' : 'pointer',
-                opacity: isStepSaved ? 0.42 : (isDuplicateBlocked ? 0.6 : 1),
-                filter: isStepSaved ? 'grayscale(45%)' : 'none',
-                boxShadow: isStepSaved ? 'none' : '0 4px 10px rgba(21,128,61,0.3)',
+                opacity: isDuplicateBlocked ? 0.6 : 1,
+                boxShadow: '0 4px 10px rgba(21,128,61,0.3)',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -3372,34 +3395,31 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               }}
             >
               <span>{stepNum === 6 || stepNum === 7 ? '🔒' : '💾'}</span>
-              <span>{customLabel ? (isStepSaved ? `${customLabel} ✓` : customLabel) : (isStepSaved ? 'SAVED ✓' : 'SAVE')}</span>
+              <span>{customLabel ? (isStepSaved ? `${customLabel} ✓` : customLabel) : (isStepSaved ? 'SAVE ✓' : 'SAVE')}</span>
             </button>
           );
         };
 
-        // Reusable Glossy Blue NEXT Button (Gated until current step is saved)
+        // Reusable Glossy Blue NEXT Button (Saves & hides current screen and opens next screen in Full Screen)
         const renderLargeNextButton = () => {
-          const canAdvance = !!savedWorkflowSteps[activeWorkflowStep] || isDietLocked;
           return (
             <button
               type="button"
               className="diet-step-btn"
               onClick={goNextSlide}
-              title={canAdvance ? 'Proceed to the next workflow window' : 'Save the current step first to enable NEXT'}
+              title="Proceed to the next full-screen workflow window"
               style={{
                 padding: '0.62rem 1.45rem',
                 borderRadius: '11px',
-                border: canAdvance ? '2px solid #1e3a8a' : '2px solid #64748b',
-                background: canAdvance
-                  ? 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 55%, #1e40af 100%)'
-                  : 'linear-gradient(180deg, #94a3b8 0%, #64748b 100%)',
+                border: '2px solid #1e3a8a',
+                background: 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 55%, #1e40af 100%)',
                 color: '#ffffff',
                 fontWeight: 900,
                 fontSize: '0.98rem',
                 letterSpacing: '0.4px',
-                cursor: canAdvance ? 'pointer' : 'not-allowed',
-                opacity: canAdvance ? 1 : 0.72,
-                boxShadow: canAdvance ? '0 4px 12px rgba(29, 78, 216, 0.35)' : 'none',
+                cursor: 'pointer',
+                opacity: 1,
+                boxShadow: '0 4px 12px rgba(29, 78, 216, 0.35)',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -3412,13 +3432,13 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           );
         };
 
-        // Reusable Glossy Light-Blue PREVIOUS Button (English Only)
+        // Reusable Glossy Light-Blue BACK Button
         const renderPreviousButton = () => (
           <button
             type="button"
             className="diet-step-btn"
             onClick={goPrevSlide}
-            title="Return to the previous workflow window"
+            title="Return to the previous workflow screen"
             style={{
               padding: '0.62rem 1.25rem',
               borderRadius: '11px',
@@ -3436,20 +3456,20 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             }}
           >
             <span>←</span>
-            <span>PREVIOUS</span>
+            <span>BACK</span>
           </button>
         );
 
-        // Dimmed Body Style when a step has been saved
+        // Full-Screen Body Style (All input fields and buttons remain 100% clear and interactive)
         const getDimmedBodyStyle = (stepNum, basePadding = '1.25rem 1.35rem') => {
-          const isStepSaved = !!savedWorkflowSteps[stepNum];
           return {
             padding: basePadding,
-            opacity: isStepSaved ? 0.42 : 1,
-            filter: isStepSaved ? 'grayscale(35%)' : 'none',
-            pointerEvents: isStepSaved ? 'none' : 'auto',
-            backgroundColor: isStepSaved ? '#f1f5f9' : 'transparent',
-            transition: 'all 0.2s ease'
+            opacity: 1,
+            filter: 'none',
+            pointerEvents: 'auto',
+            backgroundColor: 'transparent',
+            transition: 'all 0.2s ease',
+            flex: 1
           };
         };
 
@@ -3463,13 +3483,23 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           { step: 7, title: 'STEP 7/7', sub: 'Final Save / Report' }
         ];
 
+        const isAnySubModalActive =
+          hideWizardShell ||
+          showMonthlySheetModal ||
+          showSupplierModal ||
+          showDbBackupModal ||
+          !!activeContractorModal;
+
         return (
           <div
             className="no-print diet-workflow-shell"
             style={{
+              display: isAnySubModalActive ? 'none' : 'flex',
+              flexDirection: 'column',
               width: '100%',
               maxWidth: '100%',
-              marginBottom: '1rem',
+              minHeight: 'calc(100dvh - 76px)',
+              marginBottom: '0.5rem',
               background: 'linear-gradient(180deg, #eff6ff 0%, #f8fafc 100%)',
               border: '2.5px solid #1e3a8a',
               borderRadius: '14px',
@@ -3479,13 +3509,33 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             }}
           >
             <style>{`
+              @keyframes dietStepFullScreenIn {
+                from { opacity: 0; transform: translateX(12px); }
+                to { opacity: 1; transform: translateX(0); }
+              }
+              .diet-step-screen-card {
+                animation: dietStepFullScreenIn 0.22s ease-out;
+                display: flex !important;
+                flex-direction: column !important;
+                justify-content: space-between !important;
+                flex: 1 !important;
+                min-height: calc(100dvh - 175px) !important;
+              }
+              .diet-step-btn {
+                min-height: 46px;
+                touch-action: manipulation;
+              }
               @media (max-width: 768px) {
                 .diet-workflow-shell {
                   border-width: 2px !important;
                   border-radius: 12px !important;
+                  min-height: calc(100dvh - 72px) !important;
                 }
                 .diet-workflow-inner-pad {
-                  padding: 0.45rem 0.45rem !important;
+                  padding: 0.4rem 0.4rem !important;
+                  display: flex !important;
+                  flex-direction: column !important;
+                  flex: 1 !important;
                 }
                 .diet-step-btn {
                   padding: 0.52rem 0.85rem !important;
@@ -3578,7 +3628,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             </div>
 
             {/* =====================================================================
-                7-STEP PROGRESS STEPPER BAR (WRAPPED PILLS FITTING MOBILE SCREEN)
+                7-STEP PROGRESS STEPPER BAR (TOUCH BUTTON -> AUTOMATIC FULL SCREEN OPEN)
             ===================================================================== */}
             <div
               style={{
@@ -3595,19 +3645,15 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               {WORKFLOW_STEPS_META.map((item, idx) => {
                 const isCurrent = activeWorkflowStep === item.step;
                 const isDone = !!savedWorkflowSteps[item.step] || isDietLocked;
-                const canClickStep = item.step <= activeWorkflowStep || isDone || !!savedWorkflowSteps[item.step - 1];
                 return (
                   <React.Fragment key={item.step}>
                     <button
                       type="button"
                       onClick={() => {
-                        if (canClickStep) {
-                          setActiveWorkflowStep(item.step);
-                        } else {
-                          alert(`Please complete and SAVE Step ${activeWorkflowStep} / 7 before jumping ahead.`);
-                        }
+                        setActiveWorkflowStep(item.step);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
-                      title={`${item.title} - ${item.sub}`}
+                      title={`Open ${item.title} - ${item.sub} in Full Screen`}
                       style={{
                         padding: '0.32rem 0.62rem',
                         borderRadius: '999px',
@@ -3622,7 +3668,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                             ? 'linear-gradient(180deg, #065f46 0%, #064e3b 100%)'
                             : '#ffffff',
                         color: (isCurrent || isDone) ? '#ffffff' : '#0f172a',
-                        cursor: canClickStep ? 'pointer' : 'not-allowed',
+                        cursor: 'pointer',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '0.36rem',
@@ -3781,6 +3827,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               ===================================================================== */}
               {activeWorkflowStep === 1 && (
                 <div
+                  className="diet-step-screen-card"
                   style={{
                     width: '100%',
                     maxWidth: '100%',
@@ -4021,36 +4068,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                       gap: '0.5rem'
                     }}
                   >
-                    <button
-                      type="button"
-                      className="diet-step-btn"
-                      onClick={() => {
-                        const today = new Date().toISOString().split('T')[0];
-                        setSelectedDate(today);
-                        const el = document.getElementById('step1-manual-date-input');
-                        if (el) el.value = '';
-                      }}
-                      title="Reset to today's date"
-                      style={{
-                        padding: '0.62rem 1.25rem',
-                        borderRadius: '11px',
-                        border: '2px solid #ef4444',
-                        background: 'linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%)',
-                        color: '#b91c1c',
-                        fontWeight: 900,
-                        fontSize: '0.95rem',
-                        cursor: 'pointer',
-                        boxShadow: '0 2px 6px rgba(239,68,68,0.16)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '0.35rem'
-                      }}
-                    >
-                      <span>✕</span>
-                      <span>CANCEL</span>
-                    </button>
-
+                    {renderPreviousButton()}
                     {renderMandatoryStepSaveButton(1)}
                     {renderLargeNextButton()}
                   </div>
@@ -4062,6 +4080,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               ===================================================================== */}
               {activeWorkflowStep === 2 && (
                 <div
+                  className="diet-step-screen-card"
                   style={{
                     width: '100%',
                     maxWidth: '100%',
@@ -4256,6 +4275,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               ===================================================================== */}
               {activeWorkflowStep === 3 && (
                 <div
+                  className="diet-step-screen-card"
                   style={{
                     width: '100%',
                     maxWidth: '100%',
@@ -4351,7 +4371,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                             <button
                               key={tab.key}
                               type="button"
-                              disabled={tab.disabled || isDietLocked || !!savedWorkflowSteps[3]}
+                              disabled={tab.disabled || isDietLocked}
                               style={{
                                 padding: '0.5rem 1.1rem',
                                 borderRadius: '999px',
@@ -4395,7 +4415,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                                 type="number"
                                 min="0"
                                 step="1"
-                                disabled={isDietLocked || !!savedWorkflowSteps[3]}
+                                disabled={isDietLocked}
                                 value={directTotals.totalPatients === '' ? '' : directTotals.totalPatients}
                                 onChange={(e) => handleDirectTotalChange('totalPatients', e.target.value)}
                                 onBlur={() => {
@@ -4414,7 +4434,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                                 type="number"
                                 min="0"
                                 step="1"
-                                disabled={isDietLocked || !!savedWorkflowSteps[3]}
+                                disabled={isDietLocked}
                                 value={directTotals.totalEgg === '' ? '' : directTotals.totalEgg}
                                 onChange={(e) => handleDirectTotalChange('totalEgg', e.target.value)}
                                 onBlur={() => {
@@ -4433,7 +4453,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                                 type="number"
                                 min="0"
                                 step="1"
-                                disabled={isDietLocked || !!savedWorkflowSteps[3]}
+                                disabled={isDietLocked}
                                 value={directTotals.totalSelfFood === '' ? '' : directTotals.totalSelfFood}
                                 onChange={(e) => handleDirectTotalChange('totalSelfFood', e.target.value)}
                                 onBlur={() => {
@@ -4450,8 +4470,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     </div>
                   </div>
 
-                  {/* Window 3/7 Footer: PREVIOUS | SAVE | NEXT */}
+                  {/* Window 3/7 Footer: BACK | SAVE | NEXT */}
                   <div
+                    className="diet-step-footer"
                     style={{
                       backgroundColor: '#f1f5f9',
                       borderTop: '2px solid #cbd5e1',
@@ -4477,6 +4498,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               ===================================================================== */}
               {activeWorkflowStep === 4 && (
                 <div
+                  className="diet-step-screen-card"
                   style={{
                     width: '100%',
                     maxWidth: '100%',
@@ -4773,6 +4795,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   </div>
 
                   <div
+                    className="diet-step-footer"
                     style={{
                       backgroundColor: '#f1f5f9',
                       borderTop: '2px solid #cbd5e1',
@@ -4797,6 +4820,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               ===================================================================== */}
               {activeWorkflowStep === 5 && (
                 <div
+                  className="diet-step-screen-card"
                   style={{
                     width: '100%',
                     maxWidth: '100%',
@@ -5150,6 +5174,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
                   {/* Window 5/7 Footer: PREVIOUS | SAVE | NEXT */}
                   <div
+                    className="diet-step-footer"
                     style={{
                       backgroundColor: '#f1f5f9',
                       borderTop: '2px solid #cbd5e1',
@@ -5173,6 +5198,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               ===================================================================== */}
               {activeWorkflowStep === 6 && (
                 <div
+                  className="diet-step-screen-card"
                   style={{
                     width: '100%',
                     maxWidth: '100%',
@@ -5379,6 +5405,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   </div>
 
                   <div
+                    className="diet-step-footer"
                     style={{
                       backgroundColor: '#f1f5f9',
                       borderTop: '2px solid #cbd5e1',
@@ -5403,6 +5430,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               ===================================================================== */}
               {activeWorkflowStep === 7 && (
                 <div
+                  className="diet-step-screen-card"
                   style={{
                     width: '100%',
                     maxWidth: '100%',
@@ -5748,6 +5776,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
                   {/* Window 7/7 Footer matching screenshot: PREVIOUS | SAVE & LOCK (Final Save) | SEND EMAIL NOW | CLOSE */}
                   <div
+                    className="diet-step-footer"
                     style={{
                       backgroundColor: '#f1f5f9',
                       borderTop: '2px solid #cbd5e1',
@@ -5791,8 +5820,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
                     <button
                       type="button"
-                      onClick={() => setActiveWorkflowStep(1)}
-                      title="Close Final Step and return to Step 1/7"
+                      onClick={() => {
+                        if (onReturnToMainMenu) {
+                          onReturnToMainMenu();
+                        } else {
+                          setActiveWorkflowStep(1);
+                        }
+                      }}
+                      title="Close Final Step and return to Main Menu"
                       style={{
                         padding: '0.85rem 2.1rem',
                         borderRadius: '14px',
@@ -6758,7 +6793,10 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
                   <button 
                     type="button"
-                    onClick={() => setActiveContractorModal(null)}
+                    onClick={() => {
+                      setActiveContractorModal(null);
+                      if (hideWizardShell && onReturnToMainMenu) onReturnToMainMenu();
+                    }}
                     className="btn btn-outline"
                     style={{ padding: '0.5rem 0.9rem', fontWeight: 600, backgroundColor: '#ffffff', border: '1.5px solid #cbd5e1', borderRadius: '6px', cursor: 'pointer' }}
                   >
@@ -7440,7 +7478,10 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       {/* FOOD ITEM – SUPPLIER ASSIGNMENT & CONTRACTOR CODE MODAL */}
       <FoodItemSupplierModal
         isOpen={showSupplierModal}
-        onClose={() => setShowSupplierModal(false)}
+        onClose={() => {
+          setShowSupplierModal(false);
+          if (hideWizardShell && onReturnToMainMenu) onReturnToMainMenu();
+        }}
         initialTab={supplierModalTab}
         onAssignmentsUpdated={(newItems, newContractors) => {
           setDietItemsList(newItems);
@@ -7455,7 +7496,10 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       {/* MONTHLY DIET SHEET MODAL */}
       <MonthlyDietSheetModal
         isOpen={showMonthlySheetModal}
-        onClose={() => setShowMonthlySheetModal(false)}
+        onClose={() => {
+          setShowMonthlySheetModal(false);
+          if (hideWizardShell && onReturnToMainMenu) onReturnToMainMenu();
+        }}
         activePatients={activePatients}
         currentSelectedDate={selectedDate}
       />
@@ -7485,7 +7529,12 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
             border: '1px solid #334155'
           }}>
-            <HospitalDietDbBackupView onClose={() => setShowDbBackupModal(false)} />
+            <HospitalDietDbBackupView
+              onClose={() => {
+                setShowDbBackupModal(false);
+                if (hideWizardShell && onReturnToMainMenu) onReturnToMainMenu();
+              }}
+            />
           </div>
         </div>
       )}
