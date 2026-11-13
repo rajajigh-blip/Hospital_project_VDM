@@ -2080,8 +2080,12 @@ const AdminDashboard = ({ initialTab }) => {
   };
 
   const [highestDetectedIpSeq, setHighestDetectedIpSeq] = useState(getInitialMaxIpSeq);
+  const highestDetectedIpSeqRef = useRef(highestDetectedIpSeq);
+  const authoritativeServerMaxRef = useRef(0);
   const hasUserManuallySelectedRangeRef = useRef(false);
   const hasUserManuallySelectedDischargeRangeRef = useRef(false);
+  const hasLoadedPatientsOnceRef = useRef(false);
+  const fetchPatientsInFlightRef = useRef(false);
 
   const [availableIpRanges, setAvailableIpRanges] = useState(() => getIpRanges(getInitialMaxIpSeq()));
   const [selectedIpRange, setSelectedIpRange] = useState(() => {
@@ -2112,40 +2116,58 @@ const AdminDashboard = ({ initialTab }) => {
   const registerMaxIpSequence = (candidateSeq, forceSelectLatest = false, isAuthoritativeServerMax = false) => {
     const num = Number(candidateSeq);
     if (isNaN(num) || num < 17036 || num >= 10000000) return;
-    setHighestDetectedIpSeq(prev => {
-      const nextMax = isAuthoritativeServerMax ? num : Math.max(prev, num);
+
+    if (isAuthoritativeServerMax) {
+      authoritativeServerMaxRef.current = Math.max(authoritativeServerMaxRef.current, num);
+    } else if (authoritativeServerMaxRef.current >= 17036 && num > authoritativeServerMaxRef.current + 1000) {
+      // Ignore stale outlier sequence numbers (e.g. 39080) when authoritative DB max is known
+      return;
+    }
+
+    const prevMax = highestDetectedIpSeqRef.current || 33805;
+    const nextMax = isAuthoritativeServerMax ? Math.max(33805, num) : Math.max(prevMax, num);
+
+    if (nextMax !== highestDetectedIpSeqRef.current) {
+      highestDetectedIpSeqRef.current = nextMax;
+      setHighestDetectedIpSeq(nextMax);
       try {
         localStorage.removeItem('gh_highest_detected_ip_seq');
         localStorage.setItem('gh_verified_max_ip_seq_v2', String(nextMax));
       } catch (e) {}
-      const newRanges = getIpRanges(nextMax);
-      setAvailableIpRanges(prevRanges => {
-        if (
-          prevRanges.length !== newRanges.length ||
-          prevRanges[prevRanges.length - 1]?.to !== newRanges[newRanges.length - 1]?.to
-        ) {
-          return newRanges;
-        }
-        return prevRanges;
-      });
-      const latestRange = newRanges[newRanges.length - 1];
-      if (latestRange) {
-        setSelectedIpRange(prevSel => {
-          // If no manual selection, or forceSelectLatest, or previous selection was an invalid range above latestRange
-          if (!prevSel || prevSel.from > latestRange.from || (!hasUserManuallySelectedRangeRef.current || forceSelectLatest)) {
-            return latestRange;
-          }
-          return prevSel;
-        });
-        setSelectedDischargeIpRange(prevDis => {
-          if (prevDis && prevDis.from > 0 && (prevDis.from > latestRange.from || !hasUserManuallySelectedDischargeRangeRef.current)) {
-            return latestRange;
-          }
-          return prevDis;
-        });
+    }
+
+    const newRanges = getIpRanges(nextMax);
+    setAvailableIpRanges(prevRanges => {
+      if (
+        prevRanges.length !== newRanges.length ||
+        prevRanges[prevRanges.length - 1]?.to !== newRanges[newRanges.length - 1]?.to
+      ) {
+        return newRanges;
       }
-      return nextMax;
+      return prevRanges;
     });
+
+    const latestRange = newRanges[newRanges.length - 1];
+    if (latestRange) {
+      setSelectedIpRange(prevSel => {
+        if (!prevSel || prevSel.from > latestRange.from || (!hasUserManuallySelectedRangeRef.current && forceSelectLatest)) {
+          if (prevSel && prevSel.from === latestRange.from && prevSel.to === latestRange.to) {
+            return prevSel;
+          }
+          return latestRange;
+        }
+        return prevSel;
+      });
+      setSelectedDischargeIpRange(prevDis => {
+        if (prevDis && prevDis.from > 0 && (prevDis.from > latestRange.from || (!hasUserManuallySelectedDischargeRangeRef.current && forceSelectLatest))) {
+          if (prevDis.from === latestRange.from && prevDis.to === latestRange.to) {
+            return prevDis;
+          }
+          return latestRange;
+        }
+        return prevDis;
+      });
+    }
   };
 
   // Temporary Active Patients module states
@@ -3690,13 +3712,6 @@ const AdminDashboard = ({ initialTab }) => {
     collectSeqFromList(activePatients);
     collectSeqFromList(dischargeRecords);
 
-    if (missingIpData && missingIpData.currentHighestIpNo) {
-      const mMax = Number(missingIpData.currentHighestIpNo);
-      if (!isNaN(mMax) && mMax >= 17036 && mMax < 10000000) {
-        existingSeqSet.add(mMax);
-        if (mMax > currentMaxSeq) currentMaxSeq = mMax;
-      }
-    }
     if (submittedData && submittedData.patientId) {
       const sParsed = parsePatientId(submittedData.patientId);
       if (sParsed.seq >= 17036 && sParsed.seq < 10000000) {
@@ -3746,7 +3761,7 @@ const AdminDashboard = ({ initialTab }) => {
         }
       }
     }
-  }, [patients, activePatients, dischargeRecords, missingIpData, submittedData, selectedIpRange, highestDetectedIpSeq]);
+  }, [patients, activePatients, dischargeRecords, submittedData, selectedIpRange?.from, selectedIpRange?.to, highestDetectedIpSeq]);
 
   const syncDynamicIpRanges = async (forceSelectLatest = false) => {
     const effectiveYear = Math.max(2026, new Date().getFullYear());
@@ -3882,10 +3897,10 @@ const AdminDashboard = ({ initialTab }) => {
     let intervalId;
 
     if (activeTab === 'RECORDS') {
-      syncDynamicIpRanges(false);
-      fetchPatients(false);
+      fetchPatients(patients.length > 0);
       intervalId = setInterval(() => {
         syncDynamicIpRanges(false);
+        fetchPatients(true);
       }, 30000);
     } else if (activeTab === 'DISCHARGE_RECORDS') {
       syncDynamicIpRanges(false);
@@ -3955,7 +3970,7 @@ const AdminDashboard = ({ initialTab }) => {
         dischargeBatchAbortRef.current.abort();
       }
     };
-  }, [activeTab, selectedIpRange, patientsPage, patientsQuery, dischargePage, dischargeQuery, activePatientsPage, activePatientsQuery, recordMovementPage, recordMovementQuery, rowsPerPage]);
+  }, [activeTab, selectedIpRange?.from, selectedIpRange?.to, patientsPage, patientsQuery, dischargePage, dischargeQuery, activePatientsPage, activePatientsQuery, recordMovementPage, recordMovementQuery, rowsPerPage]);
 
   // Live auto-sync listener for discharges, cross-component events, and tab focus
   React.useEffect(() => {
@@ -4082,7 +4097,12 @@ const AdminDashboard = ({ initialTab }) => {
   };
 
   const fetchPatients = async (isAutoRefresh = false, page = patientsPage, query = patientsQuery, range = selectedIpRange) => {
-    if (!isAutoRefresh) {
+    if (isAutoRefresh && fetchPatientsInFlightRef.current) {
+      return;
+    }
+    fetchPatientsInFlightRef.current = true;
+    const shouldShowInitialLoader = !isAutoRefresh && !hasLoadedPatientsOnceRef.current && patients.length === 0;
+    if (shouldShowInitialLoader) {
       setLoadingRecords(true);
     }
     try {
@@ -4115,8 +4135,8 @@ const AdminDashboard = ({ initialTab }) => {
         pageContent = fullRangeList.slice(page * pageSize, (page + 1) * pageSize);
       }
 
-      setPatientsTotalPages(totalPages);
-      setTotalRangeRecords(totalElements);
+      setPatientsTotalPages(prev => (prev === totalPages ? prev : totalPages));
+      setTotalRangeRecords(prev => (prev === totalElements ? prev : totalElements));
 
       const sortedData = [...pageContent].sort((a, b) => {
         const pA = parsePatientId(a.patientId);
@@ -4127,13 +4147,33 @@ const AdminDashboard = ({ initialTab }) => {
         return pB.seq - pA.seq;
       });
 
-      setPatients(sortedData);
+      hasLoadedPatientsOnceRef.current = true;
+      setPatients(prev => {
+        if (prev.length === sortedData.length && prev.length > 0) {
+          const isIdentical = prev.every((item, idx) => {
+            const nextItem = sortedData[idx];
+            return (
+              nextItem &&
+              item.patientId === nextItem.patientId &&
+              item.patientName === nextItem.patientName &&
+              item.age === nextItem.age &&
+              item.gender === nextItem.gender &&
+              item.caseType === nextItem.caseType &&
+              item.admissionDate === nextItem.admissionDate &&
+              item.wardName === nextItem.wardName &&
+              item.dischargeDate === nextItem.dischargeDate &&
+              item.status === nextItem.status
+            );
+          });
+          if (isIdentical) return prev;
+        }
+        return sortedData;
+      });
     } catch (err) {
       console.error('Failed to fetch patients by range', err);
     } finally {
-      if (!isAutoRefresh) {
-        setLoadingRecords(false);
-      }
+      fetchPatientsInFlightRef.current = false;
+      setLoadingRecords(false);
     }
   };
 
@@ -7685,7 +7725,7 @@ const isPatientActive = (p) => {
                   </div>
 
                   {/* Table & Content */}
-                  {loadingRecords ? (
+                  {loadingRecords && patients.length === 0 ? (
                     <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b', fontSize: '1.1rem' }}>
                       <p>Loading patient records for range {selectedIpRange.label}...</p>
                     </div>

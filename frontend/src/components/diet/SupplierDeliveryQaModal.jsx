@@ -1286,34 +1286,6 @@ export default function SupplierDeliveryQaModal({
                       </button>
                     </div>
 
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                      {receiverPresets.map((preset) => (
-                        <button
-                          key={preset.designation}
-                          type="button"
-                          onClick={() => {
-                            setReceiverDraftDesignation(`${preset.name} (${preset.designation})`);
-                            saveReceiverProfile(
-                              receiverDraftName || preset.name,
-                              preset.designation
-                            );
-                          }}
-                          style={{
-                            padding: '0.32rem 0.65rem',
-                            borderRadius: '999px',
-                            border: '1.5px solid #38bdf8',
-                            backgroundColor: '#e0f2fe',
-                            color: '#0c4a6e',
-                            fontWeight: 800,
-                            fontSize: '0.78rem',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          {preset.name} ({preset.designation})
-                        </button>
-                      ))}
-                    </div>
-
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
                       <input
                         type="text"
