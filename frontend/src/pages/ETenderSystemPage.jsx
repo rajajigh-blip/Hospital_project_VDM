@@ -1808,6 +1808,8 @@ export default function ETenderSystemPage() {
   const [wmoEditingItemRowIdx, setWmoEditingItemRowIdx] = useState(null);
   const [wmoPreviewItemModal, setWmoPreviewItemModal] = useState(null);
   const [wmoSqlSaveInProgress, setWmoSqlSaveInProgress] = useState(false);
+  const wmoExcelBulkInputRef = useRef(null);
+  const [wmoExcelUploadStatus, setWmoExcelUploadStatus] = useState(null);
   const [wmoSavedSnapshotSig, setWmoSavedSnapshotSig] = useState(() => {
     try {
       return localStorage.getItem('ghvdm_wmo_saved_snapshot_sig_v1') || null;
@@ -7912,17 +7914,18 @@ export default function ETenderSystemPage() {
     // Ward Medical Officer Stage: Save ONLY Requirement fields (Reference Number, Ward Name, Doctor Name, Item Name, Unit, Required Quantity, Requirement Date, Requirement Type).
     // Strictly DO NOT populate Approved Rate, Quarter, or Company Name at this stage.
     const newItems = (wmoRows || [])
-      .filter((r) => r && r.itemName && String(r.itemName).trim() !== '')
+      .filter((r) => r && (r.isExcelUploaded || (r.itemName && String(r.itemName).trim() !== '')))
       .map((r, idx) => ({
         id: `ti-${Date.now()}-${idx}`,
-        itemId: resolveCanonicalItemId(r),
-        batchNo: r.batchNo || `B-${seqNum}-${String(idx + 1).padStart(2, '0')}`,
-        itemName: String(r.itemName).trim(),
-        categoryTitle: String(r.categoryTitle || effectiveCategory).trim(),
-        itemQty: Number(r.itemQty ?? r.qty ?? 1) || 1,
-        unit: r.unit || 'Box',
-        availableStock: Number(r.availableStock || 0),
-        requiredQty: Number(r.requiredQty || 1),
+        itemId: r.itemName && String(r.itemName).trim() !== '' ? resolveCanonicalItemId(r) : `EXCEL-ITEM-${idx + 1}`,
+        batchNo: String(r.batchNo ?? '').trim() || `B-${seqNum}-${String(idx + 1).padStart(2, '0')}`,
+        itemName: String(r.itemName ?? '').trim(),
+        categoryTitle: String(r.categoryTitle ?? (r.isExcelUploaded ? '' : effectiveCategory)).trim(),
+        itemQty: r.itemQty === '' || r.itemQty === null || r.itemQty === undefined ? (r.isExcelUploaded ? '' : 1) : (Number(r.itemQty) || 0),
+        unit: String(r.unit ?? (r.isExcelUploaded ? '' : 'Box')).trim(),
+        availableStock: r.availableStock === '' || r.availableStock === null || r.availableStock === undefined ? 0 : Number(r.availableStock || 0),
+        requiredQty: r.requiredQty === '' || r.requiredQty === null || r.requiredQty === undefined ? (r.isExcelUploaded ? 0 : 1) : Number(r.requiredQty || 0),
+        isExcelUploaded: Boolean(r.isExcelUploaded),
         requirementDate: fmtSlash(now),
         requirementType: 'QUOTATION',
         workDetails: catKey === 'Medicine Procurement' ? 'Supply as per hospital requirement' : 'Repair / Rectification & Service',
@@ -8011,6 +8014,10 @@ export default function ETenderSystemPage() {
     setWmoExpandedRefId(null);
     setWmoDuplicateItemWarning(null);
     setWmoUploadedFile(null);
+    setWmoExcelUploadStatus(null);
+    if (wmoExcelBulkInputRef.current) {
+      wmoExcelBulkInputRef.current.value = '';
+    }
     setWmoIsOtherWard(false);
     setWmoOtherWardInput('');
     // Requirement #2: Ward Medical Officer Name Text Box எப்போதும் காலியாக (Empty) தொடங்கும்
@@ -8049,6 +8056,254 @@ export default function ETenderSystemPage() {
       remarks: `New Quotation Entry initialized (${nextQuoteRefObj.refNo})`,
     });
     showToast(`✓ New Quotation Entry started (${nextQuoteRefObj.refNo})`);
+  };
+
+  // Excel Bulk Upload Method – Download Excel Template (.xlsx)
+  const handleDownloadQuotationExcelTemplate = () => {
+    try {
+      const templateRows = [
+        [
+          'Sl.No',
+          'Batch No',
+          'Equipment / Repair Item Name',
+          'Category / Requirement Title',
+          'Qty',
+          'Unit',
+          'Available Stock',
+          'Required Qty',
+        ],
+        [1, 'B-002-01', 'Pipeline Repair', 'Pipeline Repair', 1, 'Box', 0, 1],
+        [2, 'B-002-02', 'Oxygen Regulator', 'Equipment', 2, 'Nos', 5, 2],
+      ];
+      const ws = XLSX.utils.aoa_to_sheet(templateRows);
+      ws['!cols'] = [
+        { wch: 8 },
+        { wch: 14 },
+        { wch: 30 },
+        { wch: 28 },
+        { wch: 10 },
+        { wch: 12 },
+        { wch: 16 },
+        { wch: 14 },
+      ];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Quotation_Bulk_Template');
+      XLSX.writeFile(wb, 'Quotation_Entry_Bulk_Upload_Template.xlsx');
+      showToast('✓ Downloaded Excel Template: Quotation_Entry_Bulk_Upload_Template.xlsx');
+    } catch (err) {
+      console.error('Excel Template download error:', err);
+      showToast('⚠️ Could not download Excel Template.');
+    }
+  };
+
+  // Excel Bulk Upload Method – Parse & Populate Quotation Entry Grid (No Mandatory Field Validation)
+  const handleWmoExcelBulkUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const buffer = evt.target?.result;
+        const wb = XLSX.read(buffer, { type: 'array' });
+        const firstSheetName = wb.SheetNames?.[0];
+        const ws = firstSheetName ? wb.Sheets[firstSheetName] : null;
+        const rawRows = ws ? XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false }) : [];
+
+        // Detect header row (if present in the first 5 rows)
+        let headerRowIdx = -1;
+        for (let rIdx = 0; rIdx < Math.min(rawRows.length, 5); rIdx++) {
+          const candidate = Array.isArray(rawRows[rIdx]) ? rawRows[rIdx] : [];
+          const normalizedCells = candidate.map((c) =>
+            String(c ?? '')
+              .toLowerCase()
+              .replace(/\s+/g, ' ')
+              .trim()
+          );
+          const headerHitCount = normalizedCells.filter(
+            (txt) =>
+              txt.includes('sl.no') ||
+              txt.includes('sl no') ||
+              txt.includes('s.no') ||
+              txt.includes('batch') ||
+              txt.includes('equipment') ||
+              txt.includes('repair') ||
+              txt.includes('medicine') ||
+              txt.includes('item name') ||
+              txt.includes('category') ||
+              txt.includes('requirement title') ||
+              txt === 'qty' ||
+              txt.includes('unit') ||
+              txt.includes('available stock') ||
+              txt.includes('required qty')
+          ).length;
+          if (headerHitCount >= 2) {
+            headerRowIdx = rIdx;
+            break;
+          }
+        }
+
+        const colMap = {
+          slNo: 0,
+          batchNo: 1,
+          itemName: 2,
+          categoryTitle: 3,
+          qty: 4,
+          unit: 5,
+          availableStock: 6,
+          requiredQty: 7,
+        };
+
+        if (headerRowIdx !== -1) {
+          const headerRow = Array.isArray(rawRows[headerRowIdx]) ? rawRows[headerRowIdx] : [];
+          const matchedCols = {};
+          headerRow.forEach((cellVal, cIdx) => {
+            const h = String(cellVal ?? '')
+              .toLowerCase()
+              .replace(/\s+/g, ' ')
+              .trim();
+            if (!h) return;
+            if (h === 'sl.no' || h === 'sl. no.' || h === 'sl no' || h === 's.no' || h === 'sno' || h.includes('serial') || h === '#') {
+              matchedCols.slNo = cIdx;
+            } else if (h.includes('batch')) {
+              matchedCols.batchNo = cIdx;
+            } else if (h.includes('required qty') || h.includes('req qty') || h.includes('req. qty') || h.includes('required quantity') || h.includes('indent qty')) {
+              matchedCols.requiredQty = cIdx;
+            } else if (h.includes('available stock') || h.includes('avail stock') || h.includes('current stock') || h === 'stock') {
+              matchedCols.availableStock = cIdx;
+            } else if (h.includes('category') || h.includes('requirement title') || h === 'title') {
+              matchedCols.categoryTitle = cIdx;
+            } else if (
+              h.includes('equipment') ||
+              h.includes('repair') ||
+              h.includes('medicine') ||
+              h.includes('item name') ||
+              h.includes('particulars') ||
+              h.includes('description') ||
+              h === 'item'
+            ) {
+              matchedCols.itemName = cIdx;
+            } else if (h.includes('unit') || h === 'uom') {
+              matchedCols.unit = cIdx;
+            } else if (h === 'qty' || h === 'qty *' || h === 'quantity' || h === 'item qty') {
+              matchedCols.qty = cIdx;
+            }
+          });
+          Object.assign(colMap, matchedCols);
+        }
+
+        const dataSlice = headerRowIdx !== -1 ? rawRows.slice(headerRowIdx + 1) : rawRows;
+        // Accept any row that has at least 1 cell (including incomplete records / empty fields)
+        const nonBlankDataRows = dataSlice.filter(
+          (row) => Array.isArray(row) && row.some((cell) => String(cell ?? '').trim() !== '')
+        );
+
+        // Even if the uploaded Excel sheet has 0 data rows, accept upload with 1 editable blank row
+        const sourceRows = nonBlankDataRows.length > 0 ? nonBlankDataRows : [['', '', '', '', '', '', '', '']];
+
+        const discoveredCategories = [];
+        const uploadedRecords = sourceRows.map((dRow) => {
+          const rawBatch = String(dRow[colMap.batchNo] ?? '').trim();
+          const rawItemName = String(dRow[colMap.itemName] ?? '').trim();
+          const rawCategory = String(dRow[colMap.categoryTitle] ?? '').trim();
+          const rawQty = String(dRow[colMap.qty] ?? '').trim();
+          const rawUnit = String(dRow[colMap.unit] ?? '').trim();
+          const rawAvailStock = String(dRow[colMap.availableStock] ?? '').trim();
+          const rawReqQty = String(dRow[colMap.requiredQty] ?? '').trim();
+
+          if (rawCategory && !discoveredCategories.includes(rawCategory)) {
+            discoveredCategories.push(rawCategory);
+          }
+
+          return {
+            batchNo: rawBatch,
+            itemId: rawItemName ? resolveCanonicalItemId({ itemName: rawItemName }) : '',
+            itemName: rawItemName,
+            categoryTitle: rawCategory,
+            itemQty: rawQty,
+            unit: rawUnit,
+            unitSelection: rawUnit,
+            customUnit: '',
+            availableStock: rawAvailStock,
+            requiredQty: rawReqQty,
+            tnmscRate: 0,
+            marketRate: 0,
+            isExcelUploaded: true,
+          };
+        });
+
+        // Add any new Category / Requirement Titles from Excel into CATEGORY_OPTIONS so they appear in row dropdowns
+        if (discoveredCategories.length > 0) {
+          setCategoryOptionsState((prevOpts) => {
+            const nextOpts = [...prevOpts];
+            let changed = false;
+            discoveredCategories.forEach((catStr) => {
+              if (!nextOpts.includes(catStr)) {
+                const othersIdx = nextOpts.findIndex((o) => isOthersCategorySelected(o));
+                if (othersIdx >= 0) nextOpts.splice(othersIdx, 0, catStr);
+                else nextOpts.push(catStr);
+                changed = true;
+              }
+            });
+            if (changed) {
+              try {
+                localStorage.setItem('ghvdm_wmo_category_titles_v1', JSON.stringify(nextOpts));
+              } catch {}
+            }
+            return changed ? nextOpts : prevOpts;
+          });
+        }
+
+        // Preserve any already-populated manual rows while replacing untouched initial empty placeholder row
+        const existingPopulatedManualRows = (wmoRows || []).filter(
+          (r) =>
+            r &&
+            !r.isExcelUploaded &&
+            (String(r.itemName ?? '').trim() !== '' ||
+              (r.batchNo && !/^B-\d+-\d+$/.test(String(r.batchNo).trim())))
+        );
+        const combinedRows = [...existingPopulatedManualRows, ...uploadedRecords];
+
+        setWmoFormLocked(false);
+        setWmoSavedSnapshotSig(null);
+        setWmoDuplicateItemWarning(null);
+        setWmoRows(combinedRows);
+
+        const uploadTimestamp = formatNowDdMmYyyyTime();
+        const uploadedCount = uploadedRecords.length;
+        setWmoExcelUploadStatus({
+          success: true,
+          fileName: file.name,
+          uploadedCount,
+          totalTableRows: combinedRows.length,
+          uploadedAt: uploadTimestamp,
+          message: `Excel Bulk Upload Successful! ${uploadedCount} record(s) populated into the Quotation Entry Table.`,
+        });
+
+        const activeRef =
+          wmoLockedQuotationRef?.fullLine ||
+          wmoLockedQuotationRef?.refNo ||
+          `R.No:001/Quotation/${extractWardCode(wmoWardName)}/${new Date().getFullYear()}`;
+        recordTenderAuditEvent({
+          referenceNo: activeRef,
+          userName: wmoDoctorName.trim() || wmoSavedDoctorName || loginEmail || 'Ward Medical Officer',
+          userRole: 'Ward Medical Officer',
+          action: 'Excel Bulk Upload – Quotation Entry',
+          actionType: 'Excel Bulk Upload',
+          previousData: `Previous Rows: ${existingPopulatedManualRows.length}`,
+          updatedData: `Uploaded File: ${file.name} | Uploaded Rows: ${uploadedCount} | Total Grid Rows: ${combinedRows.length}`,
+          status: 'Excel Uploaded',
+          remarks: `Bulk uploaded ${uploadedCount} quotation item(s) from "${file.name}" under ${activeRef}`,
+        });
+
+        showToast(`✅ Excel Bulk Upload Successful: ${uploadedCount} record(s) populated into Quotation Entry Table.`);
+      } catch (err) {
+        console.error('Excel Bulk Upload parse error:', err);
+        showToast('⚠️ Failed to read Excel file. Please upload a valid .xlsx or .xls file.');
+      }
+    };
+    reader.readAsArrayBuffer(file);
   };
 
   // Load a saved Quotation or Indent Reference Number from Registered Requirement Reference Numbers back into the Entry Form
@@ -8398,6 +8653,8 @@ export default function ETenderSystemPage() {
     }
     setWmoPrepPeriodWarning(null);
 
+    const hasExcelUploadedRows = (wmoRows || []).some((r) => r && r.isExcelUploaded);
+
     let effectiveWardVal = wmoWardName;
     if (wmoIsOtherWard) {
       const savedOtherWard = handleSaveOtherWardName(wmoOtherWardInput, true);
@@ -8408,32 +8665,40 @@ export default function ETenderSystemPage() {
       effectiveWardVal = savedOtherWard;
     }
     if (!String(effectiveWardVal || '').trim()) {
-      alert('Please select a Ward Name from the Ward Name List Box.');
-      return;
+      if (hasExcelUploadedRows) {
+        effectiveWardVal = 'Male Ward – 1 (M1)';
+      } else {
+        alert('Please select a Ward Name from the Ward Name List Box.');
+        return;
+      }
     }
-    const effectiveDoctor = wmoDoctorName.trim() || wmoSavedDoctorName.trim();
-    if (!effectiveDoctor) {
+    const rawEffectiveDoctor = wmoDoctorName.trim() || wmoSavedDoctorName.trim();
+    if (!rawEffectiveDoctor && !hasExcelUploadedRows) {
       alert('தயவுசெய்து மருத்துவ அலுவலர் பெயரை உள்ளிடவும் (Please enter the Ward Medical Officer Name before saving).');
       return;
     }
-    if (!String(wmoCategory || '').trim()) {
+    const effectiveDoctor = rawEffectiveDoctor || 'Ward Medical Officer';
+    if (!String(wmoCategory || '').trim() && !hasExcelUploadedRows) {
       alert('தயவுசெய்து Category / Requirement Title-ஐத் தேர்வு செய்யவும் (Category / Requirement Title is mandatory before Save).');
       return;
     }
-    if (isOthersCategorySelected(wmoCategory) && !String(wmoCustomCategory || '').trim()) {
+    if (!hasExcelUploadedRows && isOthersCategorySelected(wmoCategory) && !String(wmoCustomCategory || '').trim()) {
       alert('Please type the custom Category name in the Others (மற்றவை) input box.');
       return;
     }
-    setWmoSavedDoctorName(effectiveDoctor);
-    try {
-      localStorage.setItem('ghvdm_wmo_doctor_name', effectiveDoctor);
-    } catch {}
-    const validRows = (wmoRows || []).filter((r) => r.itemName && r.itemName.trim() !== '');
+    if (rawEffectiveDoctor) {
+      setWmoSavedDoctorName(rawEffectiveDoctor);
+      try {
+        localStorage.setItem('ghvdm_wmo_doctor_name', rawEffectiveDoctor);
+      } catch {}
+    }
+    const validRows = (wmoRows || []).filter((r) => r && (r.isExcelUploaded || (r.itemName && r.itemName.trim() !== '')));
     if (validRows.length === 0) {
       alert('Please enter at least 1 Item Name and Required Quantity.');
       return;
     }
     for (const r of validRows) {
+      if (r.isExcelUploaded) continue;
       if (!String(r.categoryTitle || wmoCategory || '').trim()) {
         alert(`தயவுசெய்து "${r.itemName}" பொருளுக்கான Category / Requirement Title-ஐத் தேர்வு செய்யவும்.`);
         return;
@@ -8446,6 +8711,7 @@ export default function ETenderSystemPage() {
 
     // Mandatory Duplicate Approved Tender Item Check on Save (Item ID + Current Quarter + Cross-Ward)
     for (const row of validRows) {
+      if (!String(row.itemName || '').trim()) continue;
       const dupCheck = checkDuplicateApprovedTenderItem(row);
       if (dupCheck.isDuplicate) {
         setWmoDuplicateItemWarning(dupCheck);
@@ -8593,6 +8859,8 @@ export default function ETenderSystemPage() {
     }
     setWmoPrepPeriodWarning(null);
 
+    const hasExcelUploadedRows = (wmoRows || []).some((r) => r && r.isExcelUploaded);
+
     let effectiveWardVal = wmoWardName;
     if (wmoIsOtherWard) {
       const savedOtherWard = handleSaveOtherWardName(wmoOtherWardInput, true);
@@ -8603,30 +8871,37 @@ export default function ETenderSystemPage() {
       effectiveWardVal = savedOtherWard;
     }
 
-    const effectiveDoctor = wmoDoctorName.trim() || wmoSavedDoctorName.trim();
-    if (!String(effectiveWardVal || '').trim() || !effectiveDoctor) {
+    const rawEffectiveDoctor = wmoDoctorName.trim() || wmoSavedDoctorName.trim();
+    if (!hasExcelUploadedRows && (!String(effectiveWardVal || '').trim() || !rawEffectiveDoctor)) {
       alert('Please select Ward Name and enter Ward Medical Officer Name before forwarding to the Chief Pharmacist.');
       return;
     }
-    if (!String(wmoCategory || '').trim()) {
+    if (!String(effectiveWardVal || '').trim()) {
+      effectiveWardVal = 'Male Ward – 1 (M1)';
+    }
+    const effectiveDoctor = rawEffectiveDoctor || 'Ward Medical Officer';
+    if (!String(wmoCategory || '').trim() && !hasExcelUploadedRows) {
       alert('தயவுசெய்து Category / Requirement Title-ஐத் தேர்வு செய்யவும் (Category / Requirement Title is mandatory before Forward).');
       return;
     }
-    if (isOthersCategorySelected(wmoCategory) && !String(wmoCustomCategory || '').trim()) {
+    if (!hasExcelUploadedRows && isOthersCategorySelected(wmoCategory) && !String(wmoCustomCategory || '').trim()) {
       alert('Please type the custom Category name in the Others (மற்றவை) input box before forwarding.');
       return;
     }
-    setWmoSavedDoctorName(effectiveDoctor);
-    try {
-      localStorage.setItem('ghvdm_wmo_doctor_name', effectiveDoctor);
-    } catch {}
+    if (rawEffectiveDoctor) {
+      setWmoSavedDoctorName(rawEffectiveDoctor);
+      try {
+        localStorage.setItem('ghvdm_wmo_doctor_name', rawEffectiveDoctor);
+      } catch {}
+    }
 
-    const validRows = (wmoRows || []).filter((r) => r.itemName && r.itemName.trim() !== '');
+    const validRows = (wmoRows || []).filter((r) => r && (r.isExcelUploaded || (r.itemName && r.itemName.trim() !== '')));
     if (validRows.length === 0) {
       alert('Please enter at least 1 Item Name and Required Quantity before forwarding.');
       return;
     }
     for (const r of validRows) {
+      if (r.isExcelUploaded) continue;
       if (!String(r.categoryTitle || wmoCategory || '').trim()) {
         alert(`தயவுசெய்து "${r.itemName}" பொருளுக்கான Category / Requirement Title-ஐத் தேர்வு செய்யவும்.`);
         return;
@@ -8637,6 +8912,7 @@ export default function ETenderSystemPage() {
       }
     }
     for (const row of validRows) {
+      if (!String(row.itemName || '').trim()) continue;
       const dupCheck = checkDuplicateApprovedTenderItem(row);
       if (dupCheck.isDuplicate) {
         setWmoDuplicateItemWarning(dupCheck);
@@ -13974,9 +14250,147 @@ export default function ETenderSystemPage() {
                       </button>
                     </div>
 
-                    {/* Category / Requirement Title Selection (+ Add Title & Edit Title) */}
-                    <div style={{ marginBottom: '1rem' }}>
-                      {renderWmoCategoryTitleSelector({ isLocked: wmoFormLocked })}
+                    {/* Category / Requirement Title Selection (+ Add Title & Edit Title) & Excel Bulk Upload Method – Quotation Entry */}
+                    <div
+                      style={{
+                        marginBottom: '1rem',
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))',
+                        gap: '1rem',
+                        alignItems: 'stretch',
+                      }}
+                    >
+                      <div>{renderWmoCategoryTitleSelector({ isLocked: wmoFormLocked })}</div>
+
+                      {/* Excel Bulk Upload Method – Quotation Entry */}
+                      <div
+                        style={{
+                          border: '2px solid #16a34a',
+                          borderRadius: '10px',
+                          padding: '0.7rem 0.9rem',
+                          backgroundColor: '#f0fdf4',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                          gap: '0.55rem',
+                          boxShadow: '0 2px 8px rgba(22, 163, 74, 0.1)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.45rem' }}>
+                          <div style={{ fontSize: '0.86rem', fontWeight: '900', color: '#14532d', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <FileSpreadsheet size={16} color="#15803d" />
+                            <span>Excel Bulk Upload Method – Quotation Entry</span>
+                          </div>
+                          <span
+                            style={{
+                              fontSize: '0.69rem',
+                              fontWeight: '800',
+                              backgroundColor: '#dcfce7',
+                              color: '#166534',
+                              border: '1px solid #86efac',
+                              borderRadius: '999px',
+                              padding: '2px 8px',
+                            }}
+                          >
+                            All Fields Optional • .xlsx / .xls
+                          </span>
+                        </div>
+
+                        <div style={{ fontSize: '0.74rem', fontWeight: '700', color: '#166534', lineHeight: 1.4 }}>
+                          Supports multiple Medicine, Equipment &amp; Repair Item entries in a single Excel upload. Empty cells &amp; incomplete records are accepted and editable before Save.
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.55rem' }}>
+                          <input
+                            ref={wmoExcelBulkInputRef}
+                            type="file"
+                            accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                            style={{ display: 'none' }}
+                            onChange={handleWmoExcelBulkUpload}
+                          />
+
+                          <button
+                            type="button"
+                            disabled={wmoFormLocked}
+                            onClick={handleDownloadQuotationExcelTemplate}
+                            style={{
+                              backgroundColor: '#ffffff',
+                              color: '#1d4ed8',
+                              border: '1.5px solid #2563eb',
+                              borderRadius: '7px',
+                              padding: '0.45rem 0.85rem',
+                              fontSize: '0.78rem',
+                              fontWeight: '800',
+                              cursor: wmoFormLocked ? 'not-allowed' : 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              boxShadow: '0 1px 3px rgba(37, 99, 235, 0.15)',
+                            }}
+                          >
+                            <Download size={14} /> Download Excel Template
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={wmoFormLocked}
+                            onClick={() => wmoExcelBulkInputRef.current?.click()}
+                            style={{
+                              backgroundColor: wmoFormLocked ? '#94a3b8' : '#15803d',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '7px',
+                              padding: '0.48rem 0.95rem',
+                              fontSize: '0.8rem',
+                              fontWeight: '800',
+                              cursor: wmoFormLocked ? 'not-allowed' : 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.4rem',
+                              boxShadow: wmoFormLocked ? 'none' : '0 2px 6px rgba(21, 128, 61, 0.28)',
+                            }}
+                          >
+                            <span>📤</span> Bulk Upload Excel File (.xlsx / .xls)
+                          </button>
+                        </div>
+
+                        {wmoExcelUploadStatus && (
+                          <div
+                            style={{
+                              backgroundColor: '#dcfce7',
+                              border: '1.5px solid #22c55e',
+                              borderRadius: '8px',
+                              padding: '0.45rem 0.7rem',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              flexWrap: 'wrap',
+                              gap: '0.4rem',
+                            }}
+                          >
+                            <div style={{ fontSize: '0.76rem', fontWeight: '800', color: '#14532d' }}>
+                              ✅ {wmoExcelUploadStatus.message}{' '}
+                              <span
+                                style={{
+                                  display: 'inline-block',
+                                  backgroundColor: '#15803d',
+                                  color: '#ffffff',
+                                  borderRadius: '999px',
+                                  padding: '1px 8px',
+                                  fontSize: '0.72rem',
+                                  fontWeight: '900',
+                                  marginLeft: '4px',
+                                }}
+                              >
+                                Uploaded Rows: {wmoExcelUploadStatus.uploadedCount}
+                              </span>
+                              <span style={{ color: '#166534', fontSize: '0.72rem', marginLeft: '6px' }}>
+                                ({wmoExcelUploadStatus.fileName})
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     {/* Mandatory Quarterly Duplicate Tender Item Warning Banner / Modal */}
@@ -14081,13 +14495,20 @@ export default function ETenderSystemPage() {
                       </thead>
                       <tbody>
                         {wmoRows.map((r, i) => {
-                          const rowBatch = r.batchNo || `B-${nextWardSeq}-${String(i + 1).padStart(2, '0')}`;
+                          const defaultBatchCode = `B-${nextWardSeq}-${String(i + 1).padStart(2, '0')}`;
+                          const rowBatch = r.isExcelUploaded
+                            ? String(r.batchNo ?? '')
+                            : r.batchNo !== undefined
+                            ? r.batchNo
+                            : defaultBatchCode;
                           const fullItemNameStr = String(r.itemName || '');
                           const isEditingThisItem = wmoEditingItemRowIdx === i;
-                          const displayItemNameValue = isEditingThisItem
+                          const displayItemNameValue = isEditingThisItem || r.isExcelUploaded
                             ? fullItemNameStr
                             : fullItemNameStr.slice(0, 10);
-                          const rowCategoryVal = String(r.categoryTitle || wmoCategory || '');
+                          const rowCategoryVal = r.isExcelUploaded
+                            ? String(r.categoryTitle ?? '')
+                            : String(r.categoryTitle || wmoCategory || '');
                           return (
                             <tr key={i}>
                               <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', backgroundColor: '#f8fafc' }}>
@@ -14097,6 +14518,7 @@ export default function ETenderSystemPage() {
                                 <input
                                   type="text"
                                   disabled={wmoFormLocked}
+                                  placeholder={defaultBatchCode}
                                   value={rowBatch}
                                   onChange={(e) => {
                                     const copy = [...wmoRows];
@@ -14269,14 +14691,14 @@ export default function ETenderSystemPage() {
                                       <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                                         <input
                                           type="text"
-                                          required
+                                          required={!r.isExcelUploaded}
                                           disabled={wmoFormLocked}
                                           autoComplete="off"
                                           placeholder=""
                                           title={fullItemNameStr ? `Full Item Name: ${fullItemNameStr}` : 'Enter full Item Name'}
                                           value={displayItemNameValue}
                                           onFocus={(e) => {
-                                            if (!String(wmoCategory || r.categoryTitle || '').trim()) {
+                                            if (!r.isExcelUploaded && !String(wmoCategory || r.categoryTitle || '').trim()) {
                                               e.target.blur();
                                               alert(
                                                 'தயவுசெய்து முதலில் Category / Requirement Title-ஐத் தேர்வு செய்யவும் (Category / Requirement Title is mandatory before Item Entry).'
@@ -14294,7 +14716,7 @@ export default function ETenderSystemPage() {
                                               setWmoEditingItemRowIdx((prev) => (prev === i ? null : prev));
                                               setWmoActiveSuggestRowIdx((prev) => (prev === i ? null : prev));
                                               const typedVal = String(wmoRows[i]?.itemName || '').trim();
-                                              if (typedVal) {
+                                              if (typedVal && !wmoRows[i]?.isExcelUploaded) {
                                                 const dupCheck = checkDuplicateApprovedTenderItem({
                                                   itemId: wmoRows[i]?.itemId,
                                                   itemName: typedVal,
@@ -14316,7 +14738,7 @@ export default function ETenderSystemPage() {
                                             }, 180);
                                           }}
                                           onChange={(e) => {
-                                            if (!String(wmoCategory || r.categoryTitle || '').trim()) {
+                                            if (!r.isExcelUploaded && !String(wmoCategory || r.categoryTitle || '').trim()) {
                                               alert(
                                                 'தயவுசெய்து முதலில் Category / Requirement Title-ஐத் தேர்வு செய்யவும் (Category / Requirement Title is mandatory before Item Entry).'
                                               );
@@ -14325,7 +14747,7 @@ export default function ETenderSystemPage() {
                                             const val = e.target.value;
                                             const copy = [...wmoRows];
                                             copy[i].itemName = val;
-                                            if (!copy[i].categoryTitle && wmoCategory) {
+                                            if (!r.isExcelUploaded && !copy[i].categoryTitle && wmoCategory) {
                                               copy[i].categoryTitle = wmoCategory;
                                             }
                                             const exactMatch = uniqueSuggestCatalog.find(
@@ -14489,9 +14911,9 @@ export default function ETenderSystemPage() {
                                   );
                                 })()}
                               </td>
-                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', verticalAlign: 'top' }} title={rowCategoryVal || 'Select Category / Requirement Title *'}>
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', verticalAlign: 'top' }} title={rowCategoryVal || 'Select Category / Requirement Title'}>
                                 <select
-                                  required
+                                  required={!r.isExcelUploaded}
                                   disabled={wmoFormLocked}
                                   value={rowCategoryVal}
                                   onChange={(e) => {
@@ -14527,17 +14949,24 @@ export default function ETenderSystemPage() {
                                   style={{
                                     width: '100%',
                                     padding: '6px',
-                                    border: !rowCategoryVal ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
+                                    border: !rowCategoryVal && !r.isExcelUploaded ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
                                     borderRadius: '4px',
                                     boxSizing: 'border-box',
                                     fontWeight: '700',
                                     fontSize: '0.78rem',
-                                    color: !rowCategoryVal ? '#dc2626' : '#0f172a',
+                                    color: !rowCategoryVal && !r.isExcelUploaded ? '#dc2626' : '#0f172a',
                                     backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
                                     cursor: wmoFormLocked ? 'not-allowed' : 'pointer',
                                   }}
                                 >
-                                  <option value="">-- Select Category / Requirement Title * --</option>
+                                  <option value="">
+                                    {r.isExcelUploaded
+                                      ? '-- Select Category / Requirement Title (Optional) --'
+                                      : '-- Select Category / Requirement Title * --'}
+                                  </option>
+                                  {rowCategoryVal && !CATEGORY_OPTIONS.includes(rowCategoryVal) && (
+                                    <option value={rowCategoryVal}>{rowCategoryVal}</option>
+                                  )}
                                   {CATEGORY_OPTIONS.map((cOpt) => (
                                     <option key={cOpt} value={cOpt}>
                                       {cOpt}
@@ -14548,15 +14977,15 @@ export default function ETenderSystemPage() {
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1', verticalAlign: 'top' }}>
                                 <input
                                   type="number"
-                                  min="1"
+                                  min={r.isExcelUploaded ? undefined : "1"}
                                   disabled={wmoFormLocked}
-                                  value={r.itemQty ?? 1}
+                                  value={r.isExcelUploaded ? (r.itemQty ?? '') : (r.itemQty ?? 1)}
                                   onFocus={() => {
-                                    wmoRowFocusSnapRef.current[`itemQty-${i}`] = r.itemQty ?? 1;
+                                    wmoRowFocusSnapRef.current[`itemQty-${i}`] = r.itemQty ?? (r.isExcelUploaded ? '' : 1);
                                   }}
                                   onBlur={() => {
                                     const prevQtyVal = wmoRowFocusSnapRef.current[`itemQty-${i}`];
-                                    const currQtyVal = r.itemQty ?? 1;
+                                    const currQtyVal = r.itemQty ?? (r.isExcelUploaded ? '' : 1);
                                     if (prevQtyVal !== undefined && String(prevQtyVal) !== String(currQtyVal)) {
                                       const activeRef =
                                         wmoLockedQuotationRef?.fullLine ||
@@ -14594,14 +15023,23 @@ export default function ETenderSystemPage() {
                               </td>
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1', verticalAlign: 'top' }}>
                                 {(() => {
-                                  const rawUnitVal = String(r.unit ?? 'Box').trim();
+                                  const rawUnitVal = String(r.unit ?? (r.isExcelUploaded ? '' : 'Box')).trim();
+                                  const isExcelCustomUnit =
+                                    r.isExcelUploaded &&
+                                    rawUnitVal !== '' &&
+                                    !WMO_STANDARD_UNITS.includes(rawUnitVal) &&
+                                    r.unitSelection !== 'Other';
                                   const isOtherSelected =
                                     r.unitSelection === 'Other' ||
-                                    (rawUnitVal !== '' && !WMO_STANDARD_UNITS.includes(rawUnitVal));
+                                    (!r.isExcelUploaded && rawUnitVal !== '' && !WMO_STANDARD_UNITS.includes(rawUnitVal));
                                   const selectVal = isOtherSelected
                                     ? 'Other'
+                                    : isExcelCustomUnit
+                                    ? rawUnitVal
                                     : WMO_STANDARD_UNITS.includes(rawUnitVal)
                                     ? rawUnitVal
+                                    : r.isExcelUploaded
+                                    ? ''
                                     : 'Box';
                                   const customUnitText =
                                     r.customUnit !== undefined
@@ -14646,6 +15084,12 @@ export default function ETenderSystemPage() {
                                           cursor: wmoFormLocked ? 'not-allowed' : 'pointer',
                                         }}
                                       >
+                                        {r.isExcelUploaded && (
+                                          <option value="">-- Select Unit (Optional) --</option>
+                                        )}
+                                        {isExcelCustomUnit && (
+                                          <option value={rawUnitVal}>{rawUnitVal}</option>
+                                        )}
                                         {WMO_UNIT_LIST_OPTIONS.map((uOpt) => (
                                           <option key={uOpt} value={uOpt}>
                                             {uOpt}
@@ -14660,7 +15104,7 @@ export default function ETenderSystemPage() {
                                           </div>
                                           <input
                                             type="text"
-                                            required
+                                            required={!r.isExcelUploaded}
                                             disabled={wmoFormLocked}
                                             placeholder="Packet / Meter / Roll / Bottle / Piece"
                                             value={customUnitText}
@@ -14717,7 +15161,7 @@ export default function ETenderSystemPage() {
                                 <input
                                   type="number"
                                   disabled={wmoFormLocked}
-                                  value={r.availableStock}
+                                  value={r.availableStock ?? ''}
                                   onFocus={() => {
                                     wmoRowFocusSnapRef.current[`stock-${i}`] = r.availableStock;
                                   }}
@@ -14752,9 +15196,9 @@ export default function ETenderSystemPage() {
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
                                 <input
                                   type="number"
-                                  required
+                                  required={!r.isExcelUploaded}
                                   disabled={wmoFormLocked}
-                                  value={r.requiredQty}
+                                  value={r.requiredQty ?? ''}
                                   onFocus={() => {
                                     wmoRowFocusSnapRef.current[`qty-${i}`] = r.requiredQty;
                                   }}

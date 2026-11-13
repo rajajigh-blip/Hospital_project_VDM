@@ -314,8 +314,11 @@ export const calculatePoriyalSupplies = (totalDietPatients, dateStr, currentSele
 
   const patientCount = Math.max(0, parseInt(totalDietPatients, 10) || 0);
   const autoQty = finishLessDecimal(patientCount * PORIYAL_PER_PERSON_QTY);
-  const hasCustomQty = rawSelected?.customQty !== undefined && rawSelected?.customQty !== null && rawSelected?.customQty !== '' && !isNaN(parseFloat(rawSelected.customQty)) && parseFloat(rawSelected.customQty) >= 0;
-  const totalQty = hasCustomQty ? finishLessDecimal(parseFloat(rawSelected.customQty)) : autoQty;
+  const parsedCustom = rawSelected?.customQty !== undefined && rawSelected?.customQty !== null && rawSelected?.customQty !== ''
+    ? parseFloat(rawSelected.customQty)
+    : NaN;
+  const hasCustomQty = !isNaN(parsedCustom) && (patientCount > 0 ? parsedCustom > 0 : parsedCustom >= 0);
+  const totalQty = hasCustomQty ? finishLessDecimal(parsedCustom) : autoQty;
   const rate = rawSelected?.rate !== undefined && !isNaN(parseFloat(rawSelected.rate)) && parseFloat(rawSelected.rate) > 0
     ? parseFloat(rawSelected.rate)
     : PORIYAL_UNIFORM_RATE;
