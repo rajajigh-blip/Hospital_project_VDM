@@ -1,33 +1,38 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { 
-  Database, 
-  DownloadCloud, 
-  FileText, 
-  FileSpreadsheet, 
-  FileCode, 
-  RefreshCw, 
-  ShieldCheck, 
-  AlertTriangle, 
-  CheckCircle2, 
-  Layers, 
-  Utensils, 
-  Egg,
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import {
+  Database,
+  FileSpreadsheet,
+  FileText,
+  RefreshCw,
+  AlertTriangle,
+  CheckCircle2,
   Calendar,
-  Eye,
-  ChevronDown,
-  ChevronUp,
+  Search,
+  RotateCcw,
+  Upload,
   X
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { 
-  getStoredContractors, 
-  getStoredDietItems, 
-  DEFAULT_CONTRACTORS,
-  DIET_ITEM_MASTER 
-} from '../../utils/activePatientsHelper';
-import { DEFAULT_MANUAL_DIET_ROWS } from './DietListSection';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
+
+const MONTH_OPTIONS = [
+  { value: 'ALL', label: 'All Months' },
+  { value: '01', label: 'January' },
+  { value: '02', label: 'February' },
+  { value: '03', label: 'March' },
+  { value: '04', label: 'April' },
+  { value: '05', label: 'May' },
+  { value: '06', label: 'June' },
+  { value: '07', label: 'July' },
+  { value: '08', label: 'August' },
+  { value: '09', label: 'September' },
+  { value: '10', label: 'October' },
+  { value: '11', label: 'November' },
+  { value: '12', label: 'December' }
+];
 
 const getTimestampString = () => {
   const d = new Date();
@@ -40,21 +45,95 @@ const getTimestampString = () => {
   return `${y}${m}${day}_${h}${min}${s}`;
 };
 
+// Format YYYY-MM-DD -> DD/MM/YYYY
+const formatDateDDMMYYYY = (isoDate) => {
+  if (!isoDate) return '—';
+  const clean = String(isoDate).trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+    const [yyyy, mm, dd] = clean.split('-');
+    return `${dd}/${mm}/${yyyy}`;
+  }
+  return clean;
+};
+
+// Normalize any date input (DD/MM/YYYY, DD-MM-YYYY, YYYY-MM-DD, or Excel serial number) -> YYYY-MM-DD
+const normalizeToIsoDate = (rawVal) => {
+  if (rawVal === null || rawVal === undefined || rawVal === '') return null;
+
+  // Handle Excel serial date number
+  if (typeof rawVal === 'number' && rawVal > 20000 && rawVal < 90000) {
+    const utcDays = Math.floor(rawVal - 25569);
+    const d = new Date(utcDays * 86400 * 1000);
+    if (!isNaN(d.getTime())) {
+      const yyyy = d.getUTCFullYear();
+      const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const dd = String(d.getUTCDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    }
+  }
+
+  const str = String(rawVal).trim();
+  // YYYY-MM-DD or YYYY/MM/DD
+  const isoMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (isoMatch) {
+    const [, yyyy, mm, dd] = isoMatch;
+    return `${yyyy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+  }
+
+  // DD/MM/YYYY or DD-MM-YYYY
+  const dmyMatch = str.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+  if (dmyMatch) {
+    const [, dd, mm, yyyy] = dmyMatch;
+    return `${yyyy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+  }
+
+  return null;
+};
+
+// Format Chilli Grinding Set Quantity without Kg suffix (e.g. "2 Sets", "3 Sets", "5 Sets", or "—")
+const formatChilliSetLabel = (setsVal) => {
+  const num = parseInt(setsVal, 10);
+  if (isNaN(num) || num <= 0) return '—';
+  return `${num} ${num === 1 ? 'Set' : 'Sets'}`;
+};
+
+// Parse Chilli Grinding Set Quantity from Excel cell (e.g. "2 Sets", "3 Sets (66.189 Kg)", 2, "" or "—")
+const parseChilliSetValue = (rawVal) => {
+  if (rawVal === null || rawVal === undefined) return 0;
+  const str = String(rawVal).trim();
+  if (!str || str === '—' || str === '-' || str.toLowerCase().includes('not required')) return 0;
+  const match = str.match(/(\d+)/);
+  if (match) {
+    return Math.max(0, parseInt(match[1], 10) || 0);
+  }
+  return 0;
+};
+
+// Parse optional numeric count while preserving blank ('') when not uploaded
+const parseOptionalCount = (rawVal) => {
+  if (rawVal === null || rawVal === undefined) return null;
+  const str = String(rawVal).trim();
+  if (str === '' || str === '—' || str === '-') return null;
+  const num = parseInt(str.replace(/,/g, ''), 10);
+  return isNaN(num) ? null : Math.max(0, num);
+};
+
 export default function HospitalDietDbBackupView({ onClose, initialExpandedDate = null }) {
   const [loading, setLoading] = useState(false);
-  const [downloading, setDownloading] = useState('');
+  const [uploading, setUploading] = useState(false);
   const [manualRecords, setManualRecords] = useState([]);
-  const [contractors, setContractors] = useState(() => getStoredContractors());
-  const [dietItems, setDietItems] = useState(() => getStoredDietItems());
   const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
-  const [lastBackupTime, setLastBackupTime] = useState(null);
-  const [expandedDate, setExpandedDate] = useState(initialExpandedDate || null);
 
-  useEffect(() => {
-    if (initialExpandedDate) {
-      setExpandedDate(initialExpandedDate);
-    }
-  }, [initialExpandedDate]);
+  // Pending & Applied Month / Year / Date filter states
+  const [selectedMonth, setSelectedMonth] = useState('ALL');
+  const [selectedYear, setSelectedYear] = useState('ALL');
+  const [selectedDateFilter, setSelectedDateFilter] = useState('');
+
+  const [appliedMonth, setAppliedMonth] = useState('ALL');
+  const [appliedYear, setAppliedYear] = useState('ALL');
+  const [appliedDateFilter, setAppliedDateFilter] = useState('');
+
+  const fileInputRef = useRef(null);
 
   // Fetch Hospital Diet dataset from PostgreSQL Database WITHOUT Auto-Updating Diet Count or Last Updated Timestamp
   const fetchAllData = useCallback(async () => {
@@ -62,20 +141,15 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
     setStatusMsg({ type: '', text: '' });
     try {
       const headers = { 'Cache-Control': 'no-cache' };
-
-      const [recordsRes, configRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/diet/records?_t=${Date.now()}`, { headers }).catch(() => null),
-        fetch(`${API_BASE_URL}/api/diet/config?_t=${Date.now()}`, { headers }).catch(() => null)
-      ]);
+      const recordsRes = await fetch(`${API_BASE_URL}/api/diet/records?_t=${Date.now()}`, { headers }).catch(() => null);
 
       const mergedByDate = {};
 
-      // Load backend PostgreSQL records (`/api/diet/records`) strictly without auto-calculating old Diet counts or modifying updatedAt
       if (recordsRes && recordsRes.ok) {
         const data = await recordsRes.json();
         if (Array.isArray(data) && data.length > 0) {
           data.forEach(rec => {
-            const rawDate = String(rec.dietDate || rec.date || '').trim().slice(0, 10);
+            const rawDate = normalizeToIsoDate(rec.dietDate || rec.date);
             if (!rawDate) return;
             let parsedObj = null;
             if (rec.dataJson) {
@@ -83,17 +157,31 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
                 parsedObj = JSON.parse(rec.dataJson);
               } catch (e) {}
             }
+
             const cSets = Math.max(0, parseInt(parsedObj?.chilliSetCount, 10) || 0);
-            const cKg = (cSets * 22.063).toFixed(3);
-            const chilliDisplay = `${cSets} ${cSets === 1 ? 'Set' : 'Sets'} (${cKg} Kg)`;
+            const hasExplicitBlankDiet = parsedObj?.blankFields?.totalDiet === true;
+            const hasExplicitBlankSelf = parsedObj?.blankFields?.totalSelfFood === true;
+            const hasExplicitBlankEgg = parsedObj?.blankFields?.totalEgg === true;
+
+            const rawDietVal = rec.totalDiet !== undefined && rec.totalDiet !== null
+              ? parseInt(rec.totalDiet, 10)
+              : parseInt(parsedObj?.directTotals?.totalPatients, 10);
+            const rawSelfVal = rec.totalSelfFood !== undefined && rec.totalSelfFood !== null
+              ? parseInt(rec.totalSelfFood, 10)
+              : parseInt(parsedObj?.directTotals?.totalSelfFood, 10);
+            const rawEggVal = rec.totalEgg !== undefined && rec.totalEgg !== null
+              ? parseInt(rec.totalEgg, 10)
+              : parseInt(parsedObj?.directTotals?.totalEgg, 10);
+
             mergedByDate[rawDate] = {
               ...rec,
               dietDate: rawDate,
-              totalDiet: parseInt(rec.totalDiet, 10) || parseInt(parsedObj?.directTotals?.totalPatients, 10) || 0,
-              totalSelfFood: parseInt(rec.totalSelfFood, 10) || parseInt(parsedObj?.directTotals?.totalSelfFood, 10) || 0,
-              totalEgg: parseInt(rec.totalEgg, 10) || parseInt(parsedObj?.directTotals?.totalEgg, 10) || 0,
+              displayDate: formatDateDDMMYYYY(rawDate),
+              totalDiet: hasExplicitBlankDiet ? '' : (isNaN(rawDietVal) ? 0 : rawDietVal),
+              totalSelfFood: hasExplicitBlankSelf ? '' : (isNaN(rawSelfVal) ? 0 : rawSelfVal),
+              totalEgg: hasExplicitBlankEgg ? '' : (isNaN(rawEggVal) ? 0 : rawEggVal),
               chilliSetCount: cSets,
-              chilliSetDisplay: chilliDisplay,
+              chilliSetDisplay: formatChilliSetLabel(cSets),
               updatedAt: rec.updatedAt || null
             };
           });
@@ -105,29 +193,6 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
       );
 
       setManualRecords(loadedRecords);
-
-      // Load contractors & items
-      if (configRes && configRes.ok) {
-        const cData = await configRes.json();
-        if (cData.contractors) {
-          try {
-            const parsedC = typeof cData.contractors === 'string' ? JSON.parse(cData.contractors) : cData.contractors;
-            if (Array.isArray(parsedC) && parsedC.length > 0) setContractors(parsedC);
-          } catch (e) {}
-        }
-        if (cData.items) {
-          try {
-            const parsedI = typeof cData.items === 'string' ? JSON.parse(cData.items) : cData.items;
-            if (Array.isArray(parsedI) && parsedI.length > 0) setDietItems(parsedI);
-          } catch (e) {}
-        }
-      }
-
-      setStatusMsg({ 
-        type: 'success', 
-        text: `Records refreshed successfully: ${loadedRecords.length} manual diet date records loaded from database.` 
-      });
-      setTimeout(() => setStatusMsg({ type: '', text: '' }), 4000);
     } catch (err) {
       console.error('Error fetching hospital diet database records:', err);
       setStatusMsg({ type: 'error', text: 'Failed to connect and fetch Hospital Diet database records.' });
@@ -140,385 +205,861 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
     fetchAllData();
   }, [fetchAllData]);
 
-  // Helper to parse ward rows from dataJson safely
-  const getParsedWardRows = (record) => {
-    if (!record || !record.dataJson) return [];
-    try {
-      const parsed = JSON.parse(record.dataJson);
-      const rawArr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.rows) ? parsed.rows : []);
-      return rawArr.map(w => ({
-        ...w,
-        dietCount: parseInt(w.dietCount, 10) || 0
-      }));
-    } catch (e) {
-      return [];
-    }
-  };
-
-  // Compute Metrics
-  const totalManualDietRecords = manualRecords.length;
-  
-  // Total ward-level individual rows across all dates
-  const totalDietRecords = manualRecords.reduce((sum, r) => sum + getParsedWardRows(r).length, 0);
-
-  // Set of all distinct wards configured
-  const uniqueWardsSet = new Set();
-  manualRecords.forEach(r => {
-    getParsedWardRows(r).forEach(w => {
-      if (w.wardName) uniqueWardsSet.add(w.wardName.trim());
+  // Available Years dynamically derived from records + standard years
+  const yearOptions = useMemo(() => {
+    const yearsSet = new Set(['2023', '2024', '2025', '2026', '2027']);
+    manualRecords.forEach(r => {
+      if (r.dietDate && r.dietDate.length >= 4) {
+        yearsSet.add(r.dietDate.slice(0, 4));
+      }
     });
-  });
-  const totalWards = uniqueWardsSet.size || 12;
+    return Array.from(yearsSet).sort((a, b) => b.localeCompare(a));
+  }, [manualRecords]);
 
-  const totalDietCount = manualRecords.reduce((sum, r) => sum + (Number(r.totalDiet) || 0), 0);
-  const totalEggCount = manualRecords.reduce((sum, r) => sum + (Number(r.totalEgg) || 0), 0);
+  // Filtered Records based on applied Month / Year / Date filter
+  const filteredRecords = useMemo(() => {
+    return manualRecords.filter(rec => {
+      const iso = String(rec.dietDate || '');
+      if (appliedDateFilter) {
+        if (iso !== appliedDateFilter) return false;
+      }
+      if (appliedYear !== 'ALL') {
+        if (!iso.startsWith(`${appliedYear}-`)) return false;
+      }
+      if (appliedMonth !== 'ALL') {
+        const recMonth = iso.slice(5, 7);
+        if (recMonth !== appliedMonth) return false;
+      }
+      return true;
+    });
+  }, [manualRecords, appliedMonth, appliedYear, appliedDateFilter]);
 
-  // Trigger file download helper
-  const triggerDownload = (blob, filename) => {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    setLastBackupTime(new Date().toLocaleTimeString('en-IN'));
+  const totalDietCount = useMemo(
+    () => filteredRecords.reduce((sum, r) => sum + (parseInt(r.totalDiet, 10) || 0), 0),
+    [filteredRecords]
+  );
+
+  const totalEggCount = useMemo(
+    () => filteredRecords.reduce((sum, r) => sum + (parseInt(r.totalEgg, 10) || 0), 0),
+    [filteredRecords]
+  );
+
+  // Search & Clear handlers
+  const handleSearch = () => {
+    setAppliedMonth(selectedMonth);
+    setAppliedYear(selectedYear);
+    setAppliedDateFilter(selectedDateFilter);
   };
 
-  // 1. Download SQL Backup (.sql)
-  const handleDownloadSQL = () => {
-    setDownloading('sql');
-    try {
-      const timestamp = getTimestampString();
-      let sql = `-- ========================================================\n`;
-      sql += `-- GOVERNMENT HOSPITAL, VIRUDHACHALAM, CUDDALORE DISTRICT\n`;
-      sql += `-- HOSPITAL DIET DATABASE BACKUP (hospitalDiet_db_backup)\n`;
-      sql += `-- Export Timestamp: ${new Date().toISOString()}\n`;
-      sql += `-- Total Manual Diet Date Records: ${totalManualDietRecords}\n`;
-      sql += `-- Total Ward Diet Rows: ${totalDietRecords}\n`;
-      sql += `-- Total Diet Count Sum: ${totalDietCount}\n`;
-      sql += `-- Total Egg Count Sum: ${totalEggCount}\n`;
-      sql += `-- ========================================================\n\n`;
+  const handleClearFilter = () => {
+    setSelectedMonth('ALL');
+    setSelectedYear('ALL');
+    setSelectedDateFilter('');
+    setAppliedMonth('ALL');
+    setAppliedYear('ALL');
+    setAppliedDateFilter('');
+  };
 
-      sql += `-- 1. Table: manual_diet_records\n`;
-      sql += `CREATE TABLE IF NOT EXISTS manual_diet_records (\n`;
-      sql += `    diet_date VARCHAR(30) PRIMARY KEY,\n`;
-      sql += `    data_json TEXT,\n`;
-      sql += `    total_diet INTEGER,\n`;
-      sql += `    total_self_food INTEGER,\n`;
-      sql += `    total_egg INTEGER,\n`;
-      sql += `    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP\n`;
-      sql += `);\n\n`;
-
-      sql += `-- 2. Table: diet_config_records\n`;
-      sql += `CREATE TABLE IF NOT EXISTS diet_config_records (\n`;
-      sql += `    config_key VARCHAR(50) PRIMARY KEY,\n`;
-      sql += `    config_value TEXT,\n`;
-      sql += `    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP\n`;
-      sql += `);\n\n`;
-
-      sql += `-- 3. Insert Contractors Configuration\n`;
-      const cJsonEscaped = JSON.stringify(contractors).replace(/'/g, "''");
-      sql += `INSERT INTO diet_config_records (config_key, config_value, updated_at) VALUES ('contractors', '${cJsonEscaped}', CURRENT_TIMESTAMP) ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value, updated_at = EXCLUDED.updated_at;\n\n`;
-
-      sql += `-- 4. Insert Food Items Configuration\n`;
-      const iJsonEscaped = JSON.stringify(dietItems).replace(/'/g, "''");
-      sql += `INSERT INTO diet_config_records (config_key, config_value, updated_at) VALUES ('food_items', '${iJsonEscaped}', CURRENT_TIMESTAMP) ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value, updated_at = EXCLUDED.updated_at;\n\n`;
-
-      sql += `-- 5. Insert Manual Diet Records\n`;
-      manualRecords.forEach((rec) => {
-        const dDate = rec.dietDate ? `'${rec.dietDate}'` : 'NULL';
-        const dJson = rec.dataJson ? `'${String(rec.dataJson).replace(/'/g, "''")}'` : "'[]'";
-        const tDiet = 0;
-        const tSelf = Number(rec.totalSelfFood) || 0;
-        const tEgg = Number(rec.totalEgg) || 0;
-        const uAt = rec.updatedAt ? `'${rec.updatedAt}'` : 'NULL';
-
-        sql += `INSERT INTO manual_diet_records (diet_date, data_json, total_diet, total_self_food, total_egg, updated_at) VALUES (${dDate}, ${dJson}, ${tDiet}, ${tSelf}, ${tEgg}, ${uAt}) ON CONFLICT (diet_date) DO UPDATE SET data_json = EXCLUDED.data_json, total_diet = EXCLUDED.total_diet, total_self_food = EXCLUDED.total_self_food, total_egg = EXCLUDED.total_egg, updated_at = EXCLUDED.updated_at;\n`;
-      });
-
-      const blob = new Blob([sql], { type: 'text/sql;charset=utf-8' });
-      triggerDownload(blob, `GHVDM_HospitalDiet_Backup_${timestamp}.sql`);
-      setStatusMsg({ 
-        type: 'success', 
-        text: `SQL Dump Backup downloaded successfully (${totalManualDietRecords} dates, ${totalDietRecords} ward rows).` 
-      });
-    } catch (err) {
-      console.error('Error generating SQL backup:', err);
-      setStatusMsg({ type: 'error', text: 'Error generating SQL backup file.' });
-    } finally {
-      setDownloading('');
+  // Get human-readable filter label for exports
+  const getFilterSummaryLabel = () => {
+    if (appliedDateFilter) {
+      return `Date: ${formatDateDDMMYYYY(appliedDateFilter)}`;
     }
+    const mObj = MONTH_OPTIONS.find(m => m.value === appliedMonth);
+    const mName = mObj ? mObj.label : 'All Months';
+    const yName = appliedYear === 'ALL' ? 'All Years' : appliedYear;
+    if (appliedMonth === 'ALL' && appliedYear === 'ALL') return 'All Records';
+    return `${mName} ${yName}`;
   };
 
-  // 2. Download JSON Full Database Archive (.json)
-  const handleDownloadJSON = () => {
-    setDownloading('json');
-    try {
-      const timestamp = getTimestampString();
-      
-      // Structure all detailed ward records
-      const detailedDateRecords = manualRecords.map(rec => {
-        const wardRows = getParsedWardRows(rec).map((w, idx) => ({
-          slNo: idx + 1,
-          wardName: w.wardName || `Ward ${idx + 1}`,
-          dietCount: 0,
-          selfFoodCount: Number(w.selfFoodCount) || 0,
-          eggRequiredCount: Number(w.eggCount) || 0,
-          remarks: w.remarks || '',
-          createdDateTime: rec.updatedAt || '-',
-          lastUpdatedDateTime: rec.updatedAt || '-'
-        }));
-
-        return {
-          dietDate: rec.dietDate,
-          totalDietCount: 0,
-          totalSelfFoodCount: Number(rec.totalSelfFood) || 0,
-          totalEggCount: Number(rec.totalEgg) || 0,
-          wardCount: wardRows.length,
-          lastUpdatedDateTime: rec.updatedAt || '-',
-          wardDetails: wardRows
-        };
-      });
-
-      const payload = {
-        backupType: 'hospitalDiet_db_backup',
-        hospitalName: 'Government Hospital, Virudhachalam',
-        district: 'Cuddalore District',
-        system: 'Hospital Diet Database Backup & Ward-Wise Records Archive',
-        backupVersion: '3.0',
-        exportedAt: new Date().toISOString(),
-        metadata: {
-          totalDietRecords,
-          totalManualDietRecords,
-          totalWards,
-          totalDietCount,
-          totalEggCount
-        },
-        contractors,
-        dietItemsMaster: dietItems,
-        manualDietRecords: detailedDateRecords
-      };
-
-      const jsonStr = JSON.stringify(payload, null, 2);
-      const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
-      triggerDownload(blob, `GHVDM_HospitalDiet_Backup_${timestamp}.json`);
-      setStatusMsg({ 
-        type: 'success', 
-        text: `JSON Database Archive downloaded successfully (${(blob.size / 1024).toFixed(1)} KB).` 
-      });
-    } catch (err) {
-      console.error('Error generating JSON backup:', err);
-      setStatusMsg({ type: 'error', text: 'Error generating JSON backup file.' });
-    } finally {
-      setDownloading('');
-    }
-  };
-
-  // 3. Download Master Excel Backup (.xlsx)
+  // 2. Download Excel (.xlsx) matching Database Preview Table columns
   const handleDownloadExcel = () => {
-    setDownloading('excel');
     try {
       const timestamp = getTimestampString();
       const workbook = XLSX.utils.book_new();
 
-      // Sheet 1: All Ward Wise Diet Records across all dates
-      const allWardRows = [];
-      let rowCounter = 1;
-      manualRecords.forEach(rec => {
-        const wards = getParsedWardRows(rec);
-        wards.forEach(w => {
-          allWardRows.push({
-            'Sl.No': rowCounter++,
-            'Diet Date': rec.dietDate,
-            'Ward Name': w.wardName || 'Unassigned',
-            'Diet Count': Number(w.dietCount) || 0,
-            'Self Food Count': Number(w.selfFoodCount) || 0,
-            'Egg Required Count': Number(w.eggCount) || 0,
-            'Remarks': w.remarks || '',
-            'Created Date & Time': rec.updatedAt || '-',
-            'Last Updated Date & Time': rec.updatedAt || '-'
-          });
-        });
-      });
-      const wardSheet = XLSX.utils.json_to_sheet(allWardRows);
-      XLSX.utils.book_append_sheet(workbook, wardSheet, 'Ward Wise Diet Records');
-
-      // Sheet 2: Date Wise Summary
-      const summaryRows = manualRecords.map((r, idx) => ({
+      const excelRows = filteredRecords.map((rec, idx) => ({
         'Sl.No': idx + 1,
-        'Diet Date': r.dietDate,
-        'Total Diet Count': Number(r.totalDiet) || 0,
-        'Total Self Food Count': Number(r.totalSelfFood) || 0,
-        'Total Egg Count': Number(r.totalEgg) || 0,
-        'Ward Count': getParsedWardRows(r).length,
-        'Last Updated Date & Time': r.updatedAt || '-'
+        'Diet Date': rec.displayDate || formatDateDDMMYYYY(rec.dietDate),
+        'Total Diet': rec.totalDiet === '' ? '' : (Number(rec.totalDiet) || 0),
+        'Total Self Food': rec.totalSelfFood === '' ? '' : (Number(rec.totalSelfFood) || 0),
+        'Total Egg': rec.totalEgg === '' ? '' : (Number(rec.totalEgg) || 0),
+        'Chilli Grinding Set Quantity': rec.chilliSetCount > 0 ? formatChilliSetLabel(rec.chilliSetCount) : '—',
+        'Last Updated': rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('en-IN') : '—'
       }));
-      const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
-      XLSX.utils.book_append_sheet(workbook, summarySheet, 'Date Wise Summary');
 
-      // Sheet 3: Contractors & Suppliers
-      const contractorRows = contractors.map(c => ({
-        'Contractor Code': c.code,
-        'Contractor Name': c.name || '-',
-        'Short Name': c.shortName || `Contractor ${c.code}`,
-        'Status': c.name ? 'Active' : 'Unassigned'
-      }));
-      const contractorSheet = XLSX.utils.json_to_sheet(contractorRows);
-      XLSX.utils.book_append_sheet(workbook, contractorSheet, 'Contractors');
+      const worksheet = XLSX.utils.json_to_sheet(excelRows);
+      worksheet['!cols'] = [
+        { wch: 8 },
+        { wch: 15 },
+        { wch: 14 },
+        { wch: 16 },
+        { wch: 14 },
+        { wch: 28 },
+        { wch: 24 }
+      ];
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Hospital Diet DB Records');
 
-      // Sheet 4: 35 Food Items Master
-      const itemRows = dietItems.map((item, idx) => ({
-        'Sl.No': idx + 1,
-        'Food Item Name (Tamil)': item.itemName,
-        'English Name': item.itemNameEn,
-        'Assigned Contractor Code': item.contractorId,
-        'Per Person Qty': item.perPersonQty,
-        'Unit': item.unit,
-        'Wastage Rate': item.wastageRate,
-        'Is Egg Required': item.isEgg ? 'Yes' : 'No'
-      }));
-      const itemSheet = XLSX.utils.json_to_sheet(itemRows);
-      XLSX.utils.book_append_sheet(workbook, itemSheet, '35 Food Items Master');
+      const suffix = appliedMonth !== 'ALL' || appliedYear !== 'ALL'
+        ? `_${appliedMonth}_${appliedYear}`
+        : '';
+      XLSX.writeFile(workbook, `Hospital_Diet_DB_Backup${suffix}_${timestamp}.xlsx`);
 
-      XLSX.writeFile(workbook, `GHVDM_HospitalDiet_Master_Backup_${timestamp}.xlsx`);
-      setStatusMsg({ 
-        type: 'success', 
-        text: 'Master Excel Database Backup generated and downloaded successfully with 4 sheets.' 
+      setStatusMsg({
+        type: 'success',
+        text: `Excel downloaded successfully (${filteredRecords.length} records).`
       });
+      setTimeout(() => setStatusMsg({ type: '', text: '' }), 4000);
     } catch (err) {
-      console.error('Error generating Excel backup:', err);
-      setStatusMsg({ type: 'error', text: 'Error generating Excel backup file.' });
-    } finally {
-      setDownloading('');
+      console.error('Error generating Excel:', err);
+      setStatusMsg({ type: 'error', text: 'Failed to generate Excel file.' });
     }
   };
 
+  // 3. Download PDF (.pdf) in Landscape Layout with Hospital Diet Database Header
+  const handleDownloadPDF = () => {
+    try {
+      const timestamp = getTimestampString();
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+
+      // Official Hospital Diet Database Header
+      doc.setFillColor(15, 59, 140);
+      doc.rect(10, 10, 277, 22, 'F');
+
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(13);
+      doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM, CUDDALORE DISTRICT', 148.5, 18, { align: 'center' });
+
+      doc.setFontSize(10.5);
+      doc.text('HOSPITAL DIET – DATABASE BACKUP RECORDS (hospitalDiet_db_backup)', 148.5, 25, { align: 'center' });
+
+      // Sub-header metadata bar
+      doc.setTextColor(15, 23, 42);
+      doc.setFontSize(9.5);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`Filter: ${getFilterSummaryLabel()}   |   Saved Dates: ${filteredRecords.length}`, 12, 38);
+      doc.text(
+        `Total Diet Sum: ${totalDietCount.toLocaleString('en-IN')}   |   Total Egg Sum: ${totalEggCount.toLocaleString('en-IN')}   |   Exported: ${new Date().toLocaleString('en-IN')}`,
+        285,
+        38,
+        { align: 'right' }
+      );
+
+      const tableBody = filteredRecords.map((rec, idx) => [
+        idx + 1,
+        rec.displayDate || formatDateDDMMYYYY(rec.dietDate),
+        rec.totalDiet === '' ? '—' : rec.totalDiet,
+        rec.totalSelfFood === '' ? '—' : rec.totalSelfFood,
+        rec.totalEgg === '' ? '—' : rec.totalEgg,
+        rec.chilliSetCount > 0 ? formatChilliSetLabel(rec.chilliSetCount) : '—',
+        rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('en-IN') : '—'
+      ]);
+
+      autoTable(doc, {
+        startY: 42,
+        head: [[
+          'Sl.No',
+          'Diet Date',
+          'Total Diet',
+          'Total Self Food',
+          'Total Egg',
+          'Chilli Grinding Set Quantity',
+          'Last Updated'
+        ]],
+        body: tableBody,
+        theme: 'grid',
+        styles: {
+          fontSize: 9.5,
+          cellPadding: 3,
+          halign: 'center',
+          valign: 'middle',
+          lineColor: [203, 213, 225],
+          lineWidth: 0.25
+        },
+        headStyles: {
+          fillColor: [15, 59, 140],
+          textColor: [255, 255, 255],
+          fontStyle: 'bold'
+        },
+        alternateRowStyles: {
+          fillColor: [248, 250, 252]
+        },
+        columnStyles: {
+          0: { cellWidth: 18 },
+          1: { cellWidth: 34, fontStyle: 'bold', textColor: [30, 64, 175] },
+          2: { cellWidth: 32, fontStyle: 'bold', textColor: [29, 78, 216] },
+          3: { cellWidth: 36 },
+          4: { cellWidth: 32, fontStyle: 'bold', textColor: [180, 83, 9] },
+          5: { cellWidth: 55, fontStyle: 'bold' },
+          6: { cellWidth: 60 }
+        },
+        margin: { left: 10, right: 10 }
+      });
+
+      const suffix = appliedMonth !== 'ALL' || appliedYear !== 'ALL'
+        ? `_${appliedMonth}_${appliedYear}`
+        : '';
+      doc.save(`Hospital_Diet_DB_Backup${suffix}_${timestamp}.pdf`);
+
+      setStatusMsg({
+        type: 'success',
+        text: `PDF downloaded successfully (${filteredRecords.length} records in Landscape layout).`
+      });
+      setTimeout(() => setStatusMsg({ type: '', text: '' }), 4000);
+    } catch (err) {
+      console.error('Error generating PDF:', err);
+      setStatusMsg({ type: 'error', text: 'Failed to generate PDF file.' });
+    }
+  };
+
+  // 4. Bulk Upload Excel (.xlsx / .xls / .csv) -> Save directly to hospitalDiet_db_backup table without duplicates
+  const handleBulkUploadExcel = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    event.target.value = '';
+
+    setUploading(true);
+    setStatusMsg({ type: '', text: '' });
+
+    try {
+      const arrayBuffer = await file.arrayBuffer();
+      const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+      const firstSheetName = workbook.SheetNames[0];
+      if (!firstSheetName) {
+        throw new Error('Excel file has no sheets.');
+      }
+      const worksheet = workbook.Sheets[firstSheetName];
+      const rawRows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+
+      if (!Array.isArray(rawRows) || rawRows.length === 0) {
+        throw new Error('No rows found in the selected Excel file.');
+      }
+
+      // Deduplicate rows by normalized ISO date (last row in Excel for a given date wins)
+      const uniqueDateMap = new Map();
+
+      rawRows.forEach(row => {
+        // Normalize keys case-insensitively
+        const normRow = {};
+        Object.keys(row).forEach(k => {
+          normRow[String(k).trim().toLowerCase()] = row[k];
+        });
+
+        const rawDateVal =
+          normRow['diet date'] ??
+          normRow['date'] ??
+          normRow['diet_date'] ??
+          normRow['dietdate'] ??
+          normRow['தேதி'] ??
+          '';
+
+        const isoDate = normalizeToIsoDate(rawDateVal);
+        if (!isoDate) return;
+
+        const rawDiet =
+          normRow['total diet'] ??
+          normRow['total diet count'] ??
+          normRow['diet count'] ??
+          normRow['diet'] ??
+          normRow['total_diet'] ??
+          '';
+
+        const rawSelf =
+          normRow['total self food'] ??
+          normRow['total self food count'] ??
+          normRow['self food count'] ??
+          normRow['self food'] ??
+          normRow['total_self_food'] ??
+          '';
+
+        const rawEgg =
+          normRow['total egg'] ??
+          normRow['total egg count'] ??
+          normRow['egg required count'] ??
+          normRow['egg count'] ??
+          normRow['egg'] ??
+          normRow['total_egg'] ??
+          '';
+
+        const rawChilli =
+          normRow['chilli grinding set quantity'] ??
+          normRow['chilli grinding'] ??
+          normRow['chilli sets'] ??
+          normRow['chilli set'] ??
+          normRow['chilli'] ??
+          '';
+
+        const parsedDiet = parseOptionalCount(rawDiet);
+        const parsedSelf = parseOptionalCount(rawSelf);
+        const parsedEgg = parseOptionalCount(rawEgg);
+        const parsedChilliSets = parseChilliSetValue(rawChilli);
+
+        uniqueDateMap.set(isoDate, {
+          isoDate,
+          parsedDiet,
+          parsedSelf,
+          parsedEgg,
+          parsedChilliSets
+        });
+      });
+
+      if (uniqueDateMap.size === 0) {
+        throw new Error('No valid Diet Date rows found in the Excel file.');
+      }
+
+      // Save each deduplicated record directly to the database (`POST /api/diet/manual`)
+      const entries = Array.from(uniqueDateMap.values());
+      let savedCount = 0;
+
+      for (const item of entries) {
+        const dietNum = item.parsedDiet !== null ? item.parsedDiet : 0;
+        const selfNum = item.parsedSelf !== null ? item.parsedSelf : 0;
+        const eggNum = item.parsedEgg !== null ? item.parsedEgg : 0;
+
+        const payload = {
+          date: item.isoDate,
+          isNewEntryAttempt: false,
+          dataJson: JSON.stringify({
+            calculationMethod: 'DIRECT_TOTAL',
+            directTotals: {
+              totalPatients: dietNum,
+              totalSelfFood: selfNum,
+              totalEgg: eggNum
+            },
+            blankFields: {
+              totalDiet: item.parsedDiet === null,
+              totalSelfFood: item.parsedSelf === null,
+              totalEgg: item.parsedEgg === null
+            },
+            chilliSetCount: item.parsedChilliSets,
+            isChilliLocked: true,
+            isLocked: true,
+            bulkUploadedAt: new Date().toISOString()
+          }),
+          totalDiet: dietNum,
+          totalSelfFood: selfNum,
+          totalEgg: eggNum
+        };
+
+        const res = await fetch(`${API_BASE_URL}/api/diet/manual`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        if (res.ok) {
+          savedCount++;
+        }
+      }
+
+      await fetchAllData();
+      setStatusMsg({
+        type: 'success',
+        text: `Bulk Upload completed: ${savedCount} unique date record(s) saved directly to hospitalDiet_db_backup.`
+      });
+      setTimeout(() => setStatusMsg({ type: '', text: '' }), 5000);
+    } catch (err) {
+      console.error('Error during Excel Bulk Upload:', err);
+      setStatusMsg({
+        type: 'error',
+        text: err.message || 'Failed to upload Excel file.'
+      });
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  // Render colored pill badge for Chilli Grinding Set Quantity matching Reference Image
+  const renderChilliSetBadge = (setsCount) => {
+    const count = parseInt(setsCount, 10) || 0;
+    if (count <= 0) {
+      return (
+        <span
+          style={{
+            display: 'inline-block',
+            minWidth: '130px',
+            padding: '0.28rem 0.85rem',
+            borderRadius: '999px',
+            backgroundColor: '#e2e8f0',
+            color: '#475569',
+            fontWeight: 800,
+            fontSize: '0.88rem',
+            textAlign: 'center'
+          }}
+        >
+          —
+        </span>
+      );
+    }
+
+    let bg = '#fee2e2';
+    let fg = '#991b1b';
+    if (count === 3 || count === 4) {
+      bg = '#dbeafe';
+      fg = '#1e40af';
+    } else if (count >= 5) {
+      bg = '#dcfce7';
+      fg = '#166534';
+    }
+
+    return (
+      <span
+        style={{
+          display: 'inline-block',
+          minWidth: '130px',
+          padding: '0.28rem 0.85rem',
+          borderRadius: '999px',
+          backgroundColor: bg,
+          color: fg,
+          fontWeight: 800,
+          fontSize: '0.88rem',
+          textAlign: 'center'
+        }}
+      >
+        {formatChilliSetLabel(count)}
+      </span>
+    );
+  };
+
   return (
-    <div style={{ padding: '1.25rem', backgroundColor: '#f8fafc', minHeight: '85vh', boxSizing: 'border-box' }}>
-      
-      {/* Header Container */}
-      <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', border: '1px solid #e2e8f0', marginBottom: '1.5rem' }}>
-        
-        {/* Title Bar */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', boxShadow: '0 4px 10px rgba(2,132,199,0.3)' }}>
+    <div style={{ padding: '1rem', backgroundColor: '#f8fafc', minHeight: '85vh', boxSizing: 'border-box' }}>
+      {/* Main Card Container */}
+      <div
+        style={{
+          backgroundColor: '#ffffff',
+          borderRadius: '14px',
+          padding: '1.25rem 1.5rem',
+          boxShadow: '0 2px 8px rgba(15, 23, 42, 0.06)',
+          border: '1.5px solid #cbd5e1'
+        }}
+      >
+        {/* 1. Top Title Bar with Refresh Records & Close Button */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: '1.1rem',
+            flexWrap: 'wrap',
+            gap: '1rem'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem' }}>
+            <div
+              style={{
+                width: '48px',
+                height: '48px',
+                borderRadius: '12px',
+                background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#ffffff',
+                boxShadow: '0 4px 10px rgba(2,132,199,0.3)'
+              }}
+            >
               <Database size={26} />
             </div>
             <div>
-              <h2 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: '#0f172a' }}>
+              <h2 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 900, color: '#0f172a' }}>
                 Hospital Diet – Database Backup (hospitalDiet_db_backup)
               </h2>
-              <p style={{ margin: '4px 0 0 0', fontSize: '0.88rem', color: '#64748b', fontWeight: 500 }}>
-                மருத்துவமனை உணவுத் தரவுத்தளப் பாதுகாப்பு மற்றும் முழுமையான மேனுவல் டயட் பதிவிறக்கம்
+              <p style={{ margin: '3px 0 0 0', fontSize: '0.88rem', color: '#475569', fontWeight: 600 }}>
+                மருத்துவமனை உணவு தரவுத்தள காப்புப்பிரதி – பதிவுகள் பார்வை, தேடல், பதிவிறக்கம் மற்றும் தொகுதி பதிவேற்றம்
               </p>
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-            <button 
-              type="button" 
+          <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center' }}>
+            <button
+              type="button"
               onClick={fetchAllData}
               disabled={loading}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', padding: '0.55rem 1.25rem', backgroundColor: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '7px', fontWeight: 700, fontSize: '0.9rem', cursor: loading ? 'wait' : 'pointer', boxShadow: '0 2px 4px rgba(2,132,199,0.2)' }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                padding: '0.55rem 1.15rem',
+                backgroundColor: '#0284c7',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '8px',
+                fontWeight: 800,
+                fontSize: '0.9rem',
+                cursor: loading ? 'wait' : 'pointer',
+                boxShadow: '0 2px 5px rgba(2,132,199,0.25)'
+              }}
             >
               <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
               {loading ? 'Refreshing...' : 'Refresh Records'}
             </button>
 
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.55rem 1rem', backgroundColor: '#ffffff', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '7px', fontWeight: 600, fontSize: '0.9rem', cursor: 'pointer' }}
-              >
-                <X size={16} /> Close
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof onClose === 'function') {
+                  onClose();
+                } else {
+                  window.history.back();
+                }
+              }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                padding: '0.55rem 1.05rem',
+                backgroundColor: '#ffffff',
+                color: '#334155',
+                border: '1.5px solid #cbd5e1',
+                borderRadius: '8px',
+                fontWeight: 800,
+                fontSize: '0.9rem',
+                cursor: 'pointer'
+              }}
+            >
+              <X size={16} /> Close
+            </button>
           </div>
         </div>
 
-        {/* Status Alert Banner — Centered */}
-        {statusMsg.text && (
-          <div style={{
-            padding: '12px 18px',
+        {/* 2. Search, Filter, Download & Bulk Upload Toolbar Row */}
+        <div
+          style={{
+            backgroundColor: '#f8fafc',
+            border: '1.5px solid #cbd5e1',
             borderRadius: '10px',
-            marginBottom: '20px',
+            padding: '0.75rem 1rem',
+            marginBottom: '1.15rem',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'center',
-            textAlign: 'center',
-            gap: '10px',
-            fontSize: '0.96rem',
-            fontWeight: '800',
-            backgroundColor: statusMsg.type === 'error' ? '#fee2e2' : '#ecfdf5',
-            color: statusMsg.type === 'error' ? '#b91c1c' : '#047857',
-            border: `2px solid ${statusMsg.type === 'error' ? '#ef4444' : '#10b981'}`
-          }}>
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.75rem'
+          }}
+        >
+          {/* Left: Month & Year Selection + Search & Clear */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 800, fontSize: '0.92rem', color: '#1e3a8a' }}>
+              <Calendar size={17} color="#1d4ed8" />
+              <span>Month &amp; Year / மாதம் &amp; ஆண்டு :</span>
+            </div>
+
+            <select
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              title="Select Month"
+              style={{
+                padding: '0.45rem 0.75rem',
+                borderRadius: '7px',
+                border: '1.5px solid #94a3b8',
+                backgroundColor: '#ffffff',
+                fontWeight: 700,
+                fontSize: '0.9rem',
+                color: '#0f172a',
+                cursor: 'pointer'
+              }}
+            >
+              {MONTH_OPTIONS.map(m => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(e.target.value)}
+              title="Select Year"
+              style={{
+                padding: '0.45rem 0.75rem',
+                borderRadius: '7px',
+                border: '1.5px solid #94a3b8',
+                backgroundColor: '#ffffff',
+                fontWeight: 700,
+                fontSize: '0.9rem',
+                color: '#0f172a',
+                cursor: 'pointer'
+              }}
+            >
+              <option value="ALL">All Years</option>
+              {yearOptions.map(yr => (
+                <option key={yr} value={yr}>
+                  {yr}
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="date"
+              value={selectedDateFilter}
+              onChange={(e) => setSelectedDateFilter(e.target.value)}
+              title="Optional Date-wise Filter"
+              style={{
+                padding: '0.4rem 0.65rem',
+                borderRadius: '7px',
+                border: '1.5px solid #cbd5e1',
+                backgroundColor: '#ffffff',
+                fontWeight: 700,
+                fontSize: '0.88rem',
+                color: '#334155'
+              }}
+            />
+
+            <button
+              type="button"
+              onClick={handleSearch}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                padding: '0.48rem 1rem',
+                backgroundColor: '#15803d',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '7px',
+                fontWeight: 800,
+                fontSize: '0.9rem',
+                cursor: 'pointer',
+                boxShadow: '0 2px 4px rgba(21,128,61,0.25)'
+              }}
+            >
+              <Search size={15} /> Search
+            </button>
+
+            <button
+              type="button"
+              onClick={handleClearFilter}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                padding: '0.48rem 0.9rem',
+                backgroundColor: '#ffffff',
+                color: '#334155',
+                border: '1.5px solid #94a3b8',
+                borderRadius: '7px',
+                fontWeight: 700,
+                fontSize: '0.9rem',
+                cursor: 'pointer'
+              }}
+            >
+              <RotateCcw size={14} /> Clear
+            </button>
+          </div>
+
+          {/* Right: Download Excel, Download PDF & Bulk Upload Excel */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={handleDownloadExcel}
+              disabled={loading}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.5rem 1.05rem',
+                backgroundColor: '#15803d',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '7px',
+                fontWeight: 800,
+                fontSize: '0.9rem',
+                cursor: loading ? 'wait' : 'pointer',
+                boxShadow: '0 2px 4px rgba(21,128,61,0.25)'
+              }}
+            >
+              <FileSpreadsheet size={16} /> Download Excel
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadPDF}
+              disabled={loading}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.5rem 1.05rem',
+                backgroundColor: '#dc2626',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '7px',
+                fontWeight: 800,
+                fontSize: '0.9rem',
+                cursor: loading ? 'wait' : 'pointer',
+                boxShadow: '0 2px 4px rgba(220,38,38,0.25)'
+              }}
+            >
+              <FileText size={16} /> Download PDF
+            </button>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={handleBulkUploadExcel}
+              style={{ display: 'none' }}
+            />
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading || loading}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.5rem 1.1rem',
+                backgroundColor: '#1d4ed8',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '7px',
+                fontWeight: 800,
+                fontSize: '0.9rem',
+                cursor: uploading || loading ? 'wait' : 'pointer',
+                boxShadow: '0 2px 4px rgba(29,78,216,0.25)'
+              }}
+            >
+              <Upload size={16} />
+              {uploading ? 'Uploading...' : 'Bulk Upload Excel'}
+            </button>
+          </div>
+        </div>
+
+        {/* Status Alert Banner */}
+        {statusMsg.text && (
+          <div
+            style={{
+              padding: '10px 16px',
+              borderRadius: '9px',
+              marginBottom: '14px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              textAlign: 'center',
+              gap: '8px',
+              fontSize: '0.94rem',
+              fontWeight: 800,
+              backgroundColor: statusMsg.type === 'error' ? '#fee2e2' : '#ecfdf5',
+              color: statusMsg.type === 'error' ? '#b91c1c' : '#047857',
+              border: `2px solid ${statusMsg.type === 'error' ? '#ef4444' : '#10b981'}`
+            }}
+          >
             {statusMsg.type === 'error' ? <AlertTriangle size={18} /> : <CheckCircle2 size={18} />}
             <span>{statusMsg.text}</span>
           </div>
         )}
 
-        {/* Database Records Table Preview */}
-        <div style={{ border: '1.5px solid #0f3b8c', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
-          <div style={{ backgroundColor: '#0f3b8c', color: '#ffffff', padding: '0.85rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-            <div style={{ fontWeight: 800, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Calendar size={18} /> Hospital Diet Database Records Preview ({manualRecords.length} Saved Dates)
+        {/* 3. Hospital Diet Database Records Preview Table */}
+        <div
+          style={{
+            border: '1.5px solid #0f3b8c',
+            borderRadius: '10px',
+            overflow: 'hidden',
+            backgroundColor: '#ffffff'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#0f3b8c',
+              color: '#ffffff',
+              padding: '0.8rem 1.25rem',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '0.5rem'
+            }}
+          >
+            <div style={{ fontWeight: 800, fontSize: '1.02rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Calendar size={18} />
+              <span>
+                Hospital Diet Database Records Preview ({filteredRecords.length} Saved Dates)
+              </span>
             </div>
-            <span style={{ fontSize: '0.825rem', opacity: 0.9 }}>
-              Total Diet Sum: <strong>{totalDietCount}</strong> | Total Egg Sum: <strong>{totalEggCount}</strong>
+            <span style={{ fontSize: '0.92rem', fontWeight: 700 }}>
+              Total Diet Sum: <strong>{totalDietCount.toLocaleString('en-IN')}</strong> &nbsp;|&nbsp; Total Egg Sum:{' '}
+              <strong>{totalEggCount.toLocaleString('en-IN')}</strong>
             </span>
           </div>
 
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.925rem' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem' }}>
               <thead>
                 <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #0f3b8c' }}>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem 0.5rem', textAlign: 'center', width: '60px', color: '#0f3b8c', fontWeight: 700 }}>Sl.No</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', width: '130px', color: '#0f3b8c', fontWeight: 700 }}>Diet Date</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', width: '120px', color: '#0f3b8c', fontWeight: 700 }}>Total Diet</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', width: '130px', color: '#0f3b8c', fontWeight: 700 }}>Total Self Food</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', width: '120px', color: '#0f3b8c', fontWeight: 700 }}>Total Egg</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', width: '190px', color: '#0f3b8c', fontWeight: 700 }}>Chilli Grinding Set Quantity</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', width: '190px', color: '#0f3b8c', fontWeight: 700 }}>Last Updated</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.7rem 0.5rem', textAlign: 'center', width: '65px', color: '#0f3b8c', fontWeight: 800 }}>
+                    Sl.No
+                  </th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.7rem', textAlign: 'center', width: '140px', color: '#0f3b8c', fontWeight: 800 }}>
+                    Diet Date
+                  </th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.7rem', textAlign: 'center', width: '130px', color: '#0f3b8c', fontWeight: 800 }}>
+                    Total Diet
+                  </th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.7rem', textAlign: 'center', width: '140px', color: '#0f3b8c', fontWeight: 800 }}>
+                    Total Self Food
+                  </th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.7rem', textAlign: 'center', width: '130px', color: '#0f3b8c', fontWeight: 800 }}>
+                    Total Egg
+                  </th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.7rem', textAlign: 'center', width: '220px', color: '#0f3b8c', fontWeight: 800 }}>
+                    Chilli Grinding Set Quantity
+                  </th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.7rem', textAlign: 'center', width: '210px', color: '#0f3b8c', fontWeight: 800 }}>
+                    Last Updated
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {manualRecords.length === 0 ? (
+                {filteredRecords.length === 0 ? (
                   <tr>
-                    <td colSpan="7" style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>
-                      No manual diet records found in database.
+                    <td colSpan="7" style={{ padding: '2.25rem', textAlign: 'center', color: '#64748b', fontWeight: 600 }}>
+                      No manual diet records found for the selected filter.
                     </td>
                   </tr>
                 ) : (
-                  manualRecords.map((rec, idx) => {
+                  filteredRecords.map((rec, idx) => {
                     const isHighlighted = initialExpandedDate && rec.dietDate === initialExpandedDate;
 
                     return (
-                      <tr key={rec.dietDate || idx} style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: isHighlighted ? '#fef9c3' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc') }}>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>
+                      <tr
+                        key={rec.dietDate || idx}
+                        style={{
+                          borderBottom: '1px solid #cbd5e1',
+                          backgroundColor: isHighlighted ? '#fef9c3' : idx % 2 === 0 ? '#ffffff' : '#f8fafc'
+                        }}
+                      >
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', fontWeight: 800, color: '#0f172a' }}>
                           {idx + 1}
                         </td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 800, color: '#1e40af' }}>
-                          {rec.dietDate}
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', fontWeight: 800, color: '#1e3a8a' }}>
+                          {rec.displayDate || formatDateDDMMYYYY(rec.dietDate)}
                         </td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 900, fontSize: '1.02rem', color: '#1d4ed8', backgroundColor: isHighlighted ? '#fef08a' : 'transparent' }}>
-                          {rec.totalDiet}
+                        <td
+                          style={{
+                            border: '1px solid #cbd5e1',
+                            padding: '0.6rem',
+                            textAlign: 'center',
+                            fontWeight: 900,
+                            fontSize: '1.02rem',
+                            color: '#1d4ed8',
+                            backgroundColor: isHighlighted ? '#fef08a' : 'transparent'
+                          }}
+                        >
+                          {rec.totalDiet === '' ? '—' : rec.totalDiet}
                         </td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>
-                          {rec.totalSelfFood}
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', fontWeight: 800, color: '#334155' }}>
+                          {rec.totalSelfFood === '' ? '—' : rec.totalSelfFood}
                         </td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 800, color: '#b45309' }}>
-                          {rec.totalEgg}
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', fontWeight: 900, color: '#c2410c' }}>
+                          {rec.totalEgg === '' ? '—' : rec.totalEgg}
                         </td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 800, color: '#b91c1c' }}>
-                          {rec.chilliSetDisplay || '0 Sets (0.000 Kg)'}
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem', textAlign: 'center' }}>
+                          {renderChilliSetBadge(rec.chilliSetCount)}
                         </td>
-                        <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontSize: '0.85rem', color: '#64748b' }}>
-                          {rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('en-IN') : '-'}
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', fontSize: '0.88rem', fontWeight: 600, color: '#334155' }}>
+                          {rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('en-IN') : '—'}
                         </td>
                       </tr>
                     );
@@ -528,9 +1069,7 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
             </table>
           </div>
         </div>
-
       </div>
-
     </div>
   );
 }

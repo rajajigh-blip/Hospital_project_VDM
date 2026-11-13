@@ -3123,14 +3123,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           } catch (e) {}
         };
 
-        // Set Options for Window 3/7 List Box (1 Set = 22.063 Kg Multi-Supplier Split)
+        // Set Options for Window 5/7 List Box
         const CHILLI_SET_LISTBOX_OPTIONS = [
-          { sets: 0, label: '0 Sets (0.000 Kg) — Not Required' },
-          { sets: 1, label: '1 Set (22.063 Kg)' },
-          { sets: 2, label: '2 Sets (44.126 Kg)' },
-          { sets: 3, label: '3 Sets (66.189 Kg)' },
-          { sets: 4, label: '4 Sets (88.252 Kg)' },
-          { sets: 5, label: '5 Sets (110.315 Kg)' }
+          { sets: 0, label: '0 Sets — Not Required' },
+          { sets: 1, label: '1 Set' },
+          { sets: 2, label: '2 Sets' },
+          { sets: 3, label: '3 Sets' },
+          { sets: 4, label: '4 Sets' },
+          { sets: 5, label: '5 Sets' }
         ];
 
         // Save & Dim handler for each of the 7 Windows (Saves permanently to localStorage & PostgreSQL Database)
