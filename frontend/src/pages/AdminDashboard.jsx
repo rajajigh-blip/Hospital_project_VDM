@@ -2063,14 +2063,16 @@ const AdminDashboard = ({ initialTab }) => {
   };
 
   const getInitialMaxIpSeq = () => {
-    let maxSeq = 18000;
+    let maxSeq = 33805;
     try {
+      // Purge legacy poisoned localStorage key that previously stored 17035 + totalElements (39080)
+      localStorage.removeItem('gh_highest_detected_ip_seq');
       for (const item of VERIFIED_ACTIVE_156_SET) {
         const parsed = parsePatientId(item);
         if (parsed.seq > maxSeq && parsed.seq < 10000000) maxSeq = parsed.seq;
       }
-      const cached = parseInt(localStorage.getItem('gh_highest_detected_ip_seq') || '0', 10);
-      if (!isNaN(cached) && cached > maxSeq && cached < 10000000) {
+      const cached = parseInt(localStorage.getItem('gh_verified_max_ip_seq_v2') || '0', 10);
+      if (!isNaN(cached) && cached >= 17036 && cached < 10000000) {
         maxSeq = cached;
       }
     } catch (e) {}
@@ -2084,7 +2086,7 @@ const AdminDashboard = ({ initialTab }) => {
   const [availableIpRanges, setAvailableIpRanges] = useState(() => getIpRanges(getInitialMaxIpSeq()));
   const [selectedIpRange, setSelectedIpRange] = useState(() => {
     const ranges = getIpRanges(getInitialMaxIpSeq());
-    return ranges[ranges.length - 1]; // Dynamically defaults to latest range in DB
+    return ranges[ranges.length - 1]; // Dynamically defaults to latest range in DB (33001 - 34000)
   });
   const [totalRangeRecords, setTotalRangeRecords] = useState(0);
   const [rangeGoToPage, setRangeGoToPage] = useState('1');
@@ -2107,16 +2109,15 @@ const AdminDashboard = ({ initialTab }) => {
   const [tempRangeGoToPage, setTempRangeGoToPage] = useState('1');
   const [dischargeRangeGoToPage, setDischargeRangeGoToPage] = useState('1');
 
-  const registerMaxIpSequence = (candidateSeq, forceSelectLatest = false) => {
+  const registerMaxIpSequence = (candidateSeq, forceSelectLatest = false, isAuthoritativeServerMax = false) => {
     const num = Number(candidateSeq);
     if (isNaN(num) || num < 17036 || num >= 10000000) return;
     setHighestDetectedIpSeq(prev => {
-      const nextMax = Math.max(prev, num);
-      if (nextMax !== prev) {
-        try {
-          localStorage.setItem('gh_highest_detected_ip_seq', String(nextMax));
-        } catch (e) {}
-      }
+      const nextMax = isAuthoritativeServerMax ? num : Math.max(prev, num);
+      try {
+        localStorage.removeItem('gh_highest_detected_ip_seq');
+        localStorage.setItem('gh_verified_max_ip_seq_v2', String(nextMax));
+      } catch (e) {}
       const newRanges = getIpRanges(nextMax);
       setAvailableIpRanges(prevRanges => {
         if (
@@ -2128,17 +2129,16 @@ const AdminDashboard = ({ initialTab }) => {
         return prevRanges;
       });
       const latestRange = newRanges[newRanges.length - 1];
-      if (latestRange && (!hasUserManuallySelectedRangeRef.current || forceSelectLatest)) {
+      if (latestRange) {
         setSelectedIpRange(prevSel => {
-          if (!prevSel || prevSel.from !== latestRange.from) {
+          // If no manual selection, or forceSelectLatest, or previous selection was an invalid range above latestRange
+          if (!prevSel || prevSel.from > latestRange.from || (!hasUserManuallySelectedRangeRef.current || forceSelectLatest)) {
             return latestRange;
           }
           return prevSel;
         });
-      }
-      if (latestRange && !hasUserManuallySelectedDischargeRangeRef.current) {
         setSelectedDischargeIpRange(prevDis => {
-          if (prevDis && prevDis.from > 0 && prevDis.from !== latestRange.from) {
+          if (prevDis && prevDis.from > 0 && (prevDis.from > latestRange.from || !hasUserManuallySelectedDischargeRangeRef.current)) {
             return latestRange;
           }
           return prevDis;
@@ -3666,66 +3666,108 @@ const AdminDashboard = ({ initialTab }) => {
   };
 
   // Dynamically auto-expand IP ranges when admissions exceed current range (Next 1000s blocks)
+  // Also keep predictedNextId synchronized with the selected IP Number Range & database records
   useEffect(() => {
-    let currentMaxSeq = highestDetectedIpSeq || 18000;
-    if (missingIpData && missingIpData.currentHighestIpNo) {
-      const mMax = Number(missingIpData.currentHighestIpNo);
-      if (!isNaN(mMax) && mMax > currentMaxSeq && mMax < 10000000) {
-        currentMaxSeq = mMax;
-      }
-    }
-    if (submittedData && submittedData.patientId) {
-      const sParsed = parsePatientId(submittedData.patientId);
-      if (sParsed.seq > currentMaxSeq && sParsed.seq < 10000000) {
-        currentMaxSeq = sParsed.seq;
-      }
-    }
-    if (predictedNextId && typeof predictedNextId === 'string' && predictedNextId !== 'Loading...') {
-      const pParsed = parsePatientId(predictedNextId);
-      // predictedNextId is next admission IP; even if it starts a new 1000 block or reflects max+1
-      const candidateFromNext = pParsed.seq > 17036 ? pParsed.seq - 1 : pParsed.seq;
-      if (candidateFromNext > currentMaxSeq && candidateFromNext < 10000000) {
-        currentMaxSeq = candidateFromNext;
-      }
-    }
-    const checkListForMax = (list) => {
+    const effectiveYear = Math.max(2026, new Date().getFullYear());
+    let currentMaxSeq = 18000;
+    const existingSeqSet = new Set();
+
+    const collectSeqFromList = (list) => {
       if (list && list.length > 0) {
         for (const p of list) {
           const parsed = parsePatientIp(p);
-          if (parsed.seq > currentMaxSeq && parsed.seq < 10000000) {
-            currentMaxSeq = parsed.seq;
+          if (parsed.seq >= 17036 && parsed.seq < 10000000) {
+            existingSeqSet.add(parsed.seq);
+            if (parsed.seq > currentMaxSeq) {
+              currentMaxSeq = parsed.seq;
+            }
           }
         }
       }
     };
-    checkListForMax(patients);
-    checkListForMax(activePatients);
-    checkListForMax(dischargeRecords);
 
-    if (currentMaxSeq >= 17036) {
-      registerMaxIpSequence(currentMaxSeq, false);
+    collectSeqFromList(patients);
+    collectSeqFromList(activePatients);
+    collectSeqFromList(dischargeRecords);
+
+    if (missingIpData && missingIpData.currentHighestIpNo) {
+      const mMax = Number(missingIpData.currentHighestIpNo);
+      if (!isNaN(mMax) && mMax >= 17036 && mMax < 10000000) {
+        existingSeqSet.add(mMax);
+        if (mMax > currentMaxSeq) currentMaxSeq = mMax;
+      }
     }
-  }, [predictedNextId, patients, activePatients, dischargeRecords, missingIpData, submittedData]);
+    if (submittedData && submittedData.patientId) {
+      const sParsed = parsePatientId(submittedData.patientId);
+      if (sParsed.seq >= 17036 && sParsed.seq < 10000000) {
+        existingSeqSet.add(sParsed.seq);
+        if (sParsed.seq > currentMaxSeq) currentMaxSeq = sParsed.seq;
+      }
+    }
+
+    if (currentMaxSeq > highestDetectedIpSeq && currentMaxSeq >= 17036) {
+      registerMaxIpSequence(currentMaxSeq, false, false);
+    }
+
+    // Ensure predictedNextId follows the selected IP Number Range (e.g. 33001–34000 -> 2026-33806)
+    // and never uses an invalid global running number (such as 39081)
+    if (selectedIpRange && selectedIpRange.from >= 17036) {
+      let maxInSelectedRange = 0;
+      existingSeqSet.forEach(seq => {
+        if (seq >= selectedIpRange.from && seq <= selectedIpRange.to && seq > maxInSelectedRange) {
+          maxInSelectedRange = seq;
+        }
+      });
+      if (
+        highestDetectedIpSeq >= selectedIpRange.from &&
+        highestDetectedIpSeq <= selectedIpRange.to &&
+        highestDetectedIpSeq > maxInSelectedRange
+      ) {
+        maxInSelectedRange = highestDetectedIpSeq;
+      }
+
+      if (maxInSelectedRange >= selectedIpRange.from && maxInSelectedRange < selectedIpRange.to) {
+        let nextCandidate = maxInSelectedRange + 1;
+        while (existingSeqSet.has(nextCandidate) && nextCandidate <= selectedIpRange.to) {
+          nextCandidate++;
+        }
+        const expectedRangeNextId = `${effectiveYear}-${nextCandidate}`;
+        const curParsed = parsePatientId(predictedNextId);
+        // Correct predictedNextId if it is outside the active range (e.g. 39081) or already used
+        if (
+          !predictedNextId ||
+          predictedNextId === 'Loading...' ||
+          curParsed.seq < selectedIpRange.from ||
+          curParsed.seq > selectedIpRange.to + 1 ||
+          existingSeqSet.has(curParsed.seq) ||
+          curParsed.seq !== nextCandidate
+        ) {
+          setPredictedNextId(expectedRangeNextId);
+        }
+      }
+    }
+  }, [patients, activePatients, dischargeRecords, missingIpData, submittedData, selectedIpRange, highestDetectedIpSeq]);
 
   const syncDynamicIpRanges = async (forceSelectLatest = false) => {
     const effectiveYear = Math.max(2026, new Date().getFullYear());
-    let discoveredMax = highestDetectedIpSeq || 18000;
+    let authoritativeServerMax = 0;
+    let discoveredFromRecords = 18000;
 
     const tasks = [
-      // 1. Dedicated fast IP ranges metadata endpoint
+      // 1. Dedicated fast IP ranges metadata endpoint (Authoritative DB MAX)
       fetch(`${API_BASE_URL}/api/patients/ip-ranges`)
         .then(res => (res.ok ? res.json() : null))
         .then(json => {
           if (json && json.maxIp) {
             const m = Number(json.maxIp);
-            if (!isNaN(m) && m > discoveredMax && m < 10000000) {
-              discoveredMax = m;
+            if (!isNaN(m) && m >= 17036 && m < 10000000) {
+              authoritativeServerMax = Math.max(authoritativeServerMax, m);
             }
           }
         })
         .catch(() => {}),
 
-      // 2. Fast paginated top-50 newest master admissions (works on all backend versions without full table load)
+      // 2. Fast paginated top-50 newest master admissions (actual patient IDs only — never use totalElements!)
       fetch(`${API_BASE_URL}/api/patients/master-admissions/paginated?page=0&size=50`)
         .then(res => (res.ok ? res.json() : null))
         .then(data => {
@@ -3733,29 +3775,23 @@ const AdminDashboard = ({ initialTab }) => {
             const list = data.content || [];
             for (const p of list) {
               const parsed = parsePatientIp(p);
-              if (parsed.seq > discoveredMax && parsed.seq < 10000000) {
-                discoveredMax = parsed.seq;
-              }
-            }
-            if (data.totalElements && !isNaN(Number(data.totalElements))) {
-              const estimatedMinMax = 17035 + Number(data.totalElements);
-              if (estimatedMinMax > discoveredMax && estimatedMinMax < 10000000) {
-                discoveredMax = estimatedMinMax;
+              if (parsed.seq > discoveredFromRecords && parsed.seq < 10000000) {
+                discoveredFromRecords = parsed.seq;
               }
             }
           }
         })
         .catch(() => {}),
 
-      // 3. Next ID endpoint
+      // 3. Next ID endpoint (Authoritative DB Next ID)
       fetch(`${API_BASE_URL}/api/patients/next-id`)
         .then(res => (res.ok ? res.text() : null))
         .then(text => {
           if (text && text.trim() && text !== 'Unknown') {
             const parsed = parsePatientId(text.trim());
             const actualMax = parsed.seq > 17036 ? parsed.seq - 1 : parsed.seq;
-            if (actualMax > discoveredMax && actualMax < 10000000) {
-              discoveredMax = actualMax;
+            if (actualMax >= 17036 && actualMax < 10000000) {
+              authoritativeServerMax = Math.max(authoritativeServerMax, actualMax);
             }
           }
         })
@@ -3764,15 +3800,13 @@ const AdminDashboard = ({ initialTab }) => {
 
     await Promise.allSettled(tasks);
 
-    if (discoveredMax >= 17036) {
-      registerMaxIpSequence(discoveredMax, forceSelectLatest);
-      setPredictedNextId(prev => {
-        const prevParsed = parsePatientId(prev);
-        if (!prev || prev === 'Loading...' || prevParsed.seq <= discoveredMax) {
-          return `${effectiveYear}-${discoveredMax + 1}`;
-        }
-        return prev;
-      });
+    const finalMax = authoritativeServerMax >= 17036
+      ? Math.max(authoritativeServerMax, discoveredFromRecords)
+      : discoveredFromRecords;
+
+    if (finalMax >= 17036) {
+      registerMaxIpSequence(finalMax, forceSelectLatest, authoritativeServerMax >= 17036);
+      setPredictedNextId(`${effectiveYear}-${finalMax + 1}`);
     }
   };
 
@@ -3948,7 +3982,7 @@ const AdminDashboard = ({ initialTab }) => {
 
   const fetchNextId = async () => {
     const effectiveYear = Math.max(2026, new Date().getFullYear());
-    const minFallbackSeq = Math.max(17036, (highestDetectedIpSeq || 17035) + 1);
+    const minFallbackSeq = Math.max(17036, (highestDetectedIpSeq || 33805) + 1);
     const fallbackId = `${effectiveYear}-${minFallbackSeq}`;
     try {
       const response = await fetch(`${API_BASE_URL}/api/patients/next-id`);
@@ -3958,10 +3992,10 @@ const AdminDashboard = ({ initialTab }) => {
         const parsed = parsePatientId(nextId);
         if (!parsed.seq || parsed.seq < 17036) {
           nextId = fallbackId;
-        } else if (parsed.seq <= highestDetectedIpSeq) {
-          nextId = `${effectiveYear}-${highestDetectedIpSeq + 1}`;
         } else {
-          registerMaxIpSequence(parsed.seq - 1, false);
+          // Trust the backend database's next-id as authoritative and heal any stale localStorage value
+          registerMaxIpSequence(parsed.seq - 1, false, true);
+          nextId = `${effectiveYear}-${parsed.seq}`;
         }
         setPredictedNextId(nextId);
       } else {
@@ -5005,8 +5039,24 @@ const isPatientActive = (p) => {
         return;
       }
 
-      // Validate IP Number: 1–17035 are permanently blocked! Valid series begins at 17036.
-      const candidateIp = manualPatientId ? formData.patientId : predictedNextId;
+      // Resolve authoritative IP Number in auto-generation mode and validate 1–17035 block
+      let resolvedPatientId = manualPatientId ? formData.patientId : predictedNextId;
+      if (!manualPatientId && !isReadmissionMode) {
+        try {
+          const nextRes = await fetch(`${API_BASE_URL}/api/patients/next-id`);
+          if (nextRes.ok) {
+            const liveNextText = (await nextRes.text()).trim();
+            const liveParsed = parsePatientId(liveNextText);
+            if (liveParsed.seq >= 17036) {
+              resolvedPatientId = liveNextText;
+              setPredictedNextId(liveNextText);
+              registerMaxIpSequence(liveParsed.seq - 1, false, true);
+            }
+          }
+        } catch (e) {}
+      }
+
+      const candidateIp = resolvedPatientId;
       if (candidateIp) {
         let numericIp = -1;
         const clean = String(candidateIp).trim();
@@ -5031,7 +5081,7 @@ const isPatientActive = (p) => {
         aadharNo: formData.aadharNo && formData.aadharNo.trim() ? formData.aadharNo.trim() : null,
         admissionDate: manualAdmissionDate ? formData.admissionDate : getCurrentDate(),
         admissionTime: manualAdmissionDate ? formData.admissionTime : getCurrentTime(),
-        patientId: manualPatientId ? formData.patientId : predictedNextId,
+        patientId: resolvedPatientId,
         motherName: formData.relativeName ? `${formData.relationPrefix} ${formData.relativeName}`.trim() : '',
         occupation: formData.occupation || 'COOLI',
         address: `${formData.street}, ${formData.village}, ${formData.taluk}, ${formData.district}, ${formData.state}`,
