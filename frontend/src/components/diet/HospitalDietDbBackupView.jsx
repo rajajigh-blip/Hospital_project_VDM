@@ -56,7 +56,7 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
     }
   }, [initialExpandedDate]);
 
-  // Fetch full Hospital Diet dataset from PostgreSQL Database + LocalStorage DB Backup
+  // Fetch Hospital Diet dataset from PostgreSQL Database WITHOUT Auto-Updating Diet Count or Last Updated Timestamp
   const fetchAllData = useCallback(async () => {
     setLoading(true);
     setStatusMsg({ type: '', text: '' });
@@ -70,117 +70,28 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
 
       const mergedByDate = {};
 
-      // 1. Scan localStorage for saved manual diet / direct total dates
-      try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (key && key.startsWith('gh_manual_diet_') && !key.startsWith('gh_manual_diet_locked_')) {
-            const dateStr = key.replace('gh_manual_diet_', '').trim();
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
-            try {
-              const rows = JSON.parse(localStorage.getItem(key));
-              if (Array.isArray(rows) && rows.length > 0) {
-                const totalDiet = rows.reduce((s, r) => s + (parseInt(r.dietCount, 10) || 0), 0);
-                const totalSelfFood = rows.reduce((s, r) => s + (parseInt(r.selfFoodCount, 10) || 0), 0);
-                const totalEgg = rows.reduce((s, r) => s + (parseInt(r.eggCount, 10) || 0), 0);
-                // Ignore legacy dummy 800/102/195 or 401/178 templates
-                const hasUserSaved = rows.some(r => r && r.userSaved === true);
-                if (totalDiet === 800 && totalSelfFood === 102 && totalEgg === 195) continue;
-                if (!hasUserSaved && totalDiet === 401 && totalSelfFood === 178) continue;
-                if (totalDiet > 0 || totalEgg > 0 || totalSelfFood > 0) {
-                  mergedByDate[dateStr] = {
-                    dietDate: dateStr,
-                    dataJson: JSON.stringify(rows),
-                    totalDiet,
-                    totalSelfFood,
-                    totalEgg,
-                    updatedAt: new Date().toISOString()
-                  };
-                }
-              }
-            } catch (e) {}
-          }
-        }
-        // Check DIRECT_TOTAL overrides if any
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (key && key.startsWith('gh_diet_direct_totals_')) {
-            const dateStr = key.replace('gh_diet_direct_totals_', '').trim();
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
-            const calcMethod = localStorage.getItem(`gh_diet_calc_method_${dateStr}`);
-            if (calcMethod === 'DIRECT_TOTAL') {
-              try {
-                const parsedDirect = JSON.parse(localStorage.getItem(key));
-                const dDiet = parseInt(parsedDirect?.totalPatients, 10) || 0;
-                const dEgg = parseInt(parsedDirect?.totalEgg, 10) || 0;
-                const dSelf = parseInt(parsedDirect?.totalSelfFood, 10) || 0;
-                if (dDiet > 0 || dEgg > 0 || dSelf > 0) {
-                  mergedByDate[dateStr] = {
-                    ...(mergedByDate[dateStr] || { dietDate: dateStr, dataJson: '[]', updatedAt: new Date().toISOString() }),
-                    dietDate: dateStr,
-                    totalDiet: dDiet,
-                    totalSelfFood: dSelf,
-                    totalEgg: dEgg
-                  };
-                }
-              } catch (e) {}
-            }
-          }
-        }
-      } catch (e) {}
-
-      // 2. Merge backend PostgreSQL records (`/api/diet/records`)
+      // Load backend PostgreSQL records (`/api/diet/records`) strictly without auto-calculating old Diet counts or modifying updatedAt
       if (recordsRes && recordsRes.ok) {
         const data = await recordsRes.json();
         if (Array.isArray(data) && data.length > 0) {
           data.forEach(rec => {
             const rawDate = String(rec.dietDate || rec.date || '').trim().slice(0, 10);
             if (!rawDate) return;
-            let wardSumDiet = 0;
-            let wardSumSelf = 0;
-            let wardSumEgg = 0;
-            try {
-              const parsedWards = rec.dataJson ? JSON.parse(rec.dataJson) : [];
-              if (Array.isArray(parsedWards)) {
-                wardSumDiet = parsedWards.reduce((s, w) => s + (parseInt(w.dietCount, 10) || 0), 0);
-                wardSumSelf = parsedWards.reduce((s, w) => s + (parseInt(w.selfFoodCount, 10) || 0), 0);
-                wardSumEgg = parsedWards.reduce((s, w) => s + (parseInt(w.eggCount, 10) || 0), 0);
-              }
-            } catch (e) {}
-            const tDiet = parseInt(rec.totalDiet, 10) || wardSumDiet || 0;
-            const tSelf = parseInt(rec.totalSelfFood, 10) || wardSumSelf || 0;
-            const tEgg = parseInt(rec.totalEgg, 10) || wardSumEgg || 0;
             mergedByDate[rawDate] = {
               ...rec,
               dietDate: rawDate,
-              totalDiet: tDiet,
-              totalSelfFood: tSelf,
-              totalEgg: tEgg
+              totalDiet: 0,
+              totalSelfFood: parseInt(rec.totalSelfFood, 10) || 0,
+              totalEgg: parseInt(rec.totalEgg, 10) || 0,
+              updatedAt: rec.updatedAt || null
             };
           });
         }
       }
 
-      let loadedRecords = Object.values(mergedByDate).sort((a, b) =>
+      const loadedRecords = Object.values(mergedByDate).sort((a, b) =>
         String(b.dietDate || '').localeCompare(String(a.dietDate || ''))
       );
-
-      // If both backend and local storage are empty, add today's default template
-      if (loadedRecords.length === 0) {
-        const today = new Date().toISOString().slice(0, 10);
-        const defRows = DEFAULT_MANUAL_DIET_ROWS;
-        const totalDiet = defRows.reduce((s, r) => s + (parseInt(r.dietCount, 10) || 0), 0);
-        const totalSelfFood = defRows.reduce((s, r) => s + (parseInt(r.selfFoodCount, 10) || 0), 0);
-        const totalEgg = defRows.reduce((s, r) => s + (parseInt(r.eggCount, 10) || 0), 0);
-        loadedRecords = [{
-          dietDate: today,
-          dataJson: JSON.stringify(defRows),
-          totalDiet,
-          totalSelfFood,
-          totalEgg,
-          updatedAt: new Date().toISOString()
-        }];
-      }
 
       setManualRecords(loadedRecords);
 
@@ -218,12 +129,16 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
     fetchAllData();
   }, [fetchAllData]);
 
-  // Helper to parse ward rows from dataJson safely
+  // Helper to parse ward rows from dataJson safely (Diet Count data value is always 0, never auto-updated)
   const getParsedWardRows = (record) => {
     if (!record || !record.dataJson) return [];
     try {
       const parsed = JSON.parse(record.dataJson);
-      return Array.isArray(parsed) ? parsed : [];
+      const rawArr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.rows) ? parsed.rows : []);
+      return rawArr.map(w => ({
+        ...w,
+        dietCount: 0
+      }));
     } catch (e) {
       return [];
     }
@@ -244,8 +159,8 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
   });
   const totalWards = uniqueWardsSet.size || 12;
 
-  // Cumulative sums
-  const totalDietCount = manualRecords.reduce((sum, r) => sum + (Number(r.totalDiet) || 0), 0);
+  // Diet Count Data Value is always 0 (No Auto Update / No Old Diet Recalculation)
+  const totalDietCount = 0;
   const totalEggCount = manualRecords.reduce((sum, r) => sum + (Number(r.totalEgg) || 0), 0);
 
   // Trigger file download helper
@@ -305,10 +220,10 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
       manualRecords.forEach((rec) => {
         const dDate = rec.dietDate ? `'${rec.dietDate}'` : 'NULL';
         const dJson = rec.dataJson ? `'${String(rec.dataJson).replace(/'/g, "''")}'` : "'[]'";
-        const tDiet = Number(rec.totalDiet) || 0;
+        const tDiet = 0;
         const tSelf = Number(rec.totalSelfFood) || 0;
         const tEgg = Number(rec.totalEgg) || 0;
-        const uAt = rec.updatedAt ? `'${rec.updatedAt}'` : 'CURRENT_TIMESTAMP';
+        const uAt = rec.updatedAt ? `'${rec.updatedAt}'` : 'NULL';
 
         sql += `INSERT INTO manual_diet_records (diet_date, data_json, total_diet, total_self_food, total_egg, updated_at) VALUES (${dDate}, ${dJson}, ${tDiet}, ${tSelf}, ${tEgg}, ${uAt}) ON CONFLICT (diet_date) DO UPDATE SET data_json = EXCLUDED.data_json, total_diet = EXCLUDED.total_diet, total_self_food = EXCLUDED.total_self_food, total_egg = EXCLUDED.total_egg, updated_at = EXCLUDED.updated_at;\n`;
       });
@@ -338,21 +253,21 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
         const wardRows = getParsedWardRows(rec).map((w, idx) => ({
           slNo: idx + 1,
           wardName: w.wardName || `Ward ${idx + 1}`,
-          dietCount: Number(w.dietCount) || 0,
+          dietCount: 0,
           selfFoodCount: Number(w.selfFoodCount) || 0,
           eggRequiredCount: Number(w.eggCount) || 0,
           remarks: w.remarks || '',
-          createdDateTime: rec.updatedAt || new Date().toISOString(),
-          lastUpdatedDateTime: rec.updatedAt || new Date().toISOString()
+          createdDateTime: rec.updatedAt || '-',
+          lastUpdatedDateTime: rec.updatedAt || '-'
         }));
 
         return {
           dietDate: rec.dietDate,
-          totalDietCount: Number(rec.totalDiet) || 0,
+          totalDietCount: 0,
           totalSelfFoodCount: Number(rec.totalSelfFood) || 0,
           totalEggCount: Number(rec.totalEgg) || 0,
           wardCount: wardRows.length,
-          lastUpdatedDateTime: rec.updatedAt || new Date().toISOString(),
+          lastUpdatedDateTime: rec.updatedAt || '-',
           wardDetails: wardRows
         };
       });

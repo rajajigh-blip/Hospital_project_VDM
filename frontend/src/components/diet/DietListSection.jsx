@@ -105,7 +105,7 @@ const saveStoredCalculationMethod = (dateStr, method) => {
   } catch (e) {}
 };
 
-const getStoredDirectTotals = (dateStr, fallbackRows = []) => {
+const getStoredDirectTotals = (dateStr) => {
   try {
     const raw = localStorage.getItem(`gh_diet_direct_totals_${dateStr}`);
     if (raw) {
@@ -119,10 +119,7 @@ const getStoredDirectTotals = (dateStr, fallbackRows = []) => {
       }
     }
   } catch (e) {}
-  const d = Array.isArray(fallbackRows) ? fallbackRows.reduce((s, r) => s + (parseInt(r?.dietCount, 10) || 0), 0) : 0;
-  const eg = Array.isArray(fallbackRows) ? fallbackRows.reduce((s, r) => s + (parseInt(r?.eggCount, 10) || 0), 0) : 0;
-  const sf = Array.isArray(fallbackRows) ? fallbackRows.reduce((s, r) => s + (parseInt(r?.selfFoodCount, 10) || 0), 0) : 0;
-  return { totalPatients: d, totalEgg: eg, totalSelfFood: sf };
+  return { totalPatients: 0, totalEgg: 0, totalSelfFood: 0 };
 };
 
 const saveStoredDirectTotals = (dateStr, totalsObj) => {
@@ -325,32 +322,16 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     const dd = String(today.getDate()).padStart(2, '0');
     const initDate = localStorage.getItem('gh_diet_selected_date') || `${yyyy}-${mm}-${dd}`;
     const stored = getStoredManualDiet(initDate);
-    const rows = stored || buildLiveDietRowsFromActivePatients(activePatients, null, initDate);
+    const rows = stored || DEFAULT_MANUAL_DIET_ROWS.map(r => ({ ...r, dietCount: 0, selfFoodCount: 0, eggCount: 0 }));
     return rows.map(r => ({ ...r, isLocked: false }));
   });
 
-  const [directTotals, setDirectTotals] = useState(() => getStoredDirectTotals(selectedDate, manualRows));
+  const [directTotals, setDirectTotals] = useState(() => getStoredDirectTotals(selectedDate));
 
   const handleSelectCalculationMethod = (method) => {
     if (isDietLocked) return;
     setCalculationMethod(method);
     saveStoredCalculationMethod(selectedDate, method);
-    if (method === 'DIRECT_TOTAL') {
-      // Seed directTotals from current rows if directTotals are all 0 and rows have counts
-      const curD = parseInt(directTotals?.totalPatients, 10) || 0;
-      const curE = parseInt(directTotals?.totalEgg, 10) || 0;
-      const curS = parseInt(directTotals?.totalSelfFood, 10) || 0;
-      if (curD === 0 && curE === 0 && curS === 0) {
-        const seedD = manualRows.reduce((s, r) => s + (parseInt(r.dietCount, 10) || 0), 0);
-        const seedE = manualRows.reduce((s, r) => s + (parseInt(r.eggCount, 10) || 0), 0);
-        const seedS = manualRows.reduce((s, r) => s + (parseInt(r.selfFoodCount, 10) || 0), 0);
-        if (seedD > 0 || seedE > 0 || seedS > 0) {
-          const nextTotals = { totalPatients: seedD, totalEgg: seedE, totalSelfFood: seedS };
-          setDirectTotals(nextTotals);
-          saveStoredDirectTotals(selectedDate, nextTotals);
-        }
-      }
-    }
   };
 
   const handleDirectTotalChange = (field, rawVal) => {
@@ -373,25 +354,6 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       saveStoredCalculationMethod(selectedDate, 'DIRECT_TOTAL');
     }
   };
-
-  // Sync diet table rows from Active Patients table whenever activePatients loads,
-  // but NEVER overwrite a date's saved daily diet entry!
-  useEffect(() => {
-    if (!Array.isArray(activePatients) || activePatients.length === 0) return;
-    setManualRows(prev => {
-      const storedForDate = getStoredManualDiet(selectedDate);
-      // If this date already has user-saved rows in storage or state, preserve them!
-      if (storedForDate && storedForDate.some(r => r && r.userSaved === true)) {
-        return storedForDate.map(r => ({ ...r, isLocked: false }));
-      }
-      if (Array.isArray(prev) && prev.some(r => r && r.userSaved === true)) {
-        return prev.map(r => ({ ...r, isLocked: false }));
-      }
-      const liveRows = buildLiveDietRowsFromActivePatients(activePatients, prev, selectedDate);
-      saveStoredManualDiet(selectedDate, liveRows);
-      return liveRows;
-    });
-  }, [activePatients, selectedDate]);
 
   const [excludedItemIds, setExcludedItemIds] = useState(() => {
     const today = new Date();
@@ -617,14 +579,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       if (isMounted) {
         const initRows = localData
           ? localData.map(r => ({ ...r, isLocked: localDietLock }))
-          : buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate);
+          : DEFAULT_MANUAL_DIET_ROWS.map(r => ({ ...r, dietCount: 0, selfFoodCount: 0, eggCount: 0, isLocked: localDietLock }));
         setManualRows(initRows);
         setExcludedItemIds(localExcluded);
         setIsDietLocked(localDietLock);
         setCalculationMethod(localCalcMethod);
         setSavedWorkflowSteps(localSavedSteps);
         setChilliKgInput(getStoredChilliKg(selectedDate, localChilliSets));
-        setDirectTotals(getStoredDirectTotals(selectedDate, initRows));
+        setDirectTotals(getStoredDirectTotals(selectedDate));
         setChilliSetCount(localChilliSets);
         setIsChilliLocked(localChilliLock);
         setPoriyalSelection(localPoriyalSelection);
@@ -642,9 +604,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             try {
               const parsedBackend = JSON.parse(data.dataJson);
               if (Array.isArray(parsedBackend) && parsedBackend.length > 0) {
-                const sanitized = isLegacyOrDummyDietRows(parsedBackend)
-                  ? buildLiveDietRowsFromActivePatients(activePatients, sanitizeAndNormalizeDietRows(parsedBackend), selectedDate)
-                  : sanitizeAndNormalizeDietRows(parsedBackend).map(r => ({ ...r, isLocked: localDietLock, userSaved: true }));
+                const sanitized = (sanitizeAndNormalizeDietRows(parsedBackend) || DEFAULT_MANUAL_DIET_ROWS).map(r => ({ ...r, isLocked: localDietLock, userSaved: true }));
                 setManualRows(sanitized);
                 saveStoredManualDiet(selectedDate, sanitized);
               } else if (parsedBackend && typeof parsedBackend === 'object') {
@@ -659,9 +619,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   saveStoredCalculationMethod(selectedDate, 'DIRECT_TOTAL');
                 }
                 if (Array.isArray(parsedBackend.rows)) {
-                  const sanitized = isLegacyOrDummyDietRows(parsedBackend.rows)
-                    ? buildLiveDietRowsFromActivePatients(activePatients, sanitizeAndNormalizeDietRows(parsedBackend.rows), selectedDate)
-                    : sanitizeAndNormalizeDietRows(parsedBackend.rows).map(r => ({ ...r, isLocked: backendLocked, userSaved: true }));
+                  const sanitized = (sanitizeAndNormalizeDietRows(parsedBackend.rows) || DEFAULT_MANUAL_DIET_ROWS).map(r => ({ ...r, isLocked: backendLocked, userSaved: true }));
                   setManualRows(sanitized);
                   saveStoredManualDiet(selectedDate, sanitized);
                   if (parsedBackend.directTotals && typeof parsedBackend.directTotals === 'object') {
@@ -3246,27 +3204,10 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             if (stepNum === 1) {
               localStorage.setItem('gh_diet_selected_date', selectedDate);
               appendSingleBatchStepLog(1, `Date: ${displayDateSlash}`);
-              await persistFullWorkflowStateToDatabase({ savedWorkflowSteps: nextSteps });
               setSaveSuccessMsg(`✅ Data saved successfully. [Step 1 / 7 — Date: ${displayDateSlash}]`);
             } else if (stepNum === 2) {
               saveStoredCalculationMethod(selectedDate, calculationMethod);
-              let rowsForStep2 = manualRows;
-              if (calculationMethod === 'WARD_AUTO') {
-                rowsForStep2 = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate).map(r => ({
-                  ...r,
-                  isLocked: false,
-                  userSaved: true
-                }));
-                setManualRows(rowsForStep2);
-                saveStoredManualDiet(selectedDate, rowsForStep2);
-              }
               appendSingleBatchStepLog(2, `Calculation Method: ${calculationMethod}`);
-              await persistFullWorkflowStateToDatabase({
-                rows: rowsForStep2,
-                calculationMethod,
-                directTotals,
-                savedWorkflowSteps: nextSteps
-              });
               setSaveSuccessMsg(`✅ Data saved successfully. [Step 2 / 7 — Calculation Method: ${calculationMethod}]`);
             } else if (stepNum === 3) {
               // Window 3/7: Patient Count Entry (Total Diet Patients, Egg Count & Self Food)
