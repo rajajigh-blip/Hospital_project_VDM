@@ -4181,28 +4181,32 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                         {
                           key: 'WARD_AUTO',
                           title: '① Ward-wise Automatic Calculation (Auto)',
-                          sub: `Automatically calculates from Active Patients (Diet: ${autoTotalDiet} | Egg: ${autoTotalEgg} | Self Food: ${autoTotalSelfFood})`,
-                          highlight: false
+                          sub: 'Automatically calculates from Active Patients (Diet: 0 | Egg: 0 | Self Food: 0)',
+                          highlight: false,
+                          disabled: true
                         },
                         {
                           key: 'WARD_MANUAL',
                           title: '② Ward-wise Manual Entry (Individual Wards)',
-                          sub: `Enter or edit counts manually for each ward (Diet: ${wardManualTotalDiet} | Egg: ${wardManualTotalEgg} | Self Food: ${wardManualTotalSelfFood})`,
-                          highlight: false
+                          sub: 'Enter or edit counts manually for each ward (Diet: 0 | Egg: 0 | Self Food: 0)',
+                          highlight: false,
+                          disabled: true
                         },
                         {
                           key: 'DIRECT_TOTAL',
                           title: '③ Direct Manual Total Entry (Combined Total for All Wards)',
-                          sub: `Recommended — Enter combined hospital totals directly (Diet: ${directTotals.totalPatients} | Egg: ${directTotals.totalEgg} | Self Food: ${directTotals.totalSelfFood})`,
-                          highlight: true
+                          sub: `Recommended — Enter combined hospital totals directly (Diet: ${directTotals.totalPatients || 0} | Egg: ${directTotals.totalEgg || 0} | Self Food: ${directTotals.totalSelfFood || 0})`,
+                          highlight: true,
+                          disabled: false
                         }
                       ].map(opt => {
-                        const isSel = calculationMethod === opt.key;
+                        const isSel = opt.key === 'DIRECT_TOTAL';
+                        const isOptDisabled = opt.disabled || isDietLocked;
                         return (
                           <label
                             key={opt.key}
                             onClick={() => {
-                              if (!isDietLocked) handleSelectCalculationMethod(opt.key);
+                              if (!isOptDisabled) handleSelectCalculationMethod('DIRECT_TOTAL');
                             }}
                             style={{
                               display: 'flex',
@@ -4211,8 +4215,11 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                               padding: '1rem 1.25rem',
                               borderRadius: '12px',
                               border: isSel ? '2.5px solid #16a34a' : '2px solid #cbd5e1',
-                              backgroundColor: isSel ? '#f0fdf4' : '#f8fafc',
-                              cursor: isDietLocked ? 'not-allowed' : 'pointer',
+                              backgroundColor: isSel ? '#f0fdf4' : '#f1f5f9',
+                              cursor: isOptDisabled ? 'not-allowed' : 'pointer',
+                              opacity: opt.disabled ? 0.48 : 1,
+                              filter: opt.disabled ? 'grayscale(45%)' : 'none',
+                              userSelect: opt.disabled ? 'none' : 'auto',
                               boxShadow: isSel ? '0 4px 12px rgba(22,163,74,0.14)' : 'none'
                             }}
                           >
@@ -4220,12 +4227,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                               type="radio"
                               name="slide2_calc_method"
                               checked={isSel}
-                              disabled={isDietLocked}
-                              onChange={() => handleSelectCalculationMethod(opt.key)}
-                              style={{ width: '22px', height: '22px', marginTop: '3px', accentColor: '#16a34a', cursor: isDietLocked ? 'not-allowed' : 'pointer' }}
+                              disabled={isOptDisabled}
+                              onChange={() => {
+                                if (!isOptDisabled) handleSelectCalculationMethod('DIRECT_TOTAL');
+                              }}
+                              style={{ width: '22px', height: '22px', marginTop: '3px', accentColor: '#16a34a', cursor: isOptDisabled ? 'not-allowed' : 'pointer' }}
                             />
                             <div>
-                              <div style={{ fontWeight: 900, fontSize: '1.18rem', color: isSel ? '#14532d' : '#0f172a' }}>
+                              <div style={{ fontWeight: 900, fontSize: '1.18rem', color: isSel ? '#14532d' : '#64748b' }}>
                                 {opt.title}{' '}
                                 {opt.highlight && (
                                   <span style={{ color: '#dc2626', fontSize: '0.98rem' }}>
@@ -4233,7 +4242,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                                   </span>
                                 )}
                               </div>
-                              <div style={{ fontSize: '0.92rem', color: '#475569', fontWeight: 700, marginTop: '4px' }}>
+                              <div style={{ fontSize: '0.92rem', color: isSel ? '#475569' : '#94a3b8', fontWeight: 700, marginTop: '4px' }}>
                                 {opt.sub}
                               </div>
                             </div>
@@ -4340,6 +4349,49 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   {renderStepDimBanner(3)}
 
                   <div style={getDimmedBodyStyle(3, '1.25rem 1.75rem')}>
+                    {/* 3 Mode Pill Tabs (Options 1 & 2 Dimmed and Disabled, Option 3 Active) */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '0.5rem',
+                        marginBottom: '0.9rem'
+                      }}
+                    >
+                      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        {[
+                          { key: 'WARD_AUTO', label: '① Ward-wise (Auto)', disabled: true },
+                          { key: 'WARD_MANUAL', label: '② Ward-wise (Manual)', disabled: true },
+                          { key: 'DIRECT_TOTAL', label: '③ Direct Manual Total Entry', disabled: false }
+                        ].map(tab => {
+                          const isAct = tab.key === 'DIRECT_TOTAL';
+                          return (
+                            <button
+                              key={tab.key}
+                              type="button"
+                              disabled={tab.disabled || isDietLocked || !!savedWorkflowSteps[3]}
+                              style={{
+                                padding: '0.5rem 1.1rem',
+                                borderRadius: '999px',
+                                fontWeight: 900,
+                                fontSize: '0.92rem',
+                                cursor: tab.disabled ? 'not-allowed' : 'pointer',
+                                opacity: tab.disabled ? 0.45 : 1,
+                                filter: tab.disabled ? 'grayscale(45%)' : 'none',
+                                border: isAct ? '2.5px solid #1d4ed8' : '1.5px solid #cbd5e1',
+                                backgroundColor: isAct ? '#1d4ed8' : '#f1f5f9',
+                                color: isAct ? '#ffffff' : '#64748b'
+                              }}
+                            >
+                              {tab.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <div
                       style={{
                         border: '2px solid #0284c7',
