@@ -197,24 +197,24 @@ public class MasterAdmission {
     public void setPlaceOfBirth(String placeOfBirth) { this.placeOfBirth = placeOfBirth; }
 
     @Column(name = "diet_required")
-    private Boolean dietRequired = true;
+    private Boolean dietRequired = false;
 
     @Column(name = "self_food")
     private Boolean selfFood = false;
 
     @Column(name = "egg_required")
-    private Boolean eggRequired = true;
+    private Boolean eggRequired = false;
 
     @Column(name = "diet_remarks")
     private String dietRemarks = "";
 
-    public Boolean getDietRequired() { return dietRequired != null ? dietRequired : true; }
+    public Boolean getDietRequired() { return dietRequired != null ? dietRequired : false; }
     public void setDietRequired(Boolean dietRequired) { this.dietRequired = dietRequired; }
 
     public Boolean getSelfFood() { return selfFood != null ? selfFood : false; }
     public void setSelfFood(Boolean selfFood) { this.selfFood = selfFood; }
 
-    public Boolean getEggRequired() { return eggRequired != null ? eggRequired : true; }
+    public Boolean getEggRequired() { return eggRequired != null ? eggRequired : false; }
     public void setEggRequired(Boolean eggRequired) { this.eggRequired = eggRequired; }
 
     public String getDietRemarks() { return dietRemarks != null ? dietRemarks : ""; }

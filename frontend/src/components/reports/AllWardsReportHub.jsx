@@ -251,26 +251,14 @@ export default function AllWardsReportHub({ initialMode = 'IP_REPORT', activePat
       const entry = map[wCode];
       if (!entry) continue;
       entry.totalPatients += 1;
-
-      // Check 4:00 PM cut-off, Dialysis (HD-M/HD-F), Newborn Babies, and SNCU Ward
-      if (!entry.dietEligible || isSelfFoodPatientForDiet(p, entry.canonical)) {
-        entry.selfFoodCount += 1;
-      } else {
-        entry.dietCount += 1;
-      }
+      // Automatic Diet, Self Food, and Egg calculation from Active Patients is disabled (default 0)
     }
-
-    // Strict 3-Ward Egg Rule: ONLY LW (LWD), PS1, PS2 get Egg Count = Diet Count; all others = 0
-    EXCEL_REPORT_23_WARDS.forEach(w => {
-      const entry = map[w.code];
-      entry.eggCount = entry.eggEligible ? entry.dietCount : 0;
-    });
 
     const rows = EXCEL_REPORT_23_WARDS.map(w => map[w.code]);
     const totalActive = rows.reduce((s, r) => s + r.totalPatients, 0);
-    const totalDiet = rows.reduce((s, r) => s + (r.dietEligible ? r.dietCount : 0), 0);
-    const totalSelf = rows.reduce((s, r) => s + r.selfFoodCount, 0);
-    const totalEgg = rows.reduce((s, r) => s + (r.eggEligible ? r.eggCount : 0), 0);
+    const totalDiet = 0;
+    const totalSelf = 0;
+    const totalEgg = 0;
 
     return { rows, totalActive, totalDiet, totalSelf, totalEgg };
   }, [activeList]);

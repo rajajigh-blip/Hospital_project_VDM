@@ -726,15 +726,10 @@ public class PatientController {
     public ResponseEntity<?> sendDietEmail(
             @RequestParam(value = "date", required = false) String dateStr,
             @RequestBody(required = false) java.util.List<java.util.Map<String, Object>> explicitPatients) {
-        try {
-            java.time.LocalDate date = dateStr != null ? java.time.LocalDate.parse(dateStr) : java.time.LocalDate.now();
-            dietReportService.sendDietReportEmail(date, explicitPatients);
-            return ResponseEntity.ok(java.util.Map.of("message", "Diet Report Email successfully sent!"));
-        } catch (Exception e) {
-            e.printStackTrace();
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(java.util.Collections.singletonMap("error", e.getMessage()));
-        }
+        return ResponseEntity.ok(java.util.Map.of(
+            "message", "Automatic Hospital Inpatients Diet Report email sending is disabled.",
+            "disabled", true
+        ));
     }
 
     @Autowired(required = false)

@@ -185,7 +185,7 @@ public class DietReportService {
                 : patientService.getActivePatientsOnDate(date);
         String formattedDate = date.format(DateTimeFormatter.ofPattern("dd-MM-yyyy"));
 
-        // Pre-calculate Total Diet and Total Eggs for the Top Header Summary
+        // Automatic Diet Calculation from Active Patients is disabled. Default values are 0.
         int totalDietRequired = 0;
         int totalEggsRequired = 0;
 
@@ -193,18 +193,9 @@ public class DietReportService {
             String wName = (String) p.get("wardName");
             String normW = normalizeWardName(wName);
             p.put("wardName", normW);
-
-            String pName = (String) p.get("patientName");
-            boolean isHd = isHdWard(normW);
-            boolean isSncu = "SNCU".equalsIgnoreCase(normW);
-            boolean isBaby = isBabyName(pName);
-            boolean noDietAllowed = isHd || isSncu || isBaby;
-
-            boolean dietReq = noDietAllowed ? false : Boolean.TRUE.equals(p.get("dietRequired"));
-            boolean eggReq = (isEggWard(normW) && !isBaby && !noDietAllowed) ? Boolean.TRUE.equals(p.get("eggRequired")) : false;
-
-            if (dietReq) totalDietRequired++;
-            if (eggReq) totalEggsRequired++;
+            p.put("dietRequired", false);
+            p.put("selfFood", false);
+            p.put("eggRequired", false);
         }
 
         Document document = new Document(PageSize.A4, 20, 20, 20, 20);
@@ -282,16 +273,9 @@ public class DietReportService {
                 String patientName = p.get("patientName") != null ? p.get("patientName").toString() : "";
                 String wardName = p.get("wardName") != null ? p.get("wardName").toString() : "";
 
-                boolean isHd = isHdWard(wardName);
-                boolean isSncu = "SNCU".equalsIgnoreCase(wardName);
-                boolean isBaby = isBabyName(patientName);
-                boolean noDietAllowed = isHd || isSncu || isBaby;
-
-                boolean dietReq = noDietAllowed ? false : Boolean.TRUE.equals(p.get("dietRequired"));
-                boolean selfFood = noDietAllowed ? true : Boolean.TRUE.equals(p.get("selfFood"));
-
-                boolean isEggAllowed = isEggWard(wardName);
-                boolean eggReq = (isEggAllowed && !isBaby && !noDietAllowed) ? Boolean.TRUE.equals(p.get("eggRequired")) : false;
+                boolean dietReq = false;
+                boolean selfFood = false;
+                boolean eggReq = false;
 
                 String remarks = p.get("dietRemarks") != null ? p.get("dietRemarks").toString() : "";
 
@@ -364,24 +348,10 @@ public class DietReportService {
             int self = 0;
             int egg = 0;
 
-            boolean noDietWard = isHdWard(ward) || "SNCU".equalsIgnoreCase(ward);
-            boolean isEggAllowed = isEggWard(ward);
-
             for (Map<String, Object> p : patients) {
                 String pWard = (String) p.get("wardName");
                 if (ward.equalsIgnoreCase(pWard)) {
                     total++;
-                    String pName = (String) p.get("patientName");
-                    boolean isBaby = isBabyName(pName);
-                    boolean noDietAllowed = noDietWard || isBaby;
-
-                    if (noDietAllowed) {
-                        self++;
-                    } else {
-                        if (Boolean.TRUE.equals(p.get("dietRequired"))) diet++;
-                        if (Boolean.TRUE.equals(p.get("selfFood"))) self++;
-                        if (isEggAllowed && Boolean.TRUE.equals(p.get("eggRequired"))) egg++;
-                    }
                 }
             }
 
@@ -503,98 +473,23 @@ public class DietReportService {
     }
 
     /**
-     * Sends the diet report email for a specific date with optional explicit patient records.
+     * Automatic Hospital Inpatients Diet Report email sending is disabled.
      */
     public void sendDietReportEmail(LocalDate date, List<Map<String, Object>> explicitPatients) throws Exception {
-        byte[] pdfBytes = generateDietReportPdf(date, explicitPatients);
-        String formattedDate = date.format(DateTimeFormatter.ofPattern("dd-MM-yyyy"));
-
-        MimeMessage message = mailSender.createMimeMessage();
-        MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-        helper.setFrom("rajaji.gh@gmail.com");
-        
-        String[] recipients = {"rajaji.gh@gmail.com", "viruthachalamgh@gmail.com"};
-        helper.setTo(recipients);
-        helper.setSubject("Hospital Diet-" + formattedDate);
-        helper.setText("Dear Team,\n\nPlease find attached the Hospital Inpatients Diet Report as of 2:00 PM today (" + formattedDate + ").\n\nBest Regards,\nGovernment Hospital, Virudhachalam");
-
-        helper.addAttachment("Hospital-Diet-" + formattedDate + ".pdf", new ByteArrayResource(pdfBytes));
-
-        mailSender.send(message);
-        System.out.println("Diet Report Email successfully sent to " + String.join(", ", recipients) + " for date: " + formattedDate);
-
-        // Send WhatsApp report asynchronously
-        try {
-            sendDietReportWhatsApp(date, pdfBytes);
-        } catch (Exception we) {
-            System.err.println("Failed to send WhatsApp report: " + we.getMessage());
-        }
+        System.out.println("Automatic Hospital Inpatients Diet Report email sending is disabled (date: " + date + ").");
     }
 
     /**
-     * Sends the diet report via WhatsApp to configured recipients using base64 PDF upload.
+     * Automatic WhatsApp diet report sending is disabled.
      */
     public void sendDietReportWhatsApp(LocalDate date, byte[] pdfBytes) {
-        if (whatsappInstanceId == null || whatsappInstanceId.trim().isEmpty() ||
-            whatsappToken == null || whatsappToken.trim().isEmpty() ||
-            whatsappRecipients == null || whatsappRecipients.trim().isEmpty()) {
-            System.out.println("WhatsApp report skipped: Credentials or recipients not set in application.properties.");
-            return;
-        }
-
-        String formattedDate = date.format(DateTimeFormatter.ofPattern("dd-MM-yyyy"));
-        String base64Pdf = java.util.Base64.getEncoder().encodeToString(pdfBytes);
-        String documentDataUri = "data:application/pdf;base64," + base64Pdf;
-
-        String[] recipients = whatsappRecipients.split(",");
-        for (String recipient : recipients) {
-            try {
-                String cleanRecipient = recipient.trim();
-                if (cleanRecipient.isEmpty()) continue;
-
-                String urlStr = "https://api.ultramsg.com/" + whatsappInstanceId + "/messages/document";
-                java.net.URL url = new java.net.URL(urlStr);
-                java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
-                conn.setRequestMethod("POST");
-                conn.setDoOutput(true);
-                conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-
-                String postData = "token=" + java.net.URLEncoder.encode(whatsappToken, "UTF-8") +
-                                  "&to=" + java.net.URLEncoder.encode(cleanRecipient, "UTF-8") +
-                                  "&filename=" + java.net.URLEncoder.encode("Hospital-Diet-" + formattedDate + ".pdf", "UTF-8") +
-                                  "&document=" + java.net.URLEncoder.encode(documentDataUri, "UTF-8") +
-                                  "&caption=" + java.net.URLEncoder.encode("Hospital Diet-" + formattedDate, "UTF-8");
-
-                byte[] postDataBytes = postData.getBytes("UTF-8");
-                conn.setRequestProperty("Content-Length", String.valueOf(postDataBytes.length));
-                try (java.io.OutputStream os = conn.getOutputStream()) {
-                    os.write(postDataBytes);
-                }
-
-                int responseCode = conn.getResponseCode();
-                if (responseCode >= 200 && responseCode < 300) {
-                    System.out.println("WhatsApp report successfully sent to: " + cleanRecipient);
-                } else {
-                    System.err.println("Failed to send WhatsApp report to: " + cleanRecipient + ". Response code: " + responseCode);
-                }
-            } catch (Exception e) {
-                System.err.println("Error sending WhatsApp to " + recipient + ": " + e.getMessage());
-                e.printStackTrace();
-            }
-        }
+        System.out.println("Automatic WhatsApp diet report sending is disabled.");
     }
 
     /**
-     * Runs automatically at 4:00 PM (16:00:00) every single day.
+     * Daily automatic Hospital Diet Report scheduler is disabled.
      */
-    @Scheduled(cron = "0 0 16 * * *")
     public void scheduleDailyDietReport() {
-        System.out.println("Scheduler triggered: Generating and sending daily email and WhatsApp diet reports...");
-        try {
-            sendDietReportEmail(LocalDate.now());
-        } catch (Exception e) {
-            System.err.println("Scheduled Diet Report failed: " + e.getMessage());
-            e.printStackTrace();
-        }
+        // Disabled: Do not automatically calculate or send daily Hospital Diet Report email/PDF.
     }
 }

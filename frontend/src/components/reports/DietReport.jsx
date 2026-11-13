@@ -202,7 +202,7 @@ export default function DietReport() {
 
   const { eligiblePatients, notEligiblePatients } = getReportData();
 
-  // Compute Abstracts
+  // Automatic Diet & Ward-wise Abstract Calculation based on Active Patients is disabled. Default values are 0.
   const wardAbstractMap = {};
   standardWards.forEach(w => {
     wardAbstractMap[w] = { Total: 0, DietRequired: 0, SelfFood: 0, Egg: 0 };
@@ -213,19 +213,7 @@ export default function DietReport() {
     if (!wardAbstractMap[w]) {
       wardAbstractMap[w] = { Total: 0, DietRequired: 0, SelfFood: 0, Egg: 0 };
     }
-    
     wardAbstractMap[w].Total++;
-
-    // Diet & Egg overrides based on 4:00 PM cut-off, Self Food categories, and strict 3-Ward Egg rule (LWD, PS1, PS2)
-    const canonicalCode = mapToCanonicalWard(w);
-    const isSelf = isSelfFoodPatientForDiet(p, canonicalCode, toDate);
-    const dReq = !isSelf;
-    const sFood = isSelf;
-    const eReq = dReq && isEggEligibleWard(canonicalCode);
-
-    if (dReq) wardAbstractMap[w].DietRequired++;
-    if (sFood) wardAbstractMap[w].SelfFood++;
-    if (eReq) wardAbstractMap[w].Egg++;
   });
 
   const wardAbstractArray = Object.keys(wardAbstractMap).map(w => ({
@@ -315,14 +303,10 @@ export default function DietReport() {
     doc.text("DIET PATIENT DETAILS", 15, 20);
 
     const detailsBody = eligiblePatients.map((p, i) => {
-      let dReq = p.dietRequired === true || p.dietRequired === "true" || p.dietRequired === "Yes";
-      let sFood = p.selfFood === true || p.selfFood === "true" || p.selfFood === "Yes";
-      let eReq = p.eggRequired === true || p.eggRequired === "true" || p.eggRequired === "Yes";
+      const dReq = false;
+      const sFood = false;
+      const eReq = false;
       let w = getWardDisplayWithFull(p.wardName || p.ward || p.admissionWard, p.gender || p.sex) || 'Other';
-      if (w === 'HD Unit' || w === 'SNCU' || isBabyName(p.patientName)) { dReq = false; sFood = true; eReq = false; }
-      const isEggWard = ['Labour Ward', 'Maternity Ward', 'Family Welfare Ward'].includes(w);
-      if (!isEggWard || isBabyName(p.patientName)) eReq = false;
-      if (!dReq && !sFood) dReq = true;
       const calcDate = formatDateLocal(p.calculatedDietDate);
       return [
         i + 1, p.patientId, p.patientName || '', `${p.age || ''} / ${p.gender ? String(p.gender).charAt(0).toUpperCase() : ''}`,
@@ -397,14 +381,10 @@ export default function DietReport() {
       ['DIET PATIENT DETAILS'],
       ['Sl.No', 'IP No.', 'Patient Name', 'Age / Sex', 'Ward Name', 'Adm Date', 'Time', 'Diet Start Date', 'Diet End Date', 'Diet Req', 'Self Food', 'Egg'],
       ...eligiblePatients.map((p, i) => {
-        let dReq = p.dietRequired === true || p.dietRequired === "true" || p.dietRequired === "Yes";
-        let sFood = p.selfFood === true || p.selfFood === "true" || p.selfFood === "Yes";
-        let eReq = p.eggRequired === true || p.eggRequired === "true" || p.eggRequired === "Yes";
+        const dReq = false;
+        const sFood = false;
+        const eReq = false;
         let w = getWardDisplayWithFull(p.wardName || p.ward || p.admissionWard, p.gender || p.sex) || 'Other';
-        if (w === 'HD Unit' || w === 'SNCU' || isBabyName(p.patientName)) { dReq = false; sFood = true; eReq = false; }
-        const isEggWard = ['Labour Ward', 'Maternity Ward', 'Family Welfare Ward'].includes(w);
-        if (!isEggWard || isBabyName(p.patientName)) eReq = false;
-        if (!dReq && !sFood) dReq = true;
         const calcDate = formatDateLocal(p.calculatedDietDate);
 
         return [
@@ -565,14 +545,10 @@ export default function DietReport() {
               </thead>
               <tbody>
                 {eligiblePatients.length > 0 ? eligiblePatients.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage).map((p, i) => {
-                  let dReq = p.dietRequired === true || p.dietRequired === "true" || p.dietRequired === "Yes";
-                  let sFood = p.selfFood === true || p.selfFood === "true" || p.selfFood === "Yes";
-                  let eReq = p.eggRequired === true || p.eggRequired === "true" || p.eggRequired === "Yes";
+                  const dReq = false;
+                  const sFood = false;
+                  const eReq = false;
                   let w = getWardDisplayWithFull(p.wardName || p.ward || p.admissionWard, p.gender || p.sex) || 'Other';
-                  if (w === 'HD Unit' || w === 'SNCU' || isBabyName(p.patientName)) { dReq = false; sFood = true; eReq = false; }
-                  const isEggWard = ['Labour Ward', 'Maternity Ward', 'Family Welfare Ward'].includes(w);
-                  if (!isEggWard || isBabyName(p.patientName)) eReq = false;
-                  if (!dReq && !sFood) dReq = true;
                   const calcDate = formatDateLocal(p.calculatedDietDate);
                   
                   const globalIndex = (currentPage - 1) * rowsPerPage + i;

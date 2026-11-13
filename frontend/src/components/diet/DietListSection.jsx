@@ -310,7 +310,7 @@ const getStoredEmailChoice = (dateStr) => {
     const v = localStorage.getItem(`gh_diet_email_choice_${dateStr}`);
     if (v === 'YES' || v === 'NO') return v;
   } catch (e) {}
-  return 'YES';
+  return 'NO';
 };
 
 const saveStoredEmailChoice = (dateStr, choice) => {
@@ -1581,10 +1581,10 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   };
 
   const handleResetDefault = () => {
-    if (window.confirm('Sync all wards and counts directly from the Active Patients table (As of 4:00 PM cut-off)?')) {
-      const liveRows = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate).map(r => ({ ...r, isLocked: false, userSaved: false }));
-      setManualRows(liveRows);
-      saveStoredManualDiet(selectedDate, liveRows);
+    if (window.confirm('Reset all ward diet counts to 0?')) {
+      const zeroRows = DEFAULT_MANUAL_DIET_ROWS.map(r => ({ ...r, dietCount: 0, selfFoodCount: 0, eggCount: 0, isLocked: false, userSaved: false }));
+      setManualRows(zeroRows);
+      saveStoredManualDiet(selectedDate, zeroRows);
     }
   };
 

@@ -476,20 +476,10 @@ public class PatientService {
             patient.setAdmissionTime(java.time.LocalTime.now());
         }
 
-        // Diet automation for specific Wards and Baby names
-        boolean isSNCU = "SNCU".equalsIgnoreCase(patient.getWardName());
-        boolean isHDUnit = "HD Unit".equalsIgnoreCase(patient.getWardName());
-        boolean isBaby = patient.getPatientName() != null &&
-                (patient.getPatientName().toLowerCase().startsWith("b/o") ||
-                        patient.getPatientName().toLowerCase().startsWith("baby of") ||
-                        patient.getPatientName().toLowerCase().contains("b/o") ||
-                        patient.getPatientName().toLowerCase().contains("baby of"));
-
-        if (isSNCU || isHDUnit || isBaby) {
-            patient.setDietRequired(false);
-            patient.setSelfFood(true);
-            patient.setEggRequired(false);
-        }
+        // Automatic diet calculation on patient admission is disabled (default values are false / 0)
+        patient.setDietRequired(false);
+        patient.setSelfFood(false);
+        patient.setEggRequired(false);
 
         // Save the patient to the database to get the auto-generated internal ID
         Patient savedPatient = patientRepository.save(patient);
@@ -522,6 +512,9 @@ public class PatientService {
         master.setGender(savedPatient.getGender());
         master.setCreatedAt(savedPatient.getCreatedAt());
         master.setStatus(savedPatient.getStatus());
+        master.setDietRequired(false);
+        master.setSelfFood(false);
+        master.setEggRequired(false);
 
         masterAdmissionRepository.save(master);
         invalidateRangePdfCache(master.getPatientId());
@@ -2585,74 +2578,16 @@ public class PatientService {
                 .filter(p -> isTrueActivePatient((String) p.get("patientId")))
                 .collect(java.util.stream.Collectors.toList());
 
-        // Apply Diet Start Date rule & Ward Normalization
+        // Automatic Diet Calculation based on Active Patients is disabled. Default values are false / 0.
         java.util.List<java.util.Map<String, Object>> filteredList = new java.util.ArrayList<>();
         for (java.util.Map<String, Object> p : rawList) {
             String wName = (String) p.get("wardName");
             String normWard = DietReportService.normalizeWardName(wName);
             p.put("wardName", normWard);
-
-            String pName = (String) p.get("patientName");
-            boolean isHd = normWard.toLowerCase().contains("dialysis") || normWard.toLowerCase().contains("hd")
-                    || normWard.toLowerCase().contains("ae");
-            boolean isSncu = "SNCU".equalsIgnoreCase(normWard);
-            boolean isBaby = pName != null
-                    && (pName.toLowerCase().contains("b/o") || pName.toLowerCase().contains("baby of"));
-
-            if (isHd || isSncu || isBaby) {
-                p.put("dietRequired", false);
-                p.put("selfFood", true);
-                p.put("eggRequired", false);
-            }
-
-            String admDateStr = (String) p.get("admissionDate");
-            String admTimeStr = (String) p.get("admissionTime");
-
-            if (admDateStr == null || admDateStr.trim().isEmpty()) {
-                p.put("dietDate", "");
-                filteredList.add(p);
-                continue;
-            }
-
-            java.time.LocalDate admDate;
-            try {
-                admDate = java.time.LocalDate.parse(admDateStr.substring(0, 10));
-            } catch (Exception e) {
-                p.put("dietDate", admDateStr);
-                filteredList.add(p);
-                continue;
-            }
-
-            int mins = 0;
-            if (admTimeStr != null && !admTimeStr.trim().isEmpty()) {
-                try {
-                    String t = admTimeStr.toUpperCase();
-                    boolean isPm = t.contains("PM");
-                    boolean isAm = t.contains("AM");
-                    String digits = t.replaceAll("[^0-9:]", "");
-                    String[] parts = digits.split(":");
-                    int hh = parts.length > 0 && !parts[0].isEmpty() ? Integer.parseInt(parts[0]) : 0;
-                    int mm = parts.length > 1 && !parts[1].isEmpty() ? Integer.parseInt(parts[1]) : 0;
-                    if (isPm && hh != 12)
-                        hh += 12;
-                    if (isAm && hh == 12)
-                        hh = 0;
-                    mins = hh * 60 + mm;
-                } catch (Exception e) {
-                }
-            }
-
-            int addDays = (mins >= 840) ? 2 : 1; // 840 mins = 14:00 (2:00 PM)
-            java.time.LocalDate dietStart = admDate.plusDays(addDays);
-            p.put("dietDate", dietStart.toString());
-
-            if (date != null && dietStart.isAfter(date)) {
-                // Patient occupies a bed, but diet has not started yet on the selected date
-                p.put("dietRequired", false);
-                p.put("selfFood", true);
-                p.put("eggRequired", false);
-            }
-
+            p.put("dietRequired", false);
+            p.put("selfFood", false);
+            p.put("eggRequired", false);
+            p.put("dietDate", "");
             filteredList.add(p);
         }
 

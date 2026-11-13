@@ -696,92 +696,26 @@ export const isSelfFoodPatientForDiet = (patient, canonicalWardCode = '', select
   return false;
 };
 
-// Build Ward rows for Diet Table strictly from the Active Patients table (As of 4:00 PM / 16:00 Hrs Cut-off)
-export const buildLiveDietRowsFromActivePatients = (patientsList = [], existingRows = null, selectedDateStr = '') => {
-  const { uniqueActivePatients } = deduplicateActiveAndTemporaryPatients(
-    Array.isArray(patientsList) ? patientsList : [],
-    (p) => isPatientActive(p),
-    (p) => isTrueActivePatient(p)
-  );
-
-  const sourceList = (uniqueActivePatients.length > 0 || !Array.isArray(patientsList) || patientsList.length === 0)
-    ? uniqueActivePatients
-    : patientsList.filter(p => isPatientActive(p));
-
-  const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
-  const todayIso = nowLocal.toISOString().split('T')[0];
-  const targetIso = normalizeAdmissionDateIso(selectedDateStr) || todayIso;
-
-  const countsMap = {};
-  WARD_MASTER_14_DETAILS.forEach(w => {
-    countsMap[w.code] = { dietCount: 0, selfFoodCount: 0, eggCount: 0 };
-  });
-
-  const countedPatientKeys = new Set();
-
-  for (const p of sourceList) {
-    if (!p) continue;
-    // Strictly avoid duplicate counting of the same patient record
-    const pKey = String(p.patientId || p.customPatientId || p.ipNumber || p.id || '').trim().toUpperCase();
-    if (pKey) {
-      if (countedPatientKeys.has(pKey)) continue;
-      countedPatientKeys.add(pKey);
-    }
-
-    // Exclude patients admitted after the selected date
-    const admDateIso = normalizeAdmissionDateIso(p.admissionDate);
-    if (admDateIso && targetIso && admDateIso > targetIso) {
-      continue;
-    }
-
-    let code = mapToCanonicalWard(p.wardName || p.ward || p.admissionWard, p.gender || p.sex);
-    // If a newborn baby was stored under PS2 from legacy SNCU migration, route to SNCU
-    if (code === 'PS2' && isNewbornBabyPatient(p)) {
-      code = 'SNCU';
-    }
-    if (!countsMap[code]) continue;
-
-    // Single patient is NEVER counted in both Diet Count and Self Food Count
-    if (isSelfFoodPatientForDiet(p, code, targetIso)) {
-      countsMap[code].selfFoodCount += 1;
-    } else {
-      countsMap[code].dietCount += 1;
-    }
-  }
-
-  // Strictly enforce Egg Required Count rule:
-  // LWD, PS1, PS2 -> eggCount = dietCount; All other wards -> 0
-  WARD_MASTER_14_DETAILS.forEach(w => {
-    const c = countsMap[w.code];
-    c.eggCount = EGG_ELIGIBLE_WARD_CODES.has(w.code) ? c.dietCount : 0;
-  });
-
+// Automatic Diet Calculation from Active Patients is disabled. Default values are 0.
+export const buildLiveDietRowsFromActivePatients = (_patientsList = [], existingRows = null, _selectedDateStr = '') => {
   return WARD_MASTER_14_DETAILS.map((w, idx) => {
-    const c = countsMap[w.code] || { dietCount: 0, selfFoodCount: 0, eggCount: 0 };
-    const hasZeroActiveInWard = sourceList.length > 0 && (c.dietCount + c.selfFoodCount) === 0;
     const existingRow = Array.isArray(existingRows)
       ? existingRows.find(r => mapToCanonicalWard(r.wardName) === w.code)
       : null;
     const preserveSavedRow = existingRow ? !!existingRow.userSaved : false;
-    const isSelfOnlyWard = w.code === 'HD-M' || w.code === 'HD-F' || w.code === 'SNCU';
-    const finalDietCount = isSelfOnlyWard
-      ? 0
-      : (preserveSavedRow && existingRow?.dietCount !== undefined
-          ? Math.max(0, parseInt(existingRow.dietCount, 10) || 0)
-          : (hasZeroActiveInWard ? 0 : c.dietCount));
+    const finalDietCount = preserveSavedRow && existingRow?.dietCount !== undefined
+      ? Math.max(0, parseInt(existingRow.dietCount, 10) || 0)
+      : 0;
     const finalSelfFoodCount = preserveSavedRow && existingRow?.selfFoodCount !== undefined
       ? Math.max(0, parseInt(existingRow.selfFoodCount, 10) || 0)
-      : (hasZeroActiveInWard ? 0 : c.selfFoodCount);
-    // Enforce Egg rule: only LWD, PS1, PS2 get eggCount = finalDietCount; all others get 0!
-    const finalEggCount = EGG_ELIGIBLE_WARD_CODES.has(w.code) ? finalDietCount : 0;
+      : 0;
+    const finalEggCount = preserveSavedRow && existingRow?.eggCount !== undefined
+      ? Math.max(0, parseInt(existingRow.eggCount, 10) || 0)
+      : 0;
 
     let cleanRemarks = existingRow?.remarks || '';
     if (w.code === 'PS2' && cleanRemarks === 'SNCU') {
       cleanRemarks = '';
-    }
-    if (!cleanRemarks) {
-      if (w.code === 'HD-M' || w.code === 'HD-F') cleanRemarks = 'Dialysis - Self Food';
-      else if (w.code === 'SNCU') cleanRemarks = 'SNCU - Self Food';
     }
 
     return {
