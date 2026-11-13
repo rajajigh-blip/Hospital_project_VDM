@@ -3339,6 +3339,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           return (
             <button
               type="button"
+              className="diet-step-btn"
               disabled={isDisabled}
               onClick={() => handleSaveStepAndDim(stepNum)}
               title={
@@ -3347,25 +3348,26 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   : (isDuplicateBlocked ? 'Manual Diet Entry already exists for this date' : `Save Step ${stepNum} to Database`)
               }
               style={{
-                padding: '0.85rem 2.4rem',
-                borderRadius: '14px',
-                border: isStepSaved ? '2.5px solid #64748b' : '2.5px solid #065f46',
+                padding: '0.62rem 1.45rem',
+                borderRadius: '11px',
+                border: isStepSaved ? '2px solid #64748b' : '2px solid #065f46',
                 background: isDuplicateBlocked
                   ? '#94a3b8'
                   : isStepSaved
                     ? 'linear-gradient(180deg, #64748b 0%, #475569 100%)'
-                    : 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
+                    : 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
                 color: '#ffffff',
                 fontWeight: 900,
-                fontSize: '1.22rem',
+                fontSize: '0.98rem',
                 cursor: isDisabled ? 'not-allowed' : 'pointer',
                 opacity: isStepSaved ? 0.42 : (isDuplicateBlocked ? 0.6 : 1),
                 filter: isStepSaved ? 'grayscale(45%)' : 'none',
-                boxShadow: isStepSaved ? 'none' : '0 6px 14px rgba(21,128,61,0.35)',
+                boxShadow: isStepSaved ? 'none' : '0 4px 10px rgba(21,128,61,0.3)',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '0.55rem',
-                letterSpacing: '0.3px',
+                justifyContent: 'center',
+                gap: '0.4rem',
+                letterSpacing: '0.2px',
                 transition: 'all 0.2s ease'
               }}
             >
@@ -3375,35 +3377,37 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           );
         };
 
-        // Reusable Extra-Large Glossy Blue NEXT Button (Gated until current step is saved)
+        // Reusable Glossy Blue NEXT Button (Gated until current step is saved)
         const renderLargeNextButton = () => {
           const canAdvance = !!savedWorkflowSteps[activeWorkflowStep] || isDietLocked;
           return (
             <button
               type="button"
+              className="diet-step-btn"
               onClick={goNextSlide}
               title={canAdvance ? 'Proceed to the next workflow window' : 'Save the current step first to enable NEXT'}
               style={{
-                padding: '0.88rem 2.8rem',
-                borderRadius: '14px',
-                border: canAdvance ? '3px solid #1e3a8a' : '3px solid #64748b',
+                padding: '0.62rem 1.45rem',
+                borderRadius: '11px',
+                border: canAdvance ? '2px solid #1e3a8a' : '2px solid #64748b',
                 background: canAdvance
                   ? 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 55%, #1e40af 100%)'
                   : 'linear-gradient(180deg, #94a3b8 0%, #64748b 100%)',
                 color: '#ffffff',
                 fontWeight: 900,
-                fontSize: '1.38rem',
-                letterSpacing: '1px',
+                fontSize: '0.98rem',
+                letterSpacing: '0.4px',
                 cursor: canAdvance ? 'pointer' : 'not-allowed',
                 opacity: canAdvance ? 1 : 0.72,
-                boxShadow: canAdvance ? '0 6px 16px rgba(29, 78, 216, 0.45)' : 'none',
+                boxShadow: canAdvance ? '0 4px 12px rgba(29, 78, 216, 0.35)' : 'none',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '0.65rem'
+                justifyContent: 'center',
+                gap: '0.4rem'
               }}
             >
               <span>NEXT</span>
-              <span style={{ fontSize: '1.45rem', lineHeight: 1 }}>➔</span>
+              <span style={{ fontSize: '1.05rem', lineHeight: 1 }}>➔</span>
             </button>
           );
         };
@@ -3412,21 +3416,23 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         const renderPreviousButton = () => (
           <button
             type="button"
+            className="diet-step-btn"
             onClick={goPrevSlide}
             title="Return to the previous workflow window"
             style={{
-              padding: '0.82rem 2rem',
-              borderRadius: '14px',
-              border: '2.5px solid #60a5fa',
+              padding: '0.62rem 1.25rem',
+              borderRadius: '11px',
+              border: '2px solid #60a5fa',
               background: 'linear-gradient(180deg, #ffffff 0%, #dbeafe 100%)',
               color: '#1e3a8a',
               fontWeight: 900,
-              fontSize: '1.15rem',
+              fontSize: '0.95rem',
               cursor: 'pointer',
-              boxShadow: '0 3px 8px rgba(59,130,246,0.2)',
+              boxShadow: '0 2px 6px rgba(59,130,246,0.18)',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '0.45rem'
+              justifyContent: 'center',
+              gap: '0.35rem'
             }}
           >
             <span>←</span>
@@ -3435,7 +3441,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         );
 
         // Dimmed Body Style when a step has been saved
-        const getDimmedBodyStyle = (stepNum, basePadding = '1.75rem 2rem') => {
+        const getDimmedBodyStyle = (stepNum, basePadding = '1.25rem 1.35rem') => {
           const isStepSaved = !!savedWorkflowSteps[stepNum];
           return {
             padding: basePadding,
@@ -3449,81 +3455,104 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
         const WORKFLOW_STEPS_META = [
           { step: 1, title: 'STEP 1/7', sub: 'Diet Date' },
-          { step: 2, title: 'STEP 2/7', sub: 'Calculation Mode' },
+          { step: 2, title: 'STEP 2/7', sub: 'Calc. Mode' },
           { step: 3, title: 'STEP 3/7', sub: 'Patient Count' },
           { step: 4, title: 'STEP 4/7', sub: 'Vegetable Items' },
-          { step: 5, title: 'STEP 5/7', sub: 'Chilli Grinding & Verification' },
-          { step: 6, title: 'STEP 6/7', sub: 'Summary Record (Save & Lock)' },
-          { step: 7, title: 'STEP 7/7', sub: 'Final Save / Report & Email' }
+          { step: 5, title: 'STEP 5/7', sub: 'Chilli Grinding' },
+          { step: 6, title: 'STEP 6/7', sub: 'Summary (Save & Lock)' },
+          { step: 7, title: 'STEP 7/7', sub: 'Final Save / Report' }
         ];
 
         return (
           <div
-            className="no-print"
+            className="no-print diet-workflow-shell"
             style={{
               width: '100%',
               maxWidth: '100%',
-              marginBottom: '1.25rem',
+              marginBottom: '1rem',
               background: 'linear-gradient(180deg, #eff6ff 0%, #f8fafc 100%)',
-              border: '3px solid #1e3a8a',
-              borderRadius: '16px',
+              border: '2.5px solid #1e3a8a',
+              borderRadius: '14px',
               overflow: 'hidden',
-              boxShadow: '0 14px 32px rgba(15, 59, 140, 0.16)'
+              boxShadow: '0 8px 24px rgba(15, 59, 140, 0.14)',
+              boxSizing: 'border-box'
             }}
           >
+            <style>{`
+              @media (max-width: 768px) {
+                .diet-workflow-shell {
+                  border-width: 2px !important;
+                  border-radius: 12px !important;
+                }
+                .diet-workflow-inner-pad {
+                  padding: 0.45rem 0.45rem !important;
+                }
+                .diet-step-btn {
+                  padding: 0.52rem 0.85rem !important;
+                  font-size: 0.86rem !important;
+                  border-radius: 9px !important;
+                }
+                .diet-step-footer {
+                  padding: 0.65rem 0.65rem !important;
+                  gap: 0.45rem !important;
+                }
+                .diet-step1-body {
+                  padding: 0.75rem 0.7rem !important;
+                }
+                .diet-workflow-header-badges {
+                  display: none !important;
+                }
+              }
+            `}</style>
+
             {/* =====================================================================
-                TOP FULL-SCREEN HEADER BANNER (ENGLISH ONLY)
+                TOP WORKFLOW HEADER BANNER (MATCHING MOBILE & DESKTOP SCREENSHOT)
             ===================================================================== */}
             <div
               style={{
                 background: 'linear-gradient(90deg, #0a2a66 0%, #0f3b8c 50%, #0a2a66 100%)',
                 color: '#ffffff',
-                padding: '0.85rem 1.5rem',
+                padding: '0.55rem 0.9rem',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 flexWrap: 'wrap',
-                gap: '0.75rem',
-                borderBottom: '3px solid #38bdf8'
+                gap: '0.5rem',
+                borderBottom: '2px solid #38bdf8'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 }}>
                 <div
                   style={{
-                    width: '44px',
-                    height: '44px',
-                    borderRadius: '10px',
-                    backgroundColor: '#1e40af',
-                    border: '2px solid #93c5fd',
+                    width: '30px',
+                    height: '30px',
+                    borderRadius: '50%',
+                    backgroundColor: '#2563eb',
+                    border: '1.5px solid #93c5fd',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontSize: '1.5rem',
-                    boxShadow: '0 2px 6px rgba(0,0,0,0.25)'
+                    fontSize: '0.95rem',
+                    flexShrink: 0
                   }}
                 >
                   🍽️
                 </div>
-                <div>
-                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#bae6fd', letterSpacing: '0.4px' }}>
-                    GOVERNMENT HOSPITAL, VIRUDHACHALAM, Cuddalore District
-                  </div>
-                  <div style={{ fontSize: '1.22rem', fontWeight: 900, color: '#ffffff', letterSpacing: '0.3px' }}>
-                    Hospital Diet Module – <span style={{ color: '#fde047' }}>Manual Diet Entry Workflow</span>
-                  </div>
+                <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#ffffff', letterSpacing: '0.2px' }}>
+                  Hospital Diet Module – Manual Diet Entry Workflow
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+              <div className="diet-workflow-header-badges" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                 <div
                   style={{
                     backgroundColor: '#f8fafc',
                     color: '#0f172a',
-                    padding: '0.4rem 0.95rem',
-                    borderRadius: '8px',
+                    padding: '0.28rem 0.7rem',
+                    borderRadius: '7px',
                     fontWeight: 900,
-                    fontSize: '0.92rem',
-                    border: '2px solid #94a3b8'
+                    fontSize: '0.8rem',
+                    border: '1.5px solid #94a3b8'
                   }}
                 >
                   Batch No : <span style={{ color: '#0f3b8c' }}>{singleBatchNo}</span>
@@ -3531,15 +3560,15 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 <div
                   style={{
                     backgroundColor: '#0c4a6e',
-                    border: '2px solid #7dd3fc',
+                    border: '1.5px solid #7dd3fc',
                     color: '#ffffff',
-                    padding: '0.42rem 1rem',
-                    borderRadius: '10px',
+                    padding: '0.28rem 0.75rem',
+                    borderRadius: '8px',
                     fontWeight: 900,
-                    fontSize: '0.98rem',
+                    fontSize: '0.82rem',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '0.45rem'
+                    gap: '0.35rem'
                   }}
                 >
                   <span>📅</span>
@@ -3549,18 +3578,18 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             </div>
 
             {/* =====================================================================
-                7-STEP PROGRESS STEPPER BAR (MATCHING REFERENCE SCREENSHOT)
+                7-STEP PROGRESS STEPPER BAR (WRAPPED PILLS FITTING MOBILE SCREEN)
             ===================================================================== */}
             <div
               style={{
-                backgroundColor: '#ffffff',
-                padding: '0.75rem 1.25rem',
-                borderBottom: '2px solid #cbd5e1',
+                backgroundColor: '#f8fafc',
+                padding: '0.55rem 0.6rem',
+                borderBottom: '1.5px solid #cbd5e1',
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '0.35rem',
-                overflowX: 'auto'
+                justifyContent: 'flex-start',
+                flexWrap: 'wrap',
+                gap: '0.32rem'
               }}
             >
               {WORKFLOW_STEPS_META.map((item, idx) => {
@@ -3580,57 +3609,50 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                       }}
                       title={`${item.title} - ${item.sub}`}
                       style={{
-                        flex: '1 1 125px',
-                        minWidth: '120px',
-                        padding: '0.48rem 0.65rem',
-                        borderRadius: '12px',
+                        padding: '0.32rem 0.62rem',
+                        borderRadius: '999px',
                         border: isCurrent
-                          ? '2.5px solid #facc15'
+                          ? '2px solid #0f3b8c'
                           : isDone
-                            ? '2px solid #16a34a'
+                            ? '1.5px solid #16a34a'
                             : '1.5px solid #cbd5e1',
                         background: isCurrent
-                          ? 'linear-gradient(180deg, #312e81 0%, #1e1b4b 100%)'
+                          ? 'linear-gradient(180deg, #0f3b8c 0%, #1e3a8a 100%)'
                           : isDone
                             ? 'linear-gradient(180deg, #065f46 0%, #064e3b 100%)'
-                            : '#f1f5f9',
-                        color: (isCurrent || isDone) ? '#ffffff' : '#334155',
+                            : '#ffffff',
+                        color: (isCurrent || isDone) ? '#ffffff' : '#0f172a',
                         cursor: canClickStep ? 'pointer' : 'not-allowed',
-                        display: 'flex',
+                        display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '0.45rem',
+                        gap: '0.36rem',
                         textAlign: 'left',
-                        boxShadow: isCurrent ? '0 4px 12px rgba(49, 46, 129, 0.35)' : 'none'
+                        boxShadow: isCurrent ? '0 2px 6px rgba(15, 59, 140, 0.3)' : '0 1px 2px rgba(0,0,0,0.05)'
                       }}
                     >
                       <span
                         style={{
-                          width: '24px',
-                          height: '24px',
+                          width: '21px',
+                          height: '21px',
                           borderRadius: '50%',
-                          backgroundColor: isDone ? '#22c55e' : (isCurrent ? '#facc15' : '#cbd5e1'),
-                          color: isCurrent && !isDone ? '#0f172a' : '#ffffff',
+                          backgroundColor: isDone ? '#22c55e' : (isCurrent ? '#facc15' : '#e2e8f0'),
+                          color: isCurrent && !isDone ? '#0f172a' : (isDone ? '#ffffff' : '#334155'),
                           display: 'inline-flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           fontWeight: 900,
-                          fontSize: '0.78rem',
+                          fontSize: '0.74rem',
                           flexShrink: 0
                         }}
                       >
                         {isDone ? '✓' : item.step}
                       </span>
-                      <div style={{ lineHeight: 1.15 }}>
-                        <div style={{ fontSize: '0.72rem', fontWeight: 900, color: isCurrent ? '#fde047' : (isDone ? '#a7f3d0' : '#64748b') }}>
-                          {item.title}
-                        </div>
-                        <div style={{ fontSize: '0.78rem', fontWeight: 800, whiteSpace: 'nowrap' }}>
-                          {item.sub}
-                        </div>
-                      </div>
+                      <span style={{ fontSize: '0.76rem', fontWeight: 900, whiteSpace: 'nowrap' }}>
+                        {item.sub}
+                      </span>
                     </button>
-                    {idx < WORKFLOW_STEPS_META.length - 1 && (
-                      <span style={{ color: '#0f766e', fontWeight: 900, fontSize: '1rem', flexShrink: 0 }}>➔</span>
+                    {(idx === 4 || idx === 5) && (
+                      <span style={{ color: '#16a34a', fontWeight: 900, fontSize: '0.82rem', flexShrink: 0 }}>➔</span>
                     )}
                   </React.Fragment>
                 );
@@ -3752,7 +3774,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             {/* =====================================================================
                 SINGLE ACTIVE FULL-SCREEN WIDTH WINDOW
             ===================================================================== */}
-            <div style={{ padding: '1.25rem 1.5rem', width: '100%', boxSizing: 'border-box' }}>
+            <div className="diet-workflow-inner-pad" style={{ padding: '0.75rem 0.9rem', width: '100%', boxSizing: 'border-box' }}>
 
               {/* =====================================================================
                   WINDOW 1 / 7: DATA INITIATION (SELECT DIET DATE & DUPLICATE CHECK)
@@ -3763,71 +3785,46 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     width: '100%',
                     maxWidth: '100%',
                     backgroundColor: '#ffffff',
-                    border: '3px solid #2563eb',
-                    borderRadius: '18px',
-                    boxShadow: '0 12px 28px rgba(37, 99, 235, 0.18)',
-                    overflow: 'hidden'
+                    border: '2px solid #2563eb',
+                    borderRadius: '14px',
+                    boxShadow: '0 8px 20px rgba(37, 99, 235, 0.14)',
+                    overflow: 'hidden',
+                    boxSizing: 'border-box'
                   }}
                 >
                   <div
                     style={{
-                      background: 'linear-gradient(90deg, #1e3a8a 0%, #2563eb 60%, #dbeafe 100%)',
-                      padding: '0.9rem 1.5rem',
+                      background: 'linear-gradient(90deg, #0f3b8c 0%, #1d4ed8 100%)',
+                      padding: '0.55rem 0.9rem',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      borderBottom: '2.5px solid #93c5fd',
+                      borderBottom: '2px solid #93c5fd',
                       flexWrap: 'wrap',
-                      gap: '0.75rem'
+                      gap: '0.5rem'
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 }}>
                       <span
                         style={{
-                          width: '44px',
-                          height: '44px',
-                          borderRadius: '50%',
-                          backgroundColor: '#1d4ed8',
-                          border: '2.5px solid #ffffff',
+                          width: '28px',
+                          height: '28px',
+                          borderRadius: '6px',
+                          backgroundColor: '#2563eb',
+                          border: '1.5px solid #93c5fd',
                           display: 'inline-flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          fontSize: '1.35rem',
-                          boxShadow: '0 2px 6px rgba(0,0,0,0.25)'
+                          fontSize: '0.95rem',
+                          flexShrink: 0
                         }}
                       >
                         📅
                       </span>
-                      <span
-                        style={{
-                          backgroundColor: '#0f296b',
-                          color: '#ffffff',
-                          padding: '0.32rem 1.15rem',
-                          borderRadius: '999px',
-                          fontWeight: 900,
-                          fontSize: '1.15rem',
-                          border: '2px solid #93c5fd'
-                        }}
-                      >
-                        STEP 1 / 7
-                      </span>
-                      <span style={{ fontWeight: 900, fontSize: '1.35rem', color: '#ffffff' }}>
-                        — DATA INITIATION (Select Diet Date)
+                      <span style={{ fontWeight: 900, fontSize: '0.92rem', color: '#ffffff', letterSpacing: '0.2px' }}>
+                        STEP 1 / 7 — DATA INITIATION (Select Diet Date)
                       </span>
                     </div>
-                    <span
-                      style={{
-                        backgroundColor: '#0f172a',
-                        color: '#38bdf8',
-                        padding: '0.32rem 0.95rem',
-                        borderRadius: '999px',
-                        fontWeight: 900,
-                        fontSize: '0.88rem',
-                        border: '1.5px solid #38bdf8'
-                      }}
-                    >
-                      Window 1 / 7 • Full Screen
-                    </span>
                   </div>
 
                   {/* Duplicate Date Prevention Alert Banner when selectedDate is already locked */}
@@ -3835,31 +3832,31 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     <div
                       style={{
                         backgroundColor: '#fef2f2',
-                        borderBottom: '2.5px solid #ef4444',
-                        padding: '0.9rem 1.5rem',
+                        borderBottom: '2px solid #ef4444',
+                        padding: '0.65rem 0.9rem',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         flexWrap: 'wrap',
-                        gap: '0.75rem'
+                        gap: '0.5rem'
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', color: '#991b1b', fontWeight: 900, fontSize: '1.05rem' }}>
-                        <span style={{ fontSize: '1.35rem' }}>🚫</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#991b1b', fontWeight: 900, fontSize: '0.88rem' }}>
+                        <span style={{ fontSize: '1.1rem' }}>🚫</span>
                         <span>Manual Diet Entry already exists for this date ({displayDateSlash}). Only one entry per day is allowed.</span>
                       </div>
-                      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
                         <button
                           type="button"
                           onClick={() => setActiveWorkflowStep(6)}
                           style={{
-                            padding: '0.42rem 0.95rem',
-                            borderRadius: '8px',
+                            padding: '0.35rem 0.75rem',
+                            borderRadius: '7px',
                             border: '1.5px solid #1d4ed8',
                             backgroundColor: '#eff6ff',
                             color: '#1e40af',
                             fontWeight: 800,
-                            fontSize: '0.85rem',
+                            fontSize: '0.8rem',
                             cursor: 'pointer'
                           }}
                         >
@@ -3872,13 +3869,13 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                             setShowUnlockOtpModal(true);
                           }}
                           style={{
-                            padding: '0.42rem 0.95rem',
-                            borderRadius: '8px',
+                            padding: '0.35rem 0.75rem',
+                            borderRadius: '7px',
                             border: '1.5px solid #ea580c',
                             backgroundColor: '#fff7ed',
                             color: '#9a3412',
                             fontWeight: 800,
-                            fontSize: '0.85rem',
+                            fontSize: '0.8rem',
                             cursor: 'pointer'
                           }}
                         >
@@ -3890,44 +3887,32 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
                   {renderStepDimBanner(1)}
 
-                  <div style={getDimmedBodyStyle(1, '2rem 2.25rem')}>
+                  <div className="diet-step1-body" style={getDimmedBodyStyle(1, '0.95rem 1.15rem')}>
                     <div
                       style={{
                         backgroundColor: '#fffbeb',
-                        border: '2px solid #fcd34d',
-                        borderRadius: '12px',
-                        padding: '1rem 1.35rem',
-                        marginBottom: '1.35rem'
+                        border: '1.5px solid #fcd34d',
+                        borderRadius: '10px',
+                        padding: '0.65rem 0.9rem',
+                        marginBottom: '0.75rem'
                       }}
                     >
-                      <div style={{ color: '#991b1b', fontWeight: 900, fontSize: '1.1rem', marginBottom: '0.35rem' }}>
+                      <div style={{ color: '#dc2626', fontWeight: 900, fontSize: '0.88rem', marginBottom: '0.15rem' }}>
                         Question :
                       </div>
-                      <div style={{ color: '#0f172a', fontWeight: 900, fontSize: '1.35rem' }}>
-                        Which date is the diet required for? (One Date = One Diet Entry)
+                      <div style={{ color: '#0f172a', fontWeight: 900, fontSize: '0.96rem', lineHeight: 1.3 }}>
+                        Which date is the diet required for?
+                      </div>
+                      <div style={{ color: '#1e293b', fontWeight: 700, fontSize: '0.88rem', marginTop: '0.1rem' }}>
+                        (One Date = One Diet Entry)
                       </div>
                     </div>
 
-                    <div style={{ textAlign: 'center', color: '#1e3a8a', fontWeight: 900, fontSize: '1.2rem', marginBottom: '1.1rem' }}>
+                    <div style={{ textAlign: 'center', color: '#0f3b8c', fontWeight: 900, fontSize: '0.95rem', marginBottom: '0.55rem' }}>
                       Select Date (DD/MM/YYYY) :
                     </div>
 
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '0.85rem',
-                        backgroundColor: '#eff6ff',
-                        border: '2.5px solid #60a5fa',
-                        borderRadius: '14px',
-                        padding: '1rem 1.5rem',
-                        maxWidth: '580px',
-                        margin: '0 auto 1.35rem auto',
-                        boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.05)'
-                      }}
-                    >
-                      <span style={{ fontSize: '1.6rem' }}>📅</span>
+                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.65rem' }}>
                       <div
                         style={{
                           position: 'relative',
@@ -3935,20 +3920,23 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           gap: '0.85rem',
-                          padding: '0.65rem 1.25rem',
-                          minWidth: '235px',
-                          fontSize: '1.45rem',
+                          padding: '0.48rem 1rem',
+                          minWidth: '215px',
+                          maxWidth: '100%',
+                          fontSize: '1.08rem',
                           fontWeight: 900,
                           color: '#0f172a',
-                          border: '2px solid #2563eb',
+                          border: '1.8px solid #3b82f6',
                           borderRadius: '10px',
-                          backgroundColor: '#ffffff',
-                          cursor: 'pointer'
+                          backgroundColor: '#f8fafc',
+                          cursor: 'pointer',
+                          boxSizing: 'border-box'
                         }}
                         title="Select Diet Date (DD/MM/YYYY)"
                       >
-                        <span style={{ letterSpacing: '1px' }}>{displayDateSlash}</span>
-                        <span style={{ fontSize: '1.2rem', color: '#1e3a8a' }}>🗓️</span>
+                        <span style={{ fontSize: '1.05rem', color: '#1e3a8a' }}>📅</span>
+                        <span style={{ letterSpacing: '0.5px' }}>{displayDateSlash}</span>
+                        <span style={{ fontSize: '1.05rem', color: '#1e3a8a' }}>📅</span>
                         <input
                           type="date"
                           value={selectedDate}
@@ -3969,22 +3957,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                           }}
                         />
                       </div>
-                      <span
-                        style={{
-                          backgroundColor: '#1e3a8a',
-                          color: '#ffffff',
-                          padding: '0.55rem 1.15rem',
-                          borderRadius: '10px',
-                          fontWeight: 900,
-                          fontSize: '1.28rem',
-                          letterSpacing: '1px'
-                        }}
-                      >
-                        {displayDateSlash}
-                      </span>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', flexWrap: 'nowrap', maxWidth: '420px', margin: '0 auto' }}>
                       <input
                         id="step1-manual-date-input"
                         type="text"
@@ -3997,13 +3972,15 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                           }
                         }}
                         style={{
-                          width: '280px',
-                          padding: '0.55rem 0.9rem',
+                          flex: 1,
+                          minWidth: 0,
+                          padding: '0.45rem 0.65rem',
                           borderRadius: '8px',
-                          border: '1.5px solid #94a3b8',
-                          fontSize: '0.98rem',
+                          border: '1.5px solid #cbd5e1',
+                          fontSize: '0.84rem',
                           fontWeight: 700,
-                          textAlign: 'center'
+                          textAlign: 'center',
+                          backgroundColor: '#f8fafc'
                         }}
                       />
                       <button
@@ -4014,14 +3991,16 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                         }}
                         title="Apply typed date"
                         style={{
-                          padding: '0.55rem 1.15rem',
+                          padding: '0.45rem 0.85rem',
                           borderRadius: '8px',
                           border: '1.5px solid #2563eb',
-                          backgroundColor: '#eff6ff',
+                          backgroundColor: '#ffffff',
                           color: '#1d4ed8',
                           fontWeight: 900,
-                          fontSize: '0.95rem',
-                          cursor: 'pointer'
+                          fontSize: '0.82rem',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0
                         }}
                       >
                         APPLY DATE
@@ -4030,19 +4009,21 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                   </div>
 
                   <div
+                    className="diet-step-footer"
                     style={{
                       backgroundColor: '#f1f5f9',
-                      borderTop: '2px solid #cbd5e1',
-                      padding: '1.1rem 2rem',
+                      borderTop: '1.5px solid #cbd5e1',
+                      padding: '0.75rem 1rem',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: '1rem'
+                      flexWrap: 'nowrap',
+                      gap: '0.5rem'
                     }}
                   >
                     <button
                       type="button"
+                      className="diet-step-btn"
                       onClick={() => {
                         const today = new Date().toISOString().split('T')[0];
                         setSelectedDate(today);
@@ -4051,18 +4032,19 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                       }}
                       title="Reset to today's date"
                       style={{
-                        padding: '0.82rem 2rem',
-                        borderRadius: '14px',
-                        border: '2.5px solid #ef4444',
-                        background: 'linear-gradient(180deg, #fff1f2 0%, #fecdd3 100%)',
+                        padding: '0.62rem 1.25rem',
+                        borderRadius: '11px',
+                        border: '2px solid #ef4444',
+                        background: 'linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%)',
                         color: '#b91c1c',
                         fontWeight: 900,
-                        fontSize: '1.15rem',
+                        fontSize: '0.95rem',
                         cursor: 'pointer',
-                        boxShadow: '0 3px 8px rgba(239,68,68,0.2)',
+                        boxShadow: '0 2px 6px rgba(239,68,68,0.16)',
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '0.5rem'
+                        justifyContent: 'center',
+                        gap: '0.35rem'
                       }}
                     >
                       <span>✕</span>
