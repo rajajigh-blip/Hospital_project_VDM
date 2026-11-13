@@ -3,7 +3,8 @@ import {
   finishLessDecimal,
   formatFinishLess3,
   isBananaDietItem,
-  calculateBananaRequiredKg
+  calculateBananaRequiredKg,
+  FOOD_ITEM_SUPPLIER_ASSIGNMENT_MAP
 } from '../../utils/activePatientsHelper';
 
 /**
@@ -455,10 +456,21 @@ export default function SupplierDeliveryQaModal({
     return list.map((it, idx) => {
       const isBanana = isBananaDietItem(it);
       const isEgg = it.isEgg === true || Number(it.itemId) === 35 || it.itemName === 'முட்டை';
-      const cId = String(Number(it.contractorId) || 1);
-      const cName = it.contractorName || getContractorNameById(cId);
+      const idNum = Number(it.itemId);
+      const assigned = FOOD_ITEM_SUPPLIER_ASSIGNMENT_MAP[idNum];
+      let rawCid = Number(it.contractorId) || assigned?.contractorId || 1;
+      let rawCName = it.contractorName || assigned?.contractorName || getContractorNameById(rawCid);
+      if (rawCid === 3 || String(rawCName).toLowerCase().includes('provisions')) {
+        rawCid = assigned?.contractorId || 1;
+        rawCName = assigned?.contractorName || (rawCid === 2 ? 'Jamunali JM' : 'Srinivasan B');
+      }
+      const cId = String(rawCid);
+      const cName = rawCName;
       const wRate = Number(it.wastageRate) || 0;
-      const unit = isBanana ? 'Kg' : (it.unit || 'Kg');
+      const unit = isBanana ? 'Kg' : (it.unit || assigned?.unit || 'Kg');
+      const approvedRate = Number(it.approvedRate) > 0 ? Number(it.approvedRate) : (assigned?.approvedRate || 0);
+      const effectiveQuarter = it.effectiveQuarter || assigned?.effectiveQuarter || 'Q3 (Oct–Dec 2026)';
+      const effectiveDate = it.effectiveDate || assigned?.effectiveDate || '01/10/2026';
       const baseCount = isEgg ? eggCount : dietCount;
 
       const rawRequired = isBanana
@@ -501,6 +513,9 @@ export default function SupplierDeliveryQaModal({
         contractorId: cId,
         contractorName: cName,
         unit,
+        approvedRate,
+        effectiveQuarter,
+        effectiveDate,
         displayName,
         shortTamilName,
         englishName,
@@ -1059,7 +1074,7 @@ export default function SupplierDeliveryQaModal({
         style={{
           backgroundColor: '#f1f5f9',
           width: '100%',
-          maxWidth: '1480px',
+          maxWidth: '720px',
           height: '98vh',
           maxHeight: '98vh',
           borderRadius: '14px',
@@ -1707,7 +1722,7 @@ export default function SupplierDeliveryQaModal({
                                     {row.idx}. {row.displayName}
                                   </div>
                                   <div style={{ fontSize: '0.76rem', color: '#475569', fontWeight: 800 }}>
-                                    👤 Contractor: <span style={{ color: '#991b1b' }}>{row.contractorName}</span> | Req: {formatFinishLess3(row.netRequiredQty)} {row.unit}
+                                    👤 Contractor: <span style={{ color: '#991b1b' }}>{row.contractorName}</span> | ₹{Number(row.approvedRate || 0).toFixed(2)}/{row.unit} | Req: {formatFinishLess3(row.netRequiredQty)} {row.unit}
                                   </div>
                                 </div>
                                 <span
@@ -1742,7 +1757,7 @@ export default function SupplierDeliveryQaModal({
                       flexDirection: 'column',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      minWidth: '185px',
+                      minWidth: '175px',
                       boxShadow: '0 2px 8px rgba(220, 38, 38, 0.14)'
                     }}
                   >
@@ -1750,19 +1765,17 @@ export default function SupplierDeliveryQaModal({
                       style={{
                         display: 'flex',
                         alignItems: 'center',
+                        justifyContent: 'center',
                         gap: '0.3rem',
-                        fontSize: '0.74rem',
+                        fontSize: '0.84rem',
                         fontWeight: 900,
                         color: '#0f172a',
-                        lineHeight: 1.15,
+                        lineHeight: 1.2,
                         textAlign: 'center'
                       }}
                     >
-                      <span style={{ color: '#1d4ed8', fontSize: '0.95rem' }}>👤</span>
-                      <div>
-                        <div>ஒப்பந்ததாரர் (தானாக) /</div>
-                        <div>Contractor (Auto)</div>
-                      </div>
+                      <span style={{ color: '#4c1d95', fontSize: '0.95rem' }}>👤</span>
+                      <span>ஒப்பந்ததாரர்</span>
                     </div>
                     <div
                       style={{
@@ -1781,6 +1794,140 @@ export default function SupplierDeliveryQaModal({
                       {currentItemCalc.contractorName}
                     </div>
                   </div>
+                </div>
+              </div>
+
+              {/* ---------------------------------------------------------------
+                  ITEM PHOTO PREVIEW + CAPTURE / RETAKE & VIEW BUTTONS
+                  (Positioned directly below பொருள் / Item * and above Manual / Scan Option *)
+              --------------------------------------------------------------- */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '0.42rem',
+                  padding: '0.2rem 0'
+                }}
+              >
+                {/* Compact Stamped Photo Frame with Top-Right Date & Time Badge */}
+                <div
+                  style={{
+                    position: 'relative',
+                    width: '100%',
+                    maxWidth: '305px',
+                    height: '150px',
+                    borderRadius: '10px',
+                    overflow: 'hidden',
+                    border: '2px solid #94a3b8',
+                    backgroundColor: '#0f172a',
+                    boxShadow: '0 3px 10px rgba(15, 23, 42, 0.15)'
+                  }}
+                >
+                  <img
+                    src={displayedPhotoDataUrl}
+                    alt={currentItemCalc.displayName}
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      display: 'block'
+                    }}
+                  />
+
+                  {/* Live Top-Right Date & Time Badge */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '6px',
+                      right: '6px',
+                      backgroundColor: 'rgba(220, 38, 38, 0.92)',
+                      color: '#ffffff',
+                      padding: '0.18rem 0.5rem',
+                      borderRadius: '6px',
+                      border: '1.5px solid #ffffff',
+                      fontWeight: 900,
+                      fontSize: '0.7rem',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.32rem',
+                      boxShadow: '0 2px 6px rgba(0,0,0,0.35)'
+                    }}
+                  >
+                    <span>
+                      📅 {currentItemPhotoRecord?.capturedDateDisplay || formatDateSlash(activeDateIso)}
+                    </span>
+                    <span>
+                      🕒 {currentItemPhotoRecord?.capturedTimeDisplay || photoCaptureTime}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Capture / மீண்டும் எடு (Retake) & View (பார்வை) Buttons */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    width: '100%',
+                    maxWidth: '305px'
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleInstantCaptureOrRetake(true)}
+                    style={{
+                      flex: 1.4,
+                      padding: '0.38rem 0.55rem',
+                      borderRadius: '8px',
+                      border: '2px solid #1e3a8a',
+                      background: 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)',
+                      color: '#ffffff',
+                      fontWeight: 900,
+                      fontSize: '0.76rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.35rem',
+                      lineHeight: 1.15,
+                      boxShadow: '0 2px 6px rgba(29, 78, 216, 0.25)'
+                    }}
+                  >
+                    <span style={{ fontSize: '0.95rem' }}>📷</span>
+                    <div style={{ textAlign: 'center' }}>
+                      <div>Capture / மீண்டும் எடு</div>
+                      <div style={{ fontSize: '0.68rem', color: '#dbeafe' }}>(Retake)</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowPhotoViewModal(true)}
+                    style={{
+                      flex: 1,
+                      padding: '0.38rem 0.55rem',
+                      borderRadius: '8px',
+                      border: '2px solid #14532d',
+                      background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
+                      color: '#ffffff',
+                      fontWeight: 900,
+                      fontSize: '0.76rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.35rem',
+                      lineHeight: 1.15,
+                      boxShadow: '0 2px 6px rgba(21, 128, 61, 0.25)'
+                    }}
+                  >
+                    <span style={{ fontSize: '0.95rem' }}>👁</span>
+                    <div style={{ textAlign: 'center' }}>
+                      <div>View</div>
+                      <div style={{ fontSize: '0.68rem', color: '#dcfce7' }}>(பார்வை)</div>
+                    </div>
+                  </button>
                 </div>
               </div>
 
@@ -1893,6 +2040,160 @@ export default function SupplierDeliveryQaModal({
                   </div>
                 </div>
               </div>
+
+              {/* ---------------------------------------------------------------
+                  டிஜிட்டல் எடை / Digital Weight CARD
+                  (Positioned directly below Required Qty and above Delivered Qty * — Correct position)
+                  (Hidden when Manual Entry is selected in Manual / Scan Option List Box!)
+              --------------------------------------------------------------- */}
+              {entryModeOption !== 'MANUAL' && (
+                <div
+                  style={{
+                    backgroundColor: '#ffffff',
+                    border: '2px solid #cbd5e1',
+                    borderRadius: '12px',
+                    overflow: 'hidden',
+                    maxWidth: '375px',
+                    width: '100%',
+                    boxShadow: '0 4px 12px rgba(15, 23, 42, 0.08)'
+                  }}
+                >
+                  <div
+                    style={{
+                      background: 'linear-gradient(90deg, #1d4ed8 0%, #1e40af 100%)',
+                      color: '#ffffff',
+                      padding: '0.38rem 0.75rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.5rem'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                      <span style={{ fontSize: '1.2rem' }}>⚖️</span>
+                      <div style={{ lineHeight: 1.15 }}>
+                        <div style={{ fontWeight: 900, fontSize: '0.86rem' }}>டிஜிட்டல் எடை</div>
+                        <div style={{ fontWeight: 800, fontSize: '0.74rem', color: '#bae6fd' }}>
+                          Digital Weight
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!entryModeOption) {
+                          setEntryModeWarning('⚠️ முதலில் Manual / Scan Option-ஐ தேர்வு செய்ய வேண்டும்!');
+                          scrollFieldToTop(entryModeFieldRef, null, entryModeSelectRef);
+                          return;
+                        }
+                        setEntryModeWarning('');
+                        if (ocrFileInputRef.current) {
+                          ocrFileInputRef.current.click();
+                        }
+                      }}
+                      style={{
+                        padding: '0.24rem 0.6rem',
+                        borderRadius: '6px',
+                        border: '1px solid #93c5fd',
+                        backgroundColor: 'rgba(255,255,255,0.18)',
+                        color: '#ffffff',
+                        fontWeight: 900,
+                        fontSize: '0.72rem',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      🔍 Scan Scale
+                    </button>
+                  </div>
+
+                  <div style={{ padding: '0.5rem 0.65rem' }}>
+                    {/* Metallic Digital Scale LCD Readout + Inline "✔ Is Correct (சரி)" Button */}
+                    <div
+                      style={{
+                        width: '100%',
+                        padding: '0.45rem',
+                        borderRadius: '10px',
+                        background: 'linear-gradient(180deg, #cbd5e1 0%, #94a3b8 100%)',
+                        border: '2px solid #64748b',
+                        boxShadow: 'inset 0 2px 5px rgba(255,255,255,0.6)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                        flexWrap: 'wrap'
+                      }}
+                    >
+                      <div
+                        style={{
+                          flex: '1 1 160px',
+                          backgroundColor: '#091e26',
+                          border: '3px solid #1e293b',
+                          borderRadius: '8px',
+                          padding: '0.45rem 0.7rem',
+                          display: 'flex',
+                          alignItems: 'baseline',
+                          justifyContent: 'center',
+                          gap: '0.45rem',
+                          boxShadow: 'inset 0 4px 12px rgba(0,0,0,0.85)'
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontFamily: "'Courier New', monospace",
+                            fontWeight: 900,
+                            fontSize: '1.85rem',
+                            letterSpacing: '2.5px',
+                            color: '#4ade80',
+                            textShadow: '0 0 12px rgba(74, 222, 128, 0.85)',
+                            lineHeight: 1
+                          }}
+                        >
+                          {formatFinishLess3(ocrWeightValue)}
+                        </span>
+                        <span
+                          style={{
+                            fontFamily: 'sans-serif',
+                            fontWeight: 900,
+                            fontSize: '1.02rem',
+                            color: '#e2e8f0'
+                          }}
+                        >
+                          {currentItemCalc.unit.toLowerCase()}
+                        </span>
+                      </div>
+
+                      {/* "✔ Is Correct (சரி)" Button placed right beside the weight display */}
+                      <button
+                        type="button"
+                        onClick={handleConfirmQuantity}
+                        title={
+                          entryModeOption
+                            ? 'Confirm Weight (சரி)'
+                            : 'முதலில் Manual / Scan Option-ஐ தேர்வு செய்ய வேண்டும்'
+                        }
+                        style={{
+                          padding: '0.45rem 0.75rem',
+                          borderRadius: '8px',
+                          border: '2px solid #14532d',
+                          background: entryModeOption
+                            ? 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)'
+                            : 'linear-gradient(180deg, #4ade80 0%, #16a34a 100%)',
+                          color: '#ffffff',
+                          fontWeight: 900,
+                          fontSize: '0.82rem',
+                          cursor: 'pointer',
+                          textAlign: 'center',
+                          lineHeight: 1.2,
+                          boxShadow: '0 3px 8px rgba(21, 128, 61, 0.35)',
+                          flexShrink: 0
+                        }}
+                      >
+                        <div>✔ Is Correct</div>
+                        <div style={{ fontSize: '0.74rem' }}>(சரி)</div>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* ---------------------------------------------------------------
                   DELIVERED QTY (வழங்கப்பட்ட அளவு ? / Delivered Qty *)
@@ -2176,342 +2477,6 @@ export default function SupplierDeliveryQaModal({
                     (பதிவு செய்யாத பொருட்கள் அனைத்தும் தேவைப்பட்டியலில் உள்ளவாறு தானாகப் பதிவு செய்)
                   </div>
                 </button>
-              </div>
-            </div>
-
-            {/* =================================================================
-                RIGHT PANEL: DIGITAL WEIGHT + DELIVERED ITEM PHOTO
-            ================================================================= */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-              {/* ---------------------------------------------------------------
-                  CARD 1: டிஜிட்டல் எடை / Digital Weight
-                  (Hidden when Manual Entry is selected in Manual / Scan Option List Box!)
-              --------------------------------------------------------------- */}
-              {entryModeOption !== 'MANUAL' && (
-                <div
-                  style={{
-                    backgroundColor: '#ffffff',
-                    border: '2px solid #cbd5e1',
-                    borderRadius: '14px',
-                    overflow: 'hidden',
-                    boxShadow: '0 4px 14px rgba(15, 23, 42, 0.06)'
-                  }}
-                >
-                  <div
-                    style={{
-                      background: 'linear-gradient(90deg, #1d4ed8 0%, #1e40af 100%)',
-                      color: '#ffffff',
-                      padding: '0.45rem 0.85rem',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '0.5rem'
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
-                      <span style={{ fontSize: '1.35rem' }}>⚖️</span>
-                      <div style={{ lineHeight: 1.2 }}>
-                        <div style={{ fontWeight: 900, fontSize: '0.92rem' }}>டிஜிட்டல் எடை</div>
-                        <div style={{ fontWeight: 800, fontSize: '0.8rem', color: '#bae6fd' }}>
-                          Digital Weight
-                        </div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!entryModeOption) {
-                          setEntryModeWarning('⚠️ முதலில் Manual / Scan Option-ஐ தேர்வு செய்ய வேண்டும்!');
-                          scrollFieldToTop(entryModeFieldRef, null, entryModeSelectRef);
-                          return;
-                        }
-                        setEntryModeWarning('');
-                        if (ocrFileInputRef.current) {
-                          ocrFileInputRef.current.click();
-                        }
-                      }}
-                      style={{
-                        padding: '0.28rem 0.65rem',
-                        borderRadius: '6px',
-                        border: '1px solid #93c5fd',
-                        backgroundColor: 'rgba(255,255,255,0.18)',
-                        color: '#ffffff',
-                        fontWeight: 900,
-                        fontSize: '0.75rem',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      🔍 Scan Scale
-                    </button>
-                  </div>
-
-                  <div style={{ padding: '0.65rem 0.85rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
-                    {/* Metallic Digital Scale LCD Readout + Inline "✔ Is Correct (சரி)" Button (Matching Picture 2) */}
-                    <div
-                      style={{
-                        width: '100%',
-                        padding: '0.55rem',
-                        borderRadius: '12px',
-                        background: 'linear-gradient(180deg, #cbd5e1 0%, #94a3b8 100%)',
-                        border: '2px solid #64748b',
-                        boxShadow: 'inset 0 2px 5px rgba(255,255,255,0.6)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.55rem',
-                        flexWrap: 'wrap'
-                      }}
-                    >
-                      <div
-                        style={{
-                          flex: '1 1 180px',
-                          backgroundColor: '#091e26',
-                          border: '3px solid #1e293b',
-                          borderRadius: '8px',
-                          padding: '0.55rem 0.85rem',
-                          display: 'flex',
-                          alignItems: 'baseline',
-                          justifyContent: 'center',
-                          gap: '0.5rem',
-                          boxShadow: 'inset 0 4px 12px rgba(0,0,0,0.85)'
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontFamily: "'Courier New', monospace",
-                            fontWeight: 900,
-                            fontSize: '2.2rem',
-                            letterSpacing: '3px',
-                            color: '#4ade80',
-                            textShadow: '0 0 12px rgba(74, 222, 128, 0.85)',
-                            lineHeight: 1
-                          }}
-                        >
-                          {formatFinishLess3(ocrWeightValue)}
-                        </span>
-                        <span
-                          style={{
-                            fontFamily: 'sans-serif',
-                            fontWeight: 900,
-                            fontSize: '1.15rem',
-                            color: '#e2e8f0'
-                          }}
-                        >
-                          {currentItemCalc.unit.toLowerCase()}
-                        </span>
-                      </div>
-
-                      {/* "✔ Is Correct (சரி)" Button placed right beside the weight display (Picture 2) */}
-                      <button
-                        type="button"
-                        onClick={handleConfirmQuantity}
-                        title={
-                          entryModeOption
-                            ? 'Confirm Weight (சரி)'
-                            : 'முதலில் Manual / Scan Option-ஐ தேர்வு செய்ய வேண்டும்'
-                        }
-                        style={{
-                          padding: '0.55rem 0.85rem',
-                          borderRadius: '8px',
-                          border: '2px solid #14532d',
-                          background: entryModeOption
-                            ? 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)'
-                            : 'linear-gradient(180deg, #4ade80 0%, #16a34a 100%)',
-                          color: '#ffffff',
-                          fontWeight: 900,
-                          fontSize: '0.88rem',
-                          cursor: 'pointer',
-                          textAlign: 'center',
-                          lineHeight: 1.2,
-                          boxShadow: '0 3px 8px rgba(21, 128, 61, 0.35)',
-                          flexShrink: 0
-                        }}
-                      >
-                        <div>✔ Is Correct</div>
-                        <div style={{ fontSize: '0.78rem' }}>(சரி)</div>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* ---------------------------------------------------------------
-                  CARD 2: வழங்கப்பட்ட பொருள் புகைப்படம் / Delivered Item Photo
-                  (Conditions 1–6: Single Latest Photo per Item, Auto Date & Time Overlay,
-                   Capture/Retake replaces old photo, View opens full preview)
-              --------------------------------------------------------------- */}
-              <div
-                style={{
-                  backgroundColor: '#ffffff',
-                  border: '2px solid #cbd5e1',
-                  borderRadius: '14px',
-                  overflow: 'hidden',
-                  boxShadow: '0 4px 14px rgba(15, 23, 42, 0.06)',
-                  display: 'flex',
-                  flexDirection: 'column'
-                }}
-              >
-                <div
-                  style={{
-                    background: 'linear-gradient(90deg, #1d4ed8 0%, #1e40af 100%)',
-                    color: '#ffffff',
-                    padding: '0.45rem 0.85rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.55rem'
-                  }}
-                >
-                  <span style={{ fontSize: '1.35rem' }}>📷</span>
-                  <div style={{ lineHeight: 1.2 }}>
-                    <div style={{ fontWeight: 900, fontSize: '0.92rem' }}>
-                      வழங்கப்பட்ட பொருள் புகைப்படம்
-                    </div>
-                    <div style={{ fontWeight: 800, fontSize: '0.8rem', color: '#bae6fd' }}>
-                      Delivered Item Photo (Latest Only)
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ padding: '0.65rem 0.8rem', display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
-                  {/* Photo Frame with Automatic Date & Time Overlay */}
-                  <div
-                    style={{
-                      position: 'relative',
-                      width: '100%',
-                      height: '225px',
-                      borderRadius: '10px',
-                      overflow: 'hidden',
-                      border: '2px solid #94a3b8',
-                      backgroundColor: '#0f172a'
-                    }}
-                  >
-                    <img
-                      src={displayedPhotoDataUrl}
-                      alt={currentItemCalc.displayName}
-                      style={{
-                        width: '100%',
-                        height: '100%',
-                        objectFit: 'cover',
-                        display: 'block'
-                      }}
-                    />
-
-                    {/* Live Top-Right Date & Time Badge (Condition 4) */}
-                    <div
-                      style={{
-                        position: 'absolute',
-                        top: '8px',
-                        right: '8px',
-                        backgroundColor: 'rgba(220, 38, 38, 0.92)',
-                        color: '#ffffff',
-                        padding: '0.28rem 0.7rem',
-                        borderRadius: '8px',
-                        border: '1.5px solid #ffffff',
-                        fontWeight: 900,
-                        fontSize: '0.82rem',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.45rem',
-                        boxShadow: '0 4px 10px rgba(0,0,0,0.35)'
-                      }}
-                    >
-                      <span>
-                        📅 {currentItemPhotoRecord?.capturedDateDisplay || formatDateSlash(activeDateIso)}
-                      </span>
-                      <span>
-                        🕒 {currentItemPhotoRecord?.capturedTimeDisplay || photoCaptureTime}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Bottom Photo Buttons: Capture / மீண்டும் எடு (Retake) & View (பார்வை) */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
-                    <button
-                      type="button"
-                      onClick={() => handleInstantCaptureOrRetake(true)}
-                      style={{
-                        flex: 1.4,
-                        padding: '0.5rem 0.75rem',
-                        borderRadius: '10px',
-                        border: '2px solid #1e3a8a',
-                        background: 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)',
-                        color: '#ffffff',
-                        fontWeight: 900,
-                        fontSize: '0.86rem',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '0.45rem',
-                        lineHeight: 1.2,
-                        boxShadow: '0 3px 8px rgba(29, 78, 216, 0.25)'
-                      }}
-                    >
-                      <span style={{ fontSize: '1.15rem' }}>📷</span>
-                      <div style={{ textAlign: 'center' }}>
-                        <div>Capture / மீண்டும் எடு</div>
-                        <div style={{ fontSize: '0.75rem', color: '#dbeafe' }}>(Retake)</div>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowPhotoViewModal(true)}
-                      style={{
-                        flex: 1,
-                        padding: '0.5rem 0.75rem',
-                        borderRadius: '10px',
-                        border: '2px solid #14532d',
-                        background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
-                        color: '#ffffff',
-                        fontWeight: 900,
-                        fontSize: '0.86rem',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '0.45rem',
-                        lineHeight: 1.2,
-                        boxShadow: '0 3px 8px rgba(21, 128, 61, 0.25)'
-                      }}
-                    >
-                      <span style={{ fontSize: '1.15rem' }}>👁</span>
-                      <div style={{ textAlign: 'center' }}>
-                        <div>View</div>
-                        <div style={{ fontSize: '0.75rem', color: '#dcfce7' }}>(பார்வை)</div>
-                      </div>
-                    </button>
-                  </div>
-
-                  {/* View Saved Entries Button (Final UI Structure) */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (typeof onViewMonthlySheet === 'function') {
-                        onViewMonthlySheet(activeDateIso, activeContractorId, activeItemId);
-                      } else {
-                        onClose();
-                      }
-                    }}
-                    style={{
-                      width: '100%',
-                      padding: '0.45rem 0.75rem',
-                      borderRadius: '8px',
-                      border: '1.5px solid #334155',
-                      backgroundColor: '#f8fafc',
-                      color: '#0f172a',
-                      fontWeight: 900,
-                      fontSize: '0.83rem',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '0.4rem'
-                    }}
-                  >
-                    <span>☰</span>
-                    <span>View Saved Entries (Monthly Diet Sheet - 4-படம்)</span>
-                  </button>
-                </div>
               </div>
             </div>
           </div>
@@ -2895,7 +2860,7 @@ export default function SupplierDeliveryQaModal({
         <style>{`
           .supplier-qa-image1-grid {
             display: grid;
-            grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.95fr);
+            grid-template-columns: 1fr;
             gap: 0.7rem;
             align-items: start;
           }
@@ -2904,11 +2869,6 @@ export default function SupplierDeliveryQaModal({
             grid-template-columns: 205px minmax(0, 1fr);
             gap: 0.65rem;
             align-items: center;
-          }
-          @media (max-width: 1024px) {
-            .supplier-qa-image1-grid {
-              grid-template-columns: 1fr;
-            }
           }
           @media (max-width: 680px) {
             .supplier-qa-step-row {

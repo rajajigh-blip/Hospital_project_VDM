@@ -8,7 +8,8 @@ import {
   getStoredDietItems,
   saveStoredDietItems,
   DIET_ITEM_MASTER,
-  MASTER_APPROVED_RATES
+  MASTER_APPROVED_RATES,
+  FOOD_ITEM_SUPPLIER_ASSIGNMENT_MAP
 } from '../../utils/activePatientsHelper';
 import {
   CHILLI_SET_MASTER_ITEM,
@@ -130,18 +131,28 @@ export default function FoodItemSupplierModal({
     const stored = getStoredDietItems();
     let needsHeal = false;
     const healed = stored.map(item => {
-      let cid = item.contractorId;
+      const idNum = Number(item.itemId);
+      const assigned = FOOD_ITEM_SUPPLIER_ASSIGNMENT_MAP[idNum];
+      let cid = Number(item.contractorId) || assigned?.contractorId || 1;
       let cname = item.contractorName;
-      if (!cname || cname.trim() === '' || cname.includes('Contractor 3: Contractor 3')) {
+      const isChilliSet = item.itemName === 'மிளகாய் அறவை' || item.unit === 'Set' || idNum === 999;
+      if (!isChilliSet && assigned && (cid === 3 || String(cname || '').toLowerCase().includes('provisions'))) {
+        needsHeal = true;
+        cid = assigned.contractorId;
+        cname = assigned.contractorName;
+      } else if (!cname || cname.trim() === '' || cname.includes('Contractor 3: Contractor 3')) {
         needsHeal = true;
         if (cid === 1) cname = 'Srinivasan B';
         else if (cid === 2) cname = 'Jamunali JM';
-        else if (cid === 3) cname = 'Provisions Supplier';
-        else cname = `Contractor ${cid}`;
+        else if (cid === 3 && isChilliSet) cname = 'Provisions Supplier';
+        else cname = assigned?.contractorName || `Contractor ${cid}`;
       }
       return {
         ...item,
+        contractorId: cid,
         contractorName: cname,
+        effectiveQuarter: item.effectiveQuarter || assigned?.effectiveQuarter || 'Q3 (Oct–Dec 2026)',
+        effectiveDate: item.effectiveDate || assigned?.effectiveDate || '01/10/2026',
         isLocked: item.isLocked !== undefined ? item.isLocked : true
       };
     });
@@ -311,17 +322,26 @@ export default function FoodItemSupplierModal({
       // Auto-heal items
       const storedI = getStoredDietItems();
       const verifiedI = storedI.map(it => {
-        let cid = it.contractorId;
+        const idNum = Number(it.itemId);
+        const assigned = FOOD_ITEM_SUPPLIER_ASSIGNMENT_MAP[idNum];
+        const isChilliSet = it.itemName === 'மிளகாய் அறவை' || it.unit === 'Set' || idNum === 999;
+        let cid = Number(it.contractorId) || assigned?.contractorId || 1;
         let cname = it.contractorName;
-        if (!cname || cname.trim() === '' || cname.includes('Contractor 3: Contractor 3')) {
+        if (!isChilliSet && assigned && (cid === 3 || String(cname || '').toLowerCase().includes('provisions'))) {
+          cid = assigned.contractorId;
+          cname = assigned.contractorName;
+        } else if (!cname || cname.trim() === '' || cname.includes('Contractor 3: Contractor 3')) {
           if (cid === 1) cname = 'Srinivasan B';
           else if (cid === 2) cname = 'Jamunali JM';
-          else if (cid === 3) cname = 'Provisions Supplier';
-          else cname = `Contractor ${cid}`;
+          else if (cid === 3 && isChilliSet) cname = 'Provisions Supplier';
+          else cname = assigned?.contractorName || `Contractor ${cid}`;
         }
         return {
           ...it,
+          contractorId: cid,
           contractorName: cname,
+          effectiveQuarter: it.effectiveQuarter || assigned?.effectiveQuarter || 'Q3 (Oct–Dec 2026)',
+          effectiveDate: it.effectiveDate || assigned?.effectiveDate || '01/10/2026',
           isLocked: it.isLocked !== undefined ? it.isLocked : true
         };
       });
@@ -403,17 +423,29 @@ export default function FoodItemSupplierModal({
               const parsedI = typeof data.items === 'string' ? JSON.parse(data.items) : data.items;
               if (Array.isArray(parsedI) && parsedI.length > 0) {
                 const checkedI = parsedI.map(item => {
-                  let cid = item.contractorId;
+                  const idNum = Number(item.itemId);
+                  const assigned = FOOD_ITEM_SUPPLIER_ASSIGNMENT_MAP[idNum];
+                  const isChilliSet = item.itemName === 'மிளகாய் அறவை' || item.unit === 'Set' || idNum === 999;
+                  let cid = Number(item.contractorId) || assigned?.contractorId || 1;
                   let cname = item.contractorName;
-                  if (!cname || cname.trim() === '' || cname.includes('Contractor 3: Contractor 3')) {
+                  if (!isChilliSet && assigned && (cid === 3 || String(cname || '').toLowerCase().includes('provisions'))) {
+                    cid = assigned.contractorId;
+                    cname = assigned.contractorName;
+                  } else if (!cname || cname.trim() === '' || cname.includes('Contractor 3: Contractor 3')) {
                     if (cid === 1) cname = 'Srinivasan B';
                     else if (cid === 2) cname = 'Jamunali JM';
-                    else if (cid === 3) cname = 'Provisions Supplier';
-                    else cname = `Contractor ${cid}`;
+                    else if (cid === 3 && isChilliSet) cname = 'Provisions Supplier';
+                    else cname = assigned?.contractorName || `Contractor ${cid}`;
                   }
+                  const rateVal = Number(item.approvedRate) > 0 ? Number(item.approvedRate) : (assigned?.approvedRate || MASTER_APPROVED_RATES[item.itemName] || 25.0);
                   return {
                     ...item,
+                    contractorId: cid,
                     contractorName: cname,
+                    approvedRate: rateVal,
+                    rate: rateVal,
+                    effectiveQuarter: item.effectiveQuarter || assigned?.effectiveQuarter || 'Q3 (Oct–Dec 2026)',
+                    effectiveDate: item.effectiveDate || assigned?.effectiveDate || '01/10/2026',
                     isLocked: item.isLocked !== undefined ? item.isLocked : true
                   };
                 });
@@ -428,6 +460,14 @@ export default function FoodItemSupplierModal({
                 }
                 setItems(checkedI);
                 saveStoredDietItems(checkedI);
+                window.dispatchEvent(
+                  new CustomEvent('gh_diet_assignments_updated', {
+                    detail: { items: checkedI, contractors }
+                  })
+                );
+                if (onAssignmentsUpdated) {
+                  onAssignmentsUpdated(checkedI, contractors);
+                }
               }
             } catch (e) {}
           }

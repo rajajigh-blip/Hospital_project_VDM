@@ -7,7 +7,10 @@ import SupplierDeliveryQaModal from './SupplierDeliveryQaModal';
 import {
   getStoredDietItems,
   getStoredContractors,
+  saveStoredContractors,
   saveStoredDietItems,
+  DIET_ITEM_MASTER,
+  FOOD_ITEM_SUPPLIER_ASSIGNMENT_MAP,
   finishLessDecimal,
   formatFinishLess3,
   isBananaDietItem,
@@ -147,13 +150,63 @@ export default function MonthlyDietSheetModal({
     `gh_monthly_diet_sheet_v4_${yr}_${String(mo).padStart(2, '0')}`;
 
   // Load Master Diet Items (ordered with Banana first, Consolidated Vegetable second, then all other Diet Master items)
-  const loadMasterItemsAndContractors = () => {
-    const rawContractors = getStoredContractors();
+  // Contractor assignments strictly follow Food Item–Supplier Assignment (Diet Food Item & Contractor Code Management)
+  const loadMasterItemsAndContractors = (overrideItems = null, overrideContractors = null) => {
+    const rawContractors = Array.isArray(overrideContractors) && overrideContractors.length > 0
+      ? overrideContractors
+      : getStoredContractors();
     setContractors(rawContractors);
 
-    const rawItems = enforceSrinivasanDailyFourItems(
-      getStoredDietItems().filter(it => !isRemovedIndividualVegetableItem(it))
-    );
+    const storedList = Array.isArray(overrideItems) && overrideItems.length > 0
+      ? overrideItems
+      : getStoredDietItems();
+
+    // Merge stored/backend items with the 25 Master Items in DIET_ITEM_MASTER so all 26 Master Items
+    // are always present with non-zero perPersonQty AND exact Contractor from Food Item–Supplier Assignment
+    const storedById = new Map();
+    storedList
+      .filter(it => !isRemovedIndividualVegetableItem(it))
+      .forEach(it => {
+        storedById.set(Number(it.itemId), it);
+      });
+
+    const mergedRaw = DIET_ITEM_MASTER.map(masterIt => {
+      const idNum = Number(masterIt.itemId);
+      const fromStored = storedById.get(idNum);
+      const assigned = FOOD_ITEM_SUPPLIER_ASSIGNMENT_MAP[idNum];
+      let cId = Number(fromStored?.contractorId || assigned?.contractorId || masterIt.contractorId) || 1;
+      let cName = fromStored?.contractorName || assigned?.contractorName || masterIt.contractorName || '';
+      if (cId === 3 || String(cName).toLowerCase().includes('provisions')) {
+        cId = assigned?.contractorId || (masterIt.contractorId !== 3 ? masterIt.contractorId : 1);
+        cName = assigned?.contractorName || (cId === 2 ? 'Jamunali JM' : 'Srinivasan B');
+      }
+      const matchedContractor = rawContractors.find(c => Number(c.code) === cId);
+      if (matchedContractor && matchedContractor.name && !String(matchedContractor.name).toLowerCase().includes('provisions')) {
+        cName = matchedContractor.name;
+      } else if (!cName || String(cName).toLowerCase().includes('provisions')) {
+        cName = cId === 2 ? 'Jamunali JM' : 'Srinivasan B';
+      }
+
+      const storedPerPerson = Number(fromStored?.perPersonQty);
+      const effectivePerPersonQty = storedPerPerson > 0 ? storedPerPerson : Number(masterIt.perPersonQty) || 0;
+      const storedRate = Number(fromStored?.approvedRate || fromStored?.rate);
+      const effectiveRate = storedRate > 0 ? storedRate : Number(assigned?.approvedRate || masterIt.approvedRate || 25);
+
+      return {
+        ...masterIt,
+        ...(fromStored || {}),
+        itemId: idNum,
+        contractorId: cId,
+        contractorName: cName,
+        perPersonQty: effectivePerPersonQty,
+        wastageRate: fromStored?.wastageRate !== undefined ? Number(fromStored.wastageRate) : Number(masterIt.wastageRate) || 0,
+        unit: fromStored?.unit || masterIt.unit || 'Kg',
+        approvedRate: effectiveRate,
+        rate: effectiveRate
+      };
+    });
+
+    const rawItems = enforceSrinivasanDailyFourItems(mergedRaw);
 
     // Ensure Banana (itemId 34) uses Kg unit, perPersonQty = 0.100 Kg (1/10 Kg = 10 Bananas per Kg), Approved Rate = ₹40/Kg
     const normalized = rawItems.map(it => {
@@ -174,9 +227,17 @@ export default function MonthlyDietSheetModal({
           isBananaKg: true
         };
       }
+      const cId = Number(it.contractorId) === 2 ? 2 : 1;
+      const cName =
+        it.contractorName && !String(it.contractorName).toLowerCase().includes('provisions')
+          ? it.contractorName
+          : cId === 2
+          ? 'Jamunali JM'
+          : 'Srinivasan B';
       return {
         ...it,
-        contractorId: Number(it.contractorId) || 1,
+        contractorId: cId,
+        contractorName: cName,
         approvedRate: Number(it.approvedRate || it.rate || 25),
         rate: Number(it.rate || it.approvedRate || 25)
       };
@@ -201,7 +262,7 @@ export default function MonthlyDietSheetModal({
       });
     }
 
-    // Order so Banana (34) is 1st, Vegetable (998) is 2nd, then Contractor 1, Contractor 2, Contractor 3 items left-to-right
+    // Order so Banana (34) is 1st, Vegetable (998) is 2nd, then Contractor 1, Contractor 2 items left-to-right
     const sorted = [...normalized].sort((a, b) => {
       const aIsBanana = isBananaDietItem(a) ? 0 : (Number(a.itemId) === 998 ? 1 : 2);
       const bIsBanana = isBananaDietItem(b) ? 0 : (Number(b.itemId) === 998 ? 1 : 2);
@@ -340,6 +401,58 @@ export default function MonthlyDietSheetModal({
       loadMasterItemsAndContractors();
       loadMonthDataFromDbBackup(selectedYear, selectedMonth);
       loadSavedMonthlySheetState(selectedYear, selectedMonth);
+
+      // Sync latest Food Item–Supplier Assignment from backend PostgreSQL database
+      let isMounted = true;
+      fetch(`${API_BASE_URL}/api/diet/config`)
+        .then(res => (res.ok ? res.json() : null))
+        .then(data => {
+          if (!isMounted || !data) return;
+          let syncedContractors = null;
+          let syncedItems = null;
+          if (data.contractors) {
+            try {
+              const parsedC =
+                typeof data.contractors === 'string'
+                  ? JSON.parse(data.contractors)
+                  : data.contractors;
+              if (Array.isArray(parsedC) && parsedC.length > 0) {
+                syncedContractors = parsedC.map(c => {
+                  if (c.code === 1 && (!c.name || !c.name.trim())) return { ...c, name: 'Srinivasan B' };
+                  if (c.code === 2 && (!c.name || !c.name.trim())) return { ...c, name: 'Jamunali JM' };
+                  return c;
+                });
+                saveStoredContractors(syncedContractors);
+              }
+            } catch (e) {}
+          }
+          if (data.items) {
+            try {
+              const parsedI =
+                typeof data.items === 'string' ? JSON.parse(data.items) : data.items;
+              if (Array.isArray(parsedI) && parsedI.length > 0) {
+                syncedItems = enforceSrinivasanDailyFourItems(
+                  parsedI.filter(it => !isRemovedIndividualVegetableItem(it))
+                );
+              }
+            } catch (e) {}
+          }
+          if (syncedContractors || syncedItems) {
+            loadMasterItemsAndContractors(syncedItems, syncedContractors);
+          }
+        })
+        .catch(() => {});
+
+      const handleAssignmentsUpdated = (e) => {
+        const nextItems = e?.detail?.items || null;
+        const nextContractors = e?.detail?.contractors || null;
+        loadMasterItemsAndContractors(nextItems, nextContractors);
+      };
+      window.addEventListener('gh_diet_assignments_updated', handleAssignmentsUpdated);
+      return () => {
+        isMounted = false;
+        window.removeEventListener('gh_diet_assignments_updated', handleAssignmentsUpdated);
+      };
     }
   }, [isOpen, selectedYear, selectedMonth]);
 
@@ -3209,32 +3322,58 @@ export default function MonthlyDietSheetModal({
             padding: '1rem'
           }}
         >
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', maxWidth: '640px', width: '100%', maxHeight: '85vh', display: 'flex', flexDirection: 'column', border: '2px solid #1d4ed8', overflow: 'hidden' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', maxWidth: '860px', width: '100%', maxHeight: '88vh', display: 'flex', flexDirection: 'column', border: '2px solid #1d4ed8', overflow: 'hidden' }}>
             <div style={{ backgroundColor: '#1d4ed8', color: '#ffffff', padding: '0.75rem 1.15rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontWeight: 900 }}>₹ Approved Rate Configuration (Banana = ₹40/Kg, Vegetable = ₹19/Kg)</span>
+              <span style={{ fontWeight: 900 }}>₹ Approved Rate Master Table – Food Item–Supplier Assignment ({dietItems.length} Master Items)</span>
               <button type="button" onClick={() => setShowRateModal(false)} style={{ background: 'none', border: 'none', color: '#ffffff', fontWeight: 900, cursor: 'pointer', fontSize: '1.1rem' }}>✕</button>
             </div>
-            <div style={{ padding: '1rem', overflowY: 'auto', flex: 1 }}>
-              {dietItems.map((it, idx) => (
-                <div key={it.itemId} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.45rem 0', borderBottom: '1px solid #e2e8f0' }}>
-                  <span style={{ fontWeight: 800, fontSize: '0.9rem' }}>
-                    {idx + 1}. {it.itemName} ({it.unit})
-                  </span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.50"
-                    value={it.approvedRate}
-                    onChange={(e) => {
-                      const nextRate = Math.max(0, parseFloat(e.target.value) || 0);
-                      const updated = dietItems.map(d => d.itemId === it.itemId ? { ...d, approvedRate: nextRate, rate: nextRate, monthlyKgRate: isBananaDietItem(d) ? nextRate : d.monthlyKgRate } : d);
-                      setDietItems(updated);
-                      saveStoredDietItems(updated);
-                    }}
-                    style={{ width: '110px', padding: '4px 8px', textAlign: 'right', fontWeight: 900, border: '1.5px solid #2563eb', borderRadius: '6px' }}
-                  />
-                </div>
-              ))}
+            <div style={{ padding: '0.85rem', overflowY: 'auto', flex: 1 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#eff6ff', color: '#1e3a8a', fontWeight: 900 }}>
+                    <th style={{ border: '1px solid #bfdbfe', padding: '6px', textAlign: 'center' }}>#</th>
+                    <th style={{ border: '1px solid #bfdbfe', padding: '6px', textAlign: 'left' }}>Food Item Name</th>
+                    <th style={{ border: '1px solid #bfdbfe', padding: '6px', textAlign: 'center' }}>Unit</th>
+                    <th style={{ border: '1px solid #bfdbfe', padding: '6px', textAlign: 'left' }}>Contractor Name</th>
+                    <th style={{ border: '1px solid #bfdbfe', padding: '6px', textAlign: 'center' }}>Effective Quarter</th>
+                    <th style={{ border: '1px solid #bfdbfe', padding: '6px', textAlign: 'center' }}>Effective Date</th>
+                    <th style={{ border: '1px solid #bfdbfe', padding: '6px', textAlign: 'right' }}>Approved Rate (₹)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dietItems.map((it, idx) => {
+                    const assigned = FOOD_ITEM_SUPPLIER_ASSIGNMENT_MAP[Number(it.itemId)];
+                    const cName = it.contractorName || assigned?.contractorName || (Number(it.contractorId) === 2 ? 'Jamunali JM' : 'Srinivasan B');
+                    const effQuarter = it.effectiveQuarter || assigned?.effectiveQuarter || `Q${Math.ceil(selectedMonth / 3)} (${selectedYear})`;
+                    const effDate = it.effectiveDate || assigned?.effectiveDate || `01/${String(Math.floor((selectedMonth - 1) / 3) * 3 + 1).padStart(2, '0')}/${selectedYear}`;
+                    return (
+                      <tr key={it.itemId} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                        <td style={{ border: '1px solid #e2e8f0', padding: '5px', textAlign: 'center', fontWeight: 800 }}>{idx + 1}</td>
+                        <td style={{ border: '1px solid #e2e8f0', padding: '5px', fontWeight: 800 }}>{it.itemName} {it.itemNameEn ? `(${it.itemNameEn})` : ''}</td>
+                        <td style={{ border: '1px solid #e2e8f0', padding: '5px', textAlign: 'center', fontWeight: 700 }}>{it.unit}</td>
+                        <td style={{ border: '1px solid #e2e8f0', padding: '5px', fontWeight: 800, color: '#991b1b' }}>{cName}</td>
+                        <td style={{ border: '1px solid #e2e8f0', padding: '5px', textAlign: 'center', fontWeight: 700, color: '#1e40af' }}>{effQuarter}</td>
+                        <td style={{ border: '1px solid #e2e8f0', padding: '5px', textAlign: 'center', fontWeight: 700, color: '#334155' }}>{effDate}</td>
+                        <td style={{ border: '1px solid #e2e8f0', padding: '5px', textAlign: 'right' }}>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.10"
+                            value={it.approvedRate}
+                            onChange={(e) => {
+                              const nextRate = Math.max(0, parseFloat(e.target.value) || 0);
+                              const updated = dietItems.map(d => d.itemId === it.itemId ? { ...d, approvedRate: nextRate, rate: nextRate, monthlyKgRate: isBananaDietItem(d) ? nextRate : d.monthlyKgRate } : d);
+                              setDietItems(updated);
+                              saveStoredDietItems(updated);
+                            }}
+                            style={{ width: '95px', padding: '4px 6px', textAlign: 'right', fontWeight: 900, border: '1.5px solid #2563eb', borderRadius: '6px' }}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
             <div style={{ padding: '0.75rem 1rem', backgroundColor: '#f8fafc', borderTop: '1px solid #cbd5e1', textAlign: 'right' }}>
               <button

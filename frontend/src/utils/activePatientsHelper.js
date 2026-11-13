@@ -819,24 +819,26 @@ export const getMoveAuditLogs = () => {
   }
 };
 
-// Master Approved Rates dictionary so approvedRate is the Single Source of Truth
+// Master Approved Rates dictionary so approvedRate is the Single Source of Truth (Food Item–Supplier Assignment Table)
 export const MASTER_APPROVED_RATES = {
-  // Contractor 1: Eggs & Bananas
+  // Contractor 1 (Srinivasan B) & Contractor 2 (Jamunali JM) Approved Rates
   'முட்டை': 5.50, 'Egg': 5.50,
   'வாழைப்பழம்': 40.00, 'Banana': 40.00,
+  'வாழைப்பழம் (Banana)': 40.00,
   'வாழைப்பழம் – பூவன்': 40.00, 'Banana (Poovan)': 40.00,
   'உருளைக்கிழங்கு': 25.00, 'Potato': 25.00,
   'அவரைக்காய்': 30.00, 'Broad Beans': 30.00,
   'முருங்கைக்காய்': 25.00, 'Drumstick': 25.00,
   'பீட்ரூட்': 30.00, 'Beetroot': 30.00,
 
-  // Contractor 2: Vegetables & Greens
-  'கீரை – அரைக்கீரை மட்டும்': 30.00, 'Greens (Araikeerai only)': 30.00,
+  // Vegetables & Greens
+  'கீரை – அரைக்கீரை மட்டும்': 27.40, 'Greens (Araikeerai only)': 27.40,
   'வெங்காயம்  பெல்லாரி': 30.00, 'வெங்காயம் பெல்லாரி': 30.00, 'Bellary Onion': 30.00,
   'பீன்ஸ்': 40.00, 'Beans': 40.00,
   'கேரட்': 30.00, 'Carrot': 30.00,
   'கருவேப்பிலை': 40.00, 'Curry Leaves': 40.00,
   'கொத்தமல்லித்தழை': 50.00, 'Coriander Leaves': 50.00,
+  'கருவேப்பிலை கொத்தமல்லி': 60.00, 'Curry & Coriander Leaves': 60.00,
   'பச்சை மிளகாய்': 60.00, 'Green Chilli': 60.00,
   'பூண்டு': 180.00, 'Garlic': 180.00,
   'இஞ்சி': 120.00, 'Ginger': 120.00,
@@ -849,37 +851,38 @@ export const MASTER_APPROVED_RATES = {
   'முள்ளங்கி': 22.00, 'Radish': 22.00,
   'கொத்தவரங்காய்': 19.00, 'Cluster Beans': 19.00,
 
-  // Contractor 3: Provisions & Groceries
+  // Provisions & Groceries (Assigned to Srinivasan B / Jamunali JM in Food Item–Supplier Assignment)
   'ஆவின் பால்': 44.00, 'Aavin Milk': 44.00,
   'பொன்னி புழுங்கல் அரிசி': 48.00, 'Ponni Boiled Rice': 48.00,
   'பச்சரிசி': 48.00, 'Raw Rice': 48.00,
   'புழுங்கல் அரிசி': 48.00, 'Boiled Rice': 48.00,
-  'துவரம் பருப்பு': 145.00, 'Toor Dal': 145.00,
+  'துவரம் பருப்பு': 85.00, 'Toor Dal': 85.00,
   'பாசிப்பருப்பு': 115.00, 'Moong Dal': 115.00,
-  'மிளகு': 720.00, 'Black Pepper': 720.00,
-  'சீரகம்': 380.00, 'Cumin Seeds': 380.00,
+  'மிளகு': 700.00, 'Black Pepper': 700.00,
+  'சீரகம்': 267.00, 'Cumin Seeds': 267.00,
   'பெருங்காயம்': 650.00, 'Asafoetida': 650.00,
-  'வெந்தயம்': 95.00, 'Fenugreek Seeds': 95.00,
-  'கடலை எண்ணெய்': 185.00, 'Groundnut Oil': 185.00,
-  'கொத்தமல்லி விதை': 140.00, 'Coriander Seeds': 140.00,
-  'ரவை': 42.00, 'Rava / Semolina': 42.00,
-  'உப்பு': 14.00, 'Salt': 14.00,
-  'கருப்பு உளுத்தம் பருப்பு': 135.00, 'Black Urad Dal': 135.00,
-  'கருப்பு கொண்டைக்கடலை': 90.00, 'Black Chickpeas (Kala Chana)': 90.00,
+  'வெந்தயம்': 89.00, 'Fenugreek Seeds': 89.00,
+  'கடலை எண்ணெய்': 150.00, 'Groundnut Oil': 150.00,
+  'கொத்தமல்லி விதை': 90.00, 'Coriander Seeds': 90.00,
+  'ரவை': 35.00, 'Rava / Semolina': 35.00,
+  'உப்பு': 9.00, 'Salt': 9.00,
+  'கருப்பு உளுத்தம் பருப்பு': 75.00, 'Black Urad Dal': 75.00,
+  'கருப்பு கொண்டைக்கடலை': 71.40, 'Black Chickpeas (Kala Chana)': 71.40,
   'கோதுமை உப்புமா ரவை': 45.00, 'Wheat Upma Rava': 45.00,
   'டீ தூள்': 260.00, 'Tea Powder': 260.00,
   'சர்க்கரை': 42.00, 'Sugar': 42.00,
   'ஆட்டா': 44.00, 'Atta': 44.00,
   'அவல்': 48.00, 'Aval / Poha': 48.00,
-  'மஞ்சள்': 25.00, 'Turmeric': 25.00,
-  'மஞ்சள் தூள்': 190.00, 'Turmeric Powder': 190.00,
+  'மஞ்சள்': 200.00, 'Turmeric': 200.00,
+  'மஞ்சள் தூள்': 200.00, 'Turmeric Powder': 200.00,
   'மிளகாய் தூள்': 280.00, 'Chilli Powder': 280.00,
-  'மிளகாய் வற்றல்': 240.00, 'Dry Red Chilli': 240.00,
-  'காய்ந்த மிளகாய்': 240.00,
-  'புளி – விதை நீக்கியது': 25.00, 'புளி - விதை நீக்கியது': 25.00, 'Tamarind (Seedless)': 25.00, 'புளி': 25.00, 'Tamarind': 25.00,
-  'கடுகு': 95.00, 'Mustard Seeds': 95.00, 'Mustard': 95.00,
+  'மிளகாய் வற்றல்': 160.00, 'Dry Red Chilli': 160.00,
+  'காய்ந்த மிளகாய்': 160.00,
+  'புளி – விதை நீக்கியது': 76.50, 'புளி - விதை நீக்கியது': 76.50, 'Tamarind (Seedless)': 76.50, 'புளி': 76.50, 'Tamarind': 76.50,
+  'கடுகு': 90.00, 'Mustard Seeds': 90.00, 'Mustard': 90.00,
   'சோம்பு': 210.00, 'Fennel': 210.00,
   'மிளகாய் அறவை': 450.00, 'Chilli Grinding Set': 450.00,
+  'காய்கறி': 19.00, 'காய்கறி (Vegetable)': 19.00, 'Vegetables': 19.00,
   'பொறியல் காய்கறி': 19.00, 'Poriyal Vegetable': 19.00
 };
 
@@ -896,8 +899,10 @@ export const DIET_ITEM_MASTER = [
     perPersonQty: 0.001,
     wastageRate: 0.0000,
     unit: 'Kg',
-    approvedRate: 25.00,
-    rate: 25.00,
+    approvedRate: 200.00,
+    rate: 200.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 2. துவரம் பருப்பு
@@ -911,8 +916,10 @@ export const DIET_ITEM_MASTER = [
     perPersonQty: 0.050,
     wastageRate: 0.0000,
     unit: 'Kg',
-    approvedRate: 145.00,
-    rate: 145.00,
+    approvedRate: 85.00,
+    rate: 85.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 3. மிளகு
@@ -926,8 +933,10 @@ export const DIET_ITEM_MASTER = [
     perPersonQty: 0.001,
     wastageRate: 0.0000,
     unit: 'Kg',
-    approvedRate: 720.00,
-    rate: 720.00,
+    approvedRate: 700.00,
+    rate: 700.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 4. சீரகம்
@@ -941,8 +950,10 @@ export const DIET_ITEM_MASTER = [
     perPersonQty: 0.001,
     wastageRate: 0.0000,
     unit: 'Kg',
-    approvedRate: 380.00,
-    rate: 380.00,
+    approvedRate: 267.00,
+    rate: 267.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 5. காய்ந்த மிளகாய்
@@ -956,8 +967,10 @@ export const DIET_ITEM_MASTER = [
     perPersonQty: 0.001,
     wastageRate: 0.0000,
     unit: 'Kg',
-    approvedRate: 240.00,
-    rate: 240.00,
+    approvedRate: 160.00,
+    rate: 160.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 6. கடுகு
@@ -971,8 +984,10 @@ export const DIET_ITEM_MASTER = [
     perPersonQty: 0.001,
     wastageRate: 0.0000,
     unit: 'Kg',
-    approvedRate: 95.00,
-    rate: 95.00,
+    approvedRate: 90.00,
+    rate: 90.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 7. புளி – விதை நீக்கியது
@@ -986,121 +1001,137 @@ export const DIET_ITEM_MASTER = [
     perPersonQty: 0.015,
     wastageRate: 0.0000,
     unit: 'Kg',
-    approvedRate: 25.00,
-    rate: 25.00,
+    approvedRate: 76.50,
+    rate: 76.50,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 8. வெந்தயம்
   {
     itemId: 8,
     serialNo: 8,
-    contractorId: 3,
-    contractorName: 'Provisions Supplier',
+    contractorId: 2,
+    contractorName: 'Jamunali JM',
     itemName: 'வெந்தயம்',
     itemNameEn: 'Fenugreek Seeds',
     perPersonQty: 0.001,
     wastageRate: 0.0000,
     unit: 'Kg',
-    approvedRate: 95.00,
-    rate: 95.00,
+    approvedRate: 89.00,
+    rate: 89.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 9. கடலை எண்ணெய்
   {
     itemId: 9,
     serialNo: 9,
-    contractorId: 3,
-    contractorName: 'Provisions Supplier',
+    contractorId: 1,
+    contractorName: 'Srinivasan B',
     itemName: 'கடலை எண்ணெய்',
     itemNameEn: 'Groundnut Oil',
     perPersonQty: 0.020,
     wastageRate: 0.0000,
     unit: 'Litre',
-    approvedRate: 185.00,
-    rate: 185.00,
+    approvedRate: 150.00,
+    rate: 150.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 10. கொத்தமல்லி விதை
   {
     itemId: 10,
     serialNo: 10,
-    contractorId: 3,
-    contractorName: 'Provisions Supplier',
+    contractorId: 1,
+    contractorName: 'Srinivasan B',
     itemName: 'கொத்தமல்லி விதை',
     itemNameEn: 'Coriander Seeds',
     perPersonQty: 0.002,
     wastageRate: 0.0000,
     unit: 'Kg',
-    approvedRate: 140.00,
-    rate: 140.00,
+    approvedRate: 90.00,
+    rate: 90.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 11. ரவை
   {
     itemId: 11,
     serialNo: 11,
-    contractorId: 3,
-    contractorName: 'Provisions Supplier',
+    contractorId: 1,
+    contractorName: 'Srinivasan B',
     itemName: 'ரவை',
     itemNameEn: 'Rava / Semolina',
     perPersonQty: 0.075,
     wastageRate: 0.0000,
     unit: 'Kg',
-    approvedRate: 42.00,
-    rate: 42.00,
+    approvedRate: 35.00,
+    rate: 35.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 12. உப்பு
   {
     itemId: 12,
     serialNo: 12,
-    contractorId: 3,
-    contractorName: 'Provisions Supplier',
+    contractorId: 1,
+    contractorName: 'Srinivasan B',
     itemName: 'உப்பு',
     itemNameEn: 'Salt',
     perPersonQty: 0.007,
     wastageRate: 0.0000,
     unit: 'Kg',
-    approvedRate: 14.00,
-    rate: 14.00,
+    approvedRate: 9.00,
+    rate: 9.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 13. கருப்பு உளுத்தம் பருப்பு
   {
     itemId: 13,
     serialNo: 13,
-    contractorId: 3,
-    contractorName: 'Provisions Supplier',
+    contractorId: 1,
+    contractorName: 'Srinivasan B',
     itemName: 'கருப்பு உளுத்தம் பருப்பு',
     itemNameEn: 'Black Urad Dal',
     perPersonQty: 0.030,
     wastageRate: 0.0000,
     unit: 'Kg',
-    approvedRate: 135.00,
-    rate: 135.00,
+    approvedRate: 75.00,
+    rate: 75.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 14. கருப்பு கொண்டைக்கடலை
   {
     itemId: 14,
     serialNo: 14,
-    contractorId: 3,
-    contractorName: 'Provisions Supplier',
+    contractorId: 2,
+    contractorName: 'Jamunali JM',
     itemName: 'கருப்பு கொண்டைக்கடலை',
     itemNameEn: 'Black Chickpeas (Kala Chana)',
     perPersonQty: 0.030,
     wastageRate: 0.0000,
     unit: 'Kg',
-    approvedRate: 90.00,
-    rate: 90.00,
+    approvedRate: 71.40,
+    rate: 71.40,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 15. கோதுமை உப்புமா ரவை
   {
     itemId: 15,
     serialNo: 15,
-    contractorId: 3,
-    contractorName: 'Provisions Supplier',
+    contractorId: 1,
+    contractorName: 'Srinivasan B',
     itemName: 'கோதுமை உப்புமா ரவை',
     itemNameEn: 'Wheat Upma Rava',
     perPersonQty: 0.075,
@@ -1108,6 +1139,8 @@ export const DIET_ITEM_MASTER = [
     unit: 'Kg',
     approvedRate: 45.00,
     rate: 45.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 16. கீரை – அரைக்கீரை மட்டும்
@@ -1121,8 +1154,10 @@ export const DIET_ITEM_MASTER = [
     perPersonQty: 0.100,
     wastageRate: 0.1250, // 1/8 (12.5%)
     unit: 'Kg',
-    approvedRate: 30.00,
-    rate: 30.00,
+    approvedRate: 27.40,
+    rate: 27.40,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 17. வெங்காயம்  பெல்லாரி
@@ -1138,14 +1173,16 @@ export const DIET_ITEM_MASTER = [
     unit: 'Kg',
     approvedRate: 30.00,
     rate: 30.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 18. கருவேப்பிலை
   {
     itemId: 18,
     serialNo: 3,
-    contractorId: 2,
-    contractorName: 'Jamunali JM',
+    contractorId: 1,
+    contractorName: 'Srinivasan B',
     itemName: 'கருவேப்பிலை',
     itemNameEn: 'Curry Leaves',
     perPersonQty: 0.001,
@@ -1153,14 +1190,16 @@ export const DIET_ITEM_MASTER = [
     unit: 'Kg',
     approvedRate: 40.00,
     rate: 40.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 19. கொத்தமல்லித்தழை
   {
     itemId: 19,
     serialNo: 4,
-    contractorId: 2,
-    contractorName: 'Jamunali JM',
+    contractorId: 1,
+    contractorName: 'Srinivasan B',
     itemName: 'கொத்தமல்லித்தழை',
     itemNameEn: 'Coriander Leaves',
     perPersonQty: 0.001,
@@ -1168,6 +1207,8 @@ export const DIET_ITEM_MASTER = [
     unit: 'Kg',
     approvedRate: 50.00,
     rate: 50.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 21. தக்காளி
@@ -1183,6 +1224,8 @@ export const DIET_ITEM_MASTER = [
     unit: 'Kg',
     approvedRate: 24.40,
     rate: 24.40,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 22. பீன்ஸ்
@@ -1198,6 +1241,8 @@ export const DIET_ITEM_MASTER = [
     unit: 'Kg',
     approvedRate: 40.00,
     rate: 40.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 23. கேரட்
@@ -1213,6 +1258,8 @@ export const DIET_ITEM_MASTER = [
     unit: 'Kg',
     approvedRate: 30.00,
     rate: 30.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 24. சின்ன வெங்காயம்
@@ -1228,6 +1275,8 @@ export const DIET_ITEM_MASTER = [
     unit: 'Kg',
     approvedRate: 45.00,
     rate: 45.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 34. வாழைப்பழம் – பூவன் (1 Kg = 10 Bananas, 1 Patient = 0.100 Kg, Approved Rate = ₹40/Kg)
@@ -1243,14 +1292,16 @@ export const DIET_ITEM_MASTER = [
     unit: 'Kg',
     approvedRate: 40.00,
     rate: 40.00,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: false
   },
   // 35. முட்டை
   {
     itemId: 35,
     serialNo: 2,
-    contractorId: 1,
-    contractorName: 'Srinivasan B',
+    contractorId: 2,
+    contractorName: 'Jamunali JM',
     itemName: 'முட்டை',
     itemNameEn: 'Egg',
     perPersonQty: 1,
@@ -1258,6 +1309,8 @@ export const DIET_ITEM_MASTER = [
     unit: 'No',
     approvedRate: 5.50,
     rate: 5.50,
+    effectiveQuarter: 'Q3 (Oct–Dec 2026)',
+    effectiveDate: '01/10/2026',
     isEgg: true
   }
 ];
@@ -1313,12 +1366,59 @@ export const DEFAULT_CONTRACTORS = [
 ];
 
 export const CONTRACTORS_VERSION = 'v3_srinivasan_jamunali';
-export const DIET_ITEMS_VERSION = 'v9_banana_kg_40_srinivasan';
+export const DIET_ITEMS_VERSION = 'v10_food_item_supplier_assignment_sync';
 
-// Enforce daily Srinivasan B items: பீன்ஸ் (₹40), கேரட் (₹30), தக்காளி (₹24.40), வெங்காயம் பெல்லாரி (₹30.00), வாழைப்பழம் – பூவன் (Kg, ₹40)
+// Official Contractor mapping & Approved Rate Master from Food Item–Supplier Assignment (Diet Food Item & Contractor Code Management)
+export const FOOD_ITEM_SUPPLIER_ASSIGNMENT_MAP = {
+  1: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 200.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  2: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 85.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  3: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 700.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  4: { contractorId: 2, contractorName: 'Jamunali JM', approvedRate: 267.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  5: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 160.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  6: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 90.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  7: { contractorId: 2, contractorName: 'Jamunali JM', approvedRate: 76.50, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  8: { contractorId: 2, contractorName: 'Jamunali JM', approvedRate: 89.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  9: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 150.00, unit: 'Litre', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  10: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 90.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  11: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 35.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  12: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 9.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  13: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 75.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  14: { contractorId: 2, contractorName: 'Jamunali JM', approvedRate: 71.40, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  15: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 45.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  16: { contractorId: 2, contractorName: 'Jamunali JM', approvedRate: 27.40, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  17: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 30.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  18: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 40.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  19: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 50.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  21: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 24.40, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  22: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 40.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  23: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 30.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  24: { contractorId: 2, contractorName: 'Jamunali JM', approvedRate: 45.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  34: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 40.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  35: { contractorId: 2, contractorName: 'Jamunali JM', approvedRate: 5.50, unit: 'No', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  998: { contractorId: 2, contractorName: 'Jamunali JM', approvedRate: 19.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' },
+  1000: { contractorId: 1, contractorName: 'Srinivasan B', approvedRate: 60.00, unit: 'Kg', effectiveQuarter: 'Q3 (Oct–Dec 2026)', effectiveDate: '01/10/2026' }
+};
+
+// Enforce daily Srinivasan B items & heal legacy Provisions Supplier items to Food Item-Supplier Assignment
 export const enforceSrinivasanDailyFourItems = (itemsList) => {
   if (!Array.isArray(itemsList)) return [];
-  const list = [...itemsList];
+  const list = itemsList.map(it => {
+    const idNum = Number(it.itemId);
+    const assigned = FOOD_ITEM_SUPPLIER_ASSIGNMENT_MAP[idNum];
+    const isLegacyProvisions =
+      Number(it.contractorId) === 3 ||
+      String(it.contractorName || '').toLowerCase().includes('provisions');
+    if (assigned && (isLegacyProvisions || !it.contractorName || !String(it.contractorName).trim())) {
+      return {
+        ...it,
+        contractorId: assigned.contractorId,
+        contractorName: assigned.contractorName,
+        approvedRate: Number(it.approvedRate) > 0 ? it.approvedRate : assigned.approvedRate,
+        rate: Number(it.rate) > 0 ? it.rate : assigned.approvedRate
+      };
+    }
+    return it;
+  });
   const mandatorySpecs = [
     { itemId: 17, serialNo: 4, contractorId: 1, contractorName: 'Srinivasan B', itemName: 'வெங்காயம்  பெல்லாரி', itemNameEn: 'Bellary Onion', perPersonQty: 0.050, wastageRate: 0.1250, unit: 'Kg', approvedRate: 30.00, rate: 30.00, isEgg: false, isLocked: true },
     { itemId: 21, serialNo: 5, contractorId: 1, contractorName: 'Srinivasan B', itemName: 'தக்காளி', itemNameEn: 'Tomato', perPersonQty: 0.050, wastageRate: 0.1250, unit: 'Kg', approvedRate: 24.40, rate: 24.40, isEgg: false, isLocked: true },
@@ -1399,11 +1499,25 @@ export const getStoredDietItems = () => {
         });
         const updated = filtered.map(it => {
           let item = { ...it };
-          if (item.itemId === 35 || item.itemName === 'முட்டை' || item.itemNameEn === 'Egg') {
+          const idNum = Number(item.itemId);
+          const assigned = FOOD_ITEM_SUPPLIER_ASSIGNMENT_MAP[idNum];
+          if (idNum === 35 || item.itemName === 'முட்டை' || item.itemNameEn === 'Egg') {
             item.isEgg = true;
           }
+          // Heal any legacy Provisions Supplier (Contractor 3) assignment to match Food Item–Supplier Assignment
+          if (
+            assigned &&
+            (Number(item.contractorId) === 3 ||
+              String(item.contractorName || '').toLowerCase().includes('provisions'))
+          ) {
+            item.contractorId = assigned.contractorId;
+            item.contractorName = assigned.contractorName;
+            item.approvedRate = assigned.approvedRate;
+            item.rate = assigned.approvedRate;
+            hasModified = true;
+          }
           if (item.approvedRate === undefined || item.approvedRate === null || parseFloat(item.approvedRate) === 0) {
-            const defRate = MASTER_APPROVED_RATES[item.itemName] || MASTER_APPROVED_RATES[item.itemNameEn] || 25.0;
+            const defRate = (assigned && assigned.approvedRate) || MASTER_APPROVED_RATES[item.itemName] || MASTER_APPROVED_RATES[item.itemNameEn] || 25.0;
             item.approvedRate = defRate;
             item.rate = defRate;
             hasModified = true;
@@ -1411,19 +1525,23 @@ export const getStoredDietItems = () => {
           if (!item.contractorName || !item.contractorName.trim()) {
             if (item.contractorId === 1) item.contractorName = 'Srinivasan B';
             else if (item.contractorId === 2) item.contractorName = 'Jamunali JM';
-            else if (item.contractorId === 3) item.contractorName = 'Provisions Supplier';
-            else item.contractorName = `Contractor ${item.contractorId}`;
+            else if (assigned) {
+              item.contractorId = assigned.contractorId;
+              item.contractorName = assigned.contractorName;
+            } else {
+              item.contractorName = `Contractor ${item.contractorId}`;
+            }
             hasModified = true;
           }
           return item;
         });
+        const withMandatory = enforceSrinivasanDailyFourItems(updated);
         if (hasModified) {
           try {
-            localStorage.setItem('gh_diet_food_items_master', JSON.stringify(updated));
+            localStorage.setItem('gh_diet_food_items_master', JSON.stringify(withMandatory));
             localStorage.setItem('gh_diet_items_version', DIET_ITEMS_VERSION);
           } catch (e) {}
         }
-        const withMandatory = enforceSrinivasanDailyFourItems(updated);
         if (withMandatory.length > 0) return withMandatory;
       }
     }
@@ -1436,7 +1554,7 @@ export const getStoredDietItems = () => {
     ...it,
     approvedRate: it.approvedRate || MASTER_APPROVED_RATES[it.itemName] || MASTER_APPROVED_RATES[it.itemNameEn] || 25.0,
     rate: it.approvedRate || MASTER_APPROVED_RATES[it.itemName] || MASTER_APPROVED_RATES[it.itemNameEn] || 25.0,
-    contractorName: it.contractorId === 1 ? 'Srinivasan B' : (it.contractorId === 2 ? 'Jamunali JM' : (it.contractorId === 3 ? 'Provisions Supplier' : `Contractor ${it.contractorId}`))
+    contractorName: it.contractorId === 1 ? 'Srinivasan B' : (it.contractorId === 2 ? 'Jamunali JM' : `Contractor ${it.contractorId}`)
   }));
 
   try {
