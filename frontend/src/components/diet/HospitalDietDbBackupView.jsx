@@ -77,12 +77,23 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
           data.forEach(rec => {
             const rawDate = String(rec.dietDate || rec.date || '').trim().slice(0, 10);
             if (!rawDate) return;
+            let parsedObj = null;
+            if (rec.dataJson) {
+              try {
+                parsedObj = JSON.parse(rec.dataJson);
+              } catch (e) {}
+            }
+            const cSets = Math.max(0, parseInt(parsedObj?.chilliSetCount, 10) || 0);
+            const cKg = (cSets * 22.063).toFixed(3);
+            const chilliDisplay = `${cSets} ${cSets === 1 ? 'Set' : 'Sets'} (${cKg} Kg)`;
             mergedByDate[rawDate] = {
               ...rec,
               dietDate: rawDate,
-              totalDiet: 0,
-              totalSelfFood: parseInt(rec.totalSelfFood, 10) || 0,
-              totalEgg: parseInt(rec.totalEgg, 10) || 0,
+              totalDiet: parseInt(rec.totalDiet, 10) || parseInt(parsedObj?.directTotals?.totalPatients, 10) || 0,
+              totalSelfFood: parseInt(rec.totalSelfFood, 10) || parseInt(parsedObj?.directTotals?.totalSelfFood, 10) || 0,
+              totalEgg: parseInt(rec.totalEgg, 10) || parseInt(parsedObj?.directTotals?.totalEgg, 10) || 0,
+              chilliSetCount: cSets,
+              chilliSetDisplay: chilliDisplay,
               updatedAt: rec.updatedAt || null
             };
           });
@@ -129,7 +140,7 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
     fetchAllData();
   }, [fetchAllData]);
 
-  // Helper to parse ward rows from dataJson safely (Diet Count data value is always 0, never auto-updated)
+  // Helper to parse ward rows from dataJson safely
   const getParsedWardRows = (record) => {
     if (!record || !record.dataJson) return [];
     try {
@@ -137,14 +148,14 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
       const rawArr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.rows) ? parsed.rows : []);
       return rawArr.map(w => ({
         ...w,
-        dietCount: 0
+        dietCount: parseInt(w.dietCount, 10) || 0
       }));
     } catch (e) {
       return [];
     }
   };
 
-  // Compute 5 Dashboard Metrics
+  // Compute Metrics
   const totalManualDietRecords = manualRecords.length;
   
   // Total ward-level individual rows across all dates
@@ -159,8 +170,7 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
   });
   const totalWards = uniqueWardsSet.size || 12;
 
-  // Diet Count Data Value is always 0 (No Auto Update / No Old Diet Recalculation)
-  const totalDietCount = 0;
+  const totalDietCount = manualRecords.reduce((sum, r) => sum + (Number(r.totalDiet) || 0), 0);
   const totalEggCount = manualRecords.reduce((sum, r) => sum + (Number(r.totalEgg) || 0), 0);
 
   // Trigger file download helper
@@ -430,71 +440,6 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
           </div>
         </div>
 
-        {/* 1. Dashboard Metrics Grid (5 Official Metrics as Required) */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
-          
-          {/* Metric 1: Total Diet Records */}
-          <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '10px', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <div style={{ width: '42px', height: '42px', borderRadius: '10px', backgroundColor: '#eff6ff', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <FileText size={22} />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#64748b' }}>Total Diet Records</div>
-              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f172a' }}>{totalDietRecords}</div>
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>மொத்த உணவுப் பதிவுகள்</div>
-            </div>
-          </div>
-
-          {/* Metric 2: Total Manual Diet Records */}
-          <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '10px', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <div style={{ width: '42px', height: '42px', borderRadius: '10px', backgroundColor: '#fef3c7', color: '#b45309', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Calendar size={22} />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#64748b' }}>Total Manual Diet Records</div>
-              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#b45309' }}>{totalManualDietRecords}</div>
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>மொத்த மேனுவல் டயட் தேதிகள்</div>
-            </div>
-          </div>
-
-          {/* Metric 3: Total Wards */}
-          <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '10px', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <div style={{ width: '42px', height: '42px', borderRadius: '10px', backgroundColor: '#f3e8ff', color: '#7c3aed', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Layers size={22} />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#64748b' }}>Total Wards</div>
-              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#7c3aed' }}>{totalWards}</div>
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>மொத்த வார்டுகளின் எண்ணிக்கை</div>
-            </div>
-          </div>
-
-          {/* Metric 4: Total Diet Count */}
-          <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '10px', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <div style={{ width: '42px', height: '42px', borderRadius: '10px', backgroundColor: '#e0f2fe', color: '#0369a1', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Utensils size={22} />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#64748b' }}>Total Diet Count</div>
-              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0284c7' }}>{totalDietCount.toLocaleString('en-IN')}</div>
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>மொத்த உணவு எண்ணிக்கை</div>
-            </div>
-          </div>
-
-          {/* Metric 5: Total Egg Count */}
-          <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '10px', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <div style={{ width: '42px', height: '42px', borderRadius: '10px', backgroundColor: '#ecfdf5', color: '#059669', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Egg size={22} />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#64748b' }}>Total Egg Count</div>
-              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#059669' }}>{totalEggCount.toLocaleString('en-IN')}</div>
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>மொத்த முட்டை எண்ணிக்கை</div>
-            </div>
-          </div>
-
-        </div>
-
         {/* Status Alert Banner — Centered */}
         {statusMsg.text && (
           <div style={{
@@ -517,96 +462,7 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
           </div>
         )}
 
-        {/* Security & Instruction Notice */}
-        <div style={{ backgroundColor: '#fffbeb', border: '1.5px solid #fde68a', borderRadius: '10px', padding: '1rem 1.25rem', marginBottom: '1.5rem', display: 'flex', alignItems: 'flex-start', gap: '0.75rem', fontSize: '0.9rem', color: '#92400e', lineHeight: 1.45 }}>
-          <ShieldCheck size={24} style={{ flexShrink: 0, marginTop: '2px', color: '#b45309' }} />
-          <div>
-            <strong>Hospital Diet Data Safety Notice:</strong> மருத்துவமனை உணவுப் பராமரிப்பு மேனுவல் டயட் பதிவுகள், வார்டு விவரங்கள் மற்றும் உணவுப் பொருள் சப்ளையர் குறியீடுகளைத் தனித்துவமாகப் பாதுகாக்க இந்த வசதி ஏற்படுத்தப்பட்டுள்ளது. Accounts, Cash Book அல்லது பிற பதிவுகள் இதில் கலக்காது. தரவிறக்கம் செய்யப்படும் Backup கோப்புகள் எதிர்காலத்தில் தரவுகளை மீட்டெடுக்கவும் (Restore), தணிக்கைக்கும் (Audit) முழுமையாகப் பயன்படும்.
-            {lastBackupTime && <span style={{ display: 'block', marginTop: '4px', fontWeight: '700', color: '#047857' }}>Last backup downloaded at: {lastBackupTime}</span>}
-          </div>
-        </div>
-
-        {/* 2. Three Dedicated Download Cards Grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.25rem', marginBottom: '2rem' }}>
-          
-          {/* Card 1: SQL Database Dump */}
-          <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #bae6fd', borderRadius: '12px', padding: '1.5rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', boxShadow: '0 2px 6px rgba(2,132,199,0.08)' }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <FileCode size={24} color="#0284c7" />
-                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#0f172a' }}>SQL Dump File</h3>
-                </div>
-                <span style={{ backgroundColor: '#e0f2fe', color: '#0369a1', padding: '0.2rem 0.6rem', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 800 }}>.SQL</span>
-              </div>
-              <p style={{ margin: '0 0 1.25rem 0', fontSize: '0.88rem', color: '#475569', lineHeight: 1.45 }}>
-                Standard PostgreSQL database dump file with table structures (`manual_diet_records`, `diet_config_records`), insert queries for all <strong>{totalManualDietRecords}</strong> dates and <strong>{totalDietRecords}</strong> ward rows. Ready for server migration or database restore.
-              </p>
-            </div>
-            <button 
-              type="button" 
-              onClick={handleDownloadSQL}
-              disabled={downloading === 'sql' || loading}
-              style={{ width: '100%', padding: '0.65rem 1rem', backgroundColor: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '8px', fontWeight: 700, fontSize: '0.92rem', cursor: (downloading === 'sql' || loading) ? 'wait' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', boxShadow: '0 2px 4px rgba(2,132,199,0.2)' }}
-            >
-              <DownloadCloud size={18} />
-              {downloading === 'sql' ? 'Generating SQL...' : 'Download SQL Backup (.sql)'}
-            </button>
-          </div>
-
-          {/* Card 2: JSON Database Archive */}
-          <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #a7f3d0', borderRadius: '12px', padding: '1.5rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', boxShadow: '0 2px 6px rgba(16,185,129,0.08)' }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <Database size={24} color="#059669" />
-                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#0f172a' }}>JSON Database Archive</h3>
-                </div>
-                <span style={{ backgroundColor: '#d1fae5', color: '#047857', padding: '0.2rem 0.6rem', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 800 }}>.JSON</span>
-              </div>
-              <p style={{ margin: '0 0 1.25rem 0', fontSize: '0.88rem', color: '#475569', lineHeight: 1.45 }}>
-                Machine-readable JSON archive containing all dates, ward-wise counts (Diet, Self Food, Egg), remarks, timestamps, contractor assignments (Srinivasan B, Jamunali JM), and 35 food items configuration.
-              </p>
-            </div>
-            <button 
-              type="button" 
-              onClick={handleDownloadJSON}
-              disabled={downloading === 'json' || loading}
-              style={{ width: '100%', padding: '0.65rem 1rem', backgroundColor: '#059669', color: '#ffffff', border: 'none', borderRadius: '8px', fontWeight: 700, fontSize: '0.92rem', cursor: (downloading === 'json' || loading) ? 'wait' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', boxShadow: '0 2px 4px rgba(5,150,105,0.2)' }}
-            >
-              <DownloadCloud size={18} />
-              {downloading === 'json' ? 'Generating JSON...' : 'Download JSON Backup (.json)'}
-            </button>
-          </div>
-
-          {/* Card 3: Master Excel Backup */}
-          <div style={{ backgroundColor: '#ffffff', border: '1.5px solid #cbd5e1', borderRadius: '12px', padding: '1.5rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', boxShadow: '0 2px 6px rgba(0,0,0,0.05)' }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <FileSpreadsheet size={24} color="#16a34a" />
-                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#0f172a' }}>Master Excel Backup</h3>
-                </div>
-                <span style={{ backgroundColor: '#dcfce7', color: '#15803d', padding: '0.2rem 0.6rem', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 800 }}>.XLSX</span>
-              </div>
-              <p style={{ margin: '0 0 1.25rem 0', fontSize: '0.88rem', color: '#475569', lineHeight: 1.45 }}>
-                Multi-sheet Excel workbook with separated sheets for <strong>Ward Wise Diet Records</strong>, <strong>Date Wise Summary</strong>, <strong>Contractors</strong>, and <strong>35 Food Items Master</strong> for offline audit and reporting.
-              </p>
-            </div>
-            <button 
-              type="button" 
-              onClick={handleDownloadExcel}
-              disabled={downloading === 'excel' || loading}
-              style={{ width: '100%', padding: '0.65rem 1rem', backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '8px', fontWeight: 700, fontSize: '0.92rem', cursor: (downloading === 'excel' || loading) ? 'wait' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', boxShadow: '0 2px 4px rgba(22,163,74,0.2)' }}
-            >
-              <DownloadCloud size={18} />
-              {downloading === 'excel' ? 'Generating Excel...' : 'Download Excel Backup (.xlsx)'}
-            </button>
-          </div>
-
-        </div>
-
-        {/* 3. Database Records Table Preview */}
+        {/* Database Records Table Preview */}
         <div style={{ border: '1.5px solid #0f3b8c', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
           <div style={{ backgroundColor: '#0f3b8c', color: '#ffffff', padding: '0.85rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
             <div style={{ fontWeight: 800, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -626,97 +482,45 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
                   <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', width: '120px', color: '#0f3b8c', fontWeight: 700 }}>Total Diet</th>
                   <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', width: '130px', color: '#0f3b8c', fontWeight: 700 }}>Total Self Food</th>
                   <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', width: '120px', color: '#0f3b8c', fontWeight: 700 }}>Total Egg</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', width: '110px', color: '#0f3b8c', fontWeight: 700 }}>Ward Rows</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', width: '180px', color: '#0f3b8c', fontWeight: 700 }}>Last Updated</th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', width: '110px', color: '#0f3b8c', fontWeight: 700 }}>Details</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', width: '190px', color: '#0f3b8c', fontWeight: 700 }}>Chilli Grinding Set Quantity</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.75rem', textAlign: 'center', width: '190px', color: '#0f3b8c', fontWeight: 700 }}>Last Updated</th>
                 </tr>
               </thead>
               <tbody>
                 {manualRecords.length === 0 ? (
                   <tr>
-                    <td colSpan="8" style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>
+                    <td colSpan="7" style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>
                       No manual diet records found in database.
                     </td>
                   </tr>
                 ) : (
                   manualRecords.map((rec, idx) => {
-                    const wards = getParsedWardRows(rec);
-                    const isExpanded = expandedDate === rec.dietDate;
                     const isHighlighted = initialExpandedDate && rec.dietDate === initialExpandedDate;
 
                     return (
-                      <React.Fragment key={rec.dietDate || idx}>
-                        <tr style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: isHighlighted ? '#fef9c3' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc') }}>
-                          <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>
-                            {idx + 1}
-                          </td>
-                          <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 800, color: '#1e40af' }}>
-                            {rec.dietDate}
-                          </td>
-                          <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 900, fontSize: '1.02rem', color: '#1d4ed8', backgroundColor: isHighlighted ? '#fef08a' : 'transparent' }}>
-                            {rec.totalDiet}
-                          </td>
-                          <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>
-                            {rec.totalSelfFood}
-                          </td>
-                          <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 800, color: '#b45309' }}>
-                            {rec.totalEgg}
-                          </td>
-                          <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 600 }}>
-                            {wards.length} Wards
-                          </td>
-                          <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontSize: '0.85rem', color: '#64748b' }}>
-                            {rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('en-IN') : '-'}
-                          </td>
-                          <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center' }}>
-                            <button
-                              type="button"
-                              onClick={() => setExpandedDate(isExpanded ? null : rec.dietDate)}
-                              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.3rem 0.65rem', backgroundColor: isExpanded ? '#0f3b8c' : '#eff6ff', color: isExpanded ? '#ffffff' : '#1e40af', border: '1px solid #93c5fd', borderRadius: '5px', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
-                            >
-                              {isExpanded ? <ChevronUp size={14} /> : <Eye size={14} />}
-                              {isExpanded ? 'Hide' : 'View'}
-                            </button>
-                          </td>
-                        </tr>
-
-                        {/* Expanded Ward Wise Breakdown for this date */}
-                        {isExpanded && (
-                          <tr style={{ backgroundColor: '#f1f5f9' }}>
-                            <td colSpan="8" style={{ padding: '1rem', border: '1px solid #cbd5e1' }}>
-                              <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #cbd5e1', overflow: 'hidden' }}>
-                                <div style={{ backgroundColor: '#1e3a8a', color: '#ffffff', padding: '0.5rem 1rem', fontSize: '0.88rem', fontWeight: 700 }}>
-                                  Ward Wise Diet Details for Date: {rec.dietDate}
-                                </div>
-                                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}>
-                                  <thead>
-                                    <tr style={{ backgroundColor: '#e2e8f0', color: '#1e293b' }}>
-                                      <th style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', width: '50px' }}>Sl.No</th>
-                                      <th style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Ward Name</th>
-                                      <th style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', width: '110px' }}>Diet Count</th>
-                                      <th style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', width: '120px' }}>Self Food Count</th>
-                                      <th style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center', width: '130px' }}>Egg Required Count</th>
-                                      <th style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Remarks</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {wards.map((w, wIdx) => (
-                                      <tr key={wIdx} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                                        <td style={{ padding: '0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 600 }}>{wIdx + 1}</td>
-                                        <td style={{ padding: '0.45rem', border: '1px solid #e2e8f0', fontWeight: 600 }}>{w.wardName}</td>
-                                        <td style={{ padding: '0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, color: '#1e40af' }}>{w.dietCount}</td>
-                                        <td style={{ padding: '0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', color: '#475569' }}>{w.selfFoodCount}</td>
-                                        <td style={{ padding: '0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700, color: '#b45309' }}>{w.eggCount}</td>
-                                        <td style={{ padding: '0.45rem', border: '1px solid #e2e8f0', color: '#64748b' }}>{w.remarks || '-'}</td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
+                      <tr key={rec.dietDate || idx} style={{ borderBottom: '1px solid #cbd5e1', backgroundColor: isHighlighted ? '#fef9c3' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc') }}>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>
+                          {idx + 1}
+                        </td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 800, color: '#1e40af' }}>
+                          {rec.dietDate}
+                        </td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 900, fontSize: '1.02rem', color: '#1d4ed8', backgroundColor: isHighlighted ? '#fef08a' : 'transparent' }}>
+                          {rec.totalDiet}
+                        </td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 700, color: '#475569' }}>
+                          {rec.totalSelfFood}
+                        </td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 800, color: '#b45309' }}>
+                          {rec.totalEgg}
+                        </td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontWeight: 800, color: '#b91c1c' }}>
+                          {rec.chilliSetDisplay || '0 Sets (0.000 Kg)'}
+                        </td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '0.65rem', textAlign: 'center', fontSize: '0.85rem', color: '#64748b' }}>
+                          {rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('en-IN') : '-'}
+                        </td>
+                      </tr>
                     );
                   })
                 )}
