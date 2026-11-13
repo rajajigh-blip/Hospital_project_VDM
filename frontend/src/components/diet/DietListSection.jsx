@@ -4694,81 +4694,80 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                           <label style={{ display: 'block', fontWeight: 900, fontSize: '0.9rem', color: '#14532d', marginBottom: '0.45rem' }}>
                             3. Rate (₹ / Kg) :
                           </label>
-                          <input
-                            type="number"
-                            min="1"
-                            step="0.5"
-                            disabled={isDietLocked}
-                            value={selectedVegRate}
-                            onChange={(e) => {
-                              const nextRate = Math.max(1, parseFloat(e.target.value) || 19);
-                              const updatedSel = {
-                                ...poriyalSelection,
-                                vegId: selectedVegObj.id,
-                                id: selectedVegObj.id,
-                                vegName: selectedVegTamilName,
-                                name: selectedVegTamilName,
-                                contractorCode: selectedVegContractorCode,
-                                contractorName: selectedVegContractorName,
-                                rate: nextRate
-                              };
-                              setPoriyalSelection(updatedSel);
-                              saveStoredPoriyalSelection(selectedDate, updatedSel);
-                            }}
+                          <div
                             style={{
                               width: '100%',
-                              padding: '0.68rem',
-                              fontSize: '1.12rem',
-                              fontWeight: 900,
-                              color: '#14532d',
+                              padding: '0.5rem 0.85rem',
                               backgroundColor: '#ffffff',
                               border: '2px solid #16a34a',
                               borderRadius: '8px',
-                              textAlign: 'center',
-                              boxSizing: 'border-box'
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '0.45rem',
+                              boxSizing: 'border-box',
+                              minHeight: '48px'
                             }}
-                          />
+                          >
+                            <span style={{ fontSize: '1.45rem', fontWeight: 900, color: '#0f172a', lineHeight: 1 }}>₹</span>
+                            <input
+                              type="number"
+                              min="1"
+                              step="0.5"
+                              disabled={isDietLocked}
+                              value={selectedVegRate}
+                              onChange={(e) => {
+                                const nextRate = Math.max(1, parseFloat(e.target.value) || 19);
+                                const updatedSel = {
+                                  ...poriyalSelection,
+                                  vegId: selectedVegObj.id,
+                                  id: selectedVegObj.id,
+                                  vegName: selectedVegTamilName,
+                                  name: selectedVegTamilName,
+                                  contractorCode: selectedVegContractorCode,
+                                  contractorName: selectedVegContractorName,
+                                  rate: nextRate
+                                };
+                                setPoriyalSelection(updatedSel);
+                                saveStoredPoriyalSelection(selectedDate, updatedSel);
+                              }}
+                              style={{
+                                width: '75px',
+                                border: 'none',
+                                outline: 'none',
+                                fontSize: '1.22rem',
+                                fontWeight: 900,
+                                color: '#14532d',
+                                backgroundColor: 'transparent',
+                                textAlign: 'center'
+                              }}
+                            />
+                          </div>
                         </div>
                         <div style={{ flex: 1 }}>
                           <label style={{ display: 'block', fontWeight: 900, fontSize: '0.9rem', color: '#14532d', marginBottom: '0.45rem' }}>
                             4. Quantity (Kg) :
                           </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.100"
-                            disabled={isDietLocked}
-                            value={poriyalSupply.totalQty}
-                            onChange={(e) => {
-                              const rawVal = e.target.value;
-                              const customQtyVal = rawVal === '' ? null : Math.max(0, parseFloat(rawVal) || 0);
-                              const updatedSel = {
-                                ...poriyalSelection,
-                                vegId: selectedVegObj.id,
-                                id: selectedVegObj.id,
-                                vegName: selectedVegTamilName,
-                                name: selectedVegTamilName,
-                                contractorCode: selectedVegContractorCode,
-                                contractorName: selectedVegContractorName,
-                                rate: selectedVegRate,
-                                customQty: customQtyVal
-                              };
-                              setPoriyalSelection(updatedSel);
-                              saveStoredPoriyalSelection(selectedDate, updatedSel);
-                            }}
+                          <div
                             style={{
                               width: '100%',
-                              padding: '0.68rem',
-                              fontSize: '1.12rem',
-                              fontWeight: 900,
-                              color: '#1e3a8a',
+                              padding: '0.5rem 0.85rem',
                               backgroundColor: '#ffffff',
                               border: '2px solid #2563eb',
                               borderRadius: '8px',
-                              textAlign: 'center',
-                              boxSizing: 'border-box'
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              boxSizing: 'border-box',
+                              minHeight: '48px',
+                              fontSize: '1.42rem',
+                              fontWeight: 900,
+                              color: '#0f172a',
+                              letterSpacing: '0.3px'
                             }}
-                          />
+                          >
+                            {poriyalSupply.totalQtyFormatted}Kg
+                          </div>
                         </div>
                       </div>
                     </div>
