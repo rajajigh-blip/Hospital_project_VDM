@@ -84,17 +84,32 @@ export const getTemporaryActiveTransfersList = () => {
 
 export const isPatientTransferredToTempActive = (p) => {
   if (!p) return false;
+  const id = String(p.patientId || p.customPatientId || p.ipNumber || '').trim().toUpperCase();
+  const numPart = id.includes('-') ? id.substring(id.lastIndexOf('-') + 1).trim() : id;
+  const map = getTemporaryActiveTransfersMap();
+  if (id && (map[id] || (numPart && map[`2026-${numPart}`]))) {
+    return true;
+  }
+  // If patient was explicitly promoted back to Active Patients (and removed from temp active transfers map),
+  // do not allow stale backend wardName="Temporary Active Patients" to trap them in Temporary Active
+  if (id) {
+    const storedPromoted = getPromotedActiveIdsSet();
+    if (storedPromoted.has(id) || (numPart && storedPromoted.has(numPart)) || (numPart && storedPromoted.has(`2026-${numPart}`))) {
+      return false;
+    }
+    const overrides = getWardTransferOverridesMap();
+    const ov = overrides[id] || (numPart && overrides[`2026-${numPart}`]);
+    if (ov && ov.wardName && !String(ov.wardName).toLowerCase().includes('temporary active')) {
+      return false;
+    }
+  }
   const st = String(p.status || '').trim().toUpperCase();
   const wName = String(p.wardName || p.canonicalWardName || '').trim().toLowerCase();
   const wId = String(p.wardId || '').trim().toUpperCase();
   if (st === 'TEMPORARY_ACTIVE' || wName === 'temporary active patients' || wId === 'WARD_TEMP_ACTIVE') {
     return true;
   }
-  const id = String(p.patientId || p.customPatientId || p.ipNumber || '').trim().toUpperCase();
-  if (!id) return false;
-  const numPart = id.includes('-') ? id.substring(id.lastIndexOf('-') + 1).trim() : id;
-  const map = getTemporaryActiveTransfersMap();
-  return Boolean(map[id] || (numPart && map[`2026-${numPart}`]));
+  return false;
 };
 
 export const recordTemporaryActiveTransfer = (record) => {

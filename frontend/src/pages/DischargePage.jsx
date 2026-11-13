@@ -9,7 +9,16 @@ import {
 import './AdminDashboard.css';
 import tnLogo from '../../asserts/tn_logo.jpg';
 import TimeInput12Hour from '../components/TimeInput12Hour';
-import { isTrueActivePatient, isPatientActive, saveMoveAuditLog, getMoveAuditLogs } from '../utils/activePatientsHelper';
+import {
+  isTrueActivePatient,
+  isPatientActive,
+  saveMoveAuditLog,
+  getMoveAuditLogs,
+  removeTemporaryActiveTransfer,
+  recordRegularWardTransfer,
+  getTemporaryActiveTransfersMap,
+  getWardTransferOverridesMap
+} from '../utils/activePatientsHelper';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 
@@ -275,10 +284,22 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
         // Check if patient is verified active or in promoted set
         const isVerified = isTrueActivePatient(data, promotedSet);
         if (isVerified) {
-          setPatientData(data);
-          setCaseType(data.caseType || '');
+          let effectiveWard = data.wardName || '';
+          if (!effectiveWard || String(effectiveWard).trim().toLowerCase().includes('temporary active')) {
+            const upperPid = String(idToSearch).trim().toUpperCase();
+            const overrides = getWardTransferOverridesMap();
+            const ov = overrides[upperPid];
+            if (ov && ov.wardName && !String(ov.wardName).toLowerCase().includes('temporary active')) {
+              effectiveWard = ov.wardName;
+            } else {
+              effectiveWard = 'M1';
+            }
+          }
+          const normalizedData = { ...data, wardName: effectiveWard, status: 'ADMITTED' };
+          setPatientData(normalizedData);
+          setCaseType(normalizedData.caseType || '');
           setSummaryText('');
-          setDischargeWard(data.wardName || '');
+          setDischargeWard(effectiveWard);
           setKeepWardName(true);
           setKeepMlcStatus(true);
           setDischargeType('');
@@ -355,6 +376,38 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
     setError('');
 
     try {
+      // Determine restored active ward (avoid keeping "Temporary Active Patients" as the ward name)
+      const upperPid = String(patientId).trim().toUpperCase();
+      const tempMap = getTemporaryActiveTransfersMap();
+      const tempEntry = tempMap[upperPid];
+      let restoredWard = '';
+      if (tempEntry) {
+        const candidate = tempEntry.previousWardName || tempEntry.previousWard || '';
+        if (candidate && !String(candidate).toLowerCase().includes('temporary active') && candidate !== 'Unassigned') {
+          restoredWard = candidate;
+        }
+      }
+      if (!restoredWard && targetPatient) {
+        const candidate = targetPatient.previousWardName || targetPatient.admissionWard || targetPatient.wardName || '';
+        if (candidate && !String(candidate).toLowerCase().includes('temporary active')) {
+          restoredWard = candidate;
+        }
+      }
+      if (!restoredWard) {
+        try {
+          const mRes = await fetch(`${API_BASE_URL}/api/patients/master-admissions/by-patient-id/${encodeURIComponent(patientId)}`);
+          if (mRes && mRes.ok) {
+            const mData = await mRes.json();
+            if (mData && mData.wardName && !String(mData.wardName).toLowerCase().includes('temporary active')) {
+              restoredWard = mData.wardName;
+            }
+          }
+        } catch (e) {}
+      }
+      if (!restoredWard) {
+        restoredWard = 'M1';
+      }
+
       if (searchStatus === 'PREVIOUSLY_DISCHARGED') {
         const res = await fetch(`${API_BASE_URL}/api/patients/bulk-undo-discharge`, {
           method: 'POST',
@@ -364,14 +417,52 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
         if (!res.ok) {
           throw new Error('Failed to revert previous discharge in database.');
         }
+      } else if (searchStatus === 'TEMPORARY_ACTIVE') {
+        const timestampStr = `${getCurrentDate()} ${getCurrentTime()}`.trim();
+        await fetch(`${API_BASE_URL}/api/patients/ward-transfer`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            patientId,
+            destinationWard: restoredWard,
+            expectedPreviousWard: '',
+            transferDateTime: timestampStr,
+            transferredBy: 'Discharge Staff'
+          })
+        }).catch(() => null);
+
+        if (targetPatient) {
+          await fetch(`${API_BASE_URL}/api/patients/id/${encodeURIComponent(patientId)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ...targetPatient,
+              patientId,
+              wardName: restoredWard,
+              status: 'ADMITTED'
+            })
+          }).catch(() => null);
+        }
       } else if (searchStatus === 'PATIENT_RECORD') {
         await fetch(`${API_BASE_URL}/api/patients/sync-active`, { method: 'POST' }).catch(() => {});
       }
 
-      // Add to promoted active IDs in localStorage
+      // Remove from Temporary Active transfers and record regular ward transfer + promoted active ID
+      removeTemporaryActiveTransfer(patientId);
+      recordRegularWardTransfer({
+        patientId,
+        ipNumber: patientId,
+        patientName: pName,
+        previousWardName: locationLabel,
+        newWardName: restoredWard,
+        transferTimestamp: `${getCurrentDate()} ${getCurrentTime()}`
+      });
+
+      // Add both full ID and numeric sequence to promoted active IDs in localStorage
       const savedPromoted = localStorage.getItem('gh_promoted_active_ids_v31500');
       const promotedSet = new Set(savedPromoted ? JSON.parse(savedPromoted) : []);
       promotedSet.add(patientId);
+      if (patientNumber) promotedSet.add(String(patientNumber).trim());
       localStorage.setItem('gh_promoted_active_ids_v31500', JSON.stringify([...promotedSet]));
 
       // Save Audit log entry
@@ -382,10 +473,40 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
         audit: auditEntry
       });
 
-      // Reload patient details as active
-      setTimeout(async () => {
-        await handleSearch();
-      }, 300);
+      // Immediately transition patient to ACTIVE state for discharge processing
+      const activePatientObj = {
+        ...(targetPatient || {}),
+        patientId,
+        patientName: pName,
+        wardName: restoredWard,
+        status: 'ADMITTED',
+        dischargeDate: null,
+        dischargeTime: null,
+        dischargeStatus: null
+      };
+      setPatientData(activePatientObj);
+      setDischargedPatientData(null);
+      setMasterPatientData(null);
+      setCaseType(activePatientObj.caseType || 'NON MLC');
+      setSummaryText('');
+      setDischargeWard(restoredWard);
+      setKeepWardName(true);
+      setKeepMlcStatus(true);
+      setDischargeType('');
+      setSearchStatus('ACTIVE');
+
+      if (!manualDischargeDate) {
+        setDischargeDate(getCurrentDate());
+        setDischargeTime(getCurrentTime());
+      }
+
+      setTimeout(() => {
+        const nextField = document.getElementById('dischargeTypeInput');
+        if (nextField) {
+          nextField.focus();
+          nextField.select();
+        }
+      }, 150);
     } catch (err) {
       setError('Error moving patient to active: ' + err.message);
     } finally {
