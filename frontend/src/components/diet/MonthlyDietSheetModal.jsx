@@ -281,12 +281,22 @@ export default function MonthlyDietSheetModal({
     const monthPrefix = `${yr}-${String(mo).padStart(2, '0')}-`;
     const countsByDate = {};
 
+    let deletedDatesSet = new Set();
+    try {
+      const rawDeleted = localStorage.getItem('gh_deleted_diet_dates_v1');
+      if (rawDeleted) {
+        const parsedDel = JSON.parse(rawDeleted);
+        if (Array.isArray(parsedDel)) deletedDatesSet = new Set(parsedDel);
+      }
+    } catch (e) {}
+
     // 1. Scan localStorage Hospital Diet DB Backup keys (`gh_manual_diet_YYYY-MM-DD` & `gh_diet_direct_totals_YYYY-MM-DD`)
     try {
       const daysInMo = new Date(yr, mo, 0).getDate();
       for (let d = 1; d <= daysInMo; d++) {
         const dateStr = `${monthPrefix}${String(d).padStart(2, '0')}`;
-        const calcMethod = localStorage.getItem(`gh_diet_calc_method_${dateStr}`) || 'WARD_MANUAL';
+        if (deletedDatesSet.has(dateStr)) continue;
+        const calcMethod = localStorage.getItem(`gh_diet_calc_method_${dateStr}`) || 'DIRECT_TOTAL';
         if (calcMethod === 'DIRECT_TOTAL') {
           const rawDirect = localStorage.getItem(`gh_diet_direct_totals_${dateStr}`);
           if (rawDirect) {
@@ -331,19 +341,26 @@ export default function MonthlyDietSheetModal({
           const grouped = {};
           records.forEach(r => {
             const dStr = String(r.dietDate || r.date || '').trim().slice(0, 10);
-            if (!dStr.startsWith(monthPrefix)) return;
-            if (!grouped[dStr]) {
-              grouped[dStr] = { dietCount: 0, eggCount: 0 };
-            }
+            if (!dStr.startsWith(monthPrefix) || deletedDatesSet.has(dStr)) return;
             let wardSumDiet = 0;
             let wardSumEgg = 0;
+            let isDeletedRec = false;
             try {
               const parsedWards = r.dataJson ? JSON.parse(r.dataJson) : [];
-              if (Array.isArray(parsedWards)) {
+              if (parsedWards && !Array.isArray(parsedWards) && parsedWards.isDeleted === true) {
+                isDeletedRec = true;
+              } else if (Array.isArray(parsedWards)) {
                 wardSumDiet = parsedWards.reduce((s, w) => s + (parseInt(w.dietCount, 10) || 0), 0);
                 wardSumEgg = parsedWards.reduce((s, w) => s + (parseInt(w.eggCount, 10) || 0), 0);
               }
             } catch (e) {}
+            if (isDeletedRec) {
+              delete countsByDate[dStr];
+              return;
+            }
+            if (!grouped[dStr]) {
+              grouped[dStr] = { dietCount: 0, eggCount: 0 };
+            }
             if (r.totalDiet !== undefined && r.totalDiet !== null) {
               const tDiet = parseInt(r.totalDiet, 10) || wardSumDiet || 0;
               const tEgg = parseInt(r.totalEgg, 10) || wardSumEgg || 0;

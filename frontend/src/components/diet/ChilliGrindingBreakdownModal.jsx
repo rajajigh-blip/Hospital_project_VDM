@@ -127,28 +127,69 @@ export default function ChilliGrindingBreakdownModal({
         onSetCountChange(currentCount);
       }
       if (onSaveAndLock) {
-        onSaveAndLock(currentCount);
-      }
+        await onSaveAndLock(currentCount);
+      } else {
+        // 2. Sync to Backend PostgreSQL Database (/api/diet/manual) independently without altering saved Patient Counts
+        try {
+          let existingDiet = 0;
+          let existingSelf = 0;
+          let existingEgg = 0;
+          try {
+            const rawLocal = localStorage.getItem(`gh_diet_direct_totals_${selectedDate}`);
+            if (rawLocal) {
+              const parsedLocal = JSON.parse(rawLocal);
+              existingDiet = Math.max(0, parseInt(parsedLocal?.totalPatients, 10) || 0);
+              existingEgg = Math.max(0, parseInt(parsedLocal?.totalEgg, 10) || 0);
+              existingSelf = Math.max(0, parseInt(parsedLocal?.totalSelfFood, 10) || 0);
+            }
+          } catch (e) {}
 
-      // 2. Sync to Backend PostgreSQL Database (/api/diet/manual)
-      try {
-        const payload = {
-          date: selectedDate,
-          dataJson: JSON.stringify({
-            chilliSetCount: currentCount,
-            isChilliLocked: true,
-            chilliTotalKg: (currentCount * TOTAL_SET_WEIGHT_KG).toFixed(3),
-            contractor1Total: (currentCount * 20.063).toFixed(3),
-            contractor2Total: (currentCount * 2.000).toFixed(3)
-          })
-        };
-        await fetch(`${API_BASE_URL}/api/diet/manual`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-      } catch (e) {
-        console.warn('Backend sync warning on chilli save and lock', e);
+          try {
+            const existingRes = await fetch(`${API_BASE_URL}/api/diet/manual?date=${selectedDate}`);
+            if (existingRes.ok) {
+              const existingData = await existingRes.json();
+              if (existingData && existingData.found !== false) {
+                if (existingData.totalDiet !== undefined && existingData.totalDiet !== null) {
+                  existingDiet = Math.max(0, parseInt(existingData.totalDiet, 10) || 0);
+                }
+                if (existingData.totalSelfFood !== undefined && existingData.totalSelfFood !== null) {
+                  existingSelf = Math.max(0, parseInt(existingData.totalSelfFood, 10) || 0);
+                }
+                if (existingData.totalEgg !== undefined && existingData.totalEgg !== null) {
+                  existingEgg = Math.max(0, parseInt(existingData.totalEgg, 10) || 0);
+                }
+              }
+            }
+          } catch (e) {}
+
+          const payload = {
+            date: selectedDate,
+            dataJson: JSON.stringify({
+              rows: [],
+              calculationMethod: 'DIRECT_TOTAL',
+              directTotals: {
+                totalPatients: existingDiet,
+                totalEgg: existingEgg,
+                totalSelfFood: existingSelf
+              },
+              chilliSetCount: currentCount,
+              isChilliLocked: true,
+              chilliTotalKg: (currentCount * TOTAL_SET_WEIGHT_KG).toFixed(3),
+              contractor1Total: (currentCount * 20.063).toFixed(3),
+              contractor2Total: (currentCount * 2.000).toFixed(3)
+            }),
+            totalDiet: existingDiet,
+            totalSelfFood: existingSelf,
+            totalEgg: existingEgg
+          };
+          await fetch(`${API_BASE_URL}/api/diet/manual`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+        } catch (e) {
+          console.warn('Backend sync warning on chilli save and lock', e);
+        }
       }
 
       setSaveSuccessMsg('சேமிக்கப்பட்டது ,saved');

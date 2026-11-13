@@ -102,11 +102,15 @@ public class ManualDietController {
         boolean isNewEntryAttempt = payload.get("isNewEntryAttempt") != null
                 && Boolean.parseBoolean(payload.get("isNewEntryAttempt").toString());
 
-        int computedTotalDiet = totalDiet != null ? Math.max(0, totalDiet.intValue()) : 0;
-        int computedTotalSelfFood = totalSelfFood != null ? Math.max(0, totalSelfFood.intValue()) : 0;
-        int computedTotalEgg = totalEgg != null ? Math.max(0, totalEgg.intValue()) : 0;
-
         Optional<ManualDietRecord> existingOpt = manualDietRepository.findById(date);
+        int existingDiet = existingOpt.map(r -> r.getTotalDiet() != null ? r.getTotalDiet() : 0).orElse(0);
+        int existingSelf = existingOpt.map(r -> r.getTotalSelfFood() != null ? r.getTotalSelfFood() : 0).orElse(0);
+        int existingEgg = existingOpt.map(r -> r.getTotalEgg() != null ? r.getTotalEgg() : 0).orElse(0);
+
+        int computedTotalDiet = totalDiet != null ? Math.max(0, totalDiet.intValue()) : existingDiet;
+        int computedTotalSelfFood = totalSelfFood != null ? Math.max(0, totalSelfFood.intValue()) : existingSelf;
+        int computedTotalEgg = totalEgg != null ? Math.max(0, totalEgg.intValue()) : existingEgg;
+
         Map<String, Object> existingJsonMap = new LinkedHashMap<>();
         boolean existingIsLocked = false;
         if (existingOpt.isPresent() && existingOpt.get().getDataJson() != null) {
@@ -146,17 +150,13 @@ public class ManualDietController {
 
                     boolean reqLocked = parsedObj.get("isLocked") != null
                             && Boolean.parseBoolean(parsedObj.get("isLocked").toString());
-                    String calcMethod = parsedObj.get("calculationMethod") != null
-                            ? parsedObj.get("calculationMethod").toString()
-                            : "WARD_AUTO";
+                    parsedObj.put("calculationMethod", "DIRECT_TOTAL");
+                    parsedObj.put("isLocked", reqLocked);
 
                     Object rowsObj = parsedObj.get("rows");
                     if (rowsObj instanceof List<?>) {
                         @SuppressWarnings("unchecked")
                         List<Map<String, Object>> rowsList = (List<Map<String, Object>>) rowsObj;
-                        int sumDiet = 0;
-                        int sumSelfFood = 0;
-                        int sumEgg = 0;
                         String[] dateParts = date.split("-");
                         String displayDate = dateParts.length == 3
                                 ? (dateParts[2] + "-" + dateParts[1] + "-" + dateParts[0])
@@ -184,10 +184,6 @@ public class ManualDietController {
                             try { if (rowMap.get("eggCount") != null) eCount = Math.max(0, Integer.parseInt(rowMap.get("eggCount").toString())); } catch (Exception ignored) {}
                             String remarks = rowMap.get("remarks") != null ? rowMap.get("remarks").toString() : "";
 
-                            sumDiet += dCount;
-                            sumSelfFood += sCount;
-                            sumEgg += eCount;
-
                             if (dailyWardDietEntryRepository != null) {
                                 DailyWardDietEntry entry = dailyWardDietEntryRepository
                                         .findByDietDateAndWardId(date, uniqueWardKey)
@@ -204,12 +200,6 @@ public class ManualDietController {
                                 dailyWardDietEntryRepository.save(entry);
                             }
                         }
-                        parsedObj.put("isLocked", reqLocked);
-                        if (!"DIRECT_TOTAL".equalsIgnoreCase(calcMethod) && (sumDiet > 0 || sumSelfFood > 0 || sumEgg > 0 || computedTotalDiet == 0)) {
-                            computedTotalDiet = sumDiet;
-                            computedTotalSelfFood = sumSelfFood;
-                            computedTotalEgg = sumEgg;
-                        }
                     }
                     dataJson = objectMapper.writeValueAsString(parsedObj);
                 }
@@ -218,16 +208,124 @@ public class ManualDietController {
             }
         }
 
+        boolean preserveUpdatedAt = payload.get("preserveUpdatedAt") != null
+                && Boolean.parseBoolean(payload.get("preserveUpdatedAt").toString());
+
         ManualDietRecord record = existingOpt.orElse(new ManualDietRecord());
         record.setDietDate(date);
         record.setDataJson(dataJson);
         record.setTotalDiet(computedTotalDiet);
         record.setTotalSelfFood(computedTotalSelfFood);
         record.setTotalEgg(computedTotalEgg);
-        record.setUpdatedAt(LocalDateTime.now());
+        if (!preserveUpdatedAt || record.getUpdatedAt() == null) {
+            record.setUpdatedAt(LocalDateTime.now());
+        }
 
         ManualDietRecord saved = manualDietRepository.save(record);
         return ResponseEntity.ok(saved);
+    }
+
+    @PostMapping("/reset-patient-counts")
+    @org.springframework.transaction.annotation.Transactional
+    public ResponseEntity<?> resetAllPatientCountsSelectively() {
+        List<ManualDietRecord> allRecords = manualDietRepository.findAll();
+        if (objectMapper == null) objectMapper = new ObjectMapper();
+        int updatedCount = 0;
+
+        for (ManualDietRecord record : allRecords) {
+            Map<String, Object> parsedObj = new LinkedHashMap<>();
+            if (record.getDataJson() != null && !record.getDataJson().trim().isEmpty()) {
+                try {
+                    Map<String, Object> existing = objectMapper.readValue(
+                            record.getDataJson(),
+                            new TypeReference<Map<String, Object>>() {}
+                    );
+                    if (existing != null) {
+                        parsedObj.putAll(existing);
+                    }
+                } catch (Exception ignored) {}
+            }
+
+            if (parsedObj.get("preservedUpdatedAt") == null && record.getUpdatedAt() != null) {
+                parsedObj.put("preservedUpdatedAt", record.getUpdatedAt().toString());
+            }
+
+            Object rowsObj = parsedObj.get("rows");
+            if (rowsObj instanceof List<?>) {
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> rowsList = (List<Map<String, Object>>) rowsObj;
+                for (Map<String, Object> r : rowsList) {
+                    if (r != null) {
+                        r.put("dietCount", 0);
+                        r.put("selfFoodCount", 0);
+                        r.put("eggCount", 0);
+                    }
+                }
+            }
+
+            Map<String, Object> directTotals = new LinkedHashMap<>();
+            directTotals.put("totalPatients", 0);
+            directTotals.put("totalEgg", 0);
+            directTotals.put("totalSelfFood", 0);
+            directTotals.put("isManualEntry", true);
+
+            Map<String, Object> blankFields = new LinkedHashMap<>();
+            blankFields.put("totalDiet", false);
+            blankFields.put("totalSelfFood", false);
+            blankFields.put("totalEgg", false);
+
+            parsedObj.put("calculationMethod", "DIRECT_TOTAL");
+            parsedObj.put("directTotals", directTotals);
+            parsedObj.put("blankFields", blankFields);
+            parsedObj.put("chilliSetCount", 0);
+            parsedObj.put("isChilliLocked", false);
+
+            try {
+                record.setDataJson(objectMapper.writeValueAsString(parsedObj));
+            } catch (Exception ignored) {}
+
+            record.setTotalDiet(0);
+            record.setTotalSelfFood(0);
+            record.setTotalEgg(0);
+            manualDietRepository.save(record);
+            updatedCount++;
+        }
+
+        if (dailyWardDietEntryRepository != null) {
+            try {
+                List<DailyWardDietEntry> wardEntries = dailyWardDietEntryRepository.findAll();
+                for (DailyWardDietEntry entry : wardEntries) {
+                    entry.setDietCount(0);
+                    entry.setSelfFoodCount(0);
+                    entry.setEggCount(0);
+                    dailyWardDietEntryRepository.save(entry);
+                }
+            } catch (Exception ignored) {}
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "updatedRecords", updatedCount,
+                "message", "Selective reset completed: Only Total Diet, Total Egg, and Total Self Food counts were reset to 0."
+        ));
+    }
+
+    @DeleteMapping("/manual")
+    @org.springframework.transaction.annotation.Transactional
+    public ResponseEntity<?> deleteManualDietRecord(@RequestParam String date) {
+        if (date == null || date.trim().isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Date is required"));
+        }
+        String cleanDate = date.trim();
+        if (manualDietRepository.existsById(cleanDate)) {
+            manualDietRepository.deleteById(cleanDate);
+        }
+        if (dailyWardDietEntryRepository != null) {
+            try {
+                dailyWardDietEntryRepository.deleteByDietDate(cleanDate);
+            } catch (Exception ignored) {}
+        }
+        return ResponseEntity.ok(Map.of("success", true, "deletedDate", cleanDate));
     }
 
     // --- DIET CONFIG (CONTRACTORS & FOOD ITEMS) ENDPOINTS ---

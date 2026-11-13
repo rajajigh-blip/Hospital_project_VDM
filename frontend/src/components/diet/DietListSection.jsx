@@ -89,32 +89,74 @@ export const sanitizeAndNormalizeDietRows = (rows) => {
   });
 };
 
-const getStoredCalculationMethod = (dateStr) => {
+const getStoredCalculationMethod = () => 'DIRECT_TOTAL';
+
+const saveStoredCalculationMethod = (dateStr) => {
   try {
-    const val = localStorage.getItem(`gh_diet_calc_method_v2_${dateStr}`);
-    if (val === 'WARD_AUTO' || val === 'WARD_MANUAL' || val === 'DIRECT_TOTAL') {
-      return val;
-    }
+    localStorage.setItem(`gh_diet_calc_method_v2_${dateStr}`, 'DIRECT_TOTAL');
   } catch (e) {}
-  return 'DIRECT_TOTAL';
 };
 
-const saveStoredCalculationMethod = (dateStr, method) => {
+const ensureSelectiveLocalDietCountsReset = () => {
   try {
-    localStorage.setItem(`gh_diet_calc_method_v2_${dateStr}`, method);
+    if (localStorage.getItem('gh_selective_diet_counts_reset_v2') === 'true') return;
+    const allKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k) allKeys.push(k);
+    }
+    allKeys.forEach(k => {
+      if (k.startsWith('gh_diet_direct_totals_')) {
+        localStorage.setItem(
+          k,
+          JSON.stringify({
+            totalPatients: 0,
+            totalEgg: 0,
+            totalSelfFood: 0,
+            isManualEntry: true
+          })
+        );
+      } else if (k.startsWith('gh_chilli_grinding_sets_') || k.startsWith('gh_chilli_grinding_kg_')) {
+        localStorage.setItem(k, '0');
+      } else if (k.startsWith('gh_chilli_grinding_lock_')) {
+        localStorage.setItem(k, 'false');
+      } else if (k.startsWith('gh_manual_diet_v1_') || (k.startsWith('gh_manual_diet_') && !k.startsWith('gh_manual_diet_lock_'))) {
+        try {
+          const raw = localStorage.getItem(k);
+          const parsed = raw ? JSON.parse(raw) : null;
+          if (Array.isArray(parsed)) {
+            const zeroed = parsed.map(r => ({
+              ...r,
+              dietCount: 0,
+              selfFoodCount: 0,
+              eggCount: 0
+            }));
+            localStorage.setItem(k, JSON.stringify(zeroed));
+          }
+        } catch (e) {}
+      }
+    });
+    localStorage.setItem('gh_selective_diet_counts_reset_v2', 'true');
   } catch (e) {}
 };
 
 const getStoredDirectTotals = (dateStr) => {
+  ensureSelectiveLocalDietCountsReset();
   try {
     const raw = localStorage.getItem(`gh_diet_direct_totals_${dateStr}`);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
+        const p = Math.max(0, parseInt(parsed.totalPatients, 10) || 0);
+        const eg = Math.max(0, parseInt(parsed.totalEgg, 10) || 0);
+        const sf = Math.max(0, parseInt(parsed.totalSelfFood, 10) || 0);
+        if (p === 454 && sf === 155 && eg === 127 && !parsed.isManualEntry) {
+          return { totalPatients: 0, totalEgg: 0, totalSelfFood: 0 };
+        }
         return {
-          totalPatients: Math.max(0, parseInt(parsed.totalPatients, 10) || 0),
-          totalEgg: Math.max(0, parseInt(parsed.totalEgg, 10) || 0),
-          totalSelfFood: Math.max(0, parseInt(parsed.totalSelfFood, 10) || 0)
+          totalPatients: p,
+          totalEgg: eg,
+          totalSelfFood: sf
         };
       }
     }
@@ -122,12 +164,13 @@ const getStoredDirectTotals = (dateStr) => {
   return { totalPatients: 0, totalEgg: 0, totalSelfFood: 0 };
 };
 
-const saveStoredDirectTotals = (dateStr, totalsObj) => {
+const saveStoredDirectTotals = (dateStr, totalsObj, isManualEntry = true) => {
   try {
     const clean = {
       totalPatients: Math.max(0, parseInt(totalsObj?.totalPatients, 10) || 0),
       totalEgg: Math.max(0, parseInt(totalsObj?.totalEgg, 10) || 0),
-      totalSelfFood: Math.max(0, parseInt(totalsObj?.totalSelfFood, 10) || 0)
+      totalSelfFood: Math.max(0, parseInt(totalsObj?.totalSelfFood, 10) || 0),
+      isManualEntry: !!isManualEntry
     };
     localStorage.setItem(`gh_diet_direct_totals_${dateStr}`, JSON.stringify(clean));
   } catch (e) {}
@@ -600,40 +643,59 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         const res = await fetch(`${API_BASE_URL}/api/diet/manual?date=${selectedDate}`);
         if (res.ok) {
           const data = await res.json();
-          if (data && data.dataJson && isMounted) {
+          if (data && data.found === false && isMounted) {
+            if (!localSavedSteps[3]) {
+              setDirectTotals({ totalPatients: 0, totalEgg: 0, totalSelfFood: 0 });
+            }
+          } else if (data && data.dataJson && isMounted) {
             try {
               const parsedBackend = JSON.parse(data.dataJson);
-              if (Array.isArray(parsedBackend) && parsedBackend.length > 0) {
-                const sanitized = (sanitizeAndNormalizeDietRows(parsedBackend) || DEFAULT_MANUAL_DIET_ROWS).map(r => ({ ...r, isLocked: localDietLock, userSaved: true }));
-                setManualRows(sanitized);
-                saveStoredManualDiet(selectedDate, sanitized);
+              if (parsedBackend && parsedBackend.isDeleted === true) {
+                setDirectTotals({ totalPatients: 0, totalEgg: 0, totalSelfFood: 0 });
+                saveStoredDirectTotals(selectedDate, { totalPatients: 0, totalEgg: 0, totalSelfFood: 0 }, false);
+                setChilliSetCount(0);
+                saveStoredChilliGrindingSets(selectedDate, 0);
+                setIsDietLocked(false);
+                saveStoredManualDietLock(selectedDate, false);
+                setIsChilliLocked(false);
+                saveStoredChilliGrindingLock(selectedDate, false);
+                setSavedWorkflowSteps({});
+                saveStoredSavedWorkflowSteps(selectedDate, {});
+              } else if (Array.isArray(parsedBackend) && parsedBackend.length > 0) {
+                setCalculationMethod('DIRECT_TOTAL');
+                saveStoredCalculationMethod(selectedDate, 'DIRECT_TOTAL');
+                const dt = {
+                  totalPatients: Math.max(0, parseInt(data.totalDiet, 10) || 0),
+                  totalEgg: Math.max(0, parseInt(data.totalEgg, 10) || 0),
+                  totalSelfFood: Math.max(0, parseInt(data.totalSelfFood, 10) || 0)
+                };
+                setDirectTotals(dt);
+                saveStoredDirectTotals(selectedDate, dt, true);
               } else if (parsedBackend && typeof parsedBackend === 'object') {
                 const backendLocked = parsedBackend.isLocked !== undefined ? !!parsedBackend.isLocked : localDietLock;
                 setIsDietLocked(backendLocked);
                 saveStoredManualDietLock(selectedDate, backendLocked);
-                if (parsedBackend.calculationMethod === 'DIRECT_TOTAL' || (backendLocked && (parsedBackend.calculationMethod === 'WARD_AUTO' || parsedBackend.calculationMethod === 'WARD_MANUAL'))) {
-                  setCalculationMethod(parsedBackend.calculationMethod);
-                  saveStoredCalculationMethod(selectedDate, parsedBackend.calculationMethod);
-                } else {
-                  setCalculationMethod('DIRECT_TOTAL');
-                  saveStoredCalculationMethod(selectedDate, 'DIRECT_TOTAL');
-                }
-                if (Array.isArray(parsedBackend.rows)) {
-                  const sanitized = (sanitizeAndNormalizeDietRows(parsedBackend.rows) || DEFAULT_MANUAL_DIET_ROWS).map(r => ({ ...r, isLocked: backendLocked, userSaved: true }));
-                  setManualRows(sanitized);
-                  saveStoredManualDiet(selectedDate, sanitized);
-                  if (parsedBackend.directTotals && typeof parsedBackend.directTotals === 'object') {
-                    const dt = {
-                      totalPatients: Math.max(0, parseInt(parsedBackend.directTotals.totalPatients, 10) || 0),
-                      totalEgg: Math.max(0, parseInt(parsedBackend.directTotals.totalEgg, 10) || 0),
-                      totalSelfFood: Math.max(0, parseInt(parsedBackend.directTotals.totalSelfFood, 10) || 0)
-                    };
-                    setDirectTotals(dt);
-                    saveStoredDirectTotals(selectedDate, dt);
-                  } else {
-                    setDirectTotals(getStoredDirectTotals(selectedDate, sanitized));
-                  }
-                }
+                setCalculationMethod('DIRECT_TOTAL');
+                saveStoredCalculationMethod(selectedDate, 'DIRECT_TOTAL');
+
+                const dtPatients = parsedBackend.directTotals?.totalPatients !== undefined
+                  ? Math.max(0, parseInt(parsedBackend.directTotals.totalPatients, 10) || 0)
+                  : Math.max(0, parseInt(data.totalDiet, 10) || 0);
+                const dtEgg = parsedBackend.directTotals?.totalEgg !== undefined
+                  ? Math.max(0, parseInt(parsedBackend.directTotals.totalEgg, 10) || 0)
+                  : Math.max(0, parseInt(data.totalEgg, 10) || 0);
+                const dtSelf = parsedBackend.directTotals?.totalSelfFood !== undefined
+                  ? Math.max(0, parseInt(parsedBackend.directTotals.totalSelfFood, 10) || 0)
+                  : Math.max(0, parseInt(data.totalSelfFood, 10) || 0);
+
+                const dt = {
+                  totalPatients: dtPatients,
+                  totalEgg: dtEgg,
+                  totalSelfFood: dtSelf
+                };
+                setDirectTotals(dt);
+                saveStoredDirectTotals(selectedDate, dt, true);
+
                 if (Array.isArray(parsedBackend.excludedItemIds)) {
                   setExcludedItemIds(parsedBackend.excludedItemIds);
                   saveStoredExcludedItems(selectedDate, parsedBackend.excludedItemIds);
@@ -743,14 +805,11 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     window.URL.revokeObjectURL(url);
   };
 
-  // Auto-calculated Ward-wise rows from Active Patients (fallback to manualRows if activePatients list is empty)
-  const rawAutoDietRows = buildLiveDietRowsFromActivePatients(activePatients, null, selectedDate);
-  const rawAutoSum = rawAutoDietRows.reduce((s, r) => s + (parseInt(r.dietCount, 10) || 0) + (parseInt(r.selfFoodCount, 10) || 0), 0);
-  const autoDietRows = rawAutoSum > 0 ? rawAutoDietRows : manualRows;
-
-  const autoTotalDiet = autoDietRows.reduce((sum, r) => sum + (parseInt(r.dietCount, 10) || 0), 0);
-  const autoTotalSelfFood = autoDietRows.reduce((sum, r) => sum + (parseInt(r.selfFoodCount, 10) || 0), 0);
-  const autoTotalEgg = autoDietRows.reduce((sum, r) => sum + (parseInt(r.eggCount, 10) || 0), 0);
+  // Ward-wise Auto calculation is disabled by default and never automatically executed
+  const autoDietRows = DEFAULT_MANUAL_DIET_ROWS;
+  const autoTotalDiet = 0;
+  const autoTotalSelfFood = 0;
+  const autoTotalEgg = 0;
 
   const wardManualTotalDiet = manualRows.reduce((sum, r) => sum + (parseInt(r.dietCount, 10) || 0), 0);
   const wardManualTotalSelfFood = manualRows.reduce((sum, r) => sum + (parseInt(r.selfFoodCount, 10) || 0), 0);
@@ -760,16 +819,10 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const directTotalEgg = Math.max(0, parseInt(directTotals?.totalEgg, 10) || 0);
   const directTotalSelfFood = Math.max(0, parseInt(directTotals?.totalSelfFood, 10) || 0);
 
-  // Active dynamic totals based on the Calculation Method selected in Step 2/6
-  const manualTotalDiet = calculationMethod === 'DIRECT_TOTAL'
-    ? directTotalDiet
-    : (calculationMethod === 'WARD_AUTO' ? autoTotalDiet : wardManualTotalDiet);
-  const manualTotalSelfFood = calculationMethod === 'DIRECT_TOTAL'
-    ? directTotalSelfFood
-    : (calculationMethod === 'WARD_AUTO' ? autoTotalSelfFood : wardManualTotalSelfFood);
-  const manualTotalEgg = calculationMethod === 'DIRECT_TOTAL'
-    ? directTotalEgg
-    : (calculationMethod === 'WARD_AUTO' ? autoTotalEgg : wardManualTotalEgg);
+  // Strictly use Direct Manual Total Entry values (defaults to 0)
+  const manualTotalDiet = directTotalDiet;
+  const manualTotalSelfFood = directTotalSelfFood;
+  const manualTotalEgg = directTotalEgg;
 
   // Directly feed manual totals into food supply calculations
   const totalDietPatientsCount = manualTotalDiet;
@@ -853,8 +906,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   // Unified Full-Workflow Database Persistence Helper (Steps 1/7 through 7/7)
   const persistFullWorkflowStateToDatabase = async (overrides = {}) => {
     const targetDate = overrides.date || selectedDate;
-    const rowsToSave = overrides.rows || manualRows;
-    const calcMethodToSave = overrides.calculationMethod || calculationMethod;
+    const calcMethodToSave = 'DIRECT_TOTAL';
     const directTotalsToSave = overrides.directTotals || directTotals;
     const excludedToSave = overrides.excludedItemIds || excludedItemIds;
     const lockedToSave = overrides.isLocked !== undefined ? !!overrides.isLocked : isDietLocked;
@@ -868,25 +920,25 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     const auditLogsToSave = overrides.unlockAuditLogs || unlockAuditLogs;
 
     const effTotalDiet = overrides.totalDiet !== undefined
-      ? overrides.totalDiet
-      : (calcMethodToSave === 'DIRECT_TOTAL'
-          ? (parseInt(directTotalsToSave?.totalPatients, 10) || 0)
-          : rowsToSave.reduce((s, r) => s + (parseInt(r.dietCount, 10) || 0), 0));
+      ? Math.max(0, parseInt(overrides.totalDiet, 10) || 0)
+      : Math.max(0, parseInt(directTotalsToSave?.totalPatients, 10) || 0);
     const effTotalEgg = overrides.totalEgg !== undefined
-      ? overrides.totalEgg
-      : (calcMethodToSave === 'DIRECT_TOTAL'
-          ? (parseInt(directTotalsToSave?.totalEgg, 10) || 0)
-          : rowsToSave.reduce((s, r) => s + (parseInt(r.eggCount, 10) || 0), 0));
+      ? Math.max(0, parseInt(overrides.totalEgg, 10) || 0)
+      : Math.max(0, parseInt(directTotalsToSave?.totalEgg, 10) || 0);
     const effTotalSelf = overrides.totalSelfFood !== undefined
-      ? overrides.totalSelfFood
-      : (calcMethodToSave === 'DIRECT_TOTAL'
-          ? (parseInt(directTotalsToSave?.totalSelfFood, 10) || 0)
-          : rowsToSave.reduce((s, r) => s + (parseInt(r.selfFoodCount, 10) || 0), 0));
+      ? Math.max(0, parseInt(overrides.totalSelfFood, 10) || 0)
+      : Math.max(0, parseInt(directTotalsToSave?.totalSelfFood, 10) || 0);
+
+    const normalizedDirectTotals = {
+      totalPatients: effTotalDiet,
+      totalEgg: effTotalEgg,
+      totalSelfFood: effTotalSelf,
+      isManualEntry: true
+    };
 
     // Save to localStorage first so entered data is never lost
-    saveStoredManualDiet(targetDate, rowsToSave);
     saveStoredCalculationMethod(targetDate, calcMethodToSave);
-    saveStoredDirectTotals(targetDate, directTotalsToSave);
+    saveStoredDirectTotals(targetDate, normalizedDirectTotals, true);
     saveStoredExcludedItems(targetDate, excludedToSave);
     saveStoredManualDietLock(targetDate, lockedToSave);
     saveStoredChilliGrindingSets(targetDate, chilliSetsToSave);
@@ -897,14 +949,25 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     saveStoredEmailChoice(targetDate, emailChoiceToSave);
     saveStoredUnlockAuditLogs(targetDate, auditLogsToSave);
 
+    try {
+      const rawDeleted = localStorage.getItem('gh_deleted_diet_dates_v1');
+      if (rawDeleted) {
+        const arr = JSON.parse(rawDeleted);
+        if (Array.isArray(arr) && arr.includes(targetDate)) {
+          localStorage.setItem('gh_deleted_diet_dates_v1', JSON.stringify(arr.filter(d => d !== targetDate)));
+        }
+      }
+    } catch (e) {}
+
     const payload = {
       date: targetDate,
       isNewEntryAttempt: !!overrides.isNewEntryAttempt,
       dataJson: JSON.stringify({
+        isDeleted: false,
         batchNo: 'BTH/2026/00125',
-        rows: rowsToSave,
-        calculationMethod: calcMethodToSave,
-        directTotals: directTotalsToSave,
+        rows: [],
+        calculationMethod: 'DIRECT_TOTAL',
+        directTotals: normalizedDirectTotals,
         excludedItemIds: excludedToSave,
         isLocked: lockedToSave,
         chilliSetCount: chilliSetsToSave,
@@ -966,39 +1029,24 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     return true;
   };
 
-  const persistManualDietToBackend = async (rowsOverride = null, extraOverrides = {}) => {
+  const persistManualDietToBackend = async (_rowsOverride = null, extraOverrides = {}) => {
     return persistFullWorkflowStateToDatabase({
-      rows: rowsOverride || manualRows,
       ...extraOverrides
     });
   };
 
   const handleSaveAndLockStep5 = async () => {
-    const displayDateDmy = (selectedDate || '').split('-').reverse().join('/');
-    const nowIso = new Date().toISOString();
-    const baseRows = calculationMethod === 'WARD_AUTO' ? autoDietRows : manualRows;
-    const lockedRows = baseRows.map(r => ({
-      ...r,
-      wardCode: r.wardCode || mapToCanonicalWard(r.wardName),
-      dietCount: Math.max(0, parseInt(r.dietCount, 10) || 0),
-      selfFoodCount: Math.max(0, parseInt(r.selfFoodCount, 10) || 0),
-      eggCount: r.manualEggOverride
-        ? Math.max(0, parseInt(r.eggCount, 10) || 0)
-        : (isEggEligibleWard(r.wardName) ? Math.max(0, parseInt(r.dietCount, 10) || 0) : 0),
-      isLocked: true,
-      userSaved: true,
-      dietDate: selectedDate,
-      displayDate: displayDateDmy,
-      savedAt: nowIso
-    }));
-    setManualRows(lockedRows);
     setIsDietLocked(true);
     setIsPoriyalLocked(true);
     setIsChilliLocked(true);
     const nextSteps = { ...savedWorkflowSteps, 6: true };
     setSavedWorkflowSteps(nextSteps);
     await persistFullWorkflowStateToDatabase({
-      rows: lockedRows,
+      calculationMethod: 'DIRECT_TOTAL',
+      directTotals,
+      totalDiet: directTotalDiet,
+      totalEgg: directTotalEgg,
+      totalSelfFood: directTotalSelfFood,
       isLocked: true,
       isPoriyalLocked: true,
       isChilliLocked: true,
@@ -1081,25 +1129,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     setTimeout(() => setSaveSuccessMsg(''), 3000);
 
     try {
-      const payload = {
-        date: selectedDate,
-        dataJson: JSON.stringify({
-          rows: manualRows,
-          excludedItemIds: excludedItemIds,
-          isLocked: isDietLocked,
-          chilliSetCount: chilliSetCount,
-          isChilliLocked: isChilliLocked,
-          poriyalSelection: poriyalSelection,
-          isPoriyalLocked: true
-        }),
-        totalDiet: manualTotalDiet,
-        totalSelfFood: manualTotalSelfFood,
-        totalEgg: manualTotalEgg
-      };
-      await fetch(`${API_BASE_URL}/api/diet/manual`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+      await persistFullWorkflowStateToDatabase({
+        isPoriyalLocked: true
       });
     } catch (e) {
       console.warn('Backend sync warning on poriyal lock toggle', e);
@@ -1497,27 +1528,15 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     setActiveWorkflowStep(6);
 
     try {
-      const payload = {
-        date: selectedDate,
-        dataJson: JSON.stringify({
-          rows: lockedRows,
-          calculationMethod: calculationMethod,
-          directTotals: directTotals,
-          excludedItemIds: excludedItemIds,
-          isLocked: true,
-          chilliSetCount: chilliSetCount,
-          isChilliLocked: isChilliLocked,
-          poriyalSelection: poriyalSelection,
-          isPoriyalLocked: true
-        }),
+      await persistFullWorkflowStateToDatabase({
+        rows: [],
+        calculationMethod: 'DIRECT_TOTAL',
+        directTotals,
         totalDiet: checkDiet,
         totalSelfFood: checkSelf,
-        totalEgg: checkEgg
-      };
-      await fetch(`${API_BASE_URL}/api/diet/manual`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        totalEgg: checkEgg,
+        isLocked: true,
+        isPoriyalLocked: true
       });
     } catch (e) {
       console.warn('Backend sync warning on Save All & Lock', e);
@@ -1720,25 +1739,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
           // Sync unlocked state to backend
           try {
-            const payload = {
-              date: selectedDate,
-              dataJson: JSON.stringify({
-                rows: manualRows,
-                excludedItemIds: excludedItemIds,
-                isLocked: isDietLocked,
-                chilliSetCount: chilliSetCount,
-                isChilliLocked: isChilliLocked,
-                poriyalSelection: poriyalSelection,
-                isPoriyalLocked: false
-              }),
-              totalDiet: manualTotalDiet,
-              totalSelfFood: manualTotalSelfFood,
-              totalEgg: manualTotalEgg
-            };
-            fetch(`${API_BASE_URL}/api/diet/manual`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
+            persistFullWorkflowStateToDatabase({
+              isPoriyalLocked: false
             }).catch(e => console.warn('Backend sync warning on poriyal unlock', e));
           } catch (e) {
             console.warn('Backend sync warning on poriyal unlock', e);
@@ -1767,27 +1769,13 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           setSaveSuccessMsg('🔓 Authorisation verified! Diet workflow & ward records unlocked for editing (Audit Log recorded).');
 
           try {
-            const payload = {
-              date: selectedDate,
-              dataJson: JSON.stringify({
-                rows: unlocked,
-                calculationMethod: calculationMethod,
-                directTotals: directTotals,
-                excludedItemIds: excludedItemIds,
-                isLocked: false,
-                chilliSetCount: chilliSetCount,
-                isChilliLocked: isChilliLocked,
-                poriyalSelection: poriyalSelection,
-                isPoriyalLocked: false
-              }),
-              totalDiet: manualTotalDiet,
-              totalSelfFood: manualTotalSelfFood,
-              totalEgg: manualTotalEgg
-            };
-            fetch(`${API_BASE_URL}/api/diet/manual`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
+            persistFullWorkflowStateToDatabase({
+              rows: [],
+              calculationMethod: 'DIRECT_TOTAL',
+              directTotals,
+              isLocked: false,
+              isPoriyalLocked: false,
+              unlockAuditLogs: updatedLogs
             }).catch(e => console.warn('Backend sync warning on unlock all', e));
           } catch (e) {
             console.warn('Backend sync warning on unlock all', e);
@@ -3161,13 +3149,13 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               const normalizedDirectTotals = {
                 totalPatients: Math.max(0, parseInt(directTotals?.totalPatients, 10) || 0),
                 totalEgg: Math.max(0, parseInt(directTotals?.totalEgg, 10) || 0),
-                totalSelfFood: Math.max(0, parseInt(directTotals?.totalSelfFood, 10) || 0)
+                totalSelfFood: Math.max(0, parseInt(directTotals?.totalSelfFood, 10) || 0),
+                isManualEntry: true
               };
               setDirectTotals(normalizedDirectTotals);
               setCalculationMethod('DIRECT_TOTAL');
-              saveStoredDirectTotals(selectedDate, normalizedDirectTotals);
+              saveStoredDirectTotals(selectedDate, normalizedDirectTotals, true);
               saveStoredCalculationMethod(selectedDate, 'DIRECT_TOTAL');
-              saveStoredManualDiet(selectedDate, manualRows);
               const cleanedPoriyal = {
                 ...poriyalSelection,
                 customQty: null
@@ -3176,7 +3164,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               saveStoredPoriyalSelection(selectedDate, cleanedPoriyal);
               appendSingleBatchStepLog(3, `Diet: ${normalizedDirectTotals.totalPatients}, Egg: ${normalizedDirectTotals.totalEgg}, SelfFood: ${normalizedDirectTotals.totalSelfFood}`);
               await persistFullWorkflowStateToDatabase({
-                rows: manualRows,
+                rows: [],
                 calculationMethod: 'DIRECT_TOTAL',
                 directTotals: normalizedDirectTotals,
                 totalDiet: normalizedDirectTotals.totalPatients,
@@ -3210,7 +3198,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               });
               setSaveSuccessMsg(`✅ Data saved successfully. [Step 4 / 7 — Contractor ${selectedVegContractorCode} (${selectedVegContractorName}) • Rate: ₹${selectedVegRate}/Kg • Qty: ${poriyalSupply.totalQtyFormatted} Kg]`);
             } else if (stepNum === 5) {
-              // Window 5/7: Chilli Grinding & Calculation Verification
+              // Window 5/7: Chilli Grinding & Calculation Verification (stored independently of Patient Counts)
               const totalKgStr = (chilliSetCount * 22.063).toFixed(3);
               saveStoredChilliKg(selectedDate, parseFloat(totalKgStr));
               saveStoredChilliGrindingSets(selectedDate, chilliSetCount);
@@ -3218,8 +3206,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               setIsChilliLocked(true);
               appendSingleBatchStepLog(5, chilliSetCount > 0 ? `${chilliSetCount} Set (${totalKgStr} Kg) | Diet: ${manualTotalDiet}` : `No (0 Set) | Diet: ${manualTotalDiet}`);
               await persistFullWorkflowStateToDatabase({
-                rows: manualRows,
-                calculationMethod,
+                rows: [],
+                calculationMethod: 'DIRECT_TOTAL',
                 directTotals,
                 chilliSetCount,
                 isChilliLocked: true,

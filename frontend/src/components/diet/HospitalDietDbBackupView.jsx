@@ -10,6 +10,9 @@ import {
   Search,
   RotateCcw,
   Upload,
+  Edit2,
+  Trash2,
+  Save,
   X
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -133,7 +136,62 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
   const [appliedYear, setAppliedYear] = useState('ALL');
   const [appliedDateFilter, setAppliedDateFilter] = useState('');
 
+  // Individual Date Record Edit & Delete states
+  const [editingDate, setEditingDate] = useState(null);
+  const [editForm, setEditForm] = useState({
+    totalDiet: 0,
+    totalSelfFood: 0,
+    totalEgg: 0,
+    chilliSetCount: 0
+  });
+  const [rowActionLoading, setRowActionLoading] = useState(null);
+
   const fileInputRef = useRef(null);
+
+  // One-time selective localStorage count reset (clears Total Diet, Egg, Self Food & Chilli Grinding Set Quantity in local cache; preserves Food Items, Contractors, Vegetable Items, etc.)
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('gh_selective_diet_counts_reset_v2') !== 'true') {
+        const allKeys = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k) allKeys.push(k);
+        }
+        allKeys.forEach(k => {
+          if (k.startsWith('gh_diet_direct_totals_')) {
+            localStorage.setItem(
+              k,
+              JSON.stringify({
+                totalPatients: 0,
+                totalEgg: 0,
+                totalSelfFood: 0,
+                isManualEntry: true
+              })
+            );
+          } else if (k.startsWith('gh_chilli_grinding_sets_') || k.startsWith('gh_chilli_grinding_kg_')) {
+            localStorage.setItem(k, '0');
+          } else if (k.startsWith('gh_chilli_grinding_lock_')) {
+            localStorage.setItem(k, 'false');
+          } else if (k.startsWith('gh_manual_diet_v1_') || (k.startsWith('gh_manual_diet_') && !k.startsWith('gh_manual_diet_lock_'))) {
+            try {
+              const raw = localStorage.getItem(k);
+              const parsed = raw ? JSON.parse(raw) : null;
+              if (Array.isArray(parsed)) {
+                const zeroed = parsed.map(r => ({
+                  ...r,
+                  dietCount: 0,
+                  selfFoodCount: 0,
+                  eggCount: 0
+                }));
+                localStorage.setItem(k, JSON.stringify(zeroed));
+              }
+            } catch (e) {}
+          }
+        });
+        localStorage.setItem('gh_selective_diet_counts_reset_v2', 'true');
+      }
+    } catch (e) {}
+  }, []);
 
   // Fetch Hospital Diet dataset from PostgreSQL Database WITHOUT Auto-Updating Diet Count or Last Updated Timestamp
   const fetchAllData = useCallback(async () => {
@@ -142,6 +200,17 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
     try {
       const headers = { 'Cache-Control': 'no-cache' };
       const recordsRes = await fetch(`${API_BASE_URL}/api/diet/records?_t=${Date.now()}`, { headers }).catch(() => null);
+
+      let deletedSet = new Set();
+      try {
+        const rawDel = localStorage.getItem('gh_deleted_diet_dates_v1');
+        if (rawDel) {
+          const parsedDel = JSON.parse(rawDel);
+          if (Array.isArray(parsedDel)) {
+            deletedSet = new Set(parsedDel);
+          }
+        }
+      } catch (e) {}
 
       const mergedByDate = {};
 
@@ -156,6 +225,10 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
               try {
                 parsedObj = JSON.parse(rec.dataJson);
               } catch (e) {}
+            }
+
+            if (parsedObj?.isDeleted === true || deletedSet.has(rawDate)) {
+              return;
             }
 
             const cSets = Math.max(0, parseInt(parsedObj?.chilliSetCount, 10) || 0);
@@ -182,7 +255,7 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
               totalEgg: hasExplicitBlankEgg ? '' : (isNaN(rawEggVal) ? 0 : rawEggVal),
               chilliSetCount: cSets,
               chilliSetDisplay: formatChilliSetLabel(cSets),
-              updatedAt: rec.updatedAt || null
+              updatedAt: parsedObj?.preservedUpdatedAt || rec.updatedAt || null
             };
           });
         }
@@ -281,9 +354,9 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
       const excelRows = filteredRecords.map((rec, idx) => ({
         'Sl.No': idx + 1,
         'Diet Date': rec.displayDate || formatDateDDMMYYYY(rec.dietDate),
-        'Total Diet': rec.totalDiet === '' ? '' : (Number(rec.totalDiet) || 0),
-        'Total Self Food': rec.totalSelfFood === '' ? '' : (Number(rec.totalSelfFood) || 0),
-        'Total Egg': rec.totalEgg === '' ? '' : (Number(rec.totalEgg) || 0),
+        'Total Diet': Number(rec.totalDiet) > 0 ? Number(rec.totalDiet) : '',
+        'Total Self Food': Number(rec.totalSelfFood) > 0 ? Number(rec.totalSelfFood) : '',
+        'Total Egg': Number(rec.totalEgg) > 0 ? Number(rec.totalEgg) : '',
         'Chilli Grinding Set Quantity': rec.chilliSetCount > 0 ? formatChilliSetLabel(rec.chilliSetCount) : '—',
         'Last Updated': rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('en-IN') : '—'
       }));
@@ -349,9 +422,9 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
       const tableBody = filteredRecords.map((rec, idx) => [
         idx + 1,
         rec.displayDate || formatDateDDMMYYYY(rec.dietDate),
-        rec.totalDiet === '' ? '—' : rec.totalDiet,
-        rec.totalSelfFood === '' ? '—' : rec.totalSelfFood,
-        rec.totalEgg === '' ? '—' : rec.totalEgg,
+        Number(rec.totalDiet) > 0 ? rec.totalDiet : '',
+        Number(rec.totalSelfFood) > 0 ? rec.totalSelfFood : '',
+        Number(rec.totalEgg) > 0 ? rec.totalEgg : '',
         rec.chilliSetCount > 0 ? formatChilliSetLabel(rec.chilliSetCount) : '—',
         rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('en-IN') : '—'
       ]);
@@ -521,11 +594,14 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
           date: item.isoDate,
           isNewEntryAttempt: false,
           dataJson: JSON.stringify({
+            isDeleted: false,
+            rows: [],
             calculationMethod: 'DIRECT_TOTAL',
             directTotals: {
               totalPatients: dietNum,
               totalSelfFood: selfNum,
-              totalEgg: eggNum
+              totalEgg: eggNum,
+              isManualEntry: true
             },
             blankFields: {
               totalDiet: item.parsedDiet === null,
@@ -567,6 +643,216 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
       });
     } finally {
       setUploading(false);
+    }
+  };
+
+  // Start inline editing for a single date record without affecting any other date
+  const handleStartEdit = (rec) => {
+    setEditingDate(rec.dietDate);
+    setEditForm({
+      totalDiet: rec.totalDiet === '' ? 0 : (Number(rec.totalDiet) || 0),
+      totalSelfFood: rec.totalSelfFood === '' ? 0 : (Number(rec.totalSelfFood) || 0),
+      totalEgg: rec.totalEgg === '' ? 0 : (Number(rec.totalEgg) || 0),
+      chilliSetCount: Number(rec.chilliSetCount) || 0
+    });
+  };
+
+  const handleCancelEdit = () => {
+    setEditingDate(null);
+  };
+
+  // Save edited values for ONLY the targeted date record
+  const handleSaveEdit = async (rec) => {
+    const targetDate = rec.dietDate;
+    if (!targetDate) return;
+
+    const newDiet = Math.max(0, parseInt(editForm.totalDiet, 10) || 0);
+    const newSelf = Math.max(0, parseInt(editForm.totalSelfFood, 10) || 0);
+    const newEgg = Math.max(0, parseInt(editForm.totalEgg, 10) || 0);
+    const newChilliSets = Math.max(0, parseInt(editForm.chilliSetCount, 10) || 0);
+
+    setRowActionLoading(targetDate);
+    setStatusMsg({ type: '', text: '' });
+
+    try {
+      const nowIso = new Date().toISOString();
+      const payload = {
+        date: targetDate,
+        isNewEntryAttempt: false,
+        dataJson: JSON.stringify({
+          isDeleted: false,
+          rows: [],
+          calculationMethod: 'DIRECT_TOTAL',
+          directTotals: {
+            totalPatients: newDiet,
+            totalSelfFood: newSelf,
+            totalEgg: newEgg,
+            isManualEntry: true
+          },
+          blankFields: {
+            totalDiet: false,
+            totalSelfFood: false,
+            totalEgg: false
+          },
+          chilliSetCount: newChilliSets,
+          isChilliLocked: newChilliSets > 0,
+          isLocked: true,
+          preservedUpdatedAt: nowIso,
+          updatedViaDbBackupAt: nowIso
+        }),
+        totalDiet: newDiet,
+        totalSelfFood: newSelf,
+        totalEgg: newEgg
+      };
+
+      const res = await fetch(`${API_BASE_URL}/api/diet/manual`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        throw new Error(`Failed to update record for ${rec.displayDate || targetDate}`);
+      }
+
+      // Sync localStorage for this date only
+      try {
+        localStorage.setItem(`gh_diet_calc_method_${targetDate}`, 'DIRECT_TOTAL');
+        localStorage.setItem(
+          `gh_diet_direct_totals_${targetDate}`,
+          JSON.stringify({
+            totalPatients: newDiet,
+            totalSelfFood: newSelf,
+            totalEgg: newEgg,
+            isManualEntry: true
+          })
+        );
+        localStorage.setItem(`gh_chilli_grinding_sets_${targetDate}`, String(newChilliSets));
+        localStorage.setItem(`gh_chilli_grinding_lock_${targetDate}`, newChilliSets > 0 ? 'true' : 'false');
+        const rawDeleted = localStorage.getItem('gh_deleted_diet_dates_v1');
+        if (rawDeleted) {
+          const arr = JSON.parse(rawDeleted);
+          if (Array.isArray(arr) && arr.includes(targetDate)) {
+            localStorage.setItem('gh_deleted_diet_dates_v1', JSON.stringify(arr.filter(d => d !== targetDate)));
+          }
+        }
+      } catch (e) {}
+
+      setManualRecords(prev =>
+        prev.map(item =>
+          item.dietDate === targetDate
+            ? {
+                ...item,
+                totalDiet: newDiet,
+                totalSelfFood: newSelf,
+                totalEgg: newEgg,
+                chilliSetCount: newChilliSets,
+                updatedAt: nowIso
+              }
+            : item
+        )
+      );
+      setEditingDate(null);
+      setStatusMsg({
+        type: 'success',
+        text: `Record for ${rec.displayDate || formatDateDDMMYYYY(targetDate)} updated successfully (Diet: ${newDiet}, Self Food: ${newSelf}, Egg: ${newEgg}, Chilli Grinding: ${newChilliSets > 0 ? formatChilliSetLabel(newChilliSets) : '—'}).`
+      });
+      setTimeout(() => setStatusMsg({ type: '', text: '' }), 4500);
+    } catch (err) {
+      console.error('Error updating date record:', err);
+      setStatusMsg({
+        type: 'error',
+        text: err.message || 'Failed to update record.'
+      });
+    } finally {
+      setRowActionLoading(null);
+    }
+  };
+
+  // Delete ONLY the targeted date record without affecting any other date
+  const handleDeleteRecord = async (rec) => {
+    const targetDate = rec.dietDate;
+    if (!targetDate) return;
+    const displayLabel = rec.displayDate || formatDateDDMMYYYY(targetDate);
+
+    const confirmed = window.confirm(
+      `Are you sure you want to delete the diet record for ${displayLabel}?\n\nOnly ${displayLabel} will be removed. All other dates will remain unchanged.`
+    );
+    if (!confirmed) return;
+
+    setRowActionLoading(targetDate);
+    setStatusMsg({ type: '', text: '' });
+
+    try {
+      // 1. Mark record as deleted & zeroed in backend PostgreSQL dataJson (works immediately even before container restart)
+      await fetch(`${API_BASE_URL}/api/diet/manual`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          date: targetDate,
+          isNewEntryAttempt: false,
+          dataJson: JSON.stringify({
+            isDeleted: true,
+            rows: [],
+            calculationMethod: 'DIRECT_TOTAL',
+            directTotals: { totalPatients: 0, totalSelfFood: 0, totalEgg: 0, isManualEntry: true },
+            chilliSetCount: 0,
+            isChilliLocked: false,
+            isLocked: false,
+            deletedAt: new Date().toISOString()
+          }),
+          totalDiet: 0,
+          totalSelfFood: 0,
+          totalEgg: 0
+        })
+      });
+
+      // 2. Also call DELETE endpoint for hard deletion when supported by backend
+      try {
+        await fetch(`${API_BASE_URL}/api/diet/manual?date=${encodeURIComponent(targetDate)}`, {
+          method: 'DELETE'
+        });
+      } catch (e) {}
+
+      // 3. Clean up localStorage keys ONLY for targetDate and record in deleted dates set
+      try {
+        const keysToRemove = [
+          `gh_manual_diet_v1_${targetDate}`,
+          `gh_manual_diet_lock_v1_${targetDate}`,
+          `gh_diet_calc_method_${targetDate}`,
+          `gh_diet_direct_totals_${targetDate}`,
+          `gh_chilli_grinding_sets_${targetDate}`,
+          `gh_chilli_grinding_lock_${targetDate}`,
+          `gh_chilli_grinding_kg_${targetDate}`,
+          `gh_poriyal_selection_v1_${targetDate}`,
+          `gh_poriyal_lock_v1_${targetDate}`,
+          `gh_diet_saved_steps_v1_${targetDate}`
+        ];
+        keysToRemove.forEach(k => localStorage.removeItem(k));
+
+        const rawDeleted = localStorage.getItem('gh_deleted_diet_dates_v1');
+        const arr = rawDeleted ? JSON.parse(rawDeleted) : [];
+        const nextDeleted = Array.isArray(arr) ? Array.from(new Set([...arr, targetDate])) : [targetDate];
+        localStorage.setItem('gh_deleted_diet_dates_v1', JSON.stringify(nextDeleted));
+      } catch (e) {}
+
+      setManualRecords(prev => prev.filter(item => item.dietDate !== targetDate));
+      if (editingDate === targetDate) {
+        setEditingDate(null);
+      }
+      setStatusMsg({
+        type: 'success',
+        text: `Record for ${displayLabel} has been deleted.`
+      });
+      setTimeout(() => setStatusMsg({ type: '', text: '' }), 4500);
+    } catch (err) {
+      console.error('Error deleting date record:', err);
+      setStatusMsg({
+        type: 'error',
+        text: err.message || 'Failed to delete record.'
+      });
+    } finally {
+      setRowActionLoading(null);
     }
   };
 
@@ -1006,28 +1292,39 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
                   <th style={{ border: '1px solid #cbd5e1', padding: '0.7rem', textAlign: 'center', width: '220px', color: '#0f3b8c', fontWeight: 800 }}>
                     Chilli Grinding Set Quantity
                   </th>
-                  <th style={{ border: '1px solid #cbd5e1', padding: '0.7rem', textAlign: 'center', width: '210px', color: '#0f3b8c', fontWeight: 800 }}>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '0.7rem', textAlign: 'center', width: '200px', color: '#0f3b8c', fontWeight: 800 }}>
                     Last Updated
+                  </th>
+                  <th className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.7rem', textAlign: 'center', width: '175px', color: '#0f3b8c', fontWeight: 800 }}>
+                    Actions
                   </th>
                 </tr>
               </thead>
               <tbody>
                 {filteredRecords.length === 0 ? (
                   <tr>
-                    <td colSpan="7" style={{ padding: '2.25rem', textAlign: 'center', color: '#64748b', fontWeight: 600 }}>
+                    <td colSpan="8" style={{ padding: '2.25rem', textAlign: 'center', color: '#64748b', fontWeight: 600 }}>
                       No manual diet records found for the selected filter.
                     </td>
                   </tr>
                 ) : (
                   filteredRecords.map((rec, idx) => {
                     const isHighlighted = initialExpandedDate && rec.dietDate === initialExpandedDate;
+                    const isEditing = editingDate === rec.dietDate;
+                    const isBusy = rowActionLoading === rec.dietDate;
 
                     return (
                       <tr
                         key={rec.dietDate || idx}
                         style={{
                           borderBottom: '1px solid #cbd5e1',
-                          backgroundColor: isHighlighted ? '#fef9c3' : idx % 2 === 0 ? '#ffffff' : '#f8fafc'
+                          backgroundColor: isEditing
+                            ? '#eff6ff'
+                            : isHighlighted
+                              ? '#fef9c3'
+                              : idx % 2 === 0
+                                ? '#ffffff'
+                                : '#f8fafc'
                         }}
                       >
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', fontWeight: 800, color: '#0f172a' }}>
@@ -1044,22 +1341,201 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
                             fontWeight: 900,
                             fontSize: '1.02rem',
                             color: '#1d4ed8',
-                            backgroundColor: isHighlighted ? '#fef08a' : 'transparent'
+                            backgroundColor: isHighlighted && !isEditing ? '#fef08a' : 'transparent'
                           }}
                         >
-                          {rec.totalDiet === '' ? '—' : rec.totalDiet}
+                          {isEditing ? (
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={editForm.totalDiet}
+                              onChange={(e) => setEditForm(prev => ({ ...prev, totalDiet: e.target.value }))}
+                              style={{
+                                width: '90px',
+                                padding: '0.32rem 0.45rem',
+                                textAlign: 'center',
+                                fontWeight: 900,
+                                fontSize: '0.98rem',
+                                color: '#1e40af',
+                                backgroundColor: '#ffffff',
+                                border: '2px solid #2563eb',
+                                borderRadius: '6px'
+                              }}
+                            />
+                          ) : (
+                            Number(rec.totalDiet) > 0 ? rec.totalDiet : ''
+                          )}
                         </td>
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', fontWeight: 800, color: '#334155' }}>
-                          {rec.totalSelfFood === '' ? '—' : rec.totalSelfFood}
+                          {isEditing ? (
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={editForm.totalSelfFood}
+                              onChange={(e) => setEditForm(prev => ({ ...prev, totalSelfFood: e.target.value }))}
+                              style={{
+                                width: '90px',
+                                padding: '0.32rem 0.45rem',
+                                textAlign: 'center',
+                                fontWeight: 800,
+                                fontSize: '0.98rem',
+                                color: '#334155',
+                                backgroundColor: '#ffffff',
+                                border: '2px solid #64748b',
+                                borderRadius: '6px'
+                              }}
+                            />
+                          ) : (
+                            Number(rec.totalSelfFood) > 0 ? rec.totalSelfFood : ''
+                          )}
                         </td>
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', fontWeight: 900, color: '#c2410c' }}>
-                          {rec.totalEgg === '' ? '—' : rec.totalEgg}
+                          {isEditing ? (
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={editForm.totalEgg}
+                              onChange={(e) => setEditForm(prev => ({ ...prev, totalEgg: e.target.value }))}
+                              style={{
+                                width: '90px',
+                                padding: '0.32rem 0.45rem',
+                                textAlign: 'center',
+                                fontWeight: 900,
+                                fontSize: '0.98rem',
+                                color: '#9a3412',
+                                backgroundColor: '#ffffff',
+                                border: '2px solid #ea580c',
+                                borderRadius: '6px'
+                              }}
+                            />
+                          ) : (
+                            Number(rec.totalEgg) > 0 ? rec.totalEgg : ''
+                          )}
                         </td>
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.5rem', textAlign: 'center' }}>
-                          {renderChilliSetBadge(rec.chilliSetCount)}
+                          {isEditing ? (
+                            <select
+                              value={editForm.chilliSetCount}
+                              onChange={(e) => setEditForm(prev => ({ ...prev, chilliSetCount: parseInt(e.target.value, 10) || 0 }))}
+                              style={{
+                                padding: '0.35rem 0.6rem',
+                                borderRadius: '6px',
+                                border: '2px solid #0f3b8c',
+                                fontWeight: 800,
+                                fontSize: '0.9rem',
+                                backgroundColor: '#ffffff',
+                                color: '#0f172a'
+                              }}
+                            >
+                              <option value={0}>— (0 Set)</option>
+                              <option value={1}>1 Set</option>
+                              <option value={2}>2 Sets</option>
+                              <option value={3}>3 Sets</option>
+                              <option value={4}>4 Sets</option>
+                              <option value={5}>5 Sets</option>
+                            </select>
+                          ) : (
+                            renderChilliSetBadge(rec.chilliSetCount)
+                          )}
                         </td>
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', fontSize: '0.88rem', fontWeight: 600, color: '#334155' }}>
                           {rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('en-IN') : '—'}
+                        </td>
+                        <td className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.5rem', textAlign: 'center' }}>
+                          {isEditing ? (
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleSaveEdit(rec)}
+                                title="Save changes for this date"
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.25rem',
+                                  padding: '0.32rem 0.65rem',
+                                  borderRadius: '6px',
+                                  border: '1px solid #15803d',
+                                  backgroundColor: '#16a34a',
+                                  color: '#ffffff',
+                                  fontWeight: 800,
+                                  fontSize: '0.8rem',
+                                  cursor: isBusy ? 'wait' : 'pointer'
+                                }}
+                              >
+                                <Save size={13} /> Save
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={handleCancelEdit}
+                                title="Cancel editing"
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.2rem',
+                                  padding: '0.32rem 0.55rem',
+                                  borderRadius: '6px',
+                                  border: '1px solid #cbd5e1',
+                                  backgroundColor: '#f1f5f9',
+                                  color: '#334155',
+                                  fontWeight: 700,
+                                  fontSize: '0.8rem',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                <X size={13} /> Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleStartEdit(rec)}
+                                title={`Edit record for ${rec.displayDate || rec.dietDate}`}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.25rem',
+                                  padding: '0.32rem 0.65rem',
+                                  borderRadius: '6px',
+                                  border: '1px solid #2563eb',
+                                  backgroundColor: '#eff6ff',
+                                  color: '#1d4ed8',
+                                  fontWeight: 800,
+                                  fontSize: '0.8rem',
+                                  cursor: isBusy ? 'wait' : 'pointer'
+                                }}
+                              >
+                                <Edit2 size={13} /> Edit
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleDeleteRecord(rec)}
+                                title={`Delete record for ${rec.displayDate || rec.dietDate}`}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.25rem',
+                                  padding: '0.32rem 0.65rem',
+                                  borderRadius: '6px',
+                                  border: '1px solid #dc2626',
+                                  backgroundColor: '#fef2f2',
+                                  color: '#b91c1c',
+                                  fontWeight: 800,
+                                  fontSize: '0.8rem',
+                                  cursor: isBusy ? 'wait' : 'pointer'
+                                }}
+                              >
+                                <Trash2 size={13} /> Delete
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );
