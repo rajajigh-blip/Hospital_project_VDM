@@ -650,7 +650,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           } else if (data && data.dataJson && isMounted) {
             try {
               const parsedBackend = JSON.parse(data.dataJson);
-              if (parsedBackend && parsedBackend.isDeleted === true) {
+              if (parsedBackend && (parsedBackend.isDeleted === true || parsedBackend.isCleared === true)) {
                 setDirectTotals({ totalPatients: 0, totalEgg: 0, totalSelfFood: 0 });
                 saveStoredDirectTotals(selectedDate, { totalPatients: 0, totalEgg: 0, totalSelfFood: 0 }, false);
                 setChilliSetCount(0);
@@ -964,6 +964,16 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       isNewEntryAttempt: !!overrides.isNewEntryAttempt,
       dataJson: JSON.stringify({
         isDeleted: false,
+        isCleared: false,
+        blankFields: {
+          slNo: false,
+          dietDate: false,
+          totalDiet: false,
+          totalSelfFood: false,
+          totalEgg: false,
+          chilliSetCount: false,
+          updatedAt: false
+        },
         batchNo: 'BTH/2026/00125',
         rows: [],
         calculationMethod: 'DIRECT_TOTAL',

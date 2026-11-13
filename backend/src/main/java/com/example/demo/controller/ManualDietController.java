@@ -210,15 +210,24 @@ public class ManualDietController {
 
         boolean preserveUpdatedAt = payload.get("preserveUpdatedAt") != null
                 && Boolean.parseBoolean(payload.get("preserveUpdatedAt").toString());
+        boolean clearRecordValues = payload.get("clearRecordValues") != null
+                && Boolean.parseBoolean(payload.get("clearRecordValues").toString());
 
         ManualDietRecord record = existingOpt.orElse(new ManualDietRecord());
         record.setDietDate(date);
         record.setDataJson(dataJson);
-        record.setTotalDiet(computedTotalDiet);
-        record.setTotalSelfFood(computedTotalSelfFood);
-        record.setTotalEgg(computedTotalEgg);
-        if (!preserveUpdatedAt || record.getUpdatedAt() == null) {
-            record.setUpdatedAt(LocalDateTime.now());
+        if (clearRecordValues) {
+            record.setTotalDiet(null);
+            record.setTotalSelfFood(null);
+            record.setTotalEgg(null);
+            record.setUpdatedAt(null);
+        } else {
+            record.setTotalDiet(computedTotalDiet);
+            record.setTotalSelfFood(computedTotalSelfFood);
+            record.setTotalEgg(computedTotalEgg);
+            if (!preserveUpdatedAt || record.getUpdatedAt() == null) {
+                record.setUpdatedAt(LocalDateTime.now());
+            }
         }
 
         ManualDietRecord saved = manualDietRepository.save(record);
@@ -246,22 +255,8 @@ public class ManualDietController {
                 } catch (Exception ignored) {}
             }
 
-            if (parsedObj.get("preservedUpdatedAt") == null && record.getUpdatedAt() != null) {
-                parsedObj.put("preservedUpdatedAt", record.getUpdatedAt().toString());
-            }
-
-            Object rowsObj = parsedObj.get("rows");
-            if (rowsObj instanceof List<?>) {
-                @SuppressWarnings("unchecked")
-                List<Map<String, Object>> rowsList = (List<Map<String, Object>>) rowsObj;
-                for (Map<String, Object> r : rowsList) {
-                    if (r != null) {
-                        r.put("dietCount", 0);
-                        r.put("selfFoodCount", 0);
-                        r.put("eggCount", 0);
-                    }
-                }
-            }
+            parsedObj.remove("preservedUpdatedAt");
+            parsedObj.put("rows", Collections.emptyList());
 
             Map<String, Object> directTotals = new LinkedHashMap<>();
             directTotals.put("totalPatients", 0);
@@ -270,10 +265,15 @@ public class ManualDietController {
             directTotals.put("isManualEntry", true);
 
             Map<String, Object> blankFields = new LinkedHashMap<>();
-            blankFields.put("totalDiet", false);
-            blankFields.put("totalSelfFood", false);
-            blankFields.put("totalEgg", false);
+            blankFields.put("slNo", true);
+            blankFields.put("dietDate", true);
+            blankFields.put("totalDiet", true);
+            blankFields.put("totalSelfFood", true);
+            blankFields.put("totalEgg", true);
+            blankFields.put("chilliSetCount", true);
+            blankFields.put("updatedAt", true);
 
+            parsedObj.put("isCleared", true);
             parsedObj.put("calculationMethod", "DIRECT_TOTAL");
             parsedObj.put("directTotals", directTotals);
             parsedObj.put("blankFields", blankFields);
@@ -284,9 +284,10 @@ public class ManualDietController {
                 record.setDataJson(objectMapper.writeValueAsString(parsedObj));
             } catch (Exception ignored) {}
 
-            record.setTotalDiet(0);
-            record.setTotalSelfFood(0);
-            record.setTotalEgg(0);
+            record.setTotalDiet(null);
+            record.setTotalSelfFood(null);
+            record.setTotalEgg(null);
+            record.setUpdatedAt(null);
             manualDietRepository.save(record);
             updatedCount++;
         }
@@ -298,6 +299,7 @@ public class ManualDietController {
                     entry.setDietCount(0);
                     entry.setSelfFoodCount(0);
                     entry.setEggCount(0);
+                    entry.setUpdatedAt(null);
                     dailyWardDietEntryRepository.save(entry);
                 }
             } catch (Exception ignored) {}
@@ -306,7 +308,7 @@ public class ManualDietController {
         return ResponseEntity.ok(Map.of(
                 "success", true,
                 "updatedRecords", updatedCount,
-                "message", "Selective reset completed: Only Total Diet, Total Egg, and Total Self Food counts were reset to 0."
+                "message", "Selective reset completed: Total Diet, Total Self Food, Total Egg, Chilli Grinding Set Quantity, and Last Updated were permanently cleared while preserving internal Record IDs and Diet Dates."
         ));
     }
 

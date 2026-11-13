@@ -246,16 +246,24 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
               ? parseInt(rec.totalEgg, 10)
               : parseInt(parsedObj?.directTotals?.totalEgg, 10);
 
+            const dietNum = hasExplicitBlankDiet || isNaN(rawDietVal) ? 0 : rawDietVal;
+            const selfNum = hasExplicitBlankSelf || isNaN(rawSelfVal) ? 0 : rawSelfVal;
+            const eggNum = hasExplicitBlankEgg || isNaN(rawEggVal) ? 0 : rawEggVal;
+            const isClearedRow =
+              parsedObj?.isCleared === true ||
+              (dietNum <= 0 && selfNum <= 0 && eggNum <= 0 && cSets <= 0);
+
             mergedByDate[rawDate] = {
               ...rec,
               dietDate: rawDate,
               displayDate: formatDateDDMMYYYY(rawDate),
-              totalDiet: hasExplicitBlankDiet ? '' : (isNaN(rawDietVal) ? 0 : rawDietVal),
-              totalSelfFood: hasExplicitBlankSelf ? '' : (isNaN(rawSelfVal) ? 0 : rawSelfVal),
-              totalEgg: hasExplicitBlankEgg ? '' : (isNaN(rawEggVal) ? 0 : rawEggVal),
+              isCleared: isClearedRow,
+              totalDiet: hasExplicitBlankDiet || dietNum <= 0 ? '' : dietNum,
+              totalSelfFood: hasExplicitBlankSelf || selfNum <= 0 ? '' : selfNum,
+              totalEgg: hasExplicitBlankEgg || eggNum <= 0 ? '' : eggNum,
               chilliSetCount: cSets,
-              chilliSetDisplay: formatChilliSetLabel(cSets),
-              updatedAt: parsedObj?.preservedUpdatedAt || rec.updatedAt || null
+              chilliSetDisplay: cSets > 0 ? formatChilliSetLabel(cSets) : '',
+              updatedAt: isClearedRow ? null : (parsedObj?.preservedUpdatedAt || rec.updatedAt || null)
             };
           });
         }
@@ -352,13 +360,13 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
       const workbook = XLSX.utils.book_new();
 
       const excelRows = filteredRecords.map((rec, idx) => ({
-        'Sl.No': idx + 1,
-        'Diet Date': rec.displayDate || formatDateDDMMYYYY(rec.dietDate),
+        'Sl.No': rec.isCleared ? '' : idx + 1,
+        'Diet Date': rec.isCleared ? '' : (rec.displayDate || formatDateDDMMYYYY(rec.dietDate)),
         'Total Diet': Number(rec.totalDiet) > 0 ? Number(rec.totalDiet) : '',
         'Total Self Food': Number(rec.totalSelfFood) > 0 ? Number(rec.totalSelfFood) : '',
         'Total Egg': Number(rec.totalEgg) > 0 ? Number(rec.totalEgg) : '',
-        'Chilli Grinding Set Quantity': rec.chilliSetCount > 0 ? formatChilliSetLabel(rec.chilliSetCount) : '—',
-        'Last Updated': rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('en-IN') : '—'
+        'Chilli Grinding Set Quantity': rec.chilliSetCount > 0 ? formatChilliSetLabel(rec.chilliSetCount) : '',
+        'Last Updated': !rec.isCleared && rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('en-IN') : ''
       }));
 
       const worksheet = XLSX.utils.json_to_sheet(excelRows);
@@ -420,13 +428,13 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
       );
 
       const tableBody = filteredRecords.map((rec, idx) => [
-        idx + 1,
-        rec.displayDate || formatDateDDMMYYYY(rec.dietDate),
+        rec.isCleared ? '' : idx + 1,
+        rec.isCleared ? '' : (rec.displayDate || formatDateDDMMYYYY(rec.dietDate)),
         Number(rec.totalDiet) > 0 ? rec.totalDiet : '',
         Number(rec.totalSelfFood) > 0 ? rec.totalSelfFood : '',
         Number(rec.totalEgg) > 0 ? rec.totalEgg : '',
-        rec.chilliSetCount > 0 ? formatChilliSetLabel(rec.chilliSetCount) : '—',
-        rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('en-IN') : '—'
+        rec.chilliSetCount > 0 ? formatChilliSetLabel(rec.chilliSetCount) : '',
+        !rec.isCleared && rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('en-IN') : ''
       ]);
 
       autoTable(doc, {
@@ -670,6 +678,7 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
     const newSelf = Math.max(0, parseInt(editForm.totalSelfFood, 10) || 0);
     const newEgg = Math.max(0, parseInt(editForm.totalEgg, 10) || 0);
     const newChilliSets = Math.max(0, parseInt(editForm.chilliSetCount, 10) || 0);
+    const isNowCleared = newDiet <= 0 && newSelf <= 0 && newEgg <= 0 && newChilliSets <= 0;
 
     setRowActionLoading(targetDate);
     setStatusMsg({ type: '', text: '' });
@@ -679,8 +688,10 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
       const payload = {
         date: targetDate,
         isNewEntryAttempt: false,
+        clearRecordValues: isNowCleared,
         dataJson: JSON.stringify({
           isDeleted: false,
+          isCleared: isNowCleared,
           rows: [],
           calculationMethod: 'DIRECT_TOTAL',
           directTotals: {
@@ -690,15 +701,19 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
             isManualEntry: true
           },
           blankFields: {
-            totalDiet: false,
-            totalSelfFood: false,
-            totalEgg: false
+            slNo: isNowCleared,
+            dietDate: isNowCleared,
+            totalDiet: newDiet <= 0,
+            totalSelfFood: newSelf <= 0,
+            totalEgg: newEgg <= 0,
+            chilliSetCount: newChilliSets <= 0,
+            updatedAt: isNowCleared
           },
           chilliSetCount: newChilliSets,
           isChilliLocked: newChilliSets > 0,
-          isLocked: true,
-          preservedUpdatedAt: nowIso,
-          updatedViaDbBackupAt: nowIso
+          isLocked: !isNowCleared,
+          preservedUpdatedAt: isNowCleared ? null : nowIso,
+          updatedViaDbBackupAt: isNowCleared ? null : nowIso
         }),
         totalDiet: newDiet,
         totalSelfFood: newSelf,
@@ -743,11 +758,12 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
           item.dietDate === targetDate
             ? {
                 ...item,
-                totalDiet: newDiet,
-                totalSelfFood: newSelf,
-                totalEgg: newEgg,
+                isCleared: isNowCleared,
+                totalDiet: newDiet > 0 ? newDiet : '',
+                totalSelfFood: newSelf > 0 ? newSelf : '',
+                totalEgg: newEgg > 0 ? newEgg : '',
                 chilliSetCount: newChilliSets,
-                updatedAt: nowIso
+                updatedAt: isNowCleared ? null : nowIso
               }
             : item
         )
@@ -856,27 +872,11 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
     }
   };
 
-  // Render colored pill badge for Chilli Grinding Set Quantity matching Reference Image
+  // Render colored pill badge for Chilli Grinding Set Quantity; return empty when 0/cleared
   const renderChilliSetBadge = (setsCount) => {
     const count = parseInt(setsCount, 10) || 0;
     if (count <= 0) {
-      return (
-        <span
-          style={{
-            display: 'inline-block',
-            minWidth: '130px',
-            padding: '0.28rem 0.85rem',
-            borderRadius: '999px',
-            backgroundColor: '#e2e8f0',
-            color: '#475569',
-            fontWeight: 800,
-            fontSize: '0.88rem',
-            textAlign: 'center'
-          }}
-        >
-          —
-        </span>
-      );
+      return '';
     }
 
     let bg = '#fee2e2';
@@ -1328,10 +1328,10 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
                         }}
                       >
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', fontWeight: 800, color: '#0f172a' }}>
-                          {idx + 1}
+                          {rec.isCleared && !isEditing ? '' : idx + 1}
                         </td>
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', fontWeight: 800, color: '#1e3a8a' }}>
-                          {rec.displayDate || formatDateDDMMYYYY(rec.dietDate)}
+                          {rec.isCleared && !isEditing ? '' : (rec.displayDate || formatDateDDMMYYYY(rec.dietDate))}
                         </td>
                         <td
                           style={{
@@ -1442,7 +1442,7 @@ export default function HospitalDietDbBackupView({ onClose, initialExpandedDate 
                           )}
                         </td>
                         <td style={{ border: '1px solid #cbd5e1', padding: '0.6rem', textAlign: 'center', fontSize: '0.88rem', fontWeight: 600, color: '#334155' }}>
-                          {rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('en-IN') : '—'}
+                          {!rec.isCleared && rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('en-IN') : ''}
                         </td>
                         <td className="no-print" style={{ border: '1px solid #cbd5e1', padding: '0.5rem', textAlign: 'center' }}>
                           {isEditing ? (
