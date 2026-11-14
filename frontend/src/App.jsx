@@ -51,6 +51,7 @@ import DietRegisterPage from './pages/DietRegisterPage';
 import DietDashboard from './pages/DietDashboard';
 import DietItemsReceivedPage from './pages/DietItemsReceivedPage';
 import WardDietBookPage from './pages/WardDietBookPage';
+import OpRegistrationPage from './pages/OpRegistrationPage';
 
 
 
@@ -351,6 +352,7 @@ const HIDE_HEADER_PATHS = [
   '/accounts-map', '/plan-map',
   '/bill-section-login', '/bill-section-register',
   '/discharge-login', '/discharge-register', '/discharge-module',
+  '/op-registration', '/op',
   '/departments', '/diet-short-supply', '/supplier-delivery', '/discharge', '/admin', '/stock-dashboard', '/bill-section-dashboard',
 
 ];
@@ -386,6 +388,8 @@ function AppLayout() {
 
           {/* Admission Admin routes */}
           <Route path="/departments" element={<DepartmentsPage />} />
+          <Route path="/op-registration" element={<ErrorBoundary><OpRegistrationPage /></ErrorBoundary>} />
+          <Route path="/op" element={<ErrorBoundary><OpRegistrationPage /></ErrorBoundary>} />
           <Route path="/diet-short-supply" element={<DepartmentsPage initialOpenDietShortSupply={true} />} />
           <Route path="/supplier-delivery" element={<DepartmentsPage initialOpenDietShortSupply={true} />} />
           <Route path="/login" element={

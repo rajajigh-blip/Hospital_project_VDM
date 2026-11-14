@@ -23,7 +23,8 @@ import {
   UtensilsCrossed,
   BookOpen,
   ArrowRightLeft,
-  Home
+  Home,
+  Printer
 } from 'lucide-react';
 import MonthlyDietSheetModal from '../components/diet/MonthlyDietSheetModal';
 import './DepartmentsPage.css';
@@ -123,10 +124,10 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
 
         {/* Content Body */}
         <div className="dept-body">
-          {/* Section 1: Patient Management (Admission, Discharge, Ward Change) */}
+          {/* Section 1: Patient Management (Admission, OP Registration, Discharge, Ward Change) */}
           <div className="dept-section">
             <h2 className="dept-section-title">1. PATIENT MANAGEMENT</h2>
-            <div className="dept-grid dept-grid-3">
+            <div className="dept-grid dept-grid-4">
               <div className="dept-item-card" onClick={() => navigate('/login')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#dcfce7', color: '#16a34a' }}>
                   <Hospital size={22} />
@@ -136,6 +137,26 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
                   <p className="dept-item-subtitle">Admission Department</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
+
+              <div
+                className="dept-item-card"
+                onClick={() => navigate('/op-registration')}
+                style={{
+                  backgroundColor: '#eff6ff',
+                  borderColor: '#60a5fa'
+                }}
+              >
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#dbeafe', color: '#1d4ed8' }}>
+                  <Printer size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title" style={{ color: '#1e3a8a', fontWeight: 800 }}>OP Registration</h3>
+                  <p className="dept-item-subtitle" style={{ color: '#1d4ed8', fontWeight: 600 }}>வெளிநோயாளர் பதிவு (OP)</p>
+                </div>
+                <div className="dept-item-arrow" style={{ borderColor: '#60a5fa', color: '#1d4ed8' }}>
+                  <ChevronRight size={16} />
+                </div>
               </div>
 
               <div
