@@ -3936,12 +3936,12 @@ export default function DischargeStandalonePage() {
             ref={disCardTopRef}
             style={{
               width: '100%',
-              maxWidth: isMobileView ? '460px' : '980px',
+              maxWidth: isMobileView ? '460px' : '1220px',
               backgroundColor: '#f8fafc',
               borderRadius: '18px',
               border: '1.5px solid #cbd5e1',
               boxShadow: '0 10px 28px rgba(15, 23, 42, 0.1)',
-              padding: isMobileView ? '0.85rem' : '1.35rem',
+              padding: isMobileView ? '0.85rem' : '1.25rem',
               boxSizing: 'border-box'
             }}
           >
@@ -3986,32 +3986,106 @@ export default function DischargeStandalonePage() {
                 </div>
               </div>
 
-              {/* Mode Indicator Pill (Mobile 1/3-3/3 vs Computer Mode 1/1) */}
-              <button
-                type="button"
-                onClick={() => setIsMobileView(prev => !prev)}
-                style={{
-                  backgroundColor: isMobileView ? '#eff6ff' : '#f3e8ff',
-                  color: isMobileView ? '#1d4ed8' : '#6b21a8',
-                  border: isMobileView ? '1.5px solid #93c5fd' : '1.5px solid #d8b4fe',
-                  borderRadius: '10px',
-                  padding: '0.4rem 0.75rem',
-                  fontSize: '0.78rem',
-                  fontWeight: 900,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.4rem'
-                }}
-                title="Switch between Mobile 3-Slide View and Computer 1/1 Dashboard View"
-              >
-                <span>{isMobileView ? '📱' : '🖥️'}</span>
-                <span>
-                  {isMobileView
-                    ? `Mobile Mode (${disSlideStep}/3)`
-                    : 'Computer Mode – (1/1)'}
-                </span>
-              </button>
+              {/* Dual Mode Radio Selector: Mobile Mode (1/3) & Computer Mode – (1/1) */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                {/* Option 1: Mobile Mode */}
+                <label
+                  onClick={() => setIsMobileView(true)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    padding: '0.35rem 0.65rem',
+                    borderRadius: '10px',
+                    border: isMobileView ? '2px solid #1d4ed8' : '1.5px solid #93c5fd',
+                    backgroundColor: isMobileView ? '#ffffff' : 'rgba(255, 255, 255, 0.75)',
+                    cursor: 'pointer',
+                    boxShadow: isMobileView ? '0 2px 8px rgba(29, 78, 216, 0.2)' : 'none',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="dischargeViewMode"
+                    checked={isMobileView}
+                    onChange={() => setIsMobileView(true)}
+                    style={{
+                      width: '17px',
+                      height: '17px',
+                      accentColor: '#1d4ed8',
+                      cursor: 'pointer',
+                      margin: 0
+                    }}
+                  />
+                  <span
+                    style={{
+                      backgroundColor: '#eff6ff',
+                      color: '#1d4ed8',
+                      border: '1px solid #93c5fd',
+                      borderRadius: '8px',
+                      padding: '0.28rem 0.65rem',
+                      fontSize: '0.78rem',
+                      fontWeight: 900,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    <span>📱</span>
+                    <span>Mobile Mode ({disSlideStep}/3)</span>
+                  </span>
+                </label>
+
+                {/* Option 2: Computer Mode – (1/1) */}
+                <label
+                  onClick={() => setIsMobileView(false)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    padding: '0.35rem 0.65rem',
+                    borderRadius: '10px',
+                    border: !isMobileView ? '2px solid #7e22ce' : '1.5px solid #d8b4fe',
+                    backgroundColor: !isMobileView ? '#ffffff' : 'rgba(255, 255, 255, 0.75)',
+                    cursor: 'pointer',
+                    boxShadow: !isMobileView ? '0 2px 8px rgba(126, 34, 206, 0.2)' : 'none',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="dischargeViewMode"
+                    checked={!isMobileView}
+                    onChange={() => setIsMobileView(false)}
+                    style={{
+                      width: '17px',
+                      height: '17px',
+                      accentColor: '#7e22ce',
+                      cursor: 'pointer',
+                      margin: 0
+                    }}
+                  />
+                  <span
+                    style={{
+                      backgroundColor: '#f3e8ff',
+                      color: '#6b21a8',
+                      border: '1px solid #d8b4fe',
+                      borderRadius: '8px',
+                      padding: '0.28rem 0.65rem',
+                      fontSize: '0.78rem',
+                      fontWeight: 900,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    <span>🖥️</span>
+                    <span>Computer Mode – (1/1)</span>
+                  </span>
+                </label>
+              </div>
             </div>
 
             {isMobileView ? (
@@ -4100,7 +4174,7 @@ export default function DischargeStandalonePage() {
               </>
             ) : (
               /* Computer Mode (1/1): Complete Single-Screen Dashboard */
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.1rem', alignItems: 'start' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem', alignItems: 'start' }}>
                 <div>{renderDischargeStep1Card(false)}</div>
                 <div>{renderDischargeStep2Card(false)}</div>
                 <div>{renderDischargeStep3Card(false)}</div>
