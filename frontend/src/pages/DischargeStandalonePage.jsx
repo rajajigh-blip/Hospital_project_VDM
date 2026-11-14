@@ -3077,16 +3077,16 @@ export default function DischargeStandalonePage() {
             ref={wcCardTopRef}
             style={{
               width: '100%',
-              maxWidth: '540px',
+              maxWidth: isMobileView ? '540px' : '920px',
               backgroundColor: '#f8fafc',
               borderRadius: '18px',
               border: '1.5px solid #cbd5e1',
               boxShadow: '0 10px 28px rgba(15, 23, 42, 0.1)',
-              padding: '0.85rem',
+              padding: isMobileView ? '0.85rem' : '1.2rem',
               boxSizing: 'border-box'
             }}
           >
-            {/* Top Banner: Ward Change / வார்டு மாற்றம் (In-Patient Inter-Ward Transfer) */}
+            {/* Top Banner: Ward Change / வார்டு மாற்றம் (In-Patient Inter-Ward Transfer) + Dual Mode Tick Box Selector */}
             <div
               style={{
                 background: 'linear-gradient(180deg, #dbeafe 0%, #bfdbfe 100%)',
@@ -3095,24 +3095,133 @@ export default function DischargeStandalonePage() {
                 padding: '0.7rem 1rem',
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'center',
-                gap: '0.85rem',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '0.75rem',
                 marginBottom: '0.9rem',
                 boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.7)'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem', color: '#003b8e', fontWeight: 900, fontSize: '1.35rem', flexShrink: 0 }}>
-                <span>🛏️</span>
-                <span style={{ color: '#ec4899', fontSize: '1.1rem' }}>➔</span>
-                <span>🛏️</span>
-              </div>
-              <div style={{ textAlign: 'center' }}>
-                <h2 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 900, color: '#0f172a', lineHeight: 1.25 }}>
-                  Ward Change / வார்டு மாற்றம்
-                </h2>
-                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#1e3a8a', marginTop: '0.1rem' }}>
-                  In-Patient Inter-Ward Transfer
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem', color: '#003b8e', fontWeight: 900, fontSize: '1.35rem', flexShrink: 0 }}>
+                  <span>🛏️</span>
+                  <span style={{ color: '#ec4899', fontSize: '1.1rem' }}>➔</span>
+                  <span>🛏️</span>
                 </div>
+                <div style={{ textAlign: 'left' }}>
+                  <h2 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 900, color: '#0f172a', lineHeight: 1.25 }}>
+                    Ward Change / வார்டு மாற்றம்
+                  </h2>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#1e3a8a', marginTop: '0.1rem' }}>
+                    In-Patient Inter-Ward Transfer
+                  </div>
+                </div>
+              </div>
+
+              {/* Dual Mode Tick Box Selector: [☑ 📱 Mobile Mode (1/3)] | [☑ 🖥️ Computer Mode – (1/1)] */}
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'stretch',
+                  border: '1.5px solid #60a5fa',
+                  borderRadius: '12px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.65)',
+                  overflow: 'hidden',
+                  flexWrap: 'wrap'
+                }}
+              >
+                <label
+                  onClick={() => setIsMobileView(true)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.55rem',
+                    padding: '0.42rem 0.75rem',
+                    borderRight: '1.5px solid #93c5fd',
+                    backgroundColor: isMobileView ? 'rgba(219, 234, 254, 0.85)' : 'transparent',
+                    cursor: 'pointer',
+                    userSelect: 'none'
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isMobileView}
+                    onChange={() => setIsMobileView(true)}
+                    style={{
+                      width: '20px',
+                      height: '20px',
+                      accentColor: '#1d4ed8',
+                      cursor: 'pointer',
+                      margin: 0,
+                      flexShrink: 0
+                    }}
+                  />
+                  <span
+                    style={{
+                      backgroundColor: '#ffffff',
+                      color: '#1d4ed8',
+                      border: isMobileView ? '1.5px solid #2563eb' : '1px solid #93c5fd',
+                      borderRadius: '8px',
+                      padding: '0.3rem 0.7rem',
+                      fontSize: '0.78rem',
+                      fontWeight: 900,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      whiteSpace: 'nowrap',
+                      boxShadow: isMobileView ? '0 2px 6px rgba(37, 99, 235, 0.18)' : 'none'
+                    }}
+                  >
+                    <span>📱</span>
+                    <span>Mobile Mode ({wcActiveStep}/3)</span>
+                  </span>
+                </label>
+
+                <label
+                  onClick={() => setIsMobileView(false)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.55rem',
+                    padding: '0.42rem 0.75rem',
+                    backgroundColor: !isMobileView ? 'rgba(243, 232, 255, 0.85)' : 'transparent',
+                    cursor: 'pointer',
+                    userSelect: 'none'
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={!isMobileView}
+                    onChange={() => setIsMobileView(false)}
+                    style={{
+                      width: '20px',
+                      height: '20px',
+                      accentColor: '#7e22ce',
+                      cursor: 'pointer',
+                      margin: 0,
+                      flexShrink: 0
+                    }}
+                  />
+                  <span
+                    style={{
+                      backgroundColor: '#f3e8ff',
+                      color: '#6b21a8',
+                      border: !isMobileView ? '1.5px solid #7e22ce' : '1px solid #d8b4fe',
+                      borderRadius: '8px',
+                      padding: '0.3rem 0.7rem',
+                      fontSize: '0.78rem',
+                      fontWeight: 900,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      whiteSpace: 'nowrap',
+                      boxShadow: !isMobileView ? '0 2px 6px rgba(126, 34, 206, 0.18)' : 'none'
+                    }}
+                  >
+                    <span>🖥️</span>
+                    <span>Computer Mode – (1/1)</span>
+                  </span>
+                </label>
               </div>
             </div>
 
@@ -3986,50 +4095,59 @@ export default function DischargeStandalonePage() {
                 </div>
               </div>
 
-              {/* Dual Mode Radio Selector: Mobile Mode (1/3) & Computer Mode – (1/1) */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-                {/* Option 1: Mobile Mode */}
+              {/* Dual Mode Tick Box Selector: [☑ 📱 Mobile Mode (2/3)] | [☑ 🖥️ Computer Mode – (1/1)] */}
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'stretch',
+                  border: '1.5px solid #60a5fa',
+                  borderRadius: '12px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.65)',
+                  overflow: 'hidden',
+                  flexWrap: 'wrap'
+                }}
+              >
+                {/* Left Cell: Tick Box + Mobile Mode Pill */}
                 <label
                   onClick={() => setIsMobileView(true)}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '0.45rem',
-                    padding: '0.35rem 0.65rem',
-                    borderRadius: '10px',
-                    border: isMobileView ? '2px solid #1d4ed8' : '1.5px solid #93c5fd',
-                    backgroundColor: isMobileView ? '#ffffff' : 'rgba(255, 255, 255, 0.75)',
+                    gap: '0.55rem',
+                    padding: '0.45rem 0.8rem',
+                    borderRight: '1.5px solid #93c5fd',
+                    backgroundColor: isMobileView ? 'rgba(219, 234, 254, 0.85)' : 'transparent',
                     cursor: 'pointer',
-                    boxShadow: isMobileView ? '0 2px 8px rgba(29, 78, 216, 0.2)' : 'none',
-                    transition: 'all 0.15s ease'
+                    userSelect: 'none'
                   }}
                 >
                   <input
-                    type="radio"
-                    name="dischargeViewMode"
+                    type="checkbox"
                     checked={isMobileView}
                     onChange={() => setIsMobileView(true)}
                     style={{
-                      width: '17px',
-                      height: '17px',
+                      width: '20px',
+                      height: '20px',
                       accentColor: '#1d4ed8',
                       cursor: 'pointer',
-                      margin: 0
+                      margin: 0,
+                      flexShrink: 0
                     }}
                   />
                   <span
                     style={{
-                      backgroundColor: '#eff6ff',
+                      backgroundColor: '#ffffff',
                       color: '#1d4ed8',
-                      border: '1px solid #93c5fd',
+                      border: isMobileView ? '1.5px solid #2563eb' : '1px solid #93c5fd',
                       borderRadius: '8px',
-                      padding: '0.28rem 0.65rem',
-                      fontSize: '0.78rem',
+                      padding: '0.32rem 0.75rem',
+                      fontSize: '0.8rem',
                       fontWeight: 900,
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '0.35rem',
-                      whiteSpace: 'nowrap'
+                      gap: '0.38rem',
+                      whiteSpace: 'nowrap',
+                      boxShadow: isMobileView ? '0 2px 6px rgba(37, 99, 235, 0.18)' : 'none'
                     }}
                   >
                     <span>📱</span>
@@ -4037,48 +4155,46 @@ export default function DischargeStandalonePage() {
                   </span>
                 </label>
 
-                {/* Option 2: Computer Mode – (1/1) */}
+                {/* Right Cell: Tick Box + Computer Mode – (1/1) Pill */}
                 <label
                   onClick={() => setIsMobileView(false)}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '0.45rem',
-                    padding: '0.35rem 0.65rem',
-                    borderRadius: '10px',
-                    border: !isMobileView ? '2px solid #7e22ce' : '1.5px solid #d8b4fe',
-                    backgroundColor: !isMobileView ? '#ffffff' : 'rgba(255, 255, 255, 0.75)',
+                    gap: '0.55rem',
+                    padding: '0.45rem 0.8rem',
+                    backgroundColor: !isMobileView ? 'rgba(243, 232, 255, 0.85)' : 'transparent',
                     cursor: 'pointer',
-                    boxShadow: !isMobileView ? '0 2px 8px rgba(126, 34, 206, 0.2)' : 'none',
-                    transition: 'all 0.15s ease'
+                    userSelect: 'none'
                   }}
                 >
                   <input
-                    type="radio"
-                    name="dischargeViewMode"
+                    type="checkbox"
                     checked={!isMobileView}
                     onChange={() => setIsMobileView(false)}
                     style={{
-                      width: '17px',
-                      height: '17px',
+                      width: '20px',
+                      height: '20px',
                       accentColor: '#7e22ce',
                       cursor: 'pointer',
-                      margin: 0
+                      margin: 0,
+                      flexShrink: 0
                     }}
                   />
                   <span
                     style={{
                       backgroundColor: '#f3e8ff',
                       color: '#6b21a8',
-                      border: '1px solid #d8b4fe',
+                      border: !isMobileView ? '1.5px solid #7e22ce' : '1px solid #d8b4fe',
                       borderRadius: '8px',
-                      padding: '0.28rem 0.65rem',
-                      fontSize: '0.78rem',
+                      padding: '0.32rem 0.75rem',
+                      fontSize: '0.8rem',
                       fontWeight: 900,
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '0.35rem',
-                      whiteSpace: 'nowrap'
+                      gap: '0.38rem',
+                      whiteSpace: 'nowrap',
+                      boxShadow: !isMobileView ? '0 2px 6px rgba(126, 34, 206, 0.18)' : 'none'
                     }}
                   >
                     <span>🖥️</span>

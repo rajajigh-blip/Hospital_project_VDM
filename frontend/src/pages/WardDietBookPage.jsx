@@ -2228,8 +2228,8 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
               </div>
             </div>
 
-            {/* Quick Bar: View Report & Mode Switcher */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
+            {/* Quick Bar: View Report & Dual Mode Tick Box Selector */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.45rem' }}>
               <button
                 type="button"
                 onClick={() => {
@@ -2241,7 +2241,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                   color: '#0f172a',
                   border: '1.5px solid #ca8a04',
                   borderRadius: '999px',
-                  padding: '0.26rem 0.75rem',
+                  padding: '0.28rem 0.75rem',
                   fontWeight: 900,
                   fontSize: '0.76rem',
                   cursor: 'pointer',
@@ -2254,22 +2254,64 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                 <span>View Report</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setIsMobileMode(false)}
+              {/* Dual Mode Tick Box Selector: [☑ 📱 Mobile Mode (1/5)] | [☑ 🖥️ Computer Mode – (1/1)] */}
+              <div
                 style={{
-                  backgroundColor: '#e2e8f0',
-                  color: '#0f172a',
-                  border: '1.5px solid #94a3b8',
-                  borderRadius: '999px',
-                  padding: '0.26rem 0.7rem',
-                  fontWeight: 800,
-                  fontSize: '0.74rem',
-                  cursor: 'pointer'
+                  display: 'inline-flex',
+                  alignItems: 'stretch',
+                  border: '1.5px solid #60a5fa',
+                  borderRadius: '10px',
+                  backgroundColor: '#ffffff',
+                  overflow: 'hidden'
                 }}
               >
-                💻 Computer Mode
-              </button>
+                <label
+                  onClick={() => setIsMobileMode(true)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.38rem',
+                    padding: '0.28rem 0.55rem',
+                    borderRight: '1.5px solid #93c5fd',
+                    backgroundColor: isMobileMode ? '#dbeafe' : '#ffffff',
+                    cursor: 'pointer',
+                    userSelect: 'none'
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isMobileMode}
+                    onChange={() => setIsMobileMode(true)}
+                    style={{ width: '16px', height: '16px', accentColor: '#1d4ed8', cursor: 'pointer', margin: 0 }}
+                  />
+                  <span style={{ fontSize: '0.74rem', fontWeight: 900, color: '#1d4ed8', whiteSpace: 'nowrap' }}>
+                    📱 Mobile Mode ({activeMobileStep}/5)
+                  </span>
+                </label>
+
+                <label
+                  onClick={() => setIsMobileMode(false)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.38rem',
+                    padding: '0.28rem 0.55rem',
+                    backgroundColor: !isMobileMode ? '#f3e8ff' : '#ffffff',
+                    cursor: 'pointer',
+                    userSelect: 'none'
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={!isMobileMode}
+                    onChange={() => setIsMobileMode(false)}
+                    style={{ width: '16px', height: '16px', accentColor: '#7e22ce', cursor: 'pointer', margin: 0 }}
+                  />
+                  <span style={{ fontSize: '0.74rem', fontWeight: 900, color: '#6b21a8', whiteSpace: 'nowrap' }}>
+                    🖥️ Computer Mode – (1/1)
+                  </span>
+                </label>
+              </div>
             </div>
 
             {/* Step-by-Step Progress Indicator (1/5 முதல் 5/5) */}
@@ -2963,7 +3005,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
               MODE 2: COMPUTER MODE — UNCHANGED 2-COLUMN UI + DD/MM/YYYY DATE
           =================================================================== */
           <>
-            {/* SUB-HEADER BANNER: WARD DIET BOOK (BY WARD STAFF NURSE) */}
+            {/* SUB-HEADER BANNER: WARD DIET BOOK (BY WARD STAFF NURSE) + DUAL MODE TICK BOX SELECTOR */}
             <div style={{ padding: '0.75rem 1.25rem 0.25rem 1.25rem' }}>
               <div
                 style={{
@@ -2971,14 +3013,105 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                   border: '1.5px solid #93c5fd',
                   borderRadius: '10px',
                   padding: '0.48rem 0.85rem',
-                  textAlign: 'center',
-                  fontWeight: 900,
-                  fontSize: 'clamp(0.95rem, 2vw, 1.3rem)',
-                  color: '#0f172a',
-                  letterSpacing: '0.02em'
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '0.65rem'
                 }}
               >
-                WARD DIET BOOK (BY WARD <span style={{ color: '#dc2626' }}>STAFF NURSE)</span>
+                <div
+                  style={{
+                    fontWeight: 900,
+                    fontSize: 'clamp(0.95rem, 2vw, 1.3rem)',
+                    color: '#0f172a',
+                    letterSpacing: '0.02em'
+                  }}
+                >
+                  WARD DIET BOOK (BY WARD <span style={{ color: '#dc2626' }}>STAFF NURSE)</span>
+                </div>
+
+                {/* Dual Mode Tick Box Selector: [☑ 📱 Mobile Mode (1/5)] | [☑ 🖥️ Computer Mode – (1/1)] */}
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'stretch',
+                    border: '1.5px solid #60a5fa',
+                    borderRadius: '10px',
+                    backgroundColor: 'rgba(255, 255, 255, 0.75)',
+                    overflow: 'hidden',
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  <label
+                    onClick={() => setIsMobileMode(true)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      padding: '0.35rem 0.65rem',
+                      borderRight: '1.5px solid #93c5fd',
+                      backgroundColor: isMobileMode ? 'rgba(219, 234, 254, 0.9)' : 'transparent',
+                      cursor: 'pointer',
+                      userSelect: 'none'
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isMobileMode}
+                      onChange={() => setIsMobileMode(true)}
+                      style={{ width: '18px', height: '18px', accentColor: '#1d4ed8', cursor: 'pointer', margin: 0 }}
+                    />
+                    <span
+                      style={{
+                        backgroundColor: '#ffffff',
+                        color: '#1d4ed8',
+                        border: '1px solid #93c5fd',
+                        borderRadius: '7px',
+                        padding: '0.25rem 0.6rem',
+                        fontSize: '0.76rem',
+                        fontWeight: 900,
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      📱 Mobile Mode ({activeMobileStep}/5)
+                    </span>
+                  </label>
+
+                  <label
+                    onClick={() => setIsMobileMode(false)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      padding: '0.35rem 0.65rem',
+                      backgroundColor: !isMobileMode ? 'rgba(243, 232, 255, 0.9)' : 'transparent',
+                      cursor: 'pointer',
+                      userSelect: 'none'
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={!isMobileMode}
+                      onChange={() => setIsMobileMode(false)}
+                      style={{ width: '18px', height: '18px', accentColor: '#7e22ce', cursor: 'pointer', margin: 0 }}
+                    />
+                    <span
+                      style={{
+                        backgroundColor: '#f3e8ff',
+                        color: '#6b21a8',
+                        border: '1.5px solid #7e22ce',
+                        borderRadius: '7px',
+                        padding: '0.25rem 0.6rem',
+                        fontSize: '0.76rem',
+                        fontWeight: 900,
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      🖥️ Computer Mode – (1/1)
+                    </span>
+                  </label>
+                </div>
               </div>
             </div>
 
