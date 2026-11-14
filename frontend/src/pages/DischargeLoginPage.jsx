@@ -291,6 +291,9 @@ export default function DischargeLoginPage() {
 
       let data = res && res.ok ? await res.json() : null;
 
+      const searchParams = new URLSearchParams(window.location.search);
+      const requestedMode = searchParams.get('mode') === 'WARD_CHANGE' ? 'WARD_CHANGE' : 'DISCHARGE';
+
       if (data && data.success) {
         localStorage.setItem('dischargeToken', data.token || `discharge_token_${Date.now()}`);
         localStorage.setItem('dischargeUser', JSON.stringify({
@@ -299,7 +302,7 @@ export default function DischargeLoginPage() {
           mobileNumber: cleanMobile,
           role: 'DISCHARGE_ONLY'
         }));
-        navigate('/discharge-module', { replace: true });
+        navigate(`/discharge-module?mode=${requestedMode}`, { replace: true });
         return;
       }
 
@@ -340,7 +343,7 @@ export default function DischargeLoginPage() {
         role: 'DISCHARGE_ONLY'
       }));
 
-      navigate('/discharge-module', { replace: true });
+      navigate(`/discharge-module?mode=${requestedMode}`, { replace: true });
     } catch (err) {
       setError('Authentication failed. Please try again.');
     } finally {

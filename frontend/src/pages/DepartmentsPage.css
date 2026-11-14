@@ -261,6 +261,7 @@
   }
   .dept-grid-5,
   .dept-grid-4,
+  .dept-grid-3,
   .dept-grid-2 {
     grid-template-columns: 1fr;
   }

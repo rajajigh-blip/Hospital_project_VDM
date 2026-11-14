@@ -22,6 +22,7 @@ import {
   Activity,
   UtensilsCrossed,
   BookOpen,
+  ArrowRightLeft,
   Home
 } from 'lucide-react';
 import MonthlyDietSheetModal from '../components/diet/MonthlyDietSheetModal';
@@ -122,21 +123,10 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
 
         {/* Content Body */}
         <div className="dept-body">
-          {/* Section 1: Administration */}
+          {/* Section 1: Patient Management (Admission, Discharge, Ward Change) */}
           <div className="dept-section">
-            <h2 className="dept-section-title">1. ADMINISTRATION</h2>
-            <div className="dept-grid dept-grid-2">
-              <div className="dept-item-card" onClick={() => navigate('/official-login')}>
-                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#e0f2fe', color: '#0284c7' }}>
-                  <UserCheck size={22} />
-                </div>
-                <div className="dept-item-info">
-                  <h3 className="dept-item-title">Higher Official</h3>
-                  <p className="dept-item-subtitle">Higher Official</p>
-                </div>
-                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
-              </div>
-
+            <h2 className="dept-section-title">1. PATIENT MANAGEMENT</h2>
+            <div className="dept-grid dept-grid-3">
               <div className="dept-item-card" onClick={() => navigate('/login')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#dcfce7', color: '#16a34a' }}>
                   <Hospital size={22} />
@@ -147,20 +137,60 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
+
+              <div
+                className="dept-item-card"
+                onClick={() => {
+                  if (localStorage.getItem('dischargeToken')) {
+                    navigate('/discharge-module?mode=DISCHARGE');
+                  } else {
+                    navigate('/discharge-login?mode=DISCHARGE');
+                  }
+                }}
+              >
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef3c7', color: '#d97706' }}>
+                  <Bed size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title">Discharge</h3>
+                  <p className="dept-item-subtitle">Patient Discharge</p>
+                </div>
+                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
+
+              <div
+                className="dept-item-card"
+                onClick={() => {
+                  if (localStorage.getItem('dischargeToken')) {
+                    navigate('/discharge-module?mode=WARD_CHANGE');
+                  } else {
+                    navigate('/discharge-login?mode=WARD_CHANGE');
+                  }
+                }}
+              >
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#dcfce7', color: '#16a34a' }}>
+                  <ArrowRightLeft size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title">Ward Change</h3>
+                  <p className="dept-item-subtitle">Inter-Ward Transfer</p>
+                </div>
+                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
             </div>
           </div>
 
-          {/* Section 2: Billing Entry & Assistant Dashboards */}
+          {/* Section 2: Administration */}
           <div className="dept-section">
-            <h2 className="dept-section-title">2. BILLING ENTRY</h2>
+            <h2 className="dept-section-title">2. ADMINISTRATION</h2>
             <div className="dept-grid dept-grid-3">
-              <div className="dept-item-card" onClick={() => navigate('/bill-login')}>
-                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef3c7', color: '#d97706' }}>
-                  <FileSpreadsheet size={22} />
+              <div className="dept-item-card" onClick={() => navigate('/official-login')}>
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#e0f2fe', color: '#0284c7' }}>
+                  <UserCheck size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Billing Entry</h3>
-                  <p className="dept-item-subtitle">Billing Entry Section</p>
+                  <h3 className="dept-item-title">Higher Official</h3>
+                  <p className="dept-item-subtitle">Higher Official</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
@@ -189,28 +219,17 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
             </div>
           </div>
 
-          {/* Section 4: Other Services */}
-          <div className="dept-section mb-0">
-            <h2 className="dept-section-title">OTHER SERVICES</h2>
-            <div className="dept-grid dept-grid-4">
-              <div className="dept-item-card" onClick={() => navigate('/letters-login')}>
-                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fae8ff', color: '#c026d3' }}>
-                  <Mail size={22} />
-                </div>
-                <div className="dept-item-info">
-                  <h3 className="dept-item-title">Letters</h3>
-                  <p className="dept-item-subtitle">Letters Section</p>
-                </div>
-                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
-              </div>
-
-              <div className="dept-item-card" onClick={() => navigate('/record-room-login')}>
+          {/* Section 3: Billing & Accounts */}
+          <div className="dept-section">
+            <h2 className="dept-section-title">3. BILLING &amp; ACCOUNTS</h2>
+            <div className="dept-grid dept-grid-3">
+              <div className="dept-item-card" onClick={() => navigate('/bill-login')}>
                 <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef3c7', color: '#d97706' }}>
-                  <FolderArchive size={22} />
+                  <FileSpreadsheet size={22} />
                 </div>
                 <div className="dept-item-info">
-                  <h3 className="dept-item-title">Record Room</h3>
-                  <p className="dept-item-subtitle">Record Room</p>
+                  <h3 className="dept-item-title">Billing Entry</h3>
+                  <p className="dept-item-subtitle">Billing Entry Section</p>
                 </div>
                 <div className="dept-item-arrow"><ChevronRight size={16} /></div>
               </div>
@@ -239,246 +258,181 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
             </div>
           </div>
 
-          {/* Bottom Action Buttons: Paid Bills (old), DISCHARGE, Patient summary, Diet, E-Tender */}
-          <div style={{ marginTop: '1.75rem', display: 'flex', alignItems: 'center', gap: '1.25rem', justifyContent: 'flex-start', flexWrap: 'wrap' }}>
-            <button 
-              onClick={() => navigate('/paid-bill-login')} 
-              style={{
-                backgroundColor: '#16a34a',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '8px',
-                padding: '0.8rem 1.75rem',
-                fontSize: '1rem',
-                fontWeight: '700',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.65rem',
-                boxShadow: '0 4px 12px rgba(22, 163, 74, 0.3)',
-                transition: 'all 0.2s ease',
-                letterSpacing: '0.02em'
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#15803d'}
-              onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#16a34a'}
-            >
-              <Receipt size={22} />
-              <span>Paid Bills (old)</span>
-              <ChevronRight size={18} />
-            </button>
+          {/* Section 4: Records & Communication */}
+          <div className="dept-section">
+            <h2 className="dept-section-title">4. RECORDS &amp; COMMUNICATION</h2>
+            <div className="dept-grid dept-grid-3">
+              <div className="dept-item-card" onClick={() => navigate('/letters-login')}>
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fae8ff', color: '#c026d3' }}>
+                  <Mail size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title">Letters</h3>
+                  <p className="dept-item-subtitle">Letters Section</p>
+                </div>
+                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
 
-            <button 
-              onClick={() => navigate('/discharge-login')} 
-              style={{
-                backgroundColor: '#facc15',
-                color: '#0f172a',
-                border: '2px solid #eab308',
-                borderRadius: '8px',
-                padding: '0.8rem 2rem',
-                fontSize: '1.05rem',
-                fontWeight: '800',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.65rem',
-                boxShadow: '0 4px 12px rgba(234, 179, 8, 0.35)',
-                transition: 'all 0.2s ease',
-                letterSpacing: '0.04em',
-                textTransform: 'uppercase'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = '#eab308';
-                e.currentTarget.style.transform = 'translateY(-2px)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = '#facc15';
-                e.currentTarget.style.transform = 'none';
-              }}
-            >
-              <Bed size={22} color="#0f172a" />
-              <span>DISCHARGE</span>
-              <ChevronRight size={18} color="#0f172a" />
-            </button>
+              <div className="dept-item-card" onClick={() => navigate('/record-room-login')}>
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fef3c7', color: '#d97706' }}>
+                  <FolderArchive size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title">Record Room</h3>
+                  <p className="dept-item-subtitle">Record Room</p>
+                </div>
+                <div className="dept-item-arrow"><ChevronRight size={16} /></div>
+              </div>
 
-            <button 
-              onClick={() => {
-                if (localStorage.getItem('patientSummaryToken')) {
-                  navigate('/patient-summary-dashboard');
-                } else {
-                  navigate('/patient-summary-login');
-                }
-              }} 
-              style={{
-                backgroundColor: '#0284c7',
-                color: '#ffffff',
-                border: '2px solid #0369a1',
-                borderRadius: '8px',
-                padding: '0.8rem 2rem',
-                fontSize: '1.05rem',
-                fontWeight: '800',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.65rem',
-                boxShadow: '0 4px 12px rgba(2, 132, 199, 0.35)',
-                transition: 'all 0.2s ease',
-                letterSpacing: '0.04em',
-                textTransform: 'uppercase'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = '#0369a1';
-                e.currentTarget.style.transform = 'translateY(-2px)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = '#0284c7';
-                e.currentTarget.style.transform = 'none';
-              }}
-            >
-              <Activity size={22} color="#ffffff" />
-              <span>Patient summary</span>
-              <ChevronRight size={18} color="#ffffff" />
-            </button>
+              <div
+                className="dept-item-card"
+                onClick={() => {
+                  if (localStorage.getItem('patientSummaryToken')) {
+                    navigate('/patient-summary-dashboard');
+                  } else {
+                    navigate('/patient-summary-login');
+                  }
+                }}
+                style={{
+                  backgroundColor: '#0066b2',
+                  borderColor: '#005299',
+                  color: '#ffffff'
+                }}
+              >
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: 'rgba(255,255,255,0.18)', color: '#ffffff' }}>
+                  <Activity size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title" style={{ color: '#ffffff' }}>Patient Summary</h3>
+                  <p className="dept-item-subtitle" style={{ color: '#e0f2fe' }}>Complete Patient Records</p>
+                </div>
+                <div className="dept-item-arrow" style={{ borderColor: 'rgba(255,255,255,0.45)', color: '#ffffff' }}>
+                  <ChevronRight size={16} />
+                </div>
+              </div>
+            </div>
+          </div>
 
-            <button 
-              onClick={() => {
-                if (localStorage.getItem('dietToken')) {
-                  navigate('/diet');
-                } else {
-                  navigate('/diet-login');
-                }
-              }} 
-              style={{
-                backgroundColor: '#f3e8ff',
-                color: '#6b21a8',
-                border: '2px solid #c084fc',
-                borderRadius: '8px',
-                padding: '0.8rem 2rem',
-                fontSize: '1.05rem',
-                fontWeight: '800',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.65rem',
-                boxShadow: '0 4px 12px rgba(192, 132, 252, 0.35)',
-                transition: 'all 0.2s ease',
-                letterSpacing: '0.04em'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = '#e9d5ff';
-                e.currentTarget.style.transform = 'translateY(-2px)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = '#f3e8ff';
-                e.currentTarget.style.transform = 'none';
-              }}
-            >
-              <UtensilsCrossed size={22} color="#6b21a8" />
-              <span>Hospital Diet (DIET SUPPLIED)</span>
-              <ChevronRight size={18} color="#6b21a8" />
-            </button>
+          {/* Section 5: Hospital Diet Module */}
+          <div className="dept-section mb-0">
+            <h2 className="dept-section-title">5. HOSPITAL DIET MODULE</h2>
+            <div className="dept-grid dept-grid-4">
+              {/* Hospital Diet (Diet Supplied) */}
+              <div
+                className="dept-item-card"
+                onClick={() => {
+                  if (localStorage.getItem('dietToken')) {
+                    navigate('/diet');
+                  } else {
+                    navigate('/diet-login');
+                  }
+                }}
+                style={{
+                  backgroundColor: '#f3e8ff',
+                  borderColor: '#c084fc'
+                }}
+              >
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#e9d5ff', color: '#6b21a8' }}>
+                  <UtensilsCrossed size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title" style={{ color: '#3b0764', fontWeight: 800 }}>Hospital Diet</h3>
+                  <p className="dept-item-subtitle" style={{ color: '#6b21a8', fontWeight: 600 }}>(Diet Supplied)</p>
+                </div>
+                <div className="dept-item-arrow" style={{ borderColor: '#c084fc', color: '#6b21a8' }}>
+                  <ChevronRight size={16} />
+                </div>
+              </div>
 
-            {/* E-TENDER BUTTON */}
-            <button 
-              onClick={() => navigate('/e-tender')} 
-              style={{
-                backgroundColor: '#fef08a',
-                color: '#dc2626',
-                border: '2px solid #ef4444',
-                borderRadius: '8px',
-                padding: '0.8rem 2rem',
-                fontSize: '1.1rem',
-                fontWeight: '900',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.65rem',
-                boxShadow: '0 4px 12px rgba(239, 68, 68, 0.35)',
-                transition: 'all 0.2s ease',
-                letterSpacing: '0.03em'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = '#fde047';
-                e.currentTarget.style.transform = 'translateY(-2px)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = '#fef08a';
-                e.currentTarget.style.transform = 'none';
-              }}
-            >
-              <FileSpreadsheet size={22} color="#dc2626" />
-              <span>E-Tender</span>
-              <ChevronRight size={18} color="#dc2626" />
-            </button>
+              {/* Diet Short Supply */}
+              <div
+                className="dept-item-card"
+                onClick={() => setShowDietShortSupplyModal(true)}
+                style={{
+                  backgroundColor: '#e0f2fe',
+                  borderColor: '#38bdf8'
+                }}
+              >
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#bae6fd', color: '#0284c7' }}>
+                  <PackageCheck size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title" style={{ color: '#0c4a6e', fontWeight: 800 }}>Diet Short Supply</h3>
+                  <p className="dept-item-subtitle" style={{ color: '#0369a1', fontWeight: 600 }}>Short Supply Entry</p>
+                </div>
+                <div className="dept-item-arrow" style={{ borderColor: '#38bdf8', color: '#0284c7' }}>
+                  <ChevronRight size={16} />
+                </div>
+              </div>
 
-            {/* DIET SHORT SUPPLY BUTTON (Opens Supplier Delivery Entry Q&A Form & Saves Directly to Monthly Diet Sheet) */}
-            <button
-              type="button"
-              onClick={() => setShowDietShortSupplyModal(true)}
-              style={{
-                backgroundColor: '#7dd3fc',
-                color: '#dc2626',
-                border: '2px solid #0284c7',
-                borderRadius: '8px',
-                padding: '0.7rem 1.85rem',
-                fontSize: '1.05rem',
-                fontWeight: '900',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.65rem',
-                boxShadow: '0 4px 12px rgba(2, 132, 199, 0.35)',
-                transition: 'all 0.2s ease',
-                letterSpacing: '0.02em',
-                lineHeight: 1.15
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = '#38bdf8';
-                e.currentTarget.style.transform = 'translateY(-2px)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = '#7dd3fc';
-                e.currentTarget.style.transform = 'none';
-              }}
-            >
-              <PackageCheck size={22} color="#dc2626" />
-              <span>Diet Short Supply</span>
-              <ChevronRight size={18} color="#dc2626" />
-            </button>
+              {/* Ward Diet Book */}
+              <div
+                className="dept-item-card"
+                onClick={() => navigate('/ward-diet-book')}
+                style={{
+                  backgroundColor: '#fce7f3',
+                  borderColor: '#f472b6'
+                }}
+              >
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fbcfe8', color: '#be185d' }}>
+                  <BookOpen size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title" style={{ color: '#831843', fontWeight: 800 }}>Ward Diet Book</h3>
+                  <p className="dept-item-subtitle" style={{ color: '#be185d', fontWeight: 600 }}>Daily Ward Diet Entry</p>
+                </div>
+                <div className="dept-item-arrow" style={{ borderColor: '#f472b6', color: '#be185d' }}>
+                  <ChevronRight size={16} />
+                </div>
+              </div>
 
-            {/* WARD DIET BOOK BUTTON (Opens Ward Diet Entry by Ward Staff Nurse in Full Screen) */}
-            <button
-              type="button"
-              onClick={() => navigate('/ward-diet-book')}
-              style={{
-                backgroundColor: '#fbcfe8',
-                color: '#dc2626',
-                border: '2px solid #db2777',
-                borderRadius: '8px',
-                padding: '0.7rem 1.85rem',
-                fontSize: '1.05rem',
-                fontWeight: '900',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.65rem',
-                boxShadow: '0 4px 12px rgba(219, 39, 119, 0.3)',
-                transition: 'all 0.2s ease',
-                letterSpacing: '0.02em',
-                lineHeight: 1.15
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = '#f9a8d4';
-                e.currentTarget.style.transform = 'translateY(-2px)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = '#fbcfe8';
-                e.currentTarget.style.transform = 'none';
-              }}
-            >
-              <BookOpen size={22} color="#dc2626" />
-              <span>Ward Diet Book</span>
-              <ChevronRight size={18} color="#dc2626" />
-            </button>
+              {/* E-Tender */}
+              <div
+                className="dept-item-card"
+                onClick={() => navigate('/e-tender')}
+                style={{
+                  backgroundColor: '#fef08a',
+                  borderColor: '#facc15'
+                }}
+              >
+                <div className="dept-item-icon-wrap" style={{ backgroundColor: '#fde047', color: '#b45309' }}>
+                  <FileSpreadsheet size={22} />
+                </div>
+                <div className="dept-item-info">
+                  <h3 className="dept-item-title" style={{ color: '#78350f', fontWeight: 800 }}>E-Tender</h3>
+                  <p className="dept-item-subtitle" style={{ color: '#92400e', fontWeight: 600 }}>Tender Management</p>
+                </div>
+                <div className="dept-item-arrow" style={{ borderColor: '#eab308', color: '#92400e' }}>
+                  <ChevronRight size={16} />
+                </div>
+              </div>
+            </div>
+
+            {/* Paid Bills (old) quick access */}
+            <div style={{ marginTop: '1rem', display: 'flex', justifyContent: 'flex-start' }}>
+              <button
+                type="button"
+                onClick={() => navigate('/paid-bill-login')}
+                style={{
+                  backgroundColor: '#16a34a',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.55rem 1.25rem',
+                  fontSize: '0.88rem',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  boxShadow: '0 2px 8px rgba(22, 163, 74, 0.25)'
+                }}
+              >
+                <Receipt size={18} />
+                <span>Paid Bills (old)</span>
+                <ChevronRight size={16} />
+              </button>
+            </div>
           </div>
         </div>
 
