@@ -445,7 +445,7 @@ const DepartmentsPage = ({ initialOpenDietShortSupply = false }) => {
               <ChevronRight size={18} color="#dc2626" />
             </button>
 
-            {/* WARD DIET BOOK BUTTON (Opens Ward Diet Entry by Ward Sevilyar in Full Screen) */}
+            {/* WARD DIET BOOK BUTTON (Opens Ward Diet Entry by Ward Staff Nurse in Full Screen) */}
             <button
               type="button"
               onClick={() => navigate('/ward-diet-book')}

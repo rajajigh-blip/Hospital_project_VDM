@@ -571,7 +571,7 @@ export default function DietDashboard() {
             <button
               type="button"
               onClick={() => navigate('/ward-diet-book')}
-              title="Open Ward Diet Book (By Ward Sevilyar) in Full Screen"
+              title="Open Ward Diet Book (By Ward Staff Nurse) in Full Screen"
               style={{
                 display: 'flex',
                 alignItems: 'center',
