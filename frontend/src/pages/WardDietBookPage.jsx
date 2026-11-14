@@ -120,6 +120,19 @@ const formatIsoToSlash = (iso) => {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 };
 
+const parseSlashToIso = (slashStr) => {
+  if (!slashStr || typeof slashStr !== 'string') return null;
+  const m = slashStr.trim().match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (!m) return null;
+  const dd = String(m[1]).padStart(2, '0');
+  const mm = String(m[2]).padStart(2, '0');
+  const yyyy = m[3];
+  const monthNum = parseInt(mm, 10);
+  const dayNum = parseInt(dd, 10);
+  if (monthNum < 1 || monthNum > 12 || dayNum < 1 || dayNum > 31) return null;
+  return `${yyyy}-${mm}-${dd}`;
+};
+
 const formatRemainingRetention = (expiresAtMs, nowMs = Date.now()) => {
   if (!expiresAtMs) return '';
   const diff = expiresAtMs - nowMs;
@@ -220,7 +233,7 @@ const stampDietDetailsOntoImage = (sourceDataUrl, { dietDateSlash, wardName, die
       // 4. Draw the uploaded photo below the permanent header
       ctx.drawImage(img, 0, headerHeight, imgW, imgH);
 
-      // 5. Also add a semi-transparent permanent watermark strip at the bottom of the photo itself
+      // 5. Permanent watermark strip at the bottom of the photo
       const footerStripH = 34;
       ctx.fillStyle = 'rgba(11, 43, 102, 0.82)';
       ctx.fillRect(0, canvas.height - footerStripH, canvas.width, footerStripH);
@@ -290,7 +303,21 @@ const normalizeAndPurgeRowPhoto = (row, nowMs = Date.now()) => {
 export default function WardDietBookPage({ isModal = false, onClose = null }) {
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
+  const hiddenNativeDateRef = useRef(null);
   const printReportRef = useRef(null);
+
+  // Detect Mobile vs Computer Mode automatically based on viewport width (<= 860px = Mobile Mode)
+  const [isMobileMode, setIsMobileMode] = useState(() => {
+    return typeof window !== 'undefined' ? window.innerWidth <= 860 : false;
+  });
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobileMode(window.innerWidth <= 860);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   // Focus refs for Enter button sequence: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10 -> 11 -> 12 -> 3
   const ref1Date = useRef(null);
@@ -306,10 +333,17 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
   const ref11SaveBtn = useRef(null);
   const ref12ClearBtn = useRef(null);
 
-  // Selected Date
+  // Selected Date (ISO YYYY-MM-DD internally, displayed strictly as DD/MM/YYYY)
   const [selectedDate, setSelectedDate] = useState(() => {
     return localStorage.getItem('gh_diet_selected_date') || getTodayIso();
   });
+  const [dateInputText, setDateInputText] = useState(() => {
+    return formatIsoToSlash(localStorage.getItem('gh_diet_selected_date') || getTodayIso());
+  });
+
+  useEffect(() => {
+    setDateInputText(formatIsoToSlash(selectedDate));
+  }, [selectedDate]);
 
   // Meta: Custom Wards & Staff Nurse Names
   const [wardList, setWardList] = useState(() => {
@@ -332,7 +366,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     return DEFAULT_STAFF_NURSE_LIST;
   });
 
-  // All Date Records Map: { [dateIso]: [ { wardName, staffNurseName, dietCount, eggCount, selfDietCount, dietRemarks, photo, isLocked, updatedAt } ] }
+  // All Date Records Map
   const [allRecordsByDate, setAllRecordsByDate] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY_RECORDS);
@@ -361,7 +395,6 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
   const [formSelfDietCount, setFormSelfDietCount] = useState(0);
   const [formDietRemarks, setFormDietRemarks] = useState('');
   const [formPhoto, setFormPhoto] = useState(null);
-  // Raw uploaded image dataUrl held in memory only until Save & Lock so re-stamping uses latest counts
   const [rawUploadedDataUrl, setRawUploadedDataUrl] = useState(null);
 
   // Add Custom Ward Modal
@@ -374,8 +407,8 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     return localStorage.getItem('gh_diet_selected_date') || getTodayIso();
   });
 
-  // Photo Lightbox Modal (Read-only inside Report Viewer or Form Preview)
-  const [photoPreviewModal, setPhotoPreviewModal] = useState(null); // { wardName, photo, dietDateSlash }
+  // Photo Lightbox Modal
+  const [photoPreviewModal, setPhotoPreviewModal] = useState(null);
 
   const [statusBanner, setStatusBanner] = useState('');
   const [errorBanner, setErrorBanner] = useState('');
@@ -464,7 +497,6 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
           localStorage.setItem(STORAGE_KEY_RECORDS, JSON.stringify(nextAll));
         } catch (e) {}
 
-        // Permanently sync deletion to backend database
         purgedDates.forEach(({ dateKey, rows }) => {
           fetch(`${API_BASE_URL}/api/diet/ward-diet-book`, {
             method: 'POST',
@@ -480,7 +512,6 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
         return nextAll;
       });
 
-      // Also check currently loaded formPhoto
       setFormPhoto((prevPhoto) => {
         if (prevPhoto && prevPhoto.expiresAtMs && currentMs >= Number(prevPhoto.expiresAtMs)) {
           setRawUploadedDataUrl(null);
@@ -504,7 +535,6 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     return INITIAL_SAMPLE_WARDS.map((w) => ({ ...w }));
   }, [allRecordsByDate, selectedDate, nowTickMs]);
 
-  // Current Ward's record and lock state
   const currentWardRecord = useMemo(() => {
     return currentWardRows.find((r) => r.wardName === selectedWard) || null;
   }, [currentWardRows, selectedWard]);
@@ -609,6 +639,15 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
   const handleEnterKeyMove = (e, currentStepNum) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
+    if (currentStepNum === 1) {
+      const parsedIso = parseSlashToIso(dateInputText);
+      if (parsedIso) {
+        setSelectedDate(parsedIso);
+        localStorage.setItem('gh_diet_selected_date', parsedIso);
+      } else {
+        setDateInputText(formatIsoToSlash(selectedDate));
+      }
+    }
     const focusMap = {
       1: ref2Nurse,
       2: ref3Ward,
@@ -626,6 +665,30 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     const nextRef = focusMap[currentStepNum];
     if (nextRef && nextRef.current) {
       nextRef.current.focus();
+    }
+  };
+
+  const handleDateTextBlur = () => {
+    const parsedIso = parseSlashToIso(dateInputText);
+    if (parsedIso) {
+      setSelectedDate(parsedIso);
+      localStorage.setItem('gh_diet_selected_date', parsedIso);
+    } else {
+      setDateInputText(formatIsoToSlash(selectedDate));
+    }
+  };
+
+  const openNativeCalendarPicker = () => {
+    if (!hiddenNativeDateRef.current) return;
+    try {
+      if (typeof hiddenNativeDateRef.current.showPicker === 'function') {
+        hiddenNativeDateRef.current.showPicker();
+      } else {
+        hiddenNativeDateRef.current.focus();
+        hiddenNativeDateRef.current.click();
+      }
+    } catch (e) {
+      hiddenNativeDateRef.current.focus();
     }
   };
 
@@ -675,7 +738,6 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
         expiresAtDisplay: new Date(expiresTimestampMs).toLocaleString('en-IN')
       };
 
-      // Requirement 3 & 5: Replacing existing photo permanently deletes previous photo and starts new 39h 59m timer
       setFormPhoto(newPhotoObj);
       setStatusBanner(
         `📷 Photo uploaded & Diet Details permanently printed on image for ${selectedWard}. Auto-delete timer set to 39 Hours 59 Minutes.`
@@ -688,7 +750,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     }
   };
 
-  // Requirement 1, 3, 4, 5, 6, 7: Save & Lock (Validates mandatory fields, permanently flattens photo, locks record)
+  // Save & Lock
   const handleSaveAndLock = async () => {
     if (isCurrentWardLocked) {
       setErrorBanner('🔒 This Ward record is already Saved & Locked. Edit, Modify, and Data Entry are not permitted.');
@@ -739,7 +801,6 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     const nowMs = Date.now();
     const nowStr = new Date(nowMs).toLocaleString('en-IN');
 
-    // Ensure final permanent overlay is stamped onto the photo before locking
     let finalPhotoDataUrl = formPhoto.dataUrl;
     if (rawUploadedDataUrl) {
       finalPhotoDataUrl = await stampDietDetailsOntoImage(rawUploadedDataUrl, {
@@ -795,7 +856,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     setTimeout(() => setStatusBanner(''), 5000);
   };
 
-  // Clear button handler (Only allowed before Save & Lock)
+  // Clear button handler
   const handleClearForm = () => {
     if (isCurrentWardLocked) return;
     setFormStaffNurseName('');
@@ -871,7 +932,6 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     );
   }, [reportWardRows]);
 
-  // Download Individual Flattened Photo
   const handleDownloadStampedPhoto = (photoObj, wardName, dateIso) => {
     if (!photoObj || !photoObj.dataUrl) return;
     const a = document.createElement('a');
@@ -1017,7 +1077,410 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     }
   };
 
-  const calculatedTotalPatient = (Math.max(0, parseInt(formDietCount, 10) || 0)) + (Math.max(0, parseInt(formSelfDietCount, 10) || 0));
+  const calculatedTotalPatient =
+    Math.max(0, parseInt(formDietCount, 10) || 0) + Math.max(0, parseInt(formSelfDietCount, 10) || 0);
+
+  // Reusable DD/MM/YYYY Date Picker Box (Used in both Computer Mode & Mobile Mode)
+  const renderDdMmYyyyDateBox = (maxWidthVal = '215px') => (
+    <div
+      style={{
+        position: 'relative',
+        flex: 1,
+        maxWidth: maxWidthVal,
+        display: 'flex',
+        alignItems: 'center',
+        borderRadius: '8px',
+        border: '2px solid #dc2626',
+        backgroundColor: '#ffffff',
+        overflow: 'hidden',
+        boxSizing: 'border-box'
+      }}
+    >
+      <input
+        ref={ref1Date}
+        type="text"
+        value={dateInputText}
+        placeholder="DD/MM/YYYY"
+        onKeyDown={(e) => handleEnterKeyMove(e, 1)}
+        onBlur={handleDateTextBlur}
+        onChange={(e) => {
+          const val = e.target.value;
+          setDateInputText(val);
+          const iso = parseSlashToIso(val);
+          if (iso) {
+            setSelectedDate(iso);
+            localStorage.setItem('gh_diet_selected_date', iso);
+          }
+        }}
+        style={{
+          width: '100%',
+          border: 'none',
+          outline: 'none',
+          padding: '0.48rem 0.65rem',
+          fontSize: '0.98rem',
+          fontWeight: 900,
+          color: '#0f172a',
+          backgroundColor: 'transparent',
+          boxSizing: 'border-box'
+        }}
+      />
+      <button
+        type="button"
+        onClick={openNativeCalendarPicker}
+        title="Select Diet Date (DD/MM/YYYY)"
+        style={{
+          background: 'transparent',
+          border: 'none',
+          padding: '0.35rem 0.55rem',
+          cursor: 'pointer',
+          fontSize: '1.05rem',
+          lineHeight: 1,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center'
+        }}
+      >
+        📅
+      </button>
+      <input
+        ref={hiddenNativeDateRef}
+        type="date"
+        value={selectedDate}
+        tabIndex={-1}
+        onChange={(e) => {
+          if (e.target.value) {
+            setSelectedDate(e.target.value);
+            setDateInputText(formatIsoToSlash(e.target.value));
+            localStorage.setItem('gh_diet_selected_date', e.target.value);
+          }
+        }}
+        style={{
+          position: 'absolute',
+          right: 0,
+          bottom: 0,
+          width: '1px',
+          height: '1px',
+          opacity: 0,
+          pointerEvents: 'none'
+        }}
+      />
+    </div>
+  );
+
+  // Reusable Mobile Slide Header Bar (1/5 .. 5/5) matching uploaded Mobile Layout image
+  const renderMobileSlideHeader = (badgeText, titleText) => (
+    <div
+      style={{
+        background: 'linear-gradient(90deg, #0b3b8c 0%, #1d4ed8 60%, #0b3b8c 100%)',
+        color: '#ffffff',
+        padding: '0.42rem 0.75rem',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        borderTopLeftRadius: '9px',
+        borderTopRightRadius: '9px'
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+        <span
+          style={{
+            backgroundColor: '#ffffff',
+            color: '#0b2b66',
+            borderRadius: '999px',
+            padding: '0.12rem 0.55rem',
+            fontWeight: 900,
+            fontSize: '0.82rem'
+          }}
+        >
+          {badgeText}
+        </span>
+        <span style={{ fontWeight: 900, fontSize: '0.94rem', letterSpacing: '0.01em' }}>
+          {titleText}
+        </span>
+      </div>
+      <span style={{ fontWeight: 900, fontSize: '1.1rem', lineHeight: 1 }}>›</span>
+    </div>
+  );
+
+  // Reusable Photo Upload Content (Used in both Computer Mode & Mobile Slide 5/5)
+  const renderPhotoUploadSectionContent = () => (
+    <div className="wdb-photo-grid">
+      {/* Left Dashed Upload Box (10) */}
+      <div
+        style={{
+          border: '2px dashed #3b82f6',
+          borderRadius: '12px',
+          backgroundColor: '#ffffff',
+          padding: '0.9rem',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          textAlign: 'center',
+          gap: '0.45rem'
+        }}
+      >
+        <div style={{ fontSize: '2.1rem', color: '#1d4ed8', lineHeight: 1 }}>☁️⬆️</div>
+
+        <button
+          ref={ref10PhotoBtn}
+          type="button"
+          disabled={isCurrentWardLocked}
+          onKeyDown={(e) => handleEnterKeyMove(e, 10)}
+          onClick={() => !isCurrentWardLocked && fileInputRef.current && fileInputRef.current.click()}
+          style={{
+            background: 'linear-gradient(180deg, #1d4ed8 0%, #0b3b8c 100%)',
+            color: '#ffffff',
+            border: 'none',
+            borderRadius: '8px',
+            padding: '0.55rem 1.25rem',
+            fontWeight: 900,
+            fontSize: '0.94rem',
+            cursor: isCurrentWardLocked ? 'not-allowed' : 'pointer',
+            boxShadow: '0 3px 8px rgba(29, 78, 216, 0.28)'
+          }}
+        >
+          Choose Photo / Photo எடுக்கவும்
+        </button>
+
+        <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#334155', marginTop: '2px' }}>
+          (JPG, JPEG, PNG, WEBP – Image Only)
+          <br />
+          No File Size Restriction
+        </div>
+
+        {formPhoto && formPhoto.dataUrl && (
+          <div
+            style={{
+              marginTop: '0.4rem',
+              width: '100%',
+              backgroundColor: '#f0fdf4',
+              border: '1.5px solid #22c55e',
+              borderRadius: '8px',
+              padding: '0.5rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.5rem',
+              boxSizing: 'border-box'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', textAlign: 'left' }}>
+              <img
+                src={formPhoto.dataUrl}
+                alt="Stamped Diet Book"
+                style={{
+                  width: '48px',
+                  height: '42px',
+                  objectFit: 'cover',
+                  borderRadius: '6px',
+                  border: '1px solid #16a34a'
+                }}
+              />
+              <div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#14532d' }}>
+                  ✅ Stamped Photo Ready
+                </div>
+                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#b91c1c' }}>
+                  ⏳ Auto-delete: {formatRemainingRetention(formPhoto.expiresAtMs, nowTickMs)}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '0.35rem' }}>
+              <button
+                type="button"
+                onClick={() =>
+                  setPhotoPreviewModal({
+                    wardName: selectedWard,
+                    photo: formPhoto,
+                    dietDateSlash: formatIsoToSlash(selectedDate)
+                  })
+                }
+                style={{
+                  backgroundColor: '#15803d',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '6px',
+                  padding: '0.3rem 0.6rem',
+                  fontWeight: 800,
+                  fontSize: '0.75rem',
+                  cursor: 'pointer'
+                }}
+              >
+                👁️ View
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!formPhoto && currentWardRecord?.photoDeletedPermanently && (
+          <div
+            style={{
+              marginTop: '0.35rem',
+              fontSize: '0.76rem',
+              fontWeight: 900,
+              color: '#dc2626',
+              backgroundColor: '#fee2e2',
+              padding: '0.35rem 0.65rem',
+              borderRadius: '6px'
+            }}
+          >
+            🗑️ Photo permanently auto-deleted after 39 Hours 59 Minutes retention period.
+          </div>
+        )}
+      </div>
+
+      {/* Right Yellow Rules Box */}
+      <div
+        style={{
+          backgroundColor: '#fef9c3',
+          border: '1.5px solid #fde047',
+          borderRadius: '12px',
+          padding: '0.85rem 1.1rem',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          gap: '0.45rem',
+          fontSize: '0.88rem',
+          fontWeight: 800,
+          color: '#0f172a'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <span style={{ color: '#16a34a' }}>✔</span>
+          <span>One photo per ward per Diet Date.</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <span style={{ color: '#16a34a' }}>✔</span>
+          <span>Image files only (JPG, JPEG, PNG, WEBP).</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <span style={{ color: '#16a34a' }}>✔</span>
+          <span>File size: No restriction.</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <span style={{ color: '#16a34a' }}>✔</span>
+          <span>New photo will replace the previous photo.</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
+          <span style={{ color: '#16a34a' }}>✔</span>
+          <span>
+            Photo will be permanently auto-deleted after{' '}
+            <strong style={{ color: '#dc2626' }}>39 Hours 59 Minutes</strong> from the upload time.
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+
+  // Reusable Bottom Action Bar (Save & Lock | Clear | Back)
+  const renderBottomActionBar = () => (
+    <div
+      style={{
+        marginTop: '0.85rem',
+        paddingTop: '0.75rem',
+        borderTop: '2px solid #e2e8f0',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '0.75rem'
+      }}
+    >
+      <div
+        style={{
+          backgroundColor: '#ffe4e6',
+          border: '1.5px solid #fda4af',
+          borderRadius: '8px',
+          padding: '0.45rem 0.9rem',
+          color: '#be123c',
+          fontWeight: 900,
+          fontSize: '0.88rem'
+        }}
+      >
+        * All fields are mandatory, except Staff Nurse Name.
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+        {/* 11: Save & Lock */}
+        <button
+          ref={ref11SaveBtn}
+          type="button"
+          disabled={isCurrentWardLocked}
+          onKeyDown={(e) => handleEnterKeyMove(e, 11)}
+          onClick={handleSaveAndLock}
+          style={{
+            background: isCurrentWardLocked
+              ? 'linear-gradient(180deg, #475569 0%, #334155 100%)'
+              : 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
+            color: '#ffffff',
+            border: '2px solid #14532d',
+            borderRadius: '10px',
+            padding: '0.55rem 1.4rem',
+            fontWeight: 900,
+            fontSize: '0.96rem',
+            cursor: isCurrentWardLocked ? 'not-allowed' : 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.45rem',
+            boxShadow: '0 4px 10px rgba(21, 128, 61, 0.3)'
+          }}
+        >
+          <span>💾</span>
+          <span>{isCurrentWardLocked ? 'Saved & Locked 🔒' : 'Save & Lock'}</span>
+        </button>
+
+        {/* 12: Clear */}
+        <button
+          ref={ref12ClearBtn}
+          type="button"
+          disabled={isCurrentWardLocked}
+          onKeyDown={(e) => handleEnterKeyMove(e, 12)}
+          onClick={handleClearForm}
+          style={{
+            backgroundColor: '#f8fafc',
+            color: '#0f172a',
+            border: '2px solid #64748b',
+            borderRadius: '10px',
+            padding: '0.55rem 1.2rem',
+            fontWeight: 900,
+            fontSize: '0.95rem',
+            cursor: isCurrentWardLocked ? 'not-allowed' : 'pointer',
+            opacity: isCurrentWardLocked ? 0.5 : 1,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.4rem'
+          }}
+        >
+          <span>↻</span>
+          <span>Clear</span>
+        </button>
+
+        {/* <- Back */}
+        <button
+          type="button"
+          onClick={handleBackNavigation}
+          style={{
+            backgroundColor: '#f8fafc',
+            color: '#0f172a',
+            border: '2px solid #64748b',
+            borderRadius: '10px',
+            padding: '0.55rem 1.2rem',
+            fontWeight: 900,
+            fontSize: '0.95rem',
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.4rem'
+          }}
+        >
+          <span>←</span>
+          <span>Back</span>
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div
@@ -1030,7 +1493,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'flex-start',
-        padding: '0.75rem',
+        padding: isMobileMode ? '0.45rem' : '0.75rem',
         boxSizing: 'border-box',
         overflowX: 'hidden'
       }}
@@ -1102,13 +1565,15 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
       </datalist>
 
       {/* =====================================================================
-          MAIN CARD CONTAINER (Matches Uploaded Mockup Image 100%)
+          MAIN CARD CONTAINER
+          • Computer Mode (> 860px): Unchanged 2-column UI with DD/MM/YYYY Date Format
+          • Mobile Mode (<= 860px): Vertical 1/5 .. 5/5 Stacked Layout matching Mobile mockup
       ===================================================================== */}
       <div
         className="no-print"
         style={{
           width: '100%',
-          maxWidth: '1060px',
+          maxWidth: isMobileMode ? '640px' : '1060px',
           backgroundColor: '#ffffff',
           borderRadius: '18px',
           border: '3px solid #0b3b8c',
@@ -1121,22 +1586,22 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
           style={{
             background: 'linear-gradient(90deg, #092c6e 0%, #0f439c 50%, #092c6e 100%)',
             color: '#ffffff',
-            padding: '0.7rem 1.25rem',
+            padding: isMobileMode ? '0.6rem 0.75rem' : '0.7rem 1.25rem',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             flexWrap: 'wrap',
-            gap: '0.75rem',
+            gap: '0.6rem',
             borderBottom: '2px solid #93c5fd'
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flex: 1, justifyContent: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flex: 1, justifyContent: 'center' }}>
             <img
               src="/new_logo.jpg"
               alt="TN Emblem"
               style={{
-                width: '48px',
-                height: '48px',
+                width: isMobileMode ? '42px' : '48px',
+                height: isMobileMode ? '42px' : '48px',
                 borderRadius: '50%',
                 border: '2px solid #fde047',
                 backgroundColor: '#ffffff',
@@ -1148,7 +1613,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
               <div
                 style={{
                   fontWeight: 900,
-                  fontSize: 'clamp(1.05rem, 2.2vw, 1.45rem)',
+                  fontSize: 'clamp(0.95rem, 2.2vw, 1.45rem)',
                   letterSpacing: '0.03em',
                   lineHeight: 1.15
                 }}
@@ -1158,7 +1623,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
               <div
                 style={{
                   fontWeight: 800,
-                  fontSize: 'clamp(0.85rem, 1.6vw, 1.05rem)',
+                  fontSize: 'clamp(0.8rem, 1.6vw, 1.05rem)',
                   color: '#e0f2fe',
                   letterSpacing: '0.05em',
                   marginTop: '2px'
@@ -1169,8 +1634,25 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
-            {/* Requirement 2: Report opens ONLY when clicking View Report */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <button
+              type="button"
+              onClick={() => setIsMobileMode((m) => !m)}
+              title="Switch between Computer Mode and Mobile Vertical Mode"
+              style={{
+                backgroundColor: 'rgba(255,255,255,0.16)',
+                color: '#ffffff',
+                border: '1.5px solid #93c5fd',
+                borderRadius: '999px',
+                padding: '0.36rem 0.75rem',
+                fontWeight: 900,
+                fontSize: '0.78rem',
+                cursor: 'pointer'
+              }}
+            >
+              {isMobileMode ? '💻 Computer Mode' : '📱 Mobile Mode (1/5–5/5)'}
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -1182,13 +1664,13 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                 color: '#0f172a',
                 border: '2px solid #ffffff',
                 borderRadius: '999px',
-                padding: '0.42rem 1rem',
+                padding: '0.38rem 0.9rem',
                 fontWeight: 900,
-                fontSize: '0.88rem',
+                fontSize: '0.84rem',
                 cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '0.4rem',
+                gap: '0.35rem',
                 boxShadow: '0 2px 8px rgba(0,0,0,0.2)'
               }}
             >
@@ -1201,12 +1683,12 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                 backgroundColor: '#ffffff',
                 color: '#0b2b66',
                 borderRadius: '999px',
-                padding: '0.42rem 1rem',
+                padding: '0.38rem 0.85rem',
                 fontWeight: 900,
-                fontSize: '0.88rem',
+                fontSize: '0.82rem',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '0.4rem',
+                gap: '0.35rem',
                 boxShadow: '0 2px 6px rgba(0,0,0,0.15)'
               }}
             >
@@ -1214,13 +1696,13 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                 style={{
                   backgroundColor: '#0b3b8c',
                   color: '#ffffff',
-                  width: '24px',
-                  height: '24px',
+                  width: '22px',
+                  height: '22px',
                   borderRadius: '50%',
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  fontSize: '0.78rem'
+                  fontSize: '0.74rem'
                 }}
               >
                 🍴
@@ -1231,16 +1713,16 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
         </div>
 
         {/* SUB-HEADER BANNER: WARD DIET BOOK (BY WARD STAFF NURSE) */}
-        <div style={{ padding: '0.75rem 1.25rem 0.25rem 1.25rem' }}>
+        <div style={{ padding: isMobileMode ? '0.55rem 0.75rem 0.2rem 0.75rem' : '0.75rem 1.25rem 0.25rem 1.25rem' }}>
           <div
             style={{
               background: 'linear-gradient(180deg, #dbeafe 0%, #bfdbfe 100%)',
               border: '1.5px solid #93c5fd',
               borderRadius: '10px',
-              padding: '0.5rem 1rem',
+              padding: '0.48rem 0.85rem',
               textAlign: 'center',
               fontWeight: 900,
-              fontSize: 'clamp(1rem, 2vw, 1.3rem)',
+              fontSize: 'clamp(0.95rem, 2vw, 1.3rem)',
               color: '#0f172a',
               letterSpacing: '0.02em'
             }}
@@ -1253,14 +1735,14 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
         {statusBanner && (
           <div
             style={{
-              margin: '0.5rem 1.25rem 0 1.25rem',
+              margin: '0.5rem 1rem 0 1rem',
               backgroundColor: '#dcfce7',
               border: '2px solid #22c55e',
               borderRadius: '10px',
               color: '#14532d',
               padding: '0.55rem 1rem',
               fontWeight: 900,
-              fontSize: '0.9rem',
+              fontSize: '0.88rem',
               textAlign: 'center'
             }}
           >
@@ -1271,14 +1753,14 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
         {errorBanner && (
           <div
             style={{
-              margin: '0.5rem 1.25rem 0 1.25rem',
+              margin: '0.5rem 1rem 0 1rem',
               backgroundColor: '#fee2e2',
               border: '2px solid #ef4444',
               borderRadius: '10px',
               color: '#991b1b',
               padding: '0.55rem 1rem',
               fontWeight: 900,
-              fontSize: '0.9rem',
+              fontSize: '0.88rem',
               textAlign: 'center'
             }}
           >
@@ -1290,142 +1772,494 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
         {isCurrentWardLocked && (
           <div
             style={{
-              margin: '0.6rem 1.25rem 0 1.25rem',
+              margin: '0.55rem 1rem 0 1rem',
               backgroundColor: '#1e293b',
               border: '2px solid #f59e0b',
               borderRadius: '10px',
               color: '#fde047',
-              padding: '0.6rem 1rem',
+              padding: '0.55rem 0.9rem',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               flexWrap: 'wrap',
               gap: '0.5rem',
               fontWeight: 900,
-              fontSize: '0.88rem'
+              fontSize: '0.85rem'
             }}
           >
             <div>
               🔒 SAVED &amp; LOCKED ({selectedWard} – {formatIsoToSlash(selectedDate)}) — Edit, Modify, and Data Entry are strictly not permitted.
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span style={{ color: '#bae6fd', fontSize: '0.8rem' }}>
-                Select another Ward or Date to enter new records, or click View Report.
-              </span>
-            </div>
           </div>
         )}
 
         {/* =====================================================================
-            FORM BODY
-            Note: Diet Date (1) and Ward Name (3) allow switching to other wards/dates,
-            while all data entry fields for a Saved & Locked ward are strictly dimmed & non-editable.
+            MODE 1: MOBILE MODE — VERTICAL 1/5 TO 5/5 LAYOUT (Matches Mobile Screenshot)
+            - Slide 1/5 – Diet Date (DD/MM/YYYY)
+            - Slide 2/5 – Ward Name & Staff Nurse Name
+            - Slide 3/5 – Diet Count, Egg Count, Self Diet, Total Patient
+            - Slide 4/5 – Diet Remarks
+            - Slide 5/5 – Ward Diet Book Photo Upload
         ===================================================================== */}
-        <div style={{ padding: '0.75rem 1.25rem 1rem 1.25rem' }}>
-          <div className="wdb-form-grid">
-            {/* FIELD 1: Diet Date / உணவு தேதி * */}
+        {isMobileMode ? (
+          <div style={{ padding: '0.55rem 0.75rem 0.9rem 0.75rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+            {/* SLIDE 1/5: Diet Date / உணவு தேதி */}
             <div
               style={{
+                border: '1.5px solid #93c5fd',
+                borderRadius: '11px',
                 backgroundColor: '#f8fafc',
-                border: '1.5px solid #cbd5e1',
-                borderRadius: '10px',
-                padding: '0.55rem 0.85rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '0.6rem'
+                overflow: 'hidden'
               }}
             >
-              <label
+              {renderMobileSlideHeader('1/5', 'Diet Date / உணவு தேதி')}
+              <div
                 style={{
+                  padding: '0.6rem 0.75rem',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '0.45rem',
-                  fontWeight: 900,
-                  fontSize: '0.92rem',
-                  color: '#0f172a',
-                  minWidth: '175px'
+                  justifyContent: 'space-between',
+                  gap: '0.6rem'
                 }}
               >
-                <span style={{ fontSize: '1.15rem' }}>📅</span>
-                <span>
-                  Diet Date / உணவு தேதி <span style={{ color: '#dc2626' }}>*</span>
-                </span>
-              </label>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    fontWeight: 900,
+                    fontSize: '0.88rem',
+                    color: '#0f172a',
+                    lineHeight: 1.25
+                  }}
+                >
+                  <span style={{ fontSize: '1.2rem' }}>📅</span>
+                  <span>
+                    Diet Date /
+                    <br />
+                    உணவு தேதி <span style={{ color: '#dc2626' }}>*</span>
+                  </span>
+                </label>
 
-              <input
-                ref={ref1Date}
-                type="date"
-                value={selectedDate}
-                onKeyDown={(e) => handleEnterKeyMove(e, 1)}
-                onChange={(e) => {
-                  if (e.target.value) {
-                    setSelectedDate(e.target.value);
-                    localStorage.setItem('gh_diet_selected_date', e.target.value);
-                  }
-                }}
-                style={{
-                  flex: 1,
-                  maxWidth: '215px',
-                  padding: '0.48rem 0.65rem',
-                  fontSize: '0.98rem',
-                  fontWeight: 900,
-                  borderRadius: '8px',
-                  border: '2px solid #dc2626',
-                  backgroundColor: '#ffffff',
-                  color: '#0f172a',
-                  boxSizing: 'border-box'
-                }}
-              />
+                {renderDdMmYyyyDateBox('235px')}
+              </div>
             </div>
 
-            {/* FIELD 3: Ward Name / வார்டு பெயர் * */}
+            {/* SLIDE 2/5: Ward & Staff Nurse Details */}
             <div
               style={{
+                border: '1.5px solid #93c5fd',
+                borderRadius: '11px',
                 backgroundColor: '#f8fafc',
-                border: '1.5px solid #cbd5e1',
-                borderRadius: '10px',
-                padding: '0.55rem 0.85rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '0.6rem'
+                overflow: 'hidden'
               }}
             >
-              <label
+              {renderMobileSlideHeader('2/5', 'Ward & Staff Nurse Details')}
+              <div style={{ padding: '0.55rem 0.75rem', display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                {/* Ward Name */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.6rem',
+                    paddingBottom: '0.45rem',
+                    borderBottom: '1px solid #e2e8f0'
+                  }}
+                >
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      fontWeight: 900,
+                      fontSize: '0.88rem',
+                      color: '#0f172a',
+                      lineHeight: 1.25
+                    }}
+                  >
+                    <span style={{ fontSize: '1.2rem' }}>🏥</span>
+                    <span>
+                      Ward Name /
+                      <br />
+                      வார்டு பெயர் <span style={{ color: '#dc2626' }}>*</span>
+                    </span>
+                  </label>
+
+                  <select
+                    ref={ref3Ward}
+                    value={selectedWard}
+                    onKeyDown={(e) => handleEnterKeyMove(e, 3)}
+                    onChange={(e) => {
+                      if (e.target.value === '__ADD_NEW_WARD__') {
+                        setShowAddWardModal(true);
+                      } else {
+                        setSelectedWard(e.target.value);
+                      }
+                    }}
+                    style={{
+                      flex: 1,
+                      maxWidth: '235px',
+                      padding: '0.48rem 0.65rem',
+                      fontSize: '0.95rem',
+                      fontWeight: 900,
+                      borderRadius: '8px',
+                      border: '2px solid #dc2626',
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
+                      boxSizing: 'border-box'
+                    }}
+                  >
+                    {wardList.map((w) => {
+                      const rowLock = currentWardRows.find((r) => r.wardName === w)?.isLocked;
+                      return (
+                        <option key={w} value={w}>
+                          {w} {rowLock ? '🔒' : ''}
+                        </option>
+                      );
+                    })}
+                    <option value="__ADD_NEW_WARD__">+ Others (பிற வார்டு சேர்க்க)</option>
+                  </select>
+                </div>
+
+                {/* Staff Nurse Name (Optional) */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.6rem',
+                    opacity: isCurrentWardLocked ? 0.48 : 1,
+                    pointerEvents: isCurrentWardLocked ? 'none' : 'auto'
+                  }}
+                >
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      fontWeight: 900,
+                      fontSize: '0.88rem',
+                      color: '#0f172a',
+                      lineHeight: 1.25
+                    }}
+                  >
+                    <span style={{ fontSize: '1.2rem' }}>👩‍⚕️</span>
+                    <span>
+                      Staff Nurse Name /
+                      <br />
+                      செவிலியர் பெயர்
+                    </span>
+                  </label>
+
+                  <input
+                    ref={ref2Nurse}
+                    type="text"
+                    list="gh-staff-nurse-list"
+                    disabled={isCurrentWardLocked}
+                    value={formStaffNurseName}
+                    placeholder="(Optional)"
+                    onKeyDown={(e) => handleEnterKeyMove(e, 2)}
+                    onChange={(e) => setFormStaffNurseName(e.target.value)}
+                    style={{
+                      flex: 1,
+                      maxWidth: '235px',
+                      padding: '0.48rem 0.65rem',
+                      fontSize: '0.94rem',
+                      fontWeight: 800,
+                      borderRadius: '8px',
+                      border: '1.5px solid #94a3b8',
+                      backgroundColor: isCurrentWardLocked ? '#e2e8f0' : '#ffffff',
+                      color: '#0f172a',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* SLIDE 3/5: Diet Counts (Diet Count, Egg Count, Self Diet, Total Patient) */}
+            <div
+              style={{
+                border: '1.5px solid #93c5fd',
+                borderRadius: '11px',
+                backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
+                overflow: 'hidden',
+                opacity: isCurrentWardLocked ? 0.5 : 1,
+                pointerEvents: isCurrentWardLocked ? 'none' : 'auto'
+              }}
+            >
+              {renderMobileSlideHeader('3/5', 'Diet Counts')}
+              <div style={{ padding: '0.55rem 0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                {/* Diet Count */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.6rem',
+                    paddingBottom: '0.4rem',
+                    borderBottom: '1px solid #e2e8f0'
+                  }}
+                >
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      fontWeight: 900,
+                      fontSize: '0.88rem',
+                      color: '#0f172a',
+                      lineHeight: 1.25
+                    }}
+                  >
+                    <span style={{ fontSize: '1.15rem' }}>🍴</span>
+                    <span>
+                      Diet Count /
+                      <br />
+                      உணவு எண்ணிக்கை <span style={{ color: '#dc2626' }}>*</span>
+                    </span>
+                  </label>
+
+                  <input
+                    ref={ref5Diet}
+                    type="number"
+                    min="0"
+                    disabled={isCurrentWardLocked}
+                    value={formDietCount}
+                    placeholder="0"
+                    onKeyDown={(e) => handleEnterKeyMove(e, 5)}
+                    onChange={(e) =>
+                      setFormDietCount(e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0))
+                    }
+                    style={{
+                      flex: 1,
+                      maxWidth: '235px',
+                      padding: '0.45rem 0.65rem',
+                      fontSize: '1.02rem',
+                      fontWeight: 900,
+                      borderRadius: '8px',
+                      border: '2px solid #dc2626',
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+
+                {/* Egg Count */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.6rem',
+                    paddingBottom: '0.4rem',
+                    borderBottom: '1px solid #e2e8f0'
+                  }}
+                >
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      fontWeight: 900,
+                      fontSize: '0.88rem',
+                      color: '#0f172a',
+                      lineHeight: 1.25
+                    }}
+                  >
+                    <span style={{ fontSize: '1.15rem' }}>🥚</span>
+                    <span>
+                      Egg Count /
+                      <br />
+                      முட்டை எண்ணிக்கை <span style={{ color: '#dc2626' }}>*</span>
+                    </span>
+                  </label>
+
+                  <input
+                    ref={ref6Egg}
+                    type="number"
+                    min="0"
+                    disabled={isCurrentWardLocked}
+                    value={formEggCount}
+                    onKeyDown={(e) => handleEnterKeyMove(e, 6)}
+                    onChange={(e) =>
+                      setFormEggCount(e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0))
+                    }
+                    style={{
+                      flex: 1,
+                      maxWidth: '235px',
+                      padding: '0.45rem 0.65rem',
+                      fontSize: '1.02rem',
+                      fontWeight: 900,
+                      borderRadius: '8px',
+                      border: '2px solid #dc2626',
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+
+                {/* Self Diet */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.6rem',
+                    paddingBottom: '0.4rem',
+                    borderBottom: '1px solid #e2e8f0'
+                  }}
+                >
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      fontWeight: 900,
+                      fontSize: '0.88rem',
+                      color: '#0f172a',
+                      lineHeight: 1.25
+                    }}
+                  >
+                    <span style={{ fontSize: '1.15rem' }}>🥣</span>
+                    <span>
+                      Self Diet /
+                      <br />
+                      சுய உணவு <span style={{ color: '#dc2626' }}>*</span>
+                    </span>
+                  </label>
+
+                  <input
+                    ref={ref7Self}
+                    type="number"
+                    min="0"
+                    disabled={isCurrentWardLocked}
+                    value={formSelfDietCount}
+                    onKeyDown={(e) => handleEnterKeyMove(e, 7)}
+                    onChange={(e) =>
+                      setFormSelfDietCount(e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0))
+                    }
+                    style={{
+                      flex: 1,
+                      maxWidth: '235px',
+                      padding: '0.45rem 0.65rem',
+                      fontSize: '1.02rem',
+                      fontWeight: 900,
+                      borderRadius: '8px',
+                      border: '2px solid #dc2626',
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+
+                {/* Total Patient */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.6rem'
+                  }}
+                >
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      fontWeight: 900,
+                      fontSize: '0.88rem',
+                      color: '#0f172a',
+                      lineHeight: 1.25
+                    }}
+                  >
+                    <span style={{ fontSize: '1.15rem' }}>👥</span>
+                    <span>
+                      Total Patient /
+                      <br />
+                      மொத்த நோயாளிகள் <span style={{ color: '#dc2626' }}>*</span>
+                    </span>
+                  </label>
+
+                  <input
+                    ref={ref8TotalPatient}
+                    type="text"
+                    readOnly
+                    value={calculatedTotalPatient}
+                    onKeyDown={(e) => handleEnterKeyMove(e, 8)}
+                    style={{
+                      flex: 1,
+                      maxWidth: '235px',
+                      padding: '0.45rem 0.65rem',
+                      fontSize: '1.05rem',
+                      fontWeight: 900,
+                      borderRadius: '8px',
+                      border: '2px solid #60a5fa',
+                      backgroundColor: '#dbeafe',
+                      color: '#0f172a',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* SLIDE 4/5: Diet Remarks */}
+            <div
+              style={{
+                border: '1.5px solid #93c5fd',
+                borderRadius: '11px',
+                backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
+                overflow: 'hidden',
+                opacity: isCurrentWardLocked ? 0.5 : 1,
+                pointerEvents: isCurrentWardLocked ? 'none' : 'auto'
+              }}
+            >
+              {renderMobileSlideHeader('4/5', 'Diet Remarks')}
+              <div
                 style={{
+                  padding: '0.6rem 0.75rem',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '0.45rem',
-                  fontWeight: 900,
-                  fontSize: '0.92rem',
-                  color: '#0f172a',
-                  minWidth: '185px'
+                  justifyContent: 'space-between',
+                  gap: '0.6rem'
                 }}
               >
-                <span style={{ fontSize: '1.15rem' }}>🏥</span>
-                <span>
-                  Ward Name / வார்டு பெயர் <span style={{ color: '#dc2626' }}>*</span>
-                </span>
-              </label>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flex: 1, maxWidth: '235px' }}>
-                <select
-                  ref={ref3Ward}
-                  value={selectedWard}
-                  onKeyDown={(e) => handleEnterKeyMove(e, 3)}
-                  onChange={(e) => {
-                    if (e.target.value === '__ADD_NEW_WARD__') {
-                      setShowAddWardModal(true);
-                    } else {
-                      setSelectedWard(e.target.value);
-                    }
-                  }}
+                <label
                   style={{
-                    width: '100%',
-                    padding: '0.48rem 0.65rem',
-                    fontSize: '0.96rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
                     fontWeight: 900,
+                    fontSize: '0.88rem',
+                    color: '#0f172a',
+                    lineHeight: 1.25
+                  }}
+                >
+                  <span style={{ fontSize: '1.15rem' }}>📋</span>
+                  <span>
+                    Diet Remarks /
+                    <br />
+                    உணவு குறிப்பு <span style={{ color: '#dc2626' }}>*</span>
+                  </span>
+                </label>
+
+                <select
+                  ref={ref9Remarks}
+                  disabled={isCurrentWardLocked}
+                  value={formDietRemarks}
+                  onKeyDown={(e) => handleEnterKeyMove(e, 9)}
+                  onChange={(e) => setFormDietRemarks(e.target.value)}
+                  style={{
+                    flex: 1,
+                    maxWidth: '235px',
+                    padding: '0.48rem 0.65rem',
+                    fontSize: '0.92rem',
+                    fontWeight: 800,
                     borderRadius: '8px',
                     border: '2px solid #dc2626',
                     backgroundColor: '#ffffff',
@@ -1433,735 +2267,611 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                     boxSizing: 'border-box'
                   }}
                 >
-                  {wardList.map((w) => {
-                    const rowLock = currentWardRows.find((r) => r.wardName === w)?.isLocked;
-                    return (
-                      <option key={w} value={w}>
-                        {w} {rowLock ? '🔒' : ''}
-                      </option>
-                    );
-                  })}
-                  <option value="__ADD_NEW_WARD__">+ Others (பிற வார்டு சேர்க்க)</option>
+                  <option value="">-- Select --</option>
+                  {DIET_REMARKS_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
 
-            {/* FIELD 2: Staff Nurse Name / செவிலியர் பெயர் (Optional) */}
+            {/* SLIDE 5/5: Ward Diet Book Photo */}
             <div
               style={{
+                border: '1.5px solid #93c5fd',
+                borderRadius: '11px',
                 backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
-                border: '1.5px solid #cbd5e1',
-                borderRadius: '10px',
-                padding: '0.55rem 0.85rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '0.6rem',
-                opacity: isCurrentWardLocked ? 0.48 : 1,
-                pointerEvents: isCurrentWardLocked ? 'none' : 'auto'
+                overflow: 'hidden',
+                opacity: isCurrentWardLocked ? 0.52 : 1
               }}
             >
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.45rem',
-                  fontWeight: 900,
-                  fontSize: '0.88rem',
-                  color: '#0f172a',
-                  minWidth: '175px',
-                  lineHeight: 1.25
-                }}
-              >
-                <span style={{ fontSize: '1.15rem' }}>👩‍⚕️</span>
-                <span>
-                  Staff Nurse Name /
-                  <br />
-                  செவிலியர் பெயர்
-                </span>
-              </label>
-
-              <input
-                ref={ref2Nurse}
-                type="text"
-                list="gh-staff-nurse-list"
-                disabled={isCurrentWardLocked}
-                value={formStaffNurseName}
-                placeholder="(Optional)"
-                onKeyDown={(e) => handleEnterKeyMove(e, 2)}
-                onChange={(e) => setFormStaffNurseName(e.target.value)}
-                style={{
-                  flex: 1,
-                  maxWidth: '215px',
-                  padding: '0.48rem 0.65rem',
-                  fontSize: '0.94rem',
-                  fontWeight: 800,
-                  borderRadius: '8px',
-                  border: '1.5px solid #94a3b8',
-                  backgroundColor: isCurrentWardLocked ? '#e2e8f0' : '#ffffff',
-                  color: '#0f172a',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-
-            {/* FIELD 5: Diet Count / உணவு எண்ணிக்கை * */}
-            <div
-              style={{
-                backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
-                border: '1.5px solid #cbd5e1',
-                borderRadius: '10px',
-                padding: '0.55rem 0.85rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '0.6rem',
-                opacity: isCurrentWardLocked ? 0.48 : 1,
-                pointerEvents: isCurrentWardLocked ? 'none' : 'auto'
-              }}
-            >
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.45rem',
-                  fontWeight: 900,
-                  fontSize: '0.88rem',
-                  color: '#0f172a',
-                  minWidth: '185px',
-                  lineHeight: 1.25
-                }}
-              >
-                <span style={{ fontSize: '1.15rem' }}>🍴</span>
-                <span>
-                  Diet Count /
-                  <br />
-                  உணவு எண்ணிக்கை <span style={{ color: '#dc2626' }}>*</span>
-                </span>
-              </label>
-
-              <input
-                ref={ref5Diet}
-                type="number"
-                min="0"
-                disabled={isCurrentWardLocked}
-                value={formDietCount}
-                placeholder="0"
-                onKeyDown={(e) => handleEnterKeyMove(e, 5)}
-                onChange={(e) => setFormDietCount(e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0))}
-                style={{
-                  flex: 1,
-                  maxWidth: '235px',
-                  padding: '0.48rem 0.65rem',
-                  fontSize: '1.05rem',
-                  fontWeight: 900,
-                  borderRadius: '8px',
-                  border: '2px solid #dc2626',
-                  backgroundColor: isCurrentWardLocked ? '#e2e8f0' : '#ffffff',
-                  color: '#0f172a',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-
-            {/* FIELD 6: Egg Count / முட்டை எண்ணிக்கை * */}
-            <div
-              style={{
-                backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
-                border: '1.5px solid #cbd5e1',
-                borderRadius: '10px',
-                padding: '0.55rem 0.85rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '0.6rem',
-                opacity: isCurrentWardLocked ? 0.48 : 1,
-                pointerEvents: isCurrentWardLocked ? 'none' : 'auto'
-              }}
-            >
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.45rem',
-                  fontWeight: 900,
-                  fontSize: '0.88rem',
-                  color: '#0f172a',
-                  minWidth: '175px',
-                  lineHeight: 1.25
-                }}
-              >
-                <span style={{ fontSize: '1.15rem' }}>🥚</span>
-                <span>
-                  Egg Count /
-                  <br />
-                  முட்டை எண்ணிக்கை <span style={{ color: '#dc2626' }}>*</span>
-                </span>
-              </label>
-
-              <input
-                ref={ref6Egg}
-                type="number"
-                min="0"
-                disabled={isCurrentWardLocked}
-                value={formEggCount}
-                onKeyDown={(e) => handleEnterKeyMove(e, 6)}
-                onChange={(e) => setFormEggCount(e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0))}
-                style={{
-                  flex: 1,
-                  maxWidth: '215px',
-                  padding: '0.48rem 0.65rem',
-                  fontSize: '1.05rem',
-                  fontWeight: 900,
-                  borderRadius: '8px',
-                  border: '2px solid #dc2626',
-                  backgroundColor: isCurrentWardLocked ? '#e2e8f0' : '#ffffff',
-                  color: '#0f172a',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-
-            {/* FIELD 8: Total Patient / மொத்த நோயாளிகள் * */}
-            <div
-              style={{
-                backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
-                border: '1.5px solid #cbd5e1',
-                borderRadius: '10px',
-                padding: '0.55rem 0.85rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '0.6rem',
-                opacity: isCurrentWardLocked ? 0.48 : 1
-              }}
-            >
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.45rem',
-                  fontWeight: 900,
-                  fontSize: '0.88rem',
-                  color: '#0f172a',
-                  minWidth: '185px',
-                  lineHeight: 1.25
-                }}
-              >
-                <span style={{ fontSize: '1.15rem' }}>👥</span>
-                <span>
-                  Total Patient /
-                  <br />
-                  மொத்த நோயாளிகள் <span style={{ color: '#dc2626' }}>*</span>
-                </span>
-              </label>
-
-              <input
-                ref={ref8TotalPatient}
-                type="text"
-                readOnly
-                value={calculatedTotalPatient}
-                onKeyDown={(e) => handleEnterKeyMove(e, 8)}
-                style={{
-                  flex: 1,
-                  maxWidth: '235px',
-                  padding: '0.48rem 0.65rem',
-                  fontSize: '1.08rem',
-                  fontWeight: 900,
-                  borderRadius: '8px',
-                  border: '2px solid #60a5fa',
-                  backgroundColor: '#dbeafe',
-                  color: '#0f172a',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-
-            {/* FIELD 7: Self Diet / சுய உணவு * */}
-            <div
-              style={{
-                backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
-                border: '1.5px solid #cbd5e1',
-                borderRadius: '10px',
-                padding: '0.55rem 0.85rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '0.6rem',
-                opacity: isCurrentWardLocked ? 0.48 : 1,
-                pointerEvents: isCurrentWardLocked ? 'none' : 'auto'
-              }}
-            >
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.45rem',
-                  fontWeight: 900,
-                  fontSize: '0.88rem',
-                  color: '#0f172a',
-                  minWidth: '175px',
-                  lineHeight: 1.25
-                }}
-              >
-                <span style={{ fontSize: '1.15rem' }}>🥣</span>
-                <span>
-                  Self Diet /
-                  <br />
-                  சுய உணவு <span style={{ color: '#dc2626' }}>*</span>
-                </span>
-              </label>
-
-              <input
-                ref={ref7Self}
-                type="number"
-                min="0"
-                disabled={isCurrentWardLocked}
-                value={formSelfDietCount}
-                onKeyDown={(e) => handleEnterKeyMove(e, 7)}
-                onChange={(e) =>
-                  setFormSelfDietCount(e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0))
-                }
-                style={{
-                  flex: 1,
-                  maxWidth: '215px',
-                  padding: '0.48rem 0.65rem',
-                  fontSize: '1.05rem',
-                  fontWeight: 900,
-                  borderRadius: '8px',
-                  border: '2px solid #dc2626',
-                  backgroundColor: isCurrentWardLocked ? '#e2e8f0' : '#ffffff',
-                  color: '#0f172a',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-
-            {/* FIELD 9: Diet Remarks / உணவு குறிப்பு * */}
-            <div
-              style={{
-                backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
-                border: '1.5px solid #cbd5e1',
-                borderRadius: '10px',
-                padding: '0.55rem 0.85rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '0.6rem',
-                opacity: isCurrentWardLocked ? 0.48 : 1,
-                pointerEvents: isCurrentWardLocked ? 'none' : 'auto'
-              }}
-            >
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.45rem',
-                  fontWeight: 900,
-                  fontSize: '0.88rem',
-                  color: '#0f172a',
-                  minWidth: '185px',
-                  lineHeight: 1.25
-                }}
-              >
-                <span style={{ fontSize: '1.15rem' }}>📋</span>
-                <span>
-                  Diet Remarks /
-                  <br />
-                  உணவு குறிப்பு <span style={{ color: '#dc2626' }}>*</span>
-                </span>
-              </label>
-
-              <select
-                ref={ref9Remarks}
-                disabled={isCurrentWardLocked}
-                value={formDietRemarks}
-                onKeyDown={(e) => handleEnterKeyMove(e, 9)}
-                onChange={(e) => setFormDietRemarks(e.target.value)}
-                style={{
-                  flex: 1,
-                  maxWidth: '235px',
-                  padding: '0.48rem 0.65rem',
-                  fontSize: '0.92rem',
-                  fontWeight: 800,
-                  borderRadius: '8px',
-                  border: '2px solid #dc2626',
-                  backgroundColor: isCurrentWardLocked ? '#e2e8f0' : '#ffffff',
-                  color: '#0f172a',
-                  boxSizing: 'border-box'
-                }}
-              >
-                <option value="">-- Select --</option>
-                {DIET_REMARKS_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* ===================================================================
-              LIVE SUMMARY PILL BAR (Diet Count, Egg Count, Self Diet, Total Diet, Total Self, Total Patient)
-          =================================================================== */}
-          <div
-            style={{
-              marginTop: '0.7rem',
-              backgroundColor: '#eff6ff',
-              border: '1.5px solid #93c5fd',
-              borderRadius: '10px',
-              padding: '0.45rem 0.85rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-around',
-              flexWrap: 'wrap',
-              gap: '0.5rem',
-              fontSize: '0.84rem',
-              fontWeight: 900,
-              color: '#1e3a8a'
-            }}
-          >
-            <span>Diet Count: {Math.max(0, parseInt(formDietCount, 10) || 0)}</span>
-            <span>|</span>
-            <span>Egg Count: {Math.max(0, parseInt(formEggCount, 10) || 0)}</span>
-            <span>|</span>
-            <span>Self Diet: {Math.max(0, parseInt(formSelfDietCount, 10) || 0)}</span>
-            <span>|</span>
-            <span>Total Diet: {Math.max(0, parseInt(formDietCount, 10) || 0)}</span>
-            <span>|</span>
-            <span>Total Self: {Math.max(0, parseInt(formSelfDietCount, 10) || 0)}</span>
-            <span>|</span>
-            <span style={{ color: '#15803d', fontSize: '0.9rem' }}>
-              Total Patient: {calculatedTotalPatient}
-            </span>
-          </div>
-
-          {/* ===================================================================
-              SECTION 10: WARD DIET BOOK PHOTO / வார்டு டயட் புத்தகம் புகைப்படம் *
-          =================================================================== */}
-          <div
-            style={{
-              marginTop: '0.75rem',
-              backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
-              border: '1.5px solid #cbd5e1',
-              borderRadius: '12px',
-              padding: '0.85rem 1rem',
-              opacity: isCurrentWardLocked ? 0.52 : 1
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                fontWeight: 900,
-                fontSize: '0.98rem',
-                color: '#0f172a',
-                marginBottom: '0.65rem'
-              }}
-            >
-              <span
-                style={{
-                  backgroundColor: '#1d4ed8',
-                  color: '#ffffff',
-                  padding: '0.2rem 0.45rem',
-                  borderRadius: '6px',
-                  fontSize: '0.9rem'
-                }}
-              >
-                📷
-              </span>
-              <span>
-                Ward Diet Book Photo / வார்டு டயட் புத்தகம் புகைப்படம் <span style={{ color: '#dc2626' }}>*</span>
-              </span>
-            </div>
-
-            <div className="wdb-photo-grid">
-              {/* Left Dashed Upload Box (10) */}
-              <div
-                style={{
-                  border: '2px dashed #3b82f6',
-                  borderRadius: '12px',
-                  backgroundColor: '#ffffff',
-                  padding: '0.9rem',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  textAlign: 'center',
-                  gap: '0.45rem'
-                }}
-              >
-                <div style={{ fontSize: '2.1rem', color: '#1d4ed8', lineHeight: 1 }}>☁️⬆️</div>
-
-                <button
-                  ref={ref10PhotoBtn}
-                  type="button"
-                  disabled={isCurrentWardLocked}
-                  onKeyDown={(e) => handleEnterKeyMove(e, 10)}
-                  onClick={() => !isCurrentWardLocked && fileInputRef.current && fileInputRef.current.click()}
+              {renderMobileSlideHeader('5/5', 'Ward Diet Book Photo')}
+              <div style={{ padding: '0.65rem 0.75rem' }}>
+                <div
                   style={{
-                    background: 'linear-gradient(180deg, #1d4ed8 0%, #0b3b8c 100%)',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '8px',
-                    padding: '0.55rem 1.25rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
                     fontWeight: 900,
-                    fontSize: '0.94rem',
-                    cursor: isCurrentWardLocked ? 'not-allowed' : 'pointer',
-                    boxShadow: '0 3px 8px rgba(29, 78, 216, 0.28)'
+                    fontSize: '0.9rem',
+                    color: '#0f172a',
+                    marginBottom: '0.6rem'
                   }}
                 >
-                  Choose Photo / Photo எடுக்கவும்
-                </button>
-
-                <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#334155', marginTop: '2px' }}>
-                  (JPG, JPEG, PNG, WEBP – Image Only)
-                  <br />
-                  No File Size Restriction
+                  <span
+                    style={{
+                      backgroundColor: '#1d4ed8',
+                      color: '#ffffff',
+                      padding: '0.2rem 0.45rem',
+                      borderRadius: '6px',
+                      fontSize: '0.88rem'
+                    }}
+                  >
+                    📷
+                  </span>
+                  <span>
+                    Ward Diet Book Photo /
+                    <br />
+                    வார்டு டயட் புத்தகம் புகைப்படம் <span style={{ color: '#dc2626' }}>*</span>
+                  </span>
                 </div>
 
-                {formPhoto && formPhoto.dataUrl && (
-                  <div
+                {renderPhotoUploadSectionContent()}
+              </div>
+            </div>
+
+            {/* Bottom Action Buttons (Save & Lock, Clear, Back) */}
+            {renderBottomActionBar()}
+          </div>
+        ) : (
+          /* ===================================================================
+              MODE 2: COMPUTER MODE — UNCHANGED 2-COLUMN UI + DD/MM/YYYY DATE
+          =================================================================== */
+          <div style={{ padding: '0.75rem 1.25rem 1rem 1.25rem' }}>
+            <div className="wdb-form-grid">
+              {/* FIELD 1: Diet Date / உணவு தேதி * (DD/MM/YYYY) */}
+              <div
+                style={{
+                  backgroundColor: '#f8fafc',
+                  border: '1.5px solid #cbd5e1',
+                  borderRadius: '10px',
+                  padding: '0.55rem 0.85rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.6rem'
+                }}
+              >
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    fontWeight: 900,
+                    fontSize: '0.92rem',
+                    color: '#0f172a',
+                    minWidth: '175px'
+                  }}
+                >
+                  <span style={{ fontSize: '1.15rem' }}>📅</span>
+                  <span>
+                    Diet Date / உணவு தேதி <span style={{ color: '#dc2626' }}>*</span>
+                  </span>
+                </label>
+
+                {renderDdMmYyyyDateBox('215px')}
+              </div>
+
+              {/* FIELD 3: Ward Name / வார்டு பெயர் * */}
+              <div
+                style={{
+                  backgroundColor: '#f8fafc',
+                  border: '1.5px solid #cbd5e1',
+                  borderRadius: '10px',
+                  padding: '0.55rem 0.85rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.6rem'
+                }}
+              >
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    fontWeight: 900,
+                    fontSize: '0.92rem',
+                    color: '#0f172a',
+                    minWidth: '185px'
+                  }}
+                >
+                  <span style={{ fontSize: '1.15rem' }}>🏥</span>
+                  <span>
+                    Ward Name / வார்டு பெயர் <span style={{ color: '#dc2626' }}>*</span>
+                  </span>
+                </label>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flex: 1, maxWidth: '235px' }}>
+                  <select
+                    ref={ref3Ward}
+                    value={selectedWard}
+                    onKeyDown={(e) => handleEnterKeyMove(e, 3)}
+                    onChange={(e) => {
+                      if (e.target.value === '__ADD_NEW_WARD__') {
+                        setShowAddWardModal(true);
+                      } else {
+                        setSelectedWard(e.target.value);
+                      }
+                    }}
                     style={{
-                      marginTop: '0.4rem',
                       width: '100%',
-                      backgroundColor: '#f0fdf4',
-                      border: '1.5px solid #22c55e',
+                      padding: '0.48rem 0.65rem',
+                      fontSize: '0.96rem',
+                      fontWeight: 900,
                       borderRadius: '8px',
-                      padding: '0.5rem',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '0.5rem',
+                      border: '2px solid #dc2626',
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
                       boxSizing: 'border-box'
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', textAlign: 'left' }}>
-                      <img
-                        src={formPhoto.dataUrl}
-                        alt="Stamped Diet Book"
-                        style={{
-                          width: '48px',
-                          height: '42px',
-                          objectFit: 'cover',
-                          borderRadius: '6px',
-                          border: '1px solid #16a34a'
-                        }}
-                      />
-                      <div>
-                        <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#14532d' }}>
-                          ✅ Stamped Photo Ready
-                        </div>
-                        <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#b91c1c' }}>
-                          ⏳ Auto-delete: {formatRemainingRetention(formPhoto.expiresAtMs, nowTickMs)}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '0.35rem' }}>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPhotoPreviewModal({
-                            wardName: selectedWard,
-                            photo: formPhoto,
-                            dietDateSlash: formatIsoToSlash(selectedDate)
-                          })
-                        }
-                        style={{
-                          backgroundColor: '#15803d',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '6px',
-                          padding: '0.3rem 0.6rem',
-                          fontWeight: 800,
-                          fontSize: '0.75rem',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        👁️ View
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {!formPhoto && currentWardRecord?.photoDeletedPermanently && (
-                  <div
-                    style={{
-                      marginTop: '0.35rem',
-                      fontSize: '0.76rem',
-                      fontWeight: 900,
-                      color: '#dc2626',
-                      backgroundColor: '#fee2e2',
-                      padding: '0.35rem 0.65rem',
-                      borderRadius: '6px'
-                    }}
-                  >
-                    🗑️ Photo permanently auto-deleted after 39 Hours 59 Minutes retention period.
-                  </div>
-                )}
+                    {wardList.map((w) => {
+                      const rowLock = currentWardRows.find((r) => r.wardName === w)?.isLocked;
+                      return (
+                        <option key={w} value={w}>
+                          {w} {rowLock ? '🔒' : ''}
+                        </option>
+                      );
+                    })}
+                    <option value="__ADD_NEW_WARD__">+ Others (பிற வார்டு சேர்க்க)</option>
+                  </select>
+                </div>
               </div>
 
-              {/* Right Yellow Rules Box */}
+              {/* FIELD 2: Staff Nurse Name / செவிலியர் பெயர் (Optional) */}
               <div
                 style={{
-                  backgroundColor: '#fef9c3',
-                  border: '1.5px solid #fde047',
-                  borderRadius: '12px',
-                  padding: '0.85rem 1.1rem',
+                  backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
+                  border: '1.5px solid #cbd5e1',
+                  borderRadius: '10px',
+                  padding: '0.55rem 0.85rem',
                   display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'center',
-                  gap: '0.45rem',
-                  fontSize: '0.88rem',
-                  fontWeight: 800,
-                  color: '#0f172a'
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.6rem',
+                  opacity: isCurrentWardLocked ? 0.48 : 1,
+                  pointerEvents: isCurrentWardLocked ? 'none' : 'auto'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{ color: '#16a34a' }}>✔</span>
-                  <span>One photo per ward per Diet Date.</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{ color: '#16a34a' }}>✔</span>
-                  <span>Image files only (JPG, JPEG, PNG, WEBP).</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{ color: '#16a34a' }}>✔</span>
-                  <span>File size: No restriction.</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{ color: '#16a34a' }}>✔</span>
-                  <span>New photo will replace the previous photo.</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
-                  <span style={{ color: '#16a34a' }}>✔</span>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    fontWeight: 900,
+                    fontSize: '0.88rem',
+                    color: '#0f172a',
+                    minWidth: '175px',
+                    lineHeight: 1.25
+                  }}
+                >
+                  <span style={{ fontSize: '1.15rem' }}>👩‍⚕️</span>
                   <span>
-                    Photo will be permanently auto-deleted after{' '}
-                    <strong style={{ color: '#dc2626' }}>39 Hours 59 Minutes</strong> from the upload time.
+                    Staff Nurse Name /
+                    <br />
+                    செவிலியர் பெயர்
                   </span>
-                </div>
+                </label>
+
+                <input
+                  ref={ref2Nurse}
+                  type="text"
+                  list="gh-staff-nurse-list"
+                  disabled={isCurrentWardLocked}
+                  value={formStaffNurseName}
+                  placeholder="(Optional)"
+                  onKeyDown={(e) => handleEnterKeyMove(e, 2)}
+                  onChange={(e) => setFormStaffNurseName(e.target.value)}
+                  style={{
+                    flex: 1,
+                    maxWidth: '215px',
+                    padding: '0.48rem 0.65rem',
+                    fontSize: '0.94rem',
+                    fontWeight: 800,
+                    borderRadius: '8px',
+                    border: '1.5px solid #94a3b8',
+                    backgroundColor: isCurrentWardLocked ? '#e2e8f0' : '#ffffff',
+                    color: '#0f172a',
+                    boxSizing: 'border-box'
+                  }}
+                />
+              </div>
+
+              {/* FIELD 5: Diet Count / உணவு எண்ணிக்கை * */}
+              <div
+                style={{
+                  backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
+                  border: '1.5px solid #cbd5e1',
+                  borderRadius: '10px',
+                  padding: '0.55rem 0.85rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.6rem',
+                  opacity: isCurrentWardLocked ? 0.48 : 1,
+                  pointerEvents: isCurrentWardLocked ? 'none' : 'auto'
+                }}
+              >
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    fontWeight: 900,
+                    fontSize: '0.88rem',
+                    color: '#0f172a',
+                    minWidth: '185px',
+                    lineHeight: 1.25
+                  }}
+                >
+                  <span style={{ fontSize: '1.15rem' }}>🍴</span>
+                  <span>
+                    Diet Count /
+                    <br />
+                    உணவு எண்ணிக்கை <span style={{ color: '#dc2626' }}>*</span>
+                  </span>
+                </label>
+
+                <input
+                  ref={ref5Diet}
+                  type="number"
+                  min="0"
+                  disabled={isCurrentWardLocked}
+                  value={formDietCount}
+                  placeholder="0"
+                  onKeyDown={(e) => handleEnterKeyMove(e, 5)}
+                  onChange={(e) =>
+                    setFormDietCount(e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0))
+                  }
+                  style={{
+                    flex: 1,
+                    maxWidth: '235px',
+                    padding: '0.48rem 0.65rem',
+                    fontSize: '1.05rem',
+                    fontWeight: 900,
+                    borderRadius: '8px',
+                    border: '2px solid #dc2626',
+                    backgroundColor: isCurrentWardLocked ? '#e2e8f0' : '#ffffff',
+                    color: '#0f172a',
+                    boxSizing: 'border-box'
+                  }}
+                />
+              </div>
+
+              {/* FIELD 6: Egg Count / முட்டை எண்ணிக்கை * */}
+              <div
+                style={{
+                  backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
+                  border: '1.5px solid #cbd5e1',
+                  borderRadius: '10px',
+                  padding: '0.55rem 0.85rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.6rem',
+                  opacity: isCurrentWardLocked ? 0.48 : 1,
+                  pointerEvents: isCurrentWardLocked ? 'none' : 'auto'
+                }}
+              >
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    fontWeight: 900,
+                    fontSize: '0.88rem',
+                    color: '#0f172a',
+                    minWidth: '175px',
+                    lineHeight: 1.25
+                  }}
+                >
+                  <span style={{ fontSize: '1.15rem' }}>🥚</span>
+                  <span>
+                    Egg Count /
+                    <br />
+                    முட்டை எண்ணிக்கை <span style={{ color: '#dc2626' }}>*</span>
+                  </span>
+                </label>
+
+                <input
+                  ref={ref6Egg}
+                  type="number"
+                  min="0"
+                  disabled={isCurrentWardLocked}
+                  value={formEggCount}
+                  onKeyDown={(e) => handleEnterKeyMove(e, 6)}
+                  onChange={(e) =>
+                    setFormEggCount(e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0))
+                  }
+                  style={{
+                    flex: 1,
+                    maxWidth: '215px',
+                    padding: '0.48rem 0.65rem',
+                    fontSize: '1.05rem',
+                    fontWeight: 900,
+                    borderRadius: '8px',
+                    border: '2px solid #dc2626',
+                    backgroundColor: isCurrentWardLocked ? '#e2e8f0' : '#ffffff',
+                    color: '#0f172a',
+                    boxSizing: 'border-box'
+                  }}
+                />
+              </div>
+
+              {/* FIELD 8: Total Patient / மொத்த நோயாளிகள் * */}
+              <div
+                style={{
+                  backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
+                  border: '1.5px solid #cbd5e1',
+                  borderRadius: '10px',
+                  padding: '0.55rem 0.85rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.6rem',
+                  opacity: isCurrentWardLocked ? 0.48 : 1
+                }}
+              >
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    fontWeight: 900,
+                    fontSize: '0.88rem',
+                    color: '#0f172a',
+                    minWidth: '185px',
+                    lineHeight: 1.25
+                  }}
+                >
+                  <span style={{ fontSize: '1.15rem' }}>👥</span>
+                  <span>
+                    Total Patient /
+                    <br />
+                    மொத்த நோயாளிகள் <span style={{ color: '#dc2626' }}>*</span>
+                  </span>
+                </label>
+
+                <input
+                  ref={ref8TotalPatient}
+                  type="text"
+                  readOnly
+                  value={calculatedTotalPatient}
+                  onKeyDown={(e) => handleEnterKeyMove(e, 8)}
+                  style={{
+                    flex: 1,
+                    maxWidth: '235px',
+                    padding: '0.48rem 0.65rem',
+                    fontSize: '1.08rem',
+                    fontWeight: 900,
+                    borderRadius: '8px',
+                    border: '2px solid #60a5fa',
+                    backgroundColor: '#dbeafe',
+                    color: '#0f172a',
+                    boxSizing: 'border-box'
+                  }}
+                />
+              </div>
+
+              {/* FIELD 7: Self Diet / சுய உணவு * */}
+              <div
+                style={{
+                  backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
+                  border: '1.5px solid #cbd5e1',
+                  borderRadius: '10px',
+                  padding: '0.55rem 0.85rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.6rem',
+                  opacity: isCurrentWardLocked ? 0.48 : 1,
+                  pointerEvents: isCurrentWardLocked ? 'none' : 'auto'
+                }}
+              >
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    fontWeight: 900,
+                    fontSize: '0.88rem',
+                    color: '#0f172a',
+                    minWidth: '175px',
+                    lineHeight: 1.25
+                  }}
+                >
+                  <span style={{ fontSize: '1.15rem' }}>🥣</span>
+                  <span>
+                    Self Diet /
+                    <br />
+                    சுய உணவு <span style={{ color: '#dc2626' }}>*</span>
+                  </span>
+                </label>
+
+                <input
+                  ref={ref7Self}
+                  type="number"
+                  min="0"
+                  disabled={isCurrentWardLocked}
+                  value={formSelfDietCount}
+                  onKeyDown={(e) => handleEnterKeyMove(e, 7)}
+                  onChange={(e) =>
+                    setFormSelfDietCount(e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0))
+                  }
+                  style={{
+                    flex: 1,
+                    maxWidth: '215px',
+                    padding: '0.48rem 0.65rem',
+                    fontSize: '1.05rem',
+                    fontWeight: 900,
+                    borderRadius: '8px',
+                    border: '2px solid #dc2626',
+                    backgroundColor: isCurrentWardLocked ? '#e2e8f0' : '#ffffff',
+                    color: '#0f172a',
+                    boxSizing: 'border-box'
+                  }}
+                />
+              </div>
+
+              {/* FIELD 9: Diet Remarks / உணவு குறிப்பு * */}
+              <div
+                style={{
+                  backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
+                  border: '1.5px solid #cbd5e1',
+                  borderRadius: '10px',
+                  padding: '0.55rem 0.85rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.6rem',
+                  opacity: isCurrentWardLocked ? 0.48 : 1,
+                  pointerEvents: isCurrentWardLocked ? 'none' : 'auto'
+                }}
+              >
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    fontWeight: 900,
+                    fontSize: '0.88rem',
+                    color: '#0f172a',
+                    minWidth: '185px',
+                    lineHeight: 1.25
+                  }}
+                >
+                  <span style={{ fontSize: '1.15rem' }}>📋</span>
+                  <span>
+                    Diet Remarks /
+                    <br />
+                    உணவு குறிப்பு <span style={{ color: '#dc2626' }}>*</span>
+                  </span>
+                </label>
+
+                <select
+                  ref={ref9Remarks}
+                  disabled={isCurrentWardLocked}
+                  value={formDietRemarks}
+                  onKeyDown={(e) => handleEnterKeyMove(e, 9)}
+                  onChange={(e) => setFormDietRemarks(e.target.value)}
+                  style={{
+                    flex: 1,
+                    maxWidth: '235px',
+                    padding: '0.48rem 0.65rem',
+                    fontSize: '0.92rem',
+                    fontWeight: 800,
+                    borderRadius: '8px',
+                    border: '2px solid #dc2626',
+                    backgroundColor: isCurrentWardLocked ? '#e2e8f0' : '#ffffff',
+                    color: '#0f172a',
+                    boxSizing: 'border-box'
+                  }}
+                >
+                  <option value="">-- Select --</option>
+                  {DIET_REMARKS_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
-          </div>
 
-          {/* ===================================================================
-              BOTTOM ACTION BAR (Mandatory Note | 11 Save & Lock | 12 Clear | <- Back)
-          =================================================================== */}
-          <div
-            style={{
-              marginTop: '0.85rem',
-              paddingTop: '0.75rem',
-              borderTop: '2px solid #e2e8f0',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '0.75rem'
-            }}
-          >
+            {/* LIVE SUMMARY PILL BAR */}
             <div
               style={{
-                backgroundColor: '#ffe4e6',
-                border: '1.5px solid #fda4af',
-                borderRadius: '8px',
-                padding: '0.45rem 0.9rem',
-                color: '#be123c',
+                marginTop: '0.7rem',
+                backgroundColor: '#eff6ff',
+                border: '1.5px solid #93c5fd',
+                borderRadius: '10px',
+                padding: '0.45rem 0.85rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-around',
+                flexWrap: 'wrap',
+                gap: '0.5rem',
+                fontSize: '0.84rem',
                 fontWeight: 900,
-                fontSize: '0.88rem'
+                color: '#1e3a8a'
               }}
             >
-              * All fields are mandatory, except Staff Nurse Name.
+              <span>Diet Count: {Math.max(0, parseInt(formDietCount, 10) || 0)}</span>
+              <span>|</span>
+              <span>Egg Count: {Math.max(0, parseInt(formEggCount, 10) || 0)}</span>
+              <span>|</span>
+              <span>Self Diet: {Math.max(0, parseInt(formSelfDietCount, 10) || 0)}</span>
+              <span>|</span>
+              <span>Total Diet: {Math.max(0, parseInt(formDietCount, 10) || 0)}</span>
+              <span>|</span>
+              <span>Total Self: {Math.max(0, parseInt(formSelfDietCount, 10) || 0)}</span>
+              <span>|</span>
+              <span style={{ color: '#15803d', fontSize: '0.9rem' }}>
+                Total Patient: {calculatedTotalPatient}
+              </span>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-              {/* 11: Save & Lock */}
-              <button
-                ref={ref11SaveBtn}
-                type="button"
-                disabled={isCurrentWardLocked}
-                onKeyDown={(e) => handleEnterKeyMove(e, 11)}
-                onClick={handleSaveAndLock}
+            {/* SECTION 10: WARD DIET BOOK PHOTO */}
+            <div
+              style={{
+                marginTop: '0.75rem',
+                backgroundColor: isCurrentWardLocked ? '#cbd5e1' : '#f8fafc',
+                border: '1.5px solid #cbd5e1',
+                borderRadius: '12px',
+                padding: '0.85rem 1rem',
+                opacity: isCurrentWardLocked ? 0.52 : 1
+              }}
+            >
+              <div
                 style={{
-                  background: isCurrentWardLocked
-                    ? 'linear-gradient(180deg, #475569 0%, #334155 100%)'
-                    : 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
-                  color: '#ffffff',
-                  border: '2px solid #14532d',
-                  borderRadius: '10px',
-                  padding: '0.55rem 1.4rem',
-                  fontWeight: 900,
-                  fontSize: '0.96rem',
-                  cursor: isCurrentWardLocked ? 'not-allowed' : 'pointer',
-                  display: 'inline-flex',
+                  display: 'flex',
                   alignItems: 'center',
-                  gap: '0.45rem',
-                  boxShadow: '0 4px 10px rgba(21, 128, 61, 0.3)'
-                }}
-              >
-                <span>💾</span>
-                <span>{isCurrentWardLocked ? 'Saved & Locked 🔒' : 'Save & Lock'}</span>
-              </button>
-
-              {/* 12: Clear */}
-              <button
-                ref={ref12ClearBtn}
-                type="button"
-                disabled={isCurrentWardLocked}
-                onKeyDown={(e) => handleEnterKeyMove(e, 12)}
-                onClick={handleClearForm}
-                style={{
-                  backgroundColor: '#f8fafc',
+                  gap: '0.5rem',
+                  fontWeight: 900,
+                  fontSize: '0.98rem',
                   color: '#0f172a',
-                  border: '2px solid #64748b',
-                  borderRadius: '10px',
-                  padding: '0.55rem 1.2rem',
-                  fontWeight: 900,
-                  fontSize: '0.95rem',
-                  cursor: isCurrentWardLocked ? 'not-allowed' : 'pointer',
-                  opacity: isCurrentWardLocked ? 0.5 : 1,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.4rem'
+                  marginBottom: '0.65rem'
                 }}
               >
-                <span>↻</span>
-                <span>Clear</span>
-              </button>
+                <span
+                  style={{
+                    backgroundColor: '#1d4ed8',
+                    color: '#ffffff',
+                    padding: '0.2rem 0.45rem',
+                    borderRadius: '6px',
+                    fontSize: '0.9rem'
+                  }}
+                >
+                  📷
+                </span>
+                <span>
+                  Ward Diet Book Photo / வார்டு டயட் புத்தகம் புகைப்படம் <span style={{ color: '#dc2626' }}>*</span>
+                </span>
+              </div>
 
-              {/* <- Back */}
-              <button
-                type="button"
-                onClick={handleBackNavigation}
-                style={{
-                  backgroundColor: '#f8fafc',
-                  color: '#0f172a',
-                  border: '2px solid #64748b',
-                  borderRadius: '10px',
-                  padding: '0.55rem 1.2rem',
-                  fontWeight: 900,
-                  fontSize: '0.95rem',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.4rem'
-                }}
-              >
-                <span>←</span>
-                <span>Back</span>
-              </button>
+              {renderPhotoUploadSectionContent()}
             </div>
+
+            {/* BOTTOM ACTION BAR */}
+            {renderBottomActionBar()}
           </div>
-        </div>
+        )}
       </div>
 
       {/* =====================================================================
           REQUIREMENT 2: WARD DIET BOOK – REPORT VIEWER (READ-ONLY)
-          • Never displayed automatically on the page.
-          • Opens ONLY when the user clicks "View Report".
-          • Strictly Read-Only (No Data Entry / Edit / Modify allowed).
-          • Buttons: View Report, Download Excel, Download PDF, Print, Close.
       ===================================================================== */}
       {showReportViewer && (
         <div
@@ -2539,7 +3249,6 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
 
       {/* =====================================================================
           OFF-SCREEN A4 PORTRAIT PRINTABLE & PDF EXPORT SHEET
-          (Never displayed automatically on screen; used strictly for Print / PDF export)
       ===================================================================== */}
       <div
         ref={printReportRef}
@@ -2635,7 +3344,6 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
           </tbody>
         </table>
 
-        {/* Signature Footer on A4 Portrait Sheet */}
         <div
           style={{
             display: 'flex',
