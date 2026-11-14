@@ -284,6 +284,23 @@ async function ensureSchema(db) {
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_etender_req_orig_ref_unique ON etender_requirements (original_requirement_ref_no);`
   );
 
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS op_patient_registrations (
+      id BIGSERIAL PRIMARY KEY,
+      op_serial INTEGER NOT NULL,
+      op_no VARCHAR(64) UNIQUE NOT NULL,
+      patient_name VARCHAR(255) NOT NULL,
+      age VARCHAR(32) NOT NULL,
+      gender VARCHAR(32) NOT NULL,
+      address TEXT DEFAULT '',
+      reg_date VARCHAR(32) NOT NULL,
+      reg_time VARCHAR(32) NOT NULL,
+      printed BOOLEAN DEFAULT FALSE,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );`
+  );
+
   // Ensure previously approved records are present in central PostgreSQL database if table is empty
   try {
     const countRes = await db.query(`SELECT COUNT(*) AS cnt FROM approved_rate_master`);
@@ -1821,6 +1838,79 @@ export default async function handler(req, res) {
         } finally {
           client.release();
         }
+      }
+    }
+
+    if (route === 'op-registrations') {
+      if (req.method === 'GET') {
+        const result = await db.query(
+          `SELECT id, op_serial AS "opSerial", op_no AS "opNo", patient_name AS "name",
+                  age, gender, address, reg_date AS "date", reg_time AS "time", printed
+           FROM op_patient_registrations
+           ORDER BY id ASC`
+        );
+        return res.status(200).json({ patients: result.rows || [] });
+      }
+
+      if (req.method === 'POST') {
+        const name = String(body.name || '').trim();
+        const age = String(body.age || '').trim();
+        const gender = String(body.gender || 'Male').trim();
+        const address = String(body.address || '').trim();
+        const date = String(body.date || '').trim();
+        const time = String(body.time || '').trim();
+
+        if (!name || !age) {
+          return res.status(400).json({ error: 'Name and Age are required' });
+        }
+
+        const maxRes = await db.query(
+          `SELECT COALESCE(MAX(op_serial), 560) AS max_serial, COUNT(*)::int AS total_count FROM op_patient_registrations`
+        );
+        const nextSerial = Number(maxRes.rows[0]?.max_serial || 560) + 1;
+        const year = new Date().getFullYear();
+        const opNo = `OP-${year}-${nextSerial}`;
+
+        const insRes = await db.query(
+          `INSERT INTO op_patient_registrations
+            (op_serial, op_no, patient_name, age, gender, address, reg_date, reg_time, printed)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE)
+           RETURNING id, op_serial AS "opSerial", op_no AS "opNo", patient_name AS "name",
+                     age, gender, address, reg_date AS "date", reg_time AS "time", printed`,
+          [nextSerial, opNo, name, age, gender, address, date, time]
+        );
+
+        const allRes = await db.query(
+          `SELECT id, op_serial AS "opSerial", op_no AS "opNo", patient_name AS "name",
+                  age, gender, address, reg_date AS "date", reg_time AS "time", printed
+           FROM op_patient_registrations
+           ORDER BY id ASC`
+        );
+        const allRows = allRes.rows || [];
+        const totalNow = allRows.length;
+
+        // If 4th patient of the batch is reached (totalNow % 4 === 0), mark those 4 rows as printed = TRUE
+        if (totalNow > 0 && totalNow % 4 === 0) {
+          const last4Ids = allRows.slice(totalNow - 4).map((r) => r.id);
+          await db.query(
+            `UPDATE op_patient_registrations SET printed = TRUE WHERE id = ANY($1::bigint[])`,
+            [last4Ids]
+          );
+          for (let i = totalNow - 4; i < totalNow; i++) {
+            allRows[i].printed = true;
+          }
+        }
+
+        return res.status(200).json({
+          patient: insRes.rows[0],
+          patients: allRows,
+          autoPrintTriggered: totalNow > 0 && totalNow % 4 === 0
+        });
+      }
+
+      if (req.method === 'DELETE') {
+        await db.query(`DELETE FROM op_patient_registrations`);
+        return res.status(200).json({ patients: [] });
       }
     }
 
