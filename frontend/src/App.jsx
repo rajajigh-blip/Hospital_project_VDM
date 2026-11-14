@@ -352,7 +352,7 @@ const HIDE_HEADER_PATHS = [
   '/accounts-map', '/plan-map',
   '/bill-section-login', '/bill-section-register',
   '/discharge-login', '/discharge-register', '/discharge-module',
-  '/op-registration', '/op',
+  '/op-registration', '/op', '/ghop', '/www.ghop',
   '/departments', '/diet-short-supply', '/supplier-delivery', '/discharge', '/admin', '/stock-dashboard', '/bill-section-dashboard',
 
 ];
@@ -376,8 +376,16 @@ function AppLayout() {
       <main className="app-main">
         <Routes>
           {/* Main Landing Page at root (/) and /home */}
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/" element={<LandingPage />} />
+          <Route path="/" element={
+            typeof window !== 'undefined' && /^(www\.)?ghop\./i.test(window.location.hostname)
+              ? <ErrorBoundary><OpRegistrationPage /></ErrorBoundary>
+              : <LandingPage />
+          } />
+          <Route path="/" element={
+            typeof window !== 'undefined' && /^(www\.)?ghop\./i.test(window.location.hostname)
+              ? <ErrorBoundary><OpRegistrationPage /></ErrorBoundary>
+              : <LandingPage />
+          } />
           <Route path="/home" element={<LandingPage />} />
 
           <Route path="/unified-login" element={
@@ -390,6 +398,8 @@ function AppLayout() {
           <Route path="/departments" element={<DepartmentsPage />} />
           <Route path="/op-registration" element={<ErrorBoundary><OpRegistrationPage /></ErrorBoundary>} />
           <Route path="/op" element={<ErrorBoundary><OpRegistrationPage /></ErrorBoundary>} />
+          <Route path="/ghop" element={<ErrorBoundary><OpRegistrationPage /></ErrorBoundary>} />
+          <Route path="/www.ghop" element={<ErrorBoundary><OpRegistrationPage /></ErrorBoundary>} />
           <Route path="/diet-short-supply" element={<DepartmentsPage initialOpenDietShortSupply={true} />} />
           <Route path="/supplier-delivery" element={<DepartmentsPage initialOpenDietShortSupply={true} />} />
           <Route path="/login" element={
