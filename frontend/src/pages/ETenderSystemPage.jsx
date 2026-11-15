@@ -24914,145 +24914,385 @@ export default function ETenderSystemPage() {
                           </span>
                         </div>
 
-                        {/* Requirement Items Table (Batch Number, Item Name, Unit, Available Stock, Required Quantity, TNMSC Rate, Old Rate) */}
+                        {/* Requirement Items Table (Checkbox, Sl. No., Batch Number, Item Name, Qty *, Unit *, Available Stock, Required Quantity, TNMSC Rate, Old Rate, Action) */}
                         <div style={{ overflowX: 'auto', opacity: isPharmacistStageLocked ? 0.65 : 1, pointerEvents: isPharmacistStageLocked ? 'none' : 'auto' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', backgroundColor: isPharmacistStageLocked ? '#f1f5f9' : '#ffffff' }}>
-                            <thead>
-                              <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left' }}>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '55px', textAlign: 'center' }}>Sl. No.</th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '125px', textAlign: 'center', color: '#b91c1c' }}>Batch Number</th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Item Name</th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '85px', textAlign: 'center' }}>Unit</th>
-                                {isIndentRecord && (
-                                  <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '155px', textAlign: 'center', backgroundColor: '#eff6ff', color: '#1e3a8a' }}>
-                                    Company Name
-                                  </th>
-                                )}
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '130px', textAlign: 'right' }}>Available Stock</th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '130px', textAlign: 'right' }}>Required Quantity</th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '155px', textAlign: 'right', backgroundColor: '#dbeafe', color: '#1e3a8a' }}>
-                                  {isIndentRecord ? 'Approved Rate (₹)' : 'TNMSC Rate (₹) *'}
-                                  <br />
-                                  <span style={{ fontSize: '0.68rem', fontWeight: '700' }}>
-                                    {isIndentRecord ? '(From Approved Table)' : '(Chief Pharmacist Fill)'}
-                                  </span>
-                                </th>
-                                <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '155px', textAlign: 'right', backgroundColor: '#fef3c7', color: '#92400e' }}>
-                                  Old Rate (₹) *<br />
-                                  <span style={{ fontSize: '0.68rem', fontWeight: '700' }}>(பழைய விலை - Chief Pharmacist Fill)</span>
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {(activeTender.items || []).map((item, idx) => (
-                                <tr key={item.id || idx}>
-                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', backgroundColor: '#f8fafc' }}>
-                                    {idx + 1}
-                                  </td>
-                                  <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#b91c1c', backgroundColor: '#fef2f2' }}>
-                                    {item.batchNo || `B-${activeTender.refCode || 126}-${String(idx + 1).padStart(2, '0')}`}
-                                  </td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a' }}>
-                                    <input
-                                      type="text"
-                                      placeholder="Enter Item Name..."
-                                      value={item.itemName || ''}
-                                      onChange={(e) => {
-                                        const val = e.target.value;
-                                        updateActiveTender((t) => ({
-                                          ...t,
-                                          items: t.items.map((it, i) => (i === idx ? { ...it, itemName: val } : it)),
-                                        }));
-                                      }}
-                                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', fontWeight: '700', color: '#0f172a', boxSizing: 'border-box' }}
-                                    />
-                                  </td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '600' }}>
-                                    <input
-                                      type="text"
-                                      placeholder="Unit"
-                                      value={item.unit || ''}
-                                      onChange={(e) => {
-                                        const val = e.target.value;
-                                        updateActiveTender((t) => ({
-                                          ...t,
-                                          items: t.items.map((it, i) => (i === idx ? { ...it, unit: val } : it)),
-                                        }));
-                                      }}
-                                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', textAlign: 'center', fontWeight: '600', boxSizing: 'border-box' }}
-                                    />
-                                  </td>
-                                  {isIndentRecord && (
-                                    <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>
-                                      {item.approvedCompany || item.lowestCompany || 'MEDI SAGAR'}
-                                    </td>
-                                  )}
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
-                                    <input
-                                      type="number"
-                                      value={item.availableStock ?? 0}
-                                      onChange={(e) => {
-                                        const val = Number(e.target.value || 0);
-                                        updateActiveTender((t) => ({
-                                          ...t,
-                                          items: t.items.map((it, i) => (i === idx ? { ...it, availableStock: val } : it)),
-                                        }));
-                                      }}
-                                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', textAlign: 'right', fontWeight: '700', boxSizing: 'border-box' }}
-                                    />
-                                  </td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
-                                    <input
-                                      type="number"
-                                      value={item.requiredQty ?? 0}
-                                      onChange={(e) => {
-                                        const val = Number(e.target.value || 0);
-                                        updateActiveTender((t) => ({
-                                          ...t,
-                                          items: t.items.map((it, i) => (i === idx ? { ...it, requiredQty: val } : it)),
-                                        }));
-                                      }}
-                                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', textAlign: 'right', fontWeight: '800', color: '#15803d', boxSizing: 'border-box' }}
-                                    />
-                                  </td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', backgroundColor: '#eff6ff' }}>
-                                    <input
-                                      type="number"
-                                      step="0.01"
-                                      placeholder="Enter TNMSC Rate"
-                                      value={item.tnmscRate ?? 0}
-                                      onChange={(e) => {
-                                        const val = Number(e.target.value || 0);
-                                        updateActiveTender((t) => ({
-                                          ...t,
-                                          items: t.items.map((it, i) => (i === idx ? { ...it, tnmscRate: val } : it)),
-                                        }));
-                                      }}
-                                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #2563eb', textAlign: 'right', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
-                                    />
-                                  </td>
-                                  <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', backgroundColor: '#fffbeb' }}>
-                                    <input
-                                      type="number"
-                                      step="0.01"
-                                      placeholder="Enter Old Rate"
-                                      value={item.oldRate ?? item.marketRate ?? 0}
-                                      onChange={(e) => {
-                                        const val = Number(e.target.value || 0);
-                                        updateActiveTender((t) => ({
-                                          ...t,
-                                          items: t.items.map((it, i) =>
-                                            i === idx ? { ...it, oldRate: val, marketRate: val } : it
-                                          ),
-                                        }));
-                                      }}
-                                      style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #d97706', textAlign: 'right', fontWeight: '800', color: '#92400e', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
-                                    />
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                          {(() => {
+                            const allCpItems = activeTender.items || [];
+                            const allChecked = allCpItems.length > 0 && allCpItems.every((it) => Boolean(it.cpSelected));
+                            return (
+                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', backgroundColor: isPharmacistStageLocked ? '#f1f5f9' : '#ffffff' }}>
+                                <thead>
+                                  <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left' }}>
+                                    <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '42px', textAlign: 'center' }}>
+                                      <input
+                                        type="checkbox"
+                                        title="Select / Deselect All Rows"
+                                        checked={allChecked}
+                                        onChange={(e) => {
+                                          const checked = e.target.checked;
+                                          updateActiveTender((t) => ({
+                                            ...t,
+                                            items: (t.items || []).map((it) => ({ ...it, cpSelected: checked })),
+                                          }));
+                                        }}
+                                        style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#1d4ed8' }}
+                                      />
+                                    </th>
+                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '50px', textAlign: 'center' }}>Sl. No.</th>
+                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '120px', textAlign: 'center', color: '#b91c1c' }}>Batch Number</th>
+                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', minWidth: '180px' }}>Item Name</th>
+                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '82px', textAlign: 'center', color: '#b91c1c', backgroundColor: '#fff7ed' }}>
+                                      Qty *
+                                    </th>
+                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '105px', textAlign: 'center', color: '#b45309', backgroundColor: '#fff7ed' }}>
+                                      Unit *
+                                    </th>
+                                    {isIndentRecord && (
+                                      <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '150px', textAlign: 'center', backgroundColor: '#eff6ff', color: '#1e3a8a' }}>
+                                        Company Name
+                                      </th>
+                                    )}
+                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '115px', textAlign: 'right' }}>Available Stock</th>
+                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '115px', textAlign: 'right' }}>Required Quantity</th>
+                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '145px', textAlign: 'right', backgroundColor: '#dbeafe', color: '#1e3a8a' }}>
+                                      {isIndentRecord ? 'Approved Rate (₹)' : 'TNMSC Rate (₹) *'}
+                                      <br />
+                                      <span style={{ fontSize: '0.68rem', fontWeight: '700' }}>
+                                        {isIndentRecord ? '(From Approved Table)' : '(Chief Pharmacist Fill)'}
+                                      </span>
+                                    </th>
+                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '150px', textAlign: 'right', backgroundColor: '#fef3c7', color: '#92400e' }}>
+                                      Old Rate (₹) *<br />
+                                      <span style={{ fontSize: '0.68rem', fontWeight: '700' }}>(பழைய விலை - Chief Pharmacist Fill)</span>
+                                    </th>
+                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '138px', textAlign: 'center' }}>Action</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {allCpItems.map((item, idx) => {
+                                    const rawUnit = String(item.unit || 'Box').trim();
+                                    const unitOptions = WMO_STANDARD_UNITS.includes(rawUnit)
+                                      ? WMO_STANDARD_UNITS
+                                      : [rawUnit, ...WMO_STANDARD_UNITS];
+                                    const isRowRemoved = Boolean(item.removedByPharmacist);
+                                    const isRowVerified = Boolean(item.verifiedByPharmacist) && !isRowRemoved;
+                                    return (
+                                      <tr
+                                        key={item.id || idx}
+                                        style={{
+                                          backgroundColor: isRowRemoved
+                                            ? '#fef2f2'
+                                            : isRowVerified
+                                            ? '#f0fdf4'
+                                            : item.cpSelected
+                                            ? '#eff6ff'
+                                            : '#ffffff',
+                                          opacity: isRowRemoved ? 0.65 : 1,
+                                        }}
+                                      >
+                                        <td style={{ padding: '6px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#f8fafc' }}>
+                                          <input
+                                            type="checkbox"
+                                            checked={Boolean(item.cpSelected)}
+                                            onChange={(e) => {
+                                              const checked = e.target.checked;
+                                              updateActiveTender((t) => ({
+                                                ...t,
+                                                items: t.items.map((it, i) => (i === idx ? { ...it, cpSelected: checked } : it)),
+                                              }));
+                                            }}
+                                            style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#1d4ed8' }}
+                                          />
+                                        </td>
+                                        <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', backgroundColor: '#f8fafc' }}>
+                                          {idx + 1}
+                                        </td>
+                                        <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#b91c1c', backgroundColor: '#fef2f2' }}>
+                                          {item.batchNo || `B-${activeTender.refCode || 126}-${String(idx + 1).padStart(2, '0')}`}
+                                        </td>
+                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a' }}>
+                                          <input
+                                            type="text"
+                                            placeholder="Enter Item Name..."
+                                            value={item.itemName || ''}
+                                            onChange={(e) => {
+                                              const val = e.target.value;
+                                              updateActiveTender((t) => ({
+                                                ...t,
+                                                items: t.items.map((it, i) => (i === idx ? { ...it, itemName: val } : it)),
+                                              }));
+                                            }}
+                                            style={{
+                                              width: '100%',
+                                              padding: '5px 8px',
+                                              borderRadius: '6px',
+                                              border: '1px solid #94a3b8',
+                                              fontWeight: '700',
+                                              color: '#0f172a',
+                                              textDecoration: isRowRemoved ? 'line-through' : 'none',
+                                              boxSizing: 'border-box',
+                                            }}
+                                          />
+                                        </td>
+                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#fffaf5' }}>
+                                          <input
+                                            type="number"
+                                            min="1"
+                                            value={item.itemQty ?? item.qty ?? item.requiredQty ?? 1}
+                                            onChange={(e) => {
+                                              const val = Number(e.target.value || 0);
+                                              updateActiveTender((t) => ({
+                                                ...t,
+                                                items: t.items.map((it, i) =>
+                                                  i === idx ? { ...it, itemQty: val, qty: val, requiredQty: val } : it
+                                                ),
+                                              }));
+                                            }}
+                                            style={{
+                                              width: '100%',
+                                              padding: '5px 6px',
+                                              borderRadius: '6px',
+                                              border: '1px solid #94a3b8',
+                                              textAlign: 'center',
+                                              fontWeight: '800',
+                                              color: '#0f172a',
+                                              boxSizing: 'border-box',
+                                            }}
+                                          />
+                                        </td>
+                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#fffaf5' }}>
+                                          <select
+                                            value={rawUnit}
+                                            onChange={(e) => {
+                                              const val = e.target.value;
+                                              updateActiveTender((t) => ({
+                                                ...t,
+                                                items: t.items.map((it, i) => (i === idx ? { ...it, unit: val } : it)),
+                                              }));
+                                            }}
+                                            style={{
+                                              width: '100%',
+                                              padding: '5px 6px',
+                                              borderRadius: '6px',
+                                              border: '1px solid #94a3b8',
+                                              textAlign: 'center',
+                                              fontWeight: '700',
+                                              color: '#0f172a',
+                                              backgroundColor: '#ffffff',
+                                              boxSizing: 'border-box',
+                                              cursor: 'pointer',
+                                            }}
+                                          >
+                                            {unitOptions.map((uOpt) => (
+                                              <option key={uOpt} value={uOpt}>
+                                                {uOpt}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </td>
+                                        {isIndentRecord && (
+                                          <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>
+                                            {item.approvedCompany || item.lowestCompany || 'MEDI SAGAR'}
+                                          </td>
+                                        )}
+                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
+                                          <input
+                                            type="number"
+                                            value={item.availableStock ?? 0}
+                                            onChange={(e) => {
+                                              const val = Number(e.target.value || 0);
+                                              updateActiveTender((t) => ({
+                                                ...t,
+                                                items: t.items.map((it, i) => (i === idx ? { ...it, availableStock: val } : it)),
+                                              }));
+                                            }}
+                                            style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', textAlign: 'right', fontWeight: '700', boxSizing: 'border-box' }}
+                                          />
+                                        </td>
+                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
+                                          <input
+                                            type="number"
+                                            value={item.requiredQty ?? 0}
+                                            onChange={(e) => {
+                                              const val = Number(e.target.value || 0);
+                                              updateActiveTender((t) => ({
+                                                ...t,
+                                                items: t.items.map((it, i) => (i === idx ? { ...it, requiredQty: val } : it)),
+                                              }));
+                                            }}
+                                            style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', textAlign: 'right', fontWeight: '800', color: '#15803d', boxSizing: 'border-box' }}
+                                          />
+                                        </td>
+                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', backgroundColor: '#eff6ff' }}>
+                                          <input
+                                            type="number"
+                                            step="0.01"
+                                            placeholder="Enter TNMSC Rate"
+                                            value={item.tnmscRate ?? 0}
+                                            onChange={(e) => {
+                                              const val = Number(e.target.value || 0);
+                                              updateActiveTender((t) => ({
+                                                ...t,
+                                                items: t.items.map((it, i) => (i === idx ? { ...it, tnmscRate: val } : it)),
+                                              }));
+                                            }}
+                                            style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #2563eb', textAlign: 'right', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
+                                          />
+                                        </td>
+                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', backgroundColor: '#fffbeb' }}>
+                                          <input
+                                            type="number"
+                                            step="0.01"
+                                            placeholder="Enter Old Rate"
+                                            value={item.oldRate ?? item.marketRate ?? 0}
+                                            onChange={(e) => {
+                                              const val = Number(e.target.value || 0);
+                                              updateActiveTender((t) => ({
+                                                ...t,
+                                                items: t.items.map((it, i) =>
+                                                  i === idx ? { ...it, oldRate: val, marketRate: val } : it
+                                                ),
+                                              }));
+                                            }}
+                                            style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #d97706', textAlign: 'right', fontWeight: '800', color: '#92400e', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
+                                          />
+                                        </td>
+                                        <td style={{ padding: '6px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                            <button
+                                              type="button"
+                                              title="Approve / Verify Item"
+                                              onClick={() => {
+                                                updateActiveTender((t) => ({
+                                                  ...t,
+                                                  items: t.items.map((it, i) =>
+                                                    i === idx ? { ...it, verifiedByPharmacist: true, removedByPharmacist: false } : it
+                                                  ),
+                                                }));
+                                                showToast(`✓ Item #${idx + 1} verified`);
+                                              }}
+                                              style={{
+                                                backgroundColor: '#16a34a',
+                                                color: '#ffffff',
+                                                border: 'none',
+                                                borderRadius: '5px',
+                                                width: '26px',
+                                                height: '26px',
+                                                fontWeight: '900',
+                                                fontSize: '0.78rem',
+                                                cursor: 'pointer',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                              }}
+                                            >
+                                              ✓
+                                            </button>
+                                            <button
+                                              type="button"
+                                              title="Remove Item (Available in Stock)"
+                                              onClick={() => {
+                                                updateActiveTender((t) => ({
+                                                  ...t,
+                                                  items: t.items.map((it, i) =>
+                                                    i === idx
+                                                      ? { ...it, removedByPharmacist: true, verifiedByPharmacist: false, removeReason: 'Available in Hospital Stock / DMS' }
+                                                      : it
+                                                  ),
+                                                }));
+                                                showToast(`Removed Item #${idx + 1} from forwarding list`);
+                                              }}
+                                              style={{
+                                                backgroundColor: '#dc2626',
+                                                color: '#ffffff',
+                                                border: 'none',
+                                                borderRadius: '5px',
+                                                width: '26px',
+                                                height: '26px',
+                                                fontWeight: '900',
+                                                fontSize: '0.88rem',
+                                                cursor: 'pointer',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                              }}
+                                            >
+                                              −
+                                            </button>
+                                            <button
+                                              type="button"
+                                              title="Delete Row"
+                                              onClick={() => {
+                                                updateActiveTender((t) => {
+                                                  if ((t.items || []).length <= 1) {
+                                                    return {
+                                                      ...t,
+                                                      items: t.items.map((it, i) =>
+                                                        i === idx ? { ...it, itemName: '', itemQty: 1, qty: 1, requiredQty: 0, tnmscRate: 0, oldRate: 0, cpSelected: false } : it
+                                                      ),
+                                                    };
+                                                  }
+                                                  return {
+                                                    ...t,
+                                                    items: t.items.filter((_, i) => i !== idx),
+                                                  };
+                                                });
+                                                showToast(`🗑 Deleted Row #${idx + 1}`);
+                                              }}
+                                              style={{
+                                                backgroundColor: '#ef4444',
+                                                color: '#ffffff',
+                                                border: 'none',
+                                                borderRadius: '5px',
+                                                width: '26px',
+                                                height: '26px',
+                                                fontSize: '0.75rem',
+                                                cursor: 'pointer',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                              }}
+                                            >
+                                              🗑
+                                            </button>
+                                            <button
+                                              type="button"
+                                              title="Restore / Reset Row"
+                                              onClick={() => {
+                                                updateActiveTender((t) => ({
+                                                  ...t,
+                                                  items: t.items.map((it, i) =>
+                                                    i === idx ? { ...it, removedByPharmacist: false, verifiedByPharmacist: false } : it
+                                                  ),
+                                                }));
+                                                showToast(`↺ Restored Row #${idx + 1}`);
+                                              }}
+                                              style={{
+                                                backgroundColor: '#facc15',
+                                                color: '#0f172a',
+                                                border: 'none',
+                                                borderRadius: '5px',
+                                                width: '26px',
+                                                height: '26px',
+                                                fontWeight: '900',
+                                                fontSize: '0.82rem',
+                                                cursor: 'pointer',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                              }}
+                                            >
+                                              ↶
+                                            </button>
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            );
+                          })()}
                         </div>
                       </>
                     )}
@@ -25060,131 +25300,7 @@ export default function ETenderSystemPage() {
 
                   {!hideIndentItemsAfterForward && (
                     <>
-                      {/* 2B. Selected Items to Forward & Removed Items Summary (Matching Chief Pharmacist Screenshot) */}
-                      <div
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
-                          gap: '1rem',
-                          opacity: isPharmacistStageLocked ? 0.65 : 1,
-                        }}
-                      >
-                        {/* Selected Items to Forward */}
-                        <div style={{ border: '1.5px solid #86efac', borderRadius: '10px', overflow: 'hidden', backgroundColor: isPharmacistStageLocked ? '#f1f5f9' : '#ffffff' }}>
-                          <div style={{ backgroundColor: '#dcfce7', padding: '0.6rem 1rem', fontWeight: '900', fontSize: '0.86rem', color: '#166534' }}>
-                            ② Selected Items to Forward / அனுப்ப தேர்ந்தெடுக்கப்பட்ட பொருட்கள் (மொத்தம் : {selectedPharmacistItems.length})
-                          </div>
-                          <div style={{ overflowX: 'auto' }}>
-                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
-                              <thead>
-                                <tr style={{ backgroundColor: '#f0fdf4', textAlign: 'left' }}>
-                                  <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>Sl.No.</th>
-                                  <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
-                                  <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Unit</th>
-                                  <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Req Qty</th>
-                                  <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Rate (₹)</th>
-                                  <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Amount (₹)</th>
-                                  <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Action</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {selectedPharmacistItems.map((it, idx) => (
-                                  <tr key={it.id || idx}>
-                                    <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
-                                    <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{it.itemName}</td>
-                                    <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{it.unit}</td>
-                                    <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800' }}>{it.requiredQty}</td>
-                                    <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>
-                                      ₹{Number(isIndentRecord ? (it.approvedRate || it.tnmscRate || 0) : (it.tnmscRate || 0)).toFixed(2)}
-                                    </td>
-                                    <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '800' }}>
-                                      ₹{(
-                                        Number(isIndentRecord ? (it.approvedRate || it.tnmscRate || 0) : (it.tnmscRate || 0)) *
-                                        Number(it.requiredQty || 1)
-                                      ).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                    </td>
-                                    <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                      <button
-                                        type="button"
-                                        disabled={isPharmacistStageLocked}
-                                        onClick={() => {
-                                          updateActiveTender((t) => ({
-                                            ...t,
-                                            items: t.items.map((row) => (row.id === it.id ? { ...row, removedByPharmacist: true, removeReason: 'Available in Hospital Stock / DMS' } : row)),
-                                          }));
-                                        }}
-                                        style={{ backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#dc2626', color: '#fff', border: 'none', borderRadius: '5px', padding: '3px 8px', fontSize: '0.72rem', fontWeight: '800', cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer' }}
-                                      >
-                                        🗑 Remove
-                                      </button>
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                          <div style={{ padding: '0.55rem 1rem', backgroundColor: '#f8fafc', borderTop: '1px solid #cbd5e1', textAlign: 'right', fontWeight: '900', color: '#1e3a8a', fontSize: '0.88rem' }}>
-                            Total Amount : ₹ {totalPharmacistSelectedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </div>
-                        </div>
-
-                        {/* Removed Items (Not Available / Available in Stock) */}
-                        <div style={{ border: '1.5px solid #fca5a5', borderRadius: '10px', overflow: 'hidden', backgroundColor: isPharmacistStageLocked ? '#f1f5f9' : '#ffffff' }}>
-                          <div style={{ backgroundColor: '#fee2e2', padding: '0.6rem 1rem', fontWeight: '900', fontSize: '0.86rem', color: '#991b1b' }}>
-                            ③ Removed Items (Available in Stock) / நீக்கப்பட்ட பொருட்கள் (மொத்தம் : {removedPharmacistItems.length})
-                          </div>
-                          <div style={{ overflowX: 'auto' }}>
-                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
-                              <thead>
-                                <tr style={{ backgroundColor: '#fef2f2', textAlign: 'left' }}>
-                                  <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>Sl.No.</th>
-                                  <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
-                                  <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Unit</th>
-                                  <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Requested Qty</th>
-                                  <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>Reason</th>
-                                  <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Restore</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {removedPharmacistItems.length === 0 ? (
-                                  <tr>
-                                    <td colSpan={6} style={{ padding: '1rem', textAlign: 'center', color: '#64748b', fontStyle: 'italic' }}>
-                                      நீக்கப்பட்ட பொருட்கள் எதுவும் இல்லை.
-                                    </td>
-                                  </tr>
-                                ) : (
-                                  removedPharmacistItems.map((it, idx) => (
-                                    <tr key={it.id || idx}>
-                                      <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
-                                      <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>{it.itemName}</td>
-                                      <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{it.unit}</td>
-                                      <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>{it.requiredQty}</td>
-                                      <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', color: '#991b1b', fontWeight: '700' }}>{it.removeReason || 'Available in Hospital Stock / DMS'}</td>
-                                      <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                        <button
-                                          type="button"
-                                          disabled={isPharmacistStageLocked}
-                                          onClick={() => {
-                                            updateActiveTender((t) => ({
-                                              ...t,
-                                              items: t.items.map((row) => (row.id === it.id ? { ...row, removedByPharmacist: false } : row)),
-                                            }));
-                                          }}
-                                          style={{ backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#15803d', color: '#fff', border: 'none', borderRadius: '5px', padding: '3px 8px', fontSize: '0.72rem', fontWeight: '800', cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer' }}
-                                        >
-                                          + Restore
-                                        </button>
-                                      </td>
-                                    </tr>
-                                  ))
-                                )}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* 4. Chief Pharmacist Verification & Recommendation Note + Save & Forward to Tender Assistant */}
+                      {/* Chief Pharmacist Verification & Recommendation Note + Action Bar */}
                       <div
                         style={{
                           backgroundColor: isPharmacistStageLocked ? '#f1f5f9' : '#ffffff',
@@ -25196,7 +25312,7 @@ export default function ETenderSystemPage() {
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.5rem' }}>
                           <label style={{ fontSize: '0.88rem', fontWeight: '900', color: '#92400e' }}>
-                            ④ Chief Pharmacist Remarks / Default Declaration (முதன்மை மருந்தாளுநர் கருத்து):
+                            ⚙ Chief Pharmacist Remarks / Default Declaration (முதன்மை மருந்தாளுநர் கருத்து):
                           </label>
                           {!isPharmacistStageLocked && (
                             <button
@@ -25223,7 +25339,7 @@ export default function ETenderSystemPage() {
                           )}
                         </div>
                         <textarea
-                          rows={3}
+                          rows={2}
                           disabled={isPharmacistStageLocked}
                           placeholder={DEFAULT_CP_TNMS_DECLARATION}
                           value={
@@ -25251,24 +25367,138 @@ export default function ETenderSystemPage() {
                         />
 
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
-                          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={() => setActiveView('HUB')}
+                            style={{
+                              backgroundColor: '#fef3c7',
+                              color: '#0f172a',
+                              border: '1.5px solid #fcd34d',
+                              borderRadius: '8px',
+                              padding: '0.58rem 1.25rem',
+                              fontSize: '0.85rem',
+                              fontWeight: '900',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.4rem',
+                            }}
+                          >
+                            ← Back
+                          </button>
+
+                          <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
                             <button
                               type="button"
+                              disabled={isPharmacistStageLocked}
                               onClick={() => {
-                                const header = ['Sl.No', 'Batch No', 'Item Name', 'Unit', 'Required Qty', 'TNMSC Rate', 'Old Rate'];
-                                const rows = selectedPharmacistItems.map((it, i) => [i + 1, it.batchNo, it.itemName, it.unit, it.requiredQty, it.tnmscRate, it.oldRate ?? it.marketRate ?? 0]);
-                                const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
-                                const wb = XLSX.utils.book_new();
-                                XLSX.utils.book_append_sheet(wb, ws, 'Selected Items');
-                                XLSX.writeFile(wb, `Pharmacist_Selected_Items_${activeTender.refCode || '126'}.xlsx`);
+                                const hasChecked = (activeTender.items || []).some((it) => Boolean(it.cpSelected));
+                                updateActiveTender((t) => ({
+                                  ...t,
+                                  items: (t.items || []).map((it) =>
+                                    hasChecked
+                                      ? it.cpSelected
+                                        ? { ...it, verifiedByPharmacist: true, removedByPharmacist: false }
+                                        : it
+                                      : !it.removedByPharmacist
+                                      ? { ...it, verifiedByPharmacist: true }
+                                      : it
+                                  ),
+                                }));
+                                showToast('✓ Selected items approved & verified by Chief Pharmacist');
                               }}
-                              style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.15rem', fontSize: '0.82rem', fontWeight: '800', cursor: 'pointer' }}
+                              style={{
+                                backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#15803d',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '8px',
+                                padding: '0.58rem 1.2rem',
+                                fontSize: '0.84rem',
+                                fontWeight: '800',
+                                cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                              }}
                             >
-                              📥 Download Excel (Selected)
+                              ✓ Approve / Verify
                             </button>
-                          </div>
 
-                          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              disabled={isPharmacistStageLocked}
+                              onClick={() => {
+                                const checkedCount = (activeTender.items || []).filter((it) => Boolean(it.cpSelected)).length;
+                                if (checkedCount === 0) {
+                                  alert('Please select at least one item using the checkbox on the left to remove.');
+                                  return;
+                                }
+                                updateActiveTender((t) => ({
+                                  ...t,
+                                  items: (t.items || []).map((it) =>
+                                    it.cpSelected
+                                      ? { ...it, removedByPharmacist: true, verifiedByPharmacist: false, cpSelected: false, removeReason: 'Available in Hospital Stock / DMS' }
+                                      : it
+                                  ),
+                                }));
+                                showToast(`− Removed ${checkedCount} selected item(s)`);
+                              }}
+                              style={{
+                                backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#dc2626',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '8px',
+                                padding: '0.58rem 1.2rem',
+                                fontSize: '0.84rem',
+                                fontWeight: '800',
+                                cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                              }}
+                            >
+                              − Remove Selected
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isPharmacistStageLocked}
+                              onClick={() => {
+                                const checkedCount = (activeTender.items || []).filter((it) => Boolean(it.cpSelected)).length;
+                                if (checkedCount === 0) {
+                                  alert('Please select at least one item using the checkbox on the left to delete.');
+                                  return;
+                                }
+                                updateActiveTender((t) => {
+                                  const remaining = (t.items || []).filter((it) => !it.cpSelected);
+                                  if (remaining.length === 0) {
+                                    const first = (t.items || [])[0] || {};
+                                    return {
+                                      ...t,
+                                      items: [{ ...first, itemName: '', itemQty: 1, qty: 1, requiredQty: 0, tnmscRate: 0, oldRate: 0, cpSelected: false }],
+                                    };
+                                  }
+                                  return { ...t, items: remaining };
+                                });
+                                showToast(`🗑 Deleted ${checkedCount} selected item(s)`);
+                              }}
+                              style={{
+                                backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#b91c1c',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '8px',
+                                padding: '0.58rem 1.2rem',
+                                fontSize: '0.84rem',
+                                fontWeight: '800',
+                                cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                              }}
+                            >
+                              🗑 Delete Selected
+                            </button>
+
                             <button
                               type="button"
                               disabled={isPharmacistStageLocked}
@@ -25297,17 +25527,20 @@ export default function ETenderSystemPage() {
                                 showToast(`✓ Chief Pharmacist verification note & rates saved for ${refNumberDisplay}`);
                               }}
                               style={{
-                                backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#15803d',
+                                backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#1d4ed8',
                                 color: '#ffffff',
                                 border: 'none',
                                 borderRadius: '8px',
-                                padding: '0.6rem 1.4rem',
-                                fontSize: '0.86rem',
+                                padding: '0.58rem 1.35rem',
+                                fontSize: '0.85rem',
                                 fontWeight: '800',
                                 cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
                               }}
                             >
-                              Save
+                              💾 Save
                             </button>
 
                             <button
@@ -25342,12 +25575,12 @@ export default function ETenderSystemPage() {
                                 showToast('🔒 Forwarded to Tender Assistant! Item List hidden from Pending List & moved to Pending History (Reference Number Only).');
                               }}
                               style={{
-                                backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#7c3aed',
+                                backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#ea580c',
                                 color: '#ffffff',
                                 border: 'none',
                                 borderRadius: '8px',
-                                padding: '0.6rem 1.6rem',
-                                fontSize: '0.88rem',
+                                padding: '0.58rem 1.5rem',
+                                fontSize: '0.86rem',
                                 fontWeight: '800',
                                 cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
                                 display: 'inline-flex',
@@ -25355,7 +25588,7 @@ export default function ETenderSystemPage() {
                                 gap: '0.45rem',
                               }}
                             >
-                              {isPharmacistStageLocked ? '🔒 Forwarded to Tender Assistant' : '↗ Forwarded to Tender Assistant'}
+                              {isPharmacistStageLocked ? '🔒 Forwarded to Tender Assistant' : 'Forward to Tender Assistant →'}
                             </button>
                           </div>
                         </div>
