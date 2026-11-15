@@ -997,7 +997,13 @@ export default function ETenderSystemPage() {
   const [wmoLockedQuotationRef, setWmoLockedQuotationRef] = useState(() => {
     try {
       const raw = localStorage.getItem('ghvdm_wmo_locked_quotation_ref_v1');
-      return raw ? JSON.parse(raw) : null;
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      // Only restore an in-progress Temporary / Draft reference on mount; if previous session left a Locked/Forwarded ref, start ready for a New Entry
+      if (parsed && (parsed.isTemporary || /^Temp-/i.test(String(parsed.refNo || '')))) {
+        return parsed;
+      }
+      return null;
     } catch {
       return null;
     }
@@ -1705,7 +1711,14 @@ export default function ETenderSystemPage() {
 
   const [wmoFormLocked, setWmoFormLocked] = useState(() => {
     try {
-      return localStorage.getItem('ghvdm_wmo_form_locked_v1') === 'true';
+      const rawRef = localStorage.getItem('ghvdm_wmo_locked_quotation_ref_v1');
+      if (rawRef) {
+        const parsed = JSON.parse(rawRef);
+        if (!parsed?.isTemporary && !/^Temp-/i.test(String(parsed?.refNo || ''))) {
+          return false;
+        }
+      }
+      return false;
     } catch {
       return false;
     }
@@ -1823,7 +1836,25 @@ export default function ETenderSystemPage() {
   const [wmoSuggestHighlightIdx, setWmoSuggestHighlightIdx] = useState(0);
   const [wmoEditingItemRowIdx, setWmoEditingItemRowIdx] = useState(null);
   const [wmoPreviewItemModal, setWmoPreviewItemModal] = useState(null);
+  const [wmoForwardedCardOpen, setWmoForwardedCardOpen] = useState(true);
+  const [cpBottomSaveCompletedId, setCpBottomSaveCompletedId] = useState(null);
   const [wmoSqlSaveInProgress, setWmoSqlSaveInProgress] = useState(false);
+
+  const formatForwardedAtHrs = (rawInput = '') => {
+    const clean = String(rawInput || '').trim();
+    if (clean && /at\s+\d{1,2}:\d{2}\s*Hrs/i.test(clean)) return clean;
+    const m = clean.match(/^(\d{2}[/-]\d{2}[/-]\d{4})\s+(\d{1,2}:\d{2})/);
+    if (m) {
+      return `${m[1].replace(/-/g, '/')} at ${m[2]} Hrs`;
+    }
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const min = String(now.getMinutes()).padStart(2, '0');
+    return `${dd}/${mm}/${yyyy} at ${hh}:${min} Hrs`;
+  };
   const wmoExcelBulkInputRef = useRef(null);
   const [wmoExcelUploadStatus, setWmoExcelUploadStatus] = useState(null);
   const [wmoSavedSnapshotSig, setWmoSavedSnapshotSig] = useState(() => {
@@ -1893,7 +1924,11 @@ export default function ETenderSystemPage() {
   const isWmoModifiedAfterSave = Boolean(wmoSavedSnapshotSig) && wmoSavedSnapshotSig !== currentWmoFormSignature;
   const [wmoLastSavedId, setWmoLastSavedId] = useState(() => {
     try {
-      return localStorage.getItem('ghvdm_wmo_last_saved_id_v1') || null;
+      const savedId = localStorage.getItem('ghvdm_wmo_last_saved_id_v1') || null;
+      if (savedId && String(savedId).startsWith('tnd-draft-')) {
+        return savedId;
+      }
+      return null;
     } catch {
       return null;
     }
@@ -8143,6 +8178,7 @@ export default function ETenderSystemPage() {
 
   const handleNewWmoEntry = () => {
     setWmoFormLocked(false);
+    setWmoForwardedCardOpen(false);
     setWmoLastSavedId(null);
     setWmoSelectedExistingRefId('');
     setWmoSavedSnapshotSig(null);
@@ -8183,6 +8219,83 @@ export default function ETenderSystemPage() {
     setWmoDraftSaveState('SAVED');
     setWmoLastSavedDateTime(nowTs);
     showToast(`✓ New Quotation Entry opened (${nextQuoteRefObj.refNo} – Temporary)`);
+  };
+
+  // Click "Auto No" -> Generate Temporary Quotation Reference Number (Temp-XXXX) & make New Entry / Save Draft ready
+  const handleGenerateTempAutoNoForQuotation = () => {
+    setWmoFormLocked(false);
+    setWmoForwardedCardOpen(false);
+    setWmoLastSavedId(null);
+    setWmoSelectedExistingRefId('');
+    setWmoSavedSnapshotSig(null);
+    setWmoSqlSaveInProgress(false);
+    setWmoDuplicateItemWarning(null);
+    const nextQuoteRefObj = allocateTempQuotationRef(wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)', tenders);
+    const nextSeq = nextQuoteRefObj.seqNum;
+    setWmoRows((prevRows) => {
+      const validExisting = Array.isArray(prevRows) && prevRows.length > 0 ? prevRows : null;
+      if (validExisting) {
+        return validExisting.map((r, idx) => ({
+          ...r,
+          batchNo: `B-${nextSeq}-${String(idx + 1).padStart(2, '0')}`,
+        }));
+      }
+      return [
+        {
+          batchNo: `B-${nextSeq}-01`,
+          itemId: '',
+          itemName: '',
+          categoryTitle: wmoCategory || DEFAULT_WMO_CATEGORY_OPTIONS[0],
+          itemQty: 1,
+          unit: 'Box',
+          unitSelection: 'Box',
+          customUnit: '',
+          availableStock: 0,
+          requiredQty: 1,
+          tnmscRate: 0,
+          marketRate: 0,
+        },
+      ];
+    });
+    const nowTs = formatNowDdMmYyyyTime();
+    setWmoDraftSaveState('IDLE');
+    setWmoLastSavedDateTime(nowTs);
+    showToast(`⚡ Auto Temporary Number Generated: ${nextQuoteRefObj.refNo} (Temporary) — Ready for New Entry & Save Draft!`);
+  };
+
+  // Click "Unlock" -> Unlock current Quotation Entry so rows and Save Draft / Save & Lock are active and editable
+  const handleUnlockWmoQuotationEntry = () => {
+    if (wmoLockedQuotationRef?.entryStatus === 'FORWARDED') {
+      showToast('ℹ️ This Quotation is already Forwarded. Click "New Entry" or "Auto No" to start a new entry.');
+      return;
+    }
+    setWmoFormLocked(false);
+    setWmoSavedSnapshotSig(null);
+    setWmoSqlSaveInProgress(false);
+    setWmoLockedQuotationRef((prev) => {
+      if (!prev) {
+        return allocateTempQuotationRef(wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)', tenders);
+      }
+      const isTemp = Boolean(prev.isTemporary || /^Temp-/i.test(String(prev.refNo || '')));
+      const nextObj = {
+        ...prev,
+        entryStatus: isTemp ? 'NEW_ENTRY' : 'DRAFT',
+      };
+      try {
+        localStorage.setItem('ghvdm_wmo_locked_quotation_ref_v1', JSON.stringify(nextObj));
+      } catch {}
+      return nextObj;
+    });
+    if (wmoLastSavedId) {
+      setTenders((prev) =>
+        prev.map((t) =>
+          t.id === wmoLastSavedId
+            ? { ...t, isLocked: false, isWmoLocked: false, status: 'DRAFT', workflowStatus: 'DRAFT' }
+            : t
+        )
+      );
+    }
+    showToast('🔓 Quotation Unlocked! You can now edit items, Save Draft, Save & Lock, or Save & Forward.');
   };
 
   // Excel Bulk Upload Method – Download Excel Template (.xlsx) with Native Column D & Column F Dropdown Lists (500 Rows)
@@ -8623,7 +8736,25 @@ export default function ETenderSystemPage() {
         setWmoSavedDoctorName(tItem.doctorName);
       }
       if (tItem.category) setWmoCategory(tItem.category);
-      if (Array.isArray(tItem.items) && tItem.items.length > 0) {
+      const refOnly = String(refText).split(/\s+Dated:/i)[0] || refText;
+      const datePart = /\bDated:\s*([0-9/-]+)/i.exec(refText)?.[1] || tItem.requisitionDate || getBritishDateNow();
+      const isTempDraft = Boolean(
+        tItem.isTemporaryRef ||
+          tItem.isDraft ||
+          String(tItem.status || '').toUpperCase() === 'DRAFT' ||
+          String(tItem.workflowStatus || '').toUpperCase() === 'DRAFT' ||
+          /^Temp-/i.test(refOnly)
+      );
+      const stageRank = getCentralWorkflowStage(tItem);
+      const isForwardedState = Boolean(tItem.forwardedToPharmacist || stageRank >= 2);
+      const lockedState = isTempDraft ? false : Boolean(isForwardedState || tItem.isWmoLocked || tItem.isLocked || String(tItem.status || '').toUpperCase() === 'LOCKED');
+
+      if (isForwardedState) {
+        // Forwarded Quotations must NOT show item rows on this page; show centered Forwarded Successfully box instead
+        setWmoRows([]);
+        setWmoForwardedCardOpen(true);
+      } else if (Array.isArray(tItem.items) && tItem.items.length > 0) {
+        setWmoForwardedCardOpen(false);
         setWmoRows(
           tItem.items.map((it, idx) => {
             const unitStr = String(it.unit || 'Box').trim();
@@ -8651,27 +8782,17 @@ export default function ETenderSystemPage() {
           dataUrl: tItem.uploadedFileData || '',
         });
       }
-      const refOnly = String(refText).split(/\s+Dated:/i)[0] || refText;
-      const datePart = /\bDated:\s*([0-9/-]+)/i.exec(refText)?.[1] || tItem.requisitionDate || getBritishDateNow();
-      const isTempDraft = Boolean(
-        tItem.isTemporaryRef ||
-          tItem.isDraft ||
-          String(tItem.status || '').toUpperCase() === 'DRAFT' ||
-          String(tItem.workflowStatus || '').toUpperCase() === 'DRAFT' ||
-          /^Temp-/i.test(refOnly)
-      );
-      const stageRank = getCentralWorkflowStage(tItem);
-      const isForwardedState = Boolean(tItem.forwardedToPharmacist || stageRank >= 2);
-      const lockedState = isTempDraft ? false : Boolean(isForwardedState || tItem.isWmoLocked || tItem.isLocked || String(tItem.status || '').toUpperCase() === 'LOCKED');
       const loadedRefObj = {
         seqNum: String(tItem.refCode || '001').padStart(isTempDraft ? 4 : 3, '0'),
         wardCode: tItem.wardCode || extractWardCode(matchingWardOption),
+        wardName: fullW,
         dateStr: datePart,
         year: new Date().getFullYear(),
         refNo: refOnly,
         fullLine: refText,
         isTemporary: isTempDraft,
         entryStatus: isTempDraft ? 'DRAFT' : isForwardedState ? 'FORWARDED' : 'LOCKED',
+        forwardedAt: tItem.wmoForwardedAtHrs || formatForwardedAtHrs(tItem.wmoLockedAt || ''),
       };
       setWmoLockedQuotationRef(loadedRefObj);
       try {
@@ -9303,30 +9424,41 @@ export default function ETenderSystemPage() {
     const previousTempRefOnly = previousTempFullLine ? String(previousTempFullLine).split(/\s+Dated:/i)[0].trim() : null;
 
     // Reuse existing Permanent Reference Number if already Locked; otherwise generate Permanent Reference Number now
+    const forwardedAtHrs = formatForwardedAtHrs();
+    const resolvedWardCodeForFwd = extractWardCode(effectiveWardVal);
+    const resolvedFullWardForFwd = resolveFullWardName(effectiveWardVal);
     const permanentRefObj =
       !wmoLockedQuotationRef?.isTemporary && /^R\.No:/i.test(String(wmoLockedQuotationRef?.refNo || ''))
-        ? { ...wmoLockedQuotationRef, isTemporary: false, entryStatus: 'FORWARDED' }
-        : { ...allocateLockedQuotationRef(effectiveWardVal, tenders), isTemporary: false, entryStatus: 'FORWARDED' };
+        ? {
+            ...wmoLockedQuotationRef,
+            isTemporary: false,
+            entryStatus: 'FORWARDED',
+            forwardedAt: forwardedAtHrs,
+            wardCode: resolvedWardCodeForFwd,
+            wardName: resolvedFullWardForFwd,
+          }
+        : {
+            ...allocateLockedQuotationRef(effectiveWardVal, tenders),
+            isTemporary: false,
+            entryStatus: 'FORWARDED',
+            forwardedAt: forwardedAtHrs,
+            wardCode: resolvedWardCodeForFwd,
+            wardName: resolvedFullWardForFwd,
+          };
 
     setWmoLockedQuotationRef(permanentRefObj);
     try {
       localStorage.setItem('ghvdm_wmo_locked_quotation_ref_v1', JSON.stringify(permanentRefObj));
     } catch {}
 
-    const updatedRowsWithPermBatch = (wmoRows || []).map((r, idx) => ({
-      ...r,
-      batchNo: `B-${permanentRefObj.seqNum}-${String(idx + 1).padStart(2, '0')}`,
-    }));
-    setWmoRows(updatedRowsWithPermBatch);
-
     const { seqNum, formattedRef, autoTitle, now, tenderObj } = buildNewWmoTender(true, permanentRefObj);
-    const permanentId = `tnd-${seqNum}-${extractWardCode(effectiveWardVal)}`;
+    const permanentId = `tnd-${seqNum}-${resolvedWardCodeForFwd}`;
     const enrichedForwardObj = {
       ...tenderObj,
       id: permanentId,
-      wardCode: extractWardCode(effectiveWardVal),
-      fullWardName: resolveFullWardName(effectiveWardVal),
-      wardName: resolveFullWardName(effectiveWardVal),
+      wardCode: resolvedWardCodeForFwd,
+      fullWardName: resolvedFullWardForFwd,
+      wardName: resolvedFullWardForFwd,
       doctorName: effectiveDoctor,
       uploadedFileName: wmoUploadedFile?.name || '',
       uploadedFileData: wmoUploadedFile?.dataUrl || '',
@@ -9338,8 +9470,14 @@ export default function ETenderSystemPage() {
       isWmoLocked: true,
       isDraft: false,
       isTemporaryRef: false,
+      wmoLockedAt: getBritishDateTimeNow(),
+      wmoForwardedAtHrs: forwardedAtHrs,
       dateRequestWMO: new Date().toISOString(),
     };
+
+    // Completely remove item data from the WMO Quotation Entry table once Forwarded and show the centered Forwarded Successfully box
+    setWmoRows([]);
+    setWmoForwardedCardOpen(true);
     try {
       localStorage.setItem('ghvdm_etender_quotation_serial_v1', String(parseInt(seqNum, 10) || 1));
       localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
@@ -13782,60 +13920,119 @@ export default function ETenderSystemPage() {
                             const isTempNow = Boolean(wmoLockedQuotationRef?.isTemporary || /^Temp-/i.test(refDisplay));
                             const entryStat = wmoLockedQuotationRef?.entryStatus || (isTempNow ? 'NEW_ENTRY' : wmoFormLocked ? 'LOCKED' : 'DRAFT');
                             return (
-                              <div
-                                style={{
-                                  backgroundColor: '#fef9c3',
-                                  color: '#0f172a',
-                                  padding: '0.5rem 1rem',
-                                  borderRadius: '10px',
-                                  fontSize: '0.88rem',
-                                  fontWeight: '900',
-                                  border: '2px solid #eab308',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: '0.65rem',
-                                  boxShadow: '0 2px 8px rgba(0,0,0,0.18)',
-                                }}
-                              >
-                                <span
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                                {/* New Entry Button */}
+                                <button
+                                  type="button"
+                                  onClick={handleNewWmoEntry}
+                                  title="Clear form and start a fresh New Quotation Entry"
                                   style={{
-                                    width: '26px',
-                                    height: '26px',
-                                    borderRadius: '999px',
-                                    border: '2px solid #92400e',
-                                    color: '#92400e',
+                                    backgroundColor: '#dc2626',
+                                    color: '#ffffff',
+                                    border: '2px solid #fca5a5',
+                                    borderRadius: '10px',
+                                    padding: '0.52rem 1rem',
+                                    fontSize: '0.86rem',
+                                    fontWeight: '900',
+                                    cursor: 'pointer',
                                     display: 'inline-flex',
                                     alignItems: 'center',
-                                    justifyContent: 'center',
-                                    fontSize: '0.82rem',
-                                    fontWeight: '900',
-                                    flexShrink: 0,
+                                    gap: '0.4rem',
+                                    boxShadow: '0 2px 8px rgba(220, 38, 38, 0.35)',
+                                    whiteSpace: 'nowrap',
                                   }}
                                 >
-                                  i
-                                </span>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                                  <span>
-                                    Quotation Reference Number :{' '}
-                                    {isTempNow ? (
-                                      <strong style={{ color: '#dc2626', fontSize: '0.94rem' }}>
-                                        {refDisplay} (Temporary)
-                                      </strong>
-                                    ) : (
-                                      <strong style={{ color: entryStat === 'FORWARDED' ? '#15803d' : '#6d28d9', fontSize: '0.92rem' }}>
-                                        {refDisplay} (Dated: {wmoLockedQuotationRef?.dateStr || getBritishDateNow()})
-                                      </strong>
-                                    )}
+                                  <Plus size={16} />
+                                  <span>New Entry</span>
+                                </button>
+
+                                {/* Auto No (Generate Temporary Number) Button */}
+                                <button
+                                  type="button"
+                                  onClick={handleGenerateTempAutoNoForQuotation}
+                                  title="Click to generate Temporary Reference Number (Temp-XXXX) for New Entry"
+                                  style={{
+                                    backgroundColor: '#16a34a',
+                                    color: '#ffffff',
+                                    border: '2px solid #86efac',
+                                    borderRadius: '10px',
+                                    padding: '0.52rem 1rem',
+                                    fontSize: '0.86rem',
+                                    fontWeight: '900',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.4rem',
+                                    boxShadow: '0 2px 8px rgba(22, 163, 74, 0.35)',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  <span>⚡</span>
+                                  <span>Auto No</span>
+                                </button>
+
+                                <div
+                                  style={{
+                                    backgroundColor: '#fef9c3',
+                                    color: '#0f172a',
+                                    padding: '0.5rem 1rem',
+                                    borderRadius: '10px',
+                                    fontSize: '0.88rem',
+                                    fontWeight: '900',
+                                    border: '2px solid #eab308',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '0.65rem',
+                                    boxShadow: '0 2px 8px rgba(0,0,0,0.18)',
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      width: '26px',
+                                      height: '26px',
+                                      borderRadius: '999px',
+                                      border: '2px solid #92400e',
+                                      color: '#92400e',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      fontSize: '0.82rem',
+                                      fontWeight: '900',
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    i
                                   </span>
-                                  <span style={{ fontSize: '0.73rem', fontWeight: '800', color: '#78350f' }}>
-                                    {entryStat === 'NEW_ENTRY'
-                                      ? 'Status : New Entry (Not Yet Saved) – Number will be generated only on Save & Lock / Save & Forward'
-                                      : entryStat === 'DRAFT'
-                                      ? 'Status : Draft Saved (Editable) – Number will be generated only on Save & Lock / Save & Forward'
-                                      : entryStat === 'FORWARDED'
-                                      ? 'Status : Saved & Forwarded to Chief Pharmacist (Permanent Ref. No. Locked)'
-                                      : 'Status : Saved & Locked (Permanent Ref. No. Allocated) – Ready to Forward'}
-                                  </span>
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                    <span>
+                                      Quotation Reference Number :{' '}
+                                      {isTempNow ? (
+                                        <strong style={{ color: '#dc2626', fontSize: '0.94rem' }}>
+                                          {refDisplay} (Temporary)
+                                        </strong>
+                                      ) : (
+                                        <strong style={{ color: entryStat === 'FORWARDED' ? '#1d4ed8' : '#6d28d9', fontSize: '0.92rem' }}>
+                                          {refDisplay} Dated:{(wmoLockedQuotationRef?.dateStr || getBritishDateNow()).replace(/\//g, '-')}
+                                        </strong>
+                                      )}
+                                    </span>
+                                    <span style={{ fontSize: '0.73rem', fontWeight: '800', color: '#78350f' }}>
+                                      {entryStat === 'NEW_ENTRY' ? (
+                                        'Status : New Entry (Not Yet Saved) – Number will be generated only on Save & Lock / Save & Forward'
+                                      ) : entryStat === 'DRAFT' ? (
+                                        'Status : Draft Saved (Editable) – Number will be generated only on Save & Lock / Save & Forward'
+                                      ) : entryStat === 'FORWARDED' ? (
+                                        <>
+                                          Status :{' '}
+                                          <span style={{ color: '#dc2626', fontWeight: '900' }}>
+                                            Already Forwarded – Not Available in This Window
+                                          </span>
+                                        </>
+                                      ) : (
+                                        'Status : Saved & Locked (Permanent Ref. No. Allocated) – Ready to Forward'
+                                      )}
+                                    </span>
+                                  </div>
                                 </div>
                               </div>
                             );
@@ -15096,30 +15293,246 @@ export default function ETenderSystemPage() {
 
                     {/* Table for New Requirement Entry */}
                     <div style={{ width: '100%', overflowX: 'auto', marginBottom: '0.85rem' }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', backgroundColor: '#fff' }}>
+                    <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: '0.82rem', backgroundColor: '#fff' }}>
                       <thead>
                         <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left' }}>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '50px', textAlign: 'center' }}>Sl. No.</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '115px', textAlign: 'center', color: '#b91c1c' }}>Batch No</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', minWidth: '185px' }}>
+                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '48px', textAlign: 'center' }}>Sl. No.</th>
+                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '105px', textAlign: 'center', color: '#b91c1c' }}>Batch No</th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '250px', whiteSpace: 'normal', wordBreak: 'break-word' }}>
                             {catKey === 'Medicine Procurement' ? 'Medicine / Item Name *' : 'Equipment / Repair Item Name *'}
                           </th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '215px', color: '#0f172a' }}>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '205px', color: '#0f172a', whiteSpace: 'normal', wordBreak: 'break-word' }}>
                             Category / <span style={{ color: '#2563eb' }}>Requirement Title</span> <span style={{ color: '#dc2626' }}>*</span>
                           </th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '78px', textAlign: 'center', color: '#b91c1c' }}>
+                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '68px', textAlign: 'center', color: '#b91c1c' }}>
                             Qty
                           </th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '150px' }}>
+                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '115px' }}>
                             Unit <span style={{ color: '#dc2626' }}>*</span>
                           </th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '115px' }}>Available Stock</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '115px' }}>Required Qty *</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '90px', textAlign: 'center' }}>Action</th>
+                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '98px' }}>Available Stock</th>
+                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '98px' }}>Required Qty *</th>
+                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '84px', textAlign: 'center' }}>Action</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {wmoRows.map((r, i) => {
+                        {wmoLockedQuotationRef?.entryStatus === 'FORWARDED' ? (
+                          <tr>
+                            <td
+                              colSpan={9}
+                              style={{
+                                padding: '1.85rem 1.25rem',
+                                border: '1px solid #cbd5e1',
+                                backgroundColor: '#f8fafc',
+                                textAlign: 'center',
+                              }}
+                            >
+                              {wmoForwardedCardOpen && (
+                                <div
+                                  style={{
+                                    maxWidth: '475px',
+                                    margin: '0 auto 1.4rem auto',
+                                    backgroundColor: '#ffffff',
+                                    border: '2px solid #22c55e',
+                                    borderRadius: '14px',
+                                    padding: '1.25rem 1.5rem 1.15rem',
+                                    boxShadow: '0 8px 26px rgba(34, 197, 94, 0.24)',
+                                    position: 'relative',
+                                    textAlign: 'center',
+                                  }}
+                                >
+                                  <button
+                                    type="button"
+                                    title="Close"
+                                    onClick={() => setWmoForwardedCardOpen(false)}
+                                    style={{
+                                      position: 'absolute',
+                                      top: '10px',
+                                      right: '12px',
+                                      background: 'transparent',
+                                      border: 'none',
+                                      color: '#dc2626',
+                                      fontSize: '1.05rem',
+                                      fontWeight: '900',
+                                      cursor: 'pointer',
+                                      lineHeight: 1,
+                                    }}
+                                  >
+                                    ✕
+                                  </button>
+
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '10px', marginBottom: '0.45rem' }}>
+                                    <span style={{ color: '#22c55e', fontWeight: '900', fontSize: '1rem', letterSpacing: '-2px' }}>—</span>
+                                    <div
+                                      style={{
+                                        width: '48px',
+                                        height: '48px',
+                                        borderRadius: '50%',
+                                        background: 'linear-gradient(135deg, #22c55e 0%, #16a34a 100%)',
+                                        color: '#ffffff',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        fontSize: '1.55rem',
+                                        fontWeight: '900',
+                                        boxShadow: '0 4px 12px rgba(22, 163, 74, 0.35)',
+                                        border: '3px solid #dcfce7',
+                                      }}
+                                    >
+                                      ✓
+                                    </div>
+                                    <span style={{ color: '#22c55e', fontWeight: '900', fontSize: '1rem', letterSpacing: '-2px' }}>—</span>
+                                  </div>
+
+                                  <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#15803d', marginBottom: '0.3rem' }}>
+                                    Forwarded Successfully
+                                  </div>
+                                  <div style={{ fontSize: '0.92rem', fontWeight: '800', color: '#1e293b', lineHeight: 1.4 }}>
+                                    This Requirement has been forwarded to
+                                    <br />
+                                    <strong style={{ color: '#0f172a', fontWeight: '900' }}>Chief Pharmacist.</strong>
+                                  </div>
+                                  <div style={{ fontSize: '0.78rem', fontWeight: '800', color: '#dc2626', marginTop: '4px' }}>
+                                    இது Forwarded செய்யப்பட்டது — இந்த பக்கத்தில் பார்க்க முடியாது
+                                  </div>
+
+                                  <div
+                                    style={{
+                                      marginTop: '0.75rem',
+                                      backgroundColor: '#dbeafe',
+                                      border: '1px solid #93c5fd',
+                                      borderRadius: '999px',
+                                      padding: '0.4rem 1rem',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      flexWrap: 'wrap',
+                                      gap: '6px',
+                                      fontSize: '0.8rem',
+                                      fontWeight: '900',
+                                      color: '#1e3a8a',
+                                    }}
+                                  >
+                                    <span
+                                      style={{
+                                        width: '18px',
+                                        height: '18px',
+                                        borderRadius: '50%',
+                                        border: '1.5px solid #2563eb',
+                                        color: '#2563eb',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        fontSize: '0.7rem',
+                                        fontWeight: '900',
+                                      }}
+                                    >
+                                      i
+                                    </span>
+                                    <span>
+                                      {wmoLockedQuotationRef?.refNo || 'R.No:048/Quotation/OT/2026'} &nbsp;|&nbsp; Ward :{' '}
+                                      {wmoLockedQuotationRef?.wardName || resolveFullWardName(wmoWardName)} (
+                                      {wmoLockedQuotationRef?.wardCode || extractWardCode(wmoWardName)})
+                                    </span>
+                                  </div>
+
+                                  <div
+                                    style={{
+                                      marginTop: '0.6rem',
+                                      fontSize: '0.82rem',
+                                      fontWeight: '800',
+                                      color: '#0f172a',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      gap: '6px',
+                                    }}
+                                  >
+                                    <span>📅</span>
+                                    <span>
+                                      Forwarded On :{' '}
+                                      <strong>
+                                        {wmoLockedQuotationRef?.forwardedAt || formatForwardedAtHrs(wmoLastSavedDateTime)}
+                                      </strong>
+                                    </span>
+                                  </div>
+
+                                  <div style={{ marginTop: '0.8rem' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setWmoForwardedCardOpen(false)}
+                                      style={{
+                                        backgroundColor: '#16a34a',
+                                        color: '#ffffff',
+                                        border: 'none',
+                                        borderRadius: '8px',
+                                        padding: '0.45rem 2.2rem',
+                                        fontSize: '0.9rem',
+                                        fontWeight: '900',
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '6px',
+                                        boxShadow: '0 3px 8px rgba(22, 163, 74, 0.3)',
+                                      }}
+                                    >
+                                      <span>✓</span>
+                                      <span>OK</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                                <div style={{ fontSize: '2.2rem', lineHeight: 1, color: '#3b82f6', marginBottom: '4px' }}>
+                                  📄🔍
+                                </div>
+                                <div style={{ fontSize: '1.08rem', fontWeight: '900', color: '#0f172a' }}>
+                                  No Records Found
+                                </div>
+                                <div style={{ fontSize: '0.84rem', fontWeight: '800', color: '#334155' }}>
+                                  All items have been forwarded to Chief Pharmacist.
+                                </div>
+                                <div
+                                  style={{
+                                    marginTop: '0.45rem',
+                                    backgroundColor: '#dcfce7',
+                                    border: '1.5px solid #4ade80',
+                                    borderRadius: '999px',
+                                    padding: '0.38rem 1.25rem',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '7px',
+                                    fontSize: '0.82rem',
+                                    fontWeight: '900',
+                                    color: '#14532d',
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      width: '18px',
+                                      height: '18px',
+                                      borderRadius: '50%',
+                                      backgroundColor: '#16a34a',
+                                      color: '#ffffff',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      fontSize: '0.7rem',
+                                      fontWeight: '900',
+                                    }}
+                                  >
+                                    ✓
+                                  </span>
+                                  <span>
+                                    This Quotation ({wmoLockedQuotationRef?.refNo || 'R.No:048/Quotation/OT/2026'}) has been Forwarded.
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        ) : (
+                        wmoRows.map((r, i) => {
                           const defaultBatchCode = `B-${nextWardSeq}-${String(i + 1).padStart(2, '0')}`;
                           const rowBatch = r.isExcelUploaded
                             ? String(r.batchNo ?? '')
@@ -15128,9 +15541,7 @@ export default function ETenderSystemPage() {
                             : defaultBatchCode;
                           const fullItemNameStr = String(r.itemName || '');
                           const isEditingThisItem = wmoEditingItemRowIdx === i;
-                          const displayItemNameValue = isEditingThisItem || r.isExcelUploaded
-                            ? fullItemNameStr
-                            : fullItemNameStr.slice(0, 10);
+                          const displayItemNameValue = fullItemNameStr;
                           const rowCategoryVal = r.isExcelUploaded
                             ? String(r.categoryTitle ?? '')
                             : String(r.categoryTitle || wmoCategory || '');
@@ -15153,7 +15564,7 @@ export default function ETenderSystemPage() {
                                   style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', fontWeight: '700', color: '#b91c1c', textAlign: 'center', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
                                 />
                               </td>
-                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', position: 'relative' }} title={fullItemNameStr ? `Full Item Name: ${fullItemNameStr}` : 'Enter full Item Name'}>
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', position: 'relative', whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere' }} title={fullItemNameStr ? `Full Item Name: ${fullItemNameStr}` : 'Enter full Item Name'}>
                                 {(() => {
                                   // Combine Master Items + Approved Tender Items + Hospital Medicine Master Directory
                                   const masterMedicinePool = [
@@ -15313,9 +15724,9 @@ export default function ETenderSystemPage() {
 
                                   return (
                                     <div style={{ position: 'relative', width: '100%' }}>
-                                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                        <input
-                                          type="text"
+                                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '4px' }}>
+                                        <textarea
+                                          rows={Math.max(1, Math.min(4, Math.ceil((fullItemNameStr.length || 1) / 28)))}
                                           required={!r.isExcelUploaded}
                                           disabled={wmoFormLocked}
                                           autoComplete="off"
@@ -15418,8 +15829,16 @@ export default function ETenderSystemPage() {
                                             borderRadius: '4px',
                                             boxSizing: 'border-box',
                                             fontWeight: '700',
+                                            fontSize: '0.82rem',
+                                            fontFamily: 'inherit',
+                                            lineHeight: 1.35,
                                             color: '#0f172a',
                                             backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
+                                            whiteSpace: 'pre-wrap',
+                                            wordBreak: 'break-word',
+                                            overflowWrap: 'anywhere',
+                                            resize: 'vertical',
+                                            minHeight: '34px',
                                           }}
                                         />
                                         {fullItemNameStr.length > 10 && !isEditingThisItem && (
@@ -15939,7 +16358,8 @@ export default function ETenderSystemPage() {
                               </td>
                             </tr>
                           );
-                        })}
+                        })
+                        )}
                       </tbody>
                     </table>
                     </div>
@@ -16027,7 +16447,7 @@ export default function ETenderSystemPage() {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
                         <button
                           type="button"
-                          disabled={wmoFormLocked}
+                          disabled={wmoFormLocked || wmoLockedQuotationRef?.entryStatus === 'FORWARDED'}
                           onClick={() => {
                             if (!String(wmoCategory || '').trim()) {
                               alert(
@@ -16071,7 +16491,17 @@ export default function ETenderSystemPage() {
                               remarks: `Added item row #${nextRows.length} (${newBatch}) under ${activeRef}`,
                             });
                           }}
-                          style={{ backgroundColor: wmoFormLocked ? '#e2e8f0' : '#e0f2fe', color: wmoFormLocked ? '#64748b' : '#0369a1', border: '1px solid #7dd3fc', borderRadius: '8px', padding: '0.45rem 1rem', fontWeight: '800', fontSize: '0.82rem', cursor: wmoFormLocked ? 'not-allowed' : 'pointer' }}
+                          style={{
+                            backgroundColor: wmoFormLocked || wmoLockedQuotationRef?.entryStatus === 'FORWARDED' ? '#e2e8f0' : '#e0f2fe',
+                            color: wmoFormLocked || wmoLockedQuotationRef?.entryStatus === 'FORWARDED' ? '#64748b' : '#0369a1',
+                            border: wmoFormLocked || wmoLockedQuotationRef?.entryStatus === 'FORWARDED' ? '1px solid #cbd5e1' : '1px solid #7dd3fc',
+                            borderRadius: '8px',
+                            padding: '0.45rem 1rem',
+                            fontWeight: '800',
+                            fontSize: '0.82rem',
+                            opacity: wmoFormLocked || wmoLockedQuotationRef?.entryStatus === 'FORWARDED' ? 0.65 : 1,
+                            cursor: wmoFormLocked || wmoLockedQuotationRef?.entryStatus === 'FORWARDED' ? 'not-allowed' : 'pointer',
+                          }}
                         >
                           + Add Item Row
                         </button>
@@ -16083,6 +16513,7 @@ export default function ETenderSystemPage() {
                         const entryStat = wmoLockedQuotationRef?.entryStatus || (isTempNow ? 'NEW_ENTRY' : wmoFormLocked ? 'LOCKED' : 'DRAFT');
                         const isAlreadyForwarded = entryStat === 'FORWARDED';
                         const isAlreadyLockedPerm = !isTempNow && (entryStat === 'LOCKED' || entryStat === 'FORWARDED' || wmoFormLocked);
+                        const isDraftSaveCompleted = isAlreadyLockedPerm || (entryStat === 'DRAFT' && isWmoAlreadySavedInSql);
                         return (
                           <div
                             style={{
@@ -16093,54 +16524,59 @@ export default function ETenderSystemPage() {
                               paddingTop: '0.25rem',
                             }}
                           >
-                            {/* 1. ↩️ Back */}
+                            {/* 1. 🔓 Unlock */}
                             <button
                               type="button"
-                              onClick={() => setActiveView('HUB')}
+                              disabled={isAlreadyForwarded}
+                              onClick={handleUnlockWmoQuotationEntry}
+                              title="Unlock Quotation Entry to edit items or Save Draft"
                               style={{
-                                backgroundColor: '#475569',
+                                backgroundColor: isAlreadyForwarded ? '#94a3b8' : '#475569',
                                 color: '#ffffff',
                                 border: 'none',
                                 borderRadius: '10px',
                                 padding: '0.65rem 1.1rem',
                                 fontSize: '0.9rem',
                                 fontWeight: '900',
-                                cursor: 'pointer',
+                                cursor: isAlreadyForwarded ? 'not-allowed' : 'pointer',
+                                opacity: isAlreadyForwarded ? 0.65 : 1,
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 gap: '0.45rem',
-                                boxShadow: '0 3px 8px rgba(71, 85, 105, 0.3)',
+                                boxShadow: isAlreadyForwarded ? 'none' : '0 3px 8px rgba(71, 85, 105, 0.3)',
                               }}
                             >
-                              <span>↩️</span>
-                              <span>Back</span>
+                              <Unlock size={16} />
+                              <span>Unlock</span>
                             </button>
 
                             {/* 2. 💾 Save Draft (Draft – Continue Later) */}
                             <button
                               type="button"
-                              disabled={isAlreadyLockedPerm}
+                              disabled={isDraftSaveCompleted}
                               onClick={handleSaveQuotationDraft}
                               title={
                                 isAlreadyLockedPerm
                                   ? 'Quotation already has a Permanent Locked Reference Number'
+                                  : isDraftSaveCompleted
+                                  ? 'Draft already saved — modify any item to save again'
                                   : 'Save Quotation details as Draft (Temp Reference Number) to continue later'
                               }
                               style={{
-                                backgroundColor: isAlreadyLockedPerm ? '#94a3b8' : '#1d4ed8',
+                                backgroundColor: isDraftSaveCompleted ? '#94a3b8' : '#1d4ed8',
                                 color: '#ffffff',
                                 border: 'none',
                                 borderRadius: '10px',
                                 padding: '0.55rem 1rem',
-                                cursor: isAlreadyLockedPerm ? 'not-allowed' : 'pointer',
-                                opacity: isAlreadyLockedPerm ? 0.65 : 1,
+                                cursor: isDraftSaveCompleted ? 'not-allowed' : 'pointer',
+                                opacity: isDraftSaveCompleted ? 0.65 : 1,
                                 display: 'flex',
                                 flexDirection: 'column',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 gap: '2px',
-                                boxShadow: isAlreadyLockedPerm ? 'none' : '0 3px 10px rgba(29, 78, 216, 0.32)',
+                                boxShadow: isDraftSaveCompleted ? 'none' : '0 3px 10px rgba(29, 78, 216, 0.32)',
                               }}
                             >
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.9rem', fontWeight: '900' }}>
@@ -16162,19 +16598,19 @@ export default function ETenderSystemPage() {
                                   : 'Generate Permanent Reference Number and Lock Quotation in SQL Database'
                               }
                               style={{
-                                backgroundColor: isAlreadyLockedPerm ? '#7c3aed' : '#6d28d9',
+                                backgroundColor: isAlreadyLockedPerm ? '#94a3b8' : '#6d28d9',
                                 color: '#ffffff',
                                 border: 'none',
                                 borderRadius: '10px',
                                 padding: '0.55rem 1rem',
                                 cursor: isAlreadyLockedPerm || wmoSqlSaveInProgress ? 'not-allowed' : 'pointer',
-                                opacity: isAlreadyLockedPerm ? 0.8 : 1,
+                                opacity: isAlreadyLockedPerm ? 0.65 : 1,
                                 display: 'flex',
                                 flexDirection: 'column',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 gap: '2px',
-                                boxShadow: '0 3px 10px rgba(109, 40, 217, 0.32)',
+                                boxShadow: isAlreadyLockedPerm ? 'none' : '0 3px 10px rgba(109, 40, 217, 0.32)',
                               }}
                             >
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.9rem', fontWeight: '900' }}>
@@ -16197,13 +16633,13 @@ export default function ETenderSystemPage() {
                                   : 'Save Permanent Reference Number, Lock & Forward to Chief Pharmacist'
                               }
                               style={{
-                                backgroundColor: isAlreadyForwarded ? '#94a3b8' : '#15803d',
+                                backgroundColor: isAlreadyForwarded ? '#869ab0' : '#15803d',
                                 color: '#ffffff',
                                 border: 'none',
                                 borderRadius: '10px',
                                 padding: '0.55rem 1rem',
                                 cursor: isAlreadyForwarded ? 'not-allowed' : 'pointer',
-                                opacity: isAlreadyForwarded ? 0.7 : 1,
+                                opacity: isAlreadyForwarded ? 0.65 : 1,
                                 display: 'flex',
                                 flexDirection: 'column',
                                 alignItems: 'center',
@@ -16214,7 +16650,7 @@ export default function ETenderSystemPage() {
                             >
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.9rem', fontWeight: '900' }}>
                                 <span>»</span>
-                                <span>{isAlreadyForwarded ? 'Forwarded' : 'Save & Forward'}</span>
+                                <span>Save &amp; Forward</span>
                               </div>
                               <span style={{ fontSize: '0.72rem', fontWeight: '700', opacity: 0.92 }}>
                                 (Lock &amp; Send to Chief Pharmacist)
@@ -16224,20 +16660,22 @@ export default function ETenderSystemPage() {
                             {/* 5. ❌ Cancel (Discard / Remove Entry) */}
                             <button
                               type="button"
+                              disabled={isAlreadyLockedPerm || isAlreadyForwarded}
                               onClick={handleCancelWmoQuotationEntry}
                               style={{
-                                backgroundColor: '#dc2626',
+                                backgroundColor: isAlreadyLockedPerm || isAlreadyForwarded ? '#e07a7a' : '#dc2626',
                                 color: '#ffffff',
                                 border: 'none',
                                 borderRadius: '10px',
                                 padding: '0.55rem 1rem',
-                                cursor: 'pointer',
+                                cursor: isAlreadyLockedPerm || isAlreadyForwarded ? 'not-allowed' : 'pointer',
+                                opacity: isAlreadyLockedPerm || isAlreadyForwarded ? 0.65 : 1,
                                 display: 'flex',
                                 flexDirection: 'column',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 gap: '2px',
-                                boxShadow: '0 3px 10px rgba(220, 38, 38, 0.32)',
+                                boxShadow: isAlreadyLockedPerm || isAlreadyForwarded ? 'none' : '0 3px 10px rgba(220, 38, 38, 0.32)',
                               }}
                             >
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.9rem', fontWeight: '900' }}>
@@ -25288,7 +25726,10 @@ export default function ETenderSystemPage() {
                 (t) => !t.isPlaceholderTender && getCentralWorkflowStage(t) <= 2
               );
               const cpForwardedHistoryList = activeTendersList.filter((t) => getCentralWorkflowStage(t) >= 3);
-              const hideIndentItemsAfterForward = isIndentRecord && isPharmacistStageLocked;
+              const hideIndentItemsAfterForward = isPharmacistStageLocked;
+              const allActiveCpRowsLocked =
+                selectedPharmacistItems.length > 0 &&
+                selectedPharmacistItems.every((it) => Boolean(it.cpRowLocked));
 
               const syncUpdatedRequirementLetterForCp = (nextItems, syncBackend = false) => {
                 const updatedTenderSnapshot = {
@@ -25443,182 +25884,346 @@ export default function ETenderSystemPage() {
                         </select>
                       </div>
 
-                      {!hideIndentItemsAfterForward && (
-                        <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            onClick={() => setPharmacistShowLetter(!pharmacistShowLetter)}
+                      <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => setPharmacistShowLetter(!pharmacistShowLetter)}
+                          style={{
+                            backgroundColor: '#0b3558',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.46rem 0.9rem',
+                            fontSize: '0.79rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {pharmacistShowLetter ? '▲ Hide Original Requirement Letter' : '👁 View Original Requirement Letter'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isIndentRecord
+                              ? handleDownloadIndentLocalPurchaseLetter(activeTender.items, activeTender)
+                              : handleDownloadLetter(activeTender)
+                          }
+                          style={{
+                            backgroundColor: '#1d4ed8',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            padding: '0.46rem 0.9rem',
+                            fontSize: '0.79rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                          }}
+                        >
+                          <Download size={14} /> Download / Print Updated Requirement Letter
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Optional Expandable Original Requirement Letter Preview */}
+                    {pharmacistShowLetter && (
+                      <div
+                        style={{
+                          backgroundColor: '#ffffff',
+                          border: '2px solid #475569',
+                          borderRadius: '10px',
+                          padding: '1.25rem 1.5rem',
+                          marginBottom: '1rem',
+                        }}
+                      >
+                        <div style={{ textAlign: 'center', marginBottom: '0.5rem' }}>
+                          <span
                             style={{
-                              backgroundColor: '#0b3558',
-                              color: '#ffffff',
-                              border: 'none',
+                              display: 'inline-block',
+                              backgroundColor: wmoLetter.badgeBg,
+                              color: wmoLetter.badgeColor,
+                              fontWeight: '900',
+                              fontSize: '0.95rem',
+                              padding: '4px 18px',
                               borderRadius: '8px',
-                              padding: '0.46rem 0.9rem',
-                              fontSize: '0.79rem',
-                              fontWeight: '800',
-                              cursor: 'pointer',
                             }}
                           >
-                            {pharmacistShowLetter ? '▲ Hide Original Requirement Letter' : '▼ View Original Requirement Letter'}
-                          </button>
+                            {isIndentRecord ? 'WARD INDENT REQUISITION LETTER' : wmoLetter.badgeTitle}
+                          </span>
+                        </div>
+                        <div style={{ textAlign: 'center', fontWeight: '800', fontSize: '0.9rem', color: '#0f172a', marginBottom: '0.65rem' }}>
+                          அரசு மருத்துவமனை, விருத்தாசலம், கடலூர் மாவட்டம்.
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', fontSize: '0.82rem', marginBottom: '0.65rem' }}>
+                          <div>
+                            <strong>அனுப்புநர்:</strong> மருத்துவ அலுவலர் ({activeTender.doctorName || '—'}), வார்டு: {activeTender.wardName || '—'}
+                          </div>
+                          <div>
+                            <strong>பெறுநர்:</strong> முதன்மைக் குடிமை மருத்துவ அலுவலர் / தலைமை மருந்தாளுநர், அரசு மருத்துவமனை, விருத்தாசலம்.
+                          </div>
+                        </div>
+                        <div style={{ fontWeight: '800', fontSize: '0.84rem', color: '#b91c1c', textAlign: 'center', borderBottom: '1.5px solid #16a34a', paddingBottom: '3px', marginBottom: '0.6rem' }}>
+                          {refNumberDisplay}
+                        </div>
+                        <div style={{ fontWeight: '800', fontSize: '0.84rem', marginBottom: '0.5rem', color: '#0f172a' }}>
+                          பொருள்: {wmoLetter.subject}
+                        </div>
+                        {wmoLetter.paragraphs.map((p, idx) => (
+                          <p key={idx} style={{ textIndent: '1.5rem', fontSize: '0.82rem', lineHeight: 1.55, margin: '0 0 0.5rem 0', color: '#1e293b' }}>
+                            {p}
+                          </p>
+                        ))}
+                        {/* Live Updated Requirement Items Table inside Original Requirement Letter */}
+                        <div style={{ overflowX: 'auto', marginTop: '0.75rem' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#dbeafe', color: '#1e3a8a' }}>
+                                <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '55px' }}>Sl. No.</th>
+                                <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '110px' }}>Batch No.</th>
+                                <th style={{ padding: '6px 10px', border: '1px solid #475569', textAlign: 'left', whiteSpace: 'nowrap' }}>Item Name</th>
+                                <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '75px' }}>Qty</th>
+                                <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '85px' }}>Unit</th>
+                                <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '105px' }}>Required Qty</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {wmoLetter.tableRows.map((rRow) => (
+                                <tr key={`ltr-row-${rRow.slNo}`}>
+                                  <td style={{ padding: '5px 8px', border: '1px solid #475569', textAlign: 'center', fontWeight: '800' }}>{rRow.slNo}</td>
+                                  <td style={{ padding: '5px 8px', border: '1px solid #475569', textAlign: 'center', fontWeight: '800', color: '#b91c1c' }}>{rRow.batchNo}</td>
+                                  <td style={{ padding: '5px 10px', border: '1px solid #475569', fontWeight: '800', whiteSpace: 'nowrap' }}>{rRow.itemName}</td>
+                                  <td style={{ padding: '5px 8px', border: '1px solid #475569', textAlign: 'center', fontWeight: '800' }}>{rRow.itemQty}</td>
+                                  <td style={{ padding: '5px 8px', border: '1px solid #475569', textAlign: 'center', fontWeight: '700' }}>{rRow.unit}</td>
+                                  <td style={{ padding: '5px 8px', border: '1px solid #475569', textAlign: 'center', fontWeight: '800', color: '#15803d' }}>{rRow.requiredQty}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Chief Pharmacist Instruction Banner */}
+                    <div
+                      style={{
+                        backgroundColor: '#fef3c7',
+                        border: '1.5px solid #f59e0b',
+                        borderRadius: '8px',
+                        padding: '0.6rem 0.9rem',
+                        marginBottom: '0.75rem',
+                        fontSize: '0.84rem',
+                        fontWeight: '800',
+                        color: '#92400e',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '0.5rem',
+                      }}
+                    >
+                      <span>
+                        {isIndentRecord
+                          ? '💊 Chief Pharmacist Verification (Indent Preparation): Verify Approved Items, Remove Unnecessary Items & Confirm TNMS Non-Availability Remarks'
+                          : '🏷 Chief Pharmacist Work: Fill TNMSC Rate (₹) and Old Rate (₹) in appropriate columns, Verify Stock'}
+                      </span>
+                      <span style={{ backgroundColor: '#ffffff', padding: '3px 10px', borderRadius: '6px', border: '1px solid #fcd34d', color: '#b45309', fontSize: '0.78rem' }}>
+                        Mandatory before forwarding to Tender Assistant
+                      </span>
+                    </div>
+
+                    {/* When Forwarded to Tender Assistant, remove all item rows from the page and show the centered Forwarded Successfully box + dimmed buttons */}
+                    {hideIndentItemsAfterForward ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                        <div
+                          style={{
+                            backgroundColor: '#ffffff',
+                            borderRadius: '12px',
+                            padding: '2.25rem 1.25rem 1.75rem',
+                            textAlign: 'center',
+                          }}
+                        >
+                          <div
+                            style={{
+                              maxWidth: '500px',
+                              margin: '0 auto',
+                              backgroundColor: '#ffffff',
+                              border: '2px solid #22c55e',
+                              borderRadius: '14px',
+                              padding: '2rem 1.75rem 1.4rem',
+                              boxShadow: '0 10px 28px rgba(34, 197, 94, 0.2)',
+                              position: 'relative',
+                              textAlign: 'center',
+                            }}
+                          >
+                            {/* Floating Checkmark Circle at Top */}
+                            <div
+                              style={{
+                                position: 'absolute',
+                                top: '-28px',
+                                left: '50%',
+                                transform: 'translateX(-50%)',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '10px',
+                              }}
+                            >
+                              <span style={{ color: '#22c55e', fontWeight: '900', fontSize: '1.1rem' }}>╲</span>
+                              <div
+                                style={{
+                                  width: '54px',
+                                  height: '54px',
+                                  borderRadius: '50%',
+                                  background: 'linear-gradient(135deg, #22c55e 0%, #16a34a 100%)',
+                                  color: '#ffffff',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontSize: '1.75rem',
+                                  fontWeight: '900',
+                                  boxShadow: '0 6px 16px rgba(22, 163, 74, 0.35)',
+                                  border: '4px solid #ffffff',
+                                }}
+                              >
+                                ✓
+                              </div>
+                              <span style={{ color: '#22c55e', fontWeight: '900', fontSize: '1.1rem' }}>╱</span>
+                            </div>
+
+                            <div style={{ fontSize: '1.32rem', fontWeight: '900', color: '#15803d', marginTop: '0.35rem', marginBottom: '0.35rem' }}>
+                              Forwarded Successfully
+                            </div>
+                            <div style={{ fontSize: '0.94rem', fontWeight: '700', color: '#1e293b', lineHeight: 1.45 }}>
+                              This Requirement has been forwarded to
+                              <br />
+                              <strong style={{ color: '#0f172a', fontWeight: '900' }}>Tender Assistant.</strong>
+                            </div>
+                            <div style={{ fontSize: '0.78rem', fontWeight: '800', color: '#dc2626', marginTop: '4px' }}>
+                              இது Forwarded செய்யப்பட்டது — இந்த பக்கத்தில் பார்க்க முடியாது
+                            </div>
+
+                            <div
+                              style={{
+                                marginTop: '0.85rem',
+                                backgroundColor: '#dbeafe',
+                                border: '1px solid #bfdbfe',
+                                borderRadius: '999px',
+                                padding: '0.42rem 1.15rem',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexWrap: 'wrap',
+                                gap: '7px',
+                                fontSize: '0.82rem',
+                                fontWeight: '900',
+                                color: '#1e3a8a',
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: '18px',
+                                  height: '18px',
+                                  borderRadius: '50%',
+                                  border: '1.5px solid #2563eb',
+                                  color: '#2563eb',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontSize: '0.7rem',
+                                  fontWeight: '900',
+                                }}
+                              >
+                                i
+                              </span>
+                              <span>
+                                {String(singleAutoRefDisplay).split(/\s+Dated:/i)[0].trim()} &nbsp;|&nbsp; Ward: {activeTender.wardName || 'Operation Theater'}
+                              </span>
+                            </div>
+
+                            <div style={{ marginTop: '0.75rem', fontSize: '0.86rem', fontWeight: '900', color: '#0f172a' }}>
+                              Forwarded On : {formatForwardedAtHrs(activeTender.forwardedByPharmacistAt)}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Dimmed Bottom Action Buttons Bar after Forward (Matching Mockup 2) */}
+                        <div
+                          style={{
+                            border: '1.5px solid #cbd5e1',
+                            borderRadius: '10px',
+                            padding: '0.65rem 1rem',
+                            backgroundColor: '#ffffff',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.65rem',
+                            flexWrap: 'wrap',
+                          }}
+                        >
                           <button
                             type="button"
-                            onClick={() =>
-                              isIndentRecord
-                                ? handleDownloadIndentLocalPurchaseLetter(activeTender.items, activeTender)
-                                : handleDownloadLetter(activeTender)
-                            }
+                            disabled={true}
                             style={{
-                              backgroundColor: '#1d4ed8',
+                              backgroundColor: '#94a3b8',
                               color: '#ffffff',
                               border: 'none',
                               borderRadius: '8px',
-                              padding: '0.46rem 0.9rem',
-                              fontSize: '0.79rem',
+                              padding: '0.52rem 1.15rem',
+                              fontSize: '0.84rem',
                               fontWeight: '800',
-                              cursor: 'pointer',
+                              cursor: 'not-allowed',
+                              opacity: 0.75,
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '0.4rem',
                             }}
                           >
-                            <Download size={14} /> Download / Print Updated Requirement Letter
+                            + Add Row
                           </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* When an Indian Preparation Requirement is Forwarded to Tender Assistant, hide the Item List and show ONLY the Locked Reference Number */}
-                    {hideIndentItemsAfterForward ? (
-                      <div
-                        style={{
-                          backgroundColor: '#fef2f2',
-                          border: '2px solid #dc2626',
-                          borderRadius: '10px',
-                          padding: '1.15rem 1.25rem',
-                          color: '#991b1b',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '0.45rem',
-                        }}
-                      >
-                        <div style={{ fontWeight: '900', fontSize: '0.95rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                          <span>🔒 Forwarded to Tender Assistant — Requirement Item List Hidden (Reference Number Locked)</span>
-                          <span style={{ backgroundColor: '#fee2e2', padding: '3px 10px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '900' }}>
-                            {singleAutoRefDisplay}
-                          </span>
-                        </div>
-                        <div style={{ fontSize: '0.82rem', color: '#7f1d1d', fontWeight: '700' }}>
-                          இந்த Indent Preparation Requirement List சரிபார்க்கப்பட்டு Tender Assistant Dashboard-க்கு அனுப்பப்பட்டுவிட்டது. விதிமுறைப்படி அனுப்பப்பட்ட Item List மீண்டும் Pending List-ல் காட்டப்படாது மற்றும் இதில் எந்த மாற்றமும் செய்ய முடியாது.
+                          <button
+                            type="button"
+                            disabled={true}
+                            style={{
+                              backgroundColor: '#94a3b8',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '8px',
+                              padding: '0.52rem 1.25rem',
+                              fontSize: '0.84rem',
+                              fontWeight: '800',
+                              cursor: 'not-allowed',
+                              opacity: 0.75,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.4rem',
+                            }}
+                          >
+                            <Save size={15} /> Save
+                          </button>
+                          <button
+                            type="button"
+                            disabled={true}
+                            style={{
+                              backgroundColor: '#94a3b8',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '8px',
+                              padding: '0.52rem 1.35rem',
+                              fontSize: '0.84rem',
+                              fontWeight: '800',
+                              cursor: 'not-allowed',
+                              opacity: 0.75,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.45rem',
+                            }}
+                          >
+                            <span>➢</span> Forward to Tender Assistant
+                          </button>
                         </div>
                       </div>
                     ) : (
                       <>
-                        {/* Optional Expandable Original Requirement Letter Preview */}
-                        {pharmacistShowLetter && (
-                          <div
-                            style={{
-                              backgroundColor: '#ffffff',
-                              border: '2px solid #475569',
-                              borderRadius: '10px',
-                              padding: '1.25rem 1.5rem',
-                              marginBottom: '1rem',
-                            }}
-                          >
-                            <div style={{ textAlign: 'center', marginBottom: '0.5rem' }}>
-                              <span
-                                style={{
-                                  display: 'inline-block',
-                                  backgroundColor: wmoLetter.badgeBg,
-                                  color: wmoLetter.badgeColor,
-                                  fontWeight: '900',
-                                  fontSize: '0.95rem',
-                                  padding: '4px 18px',
-                                  borderRadius: '8px',
-                                }}
-                              >
-                                {isIndentRecord ? 'WARD INDENT REQUISITION LETTER' : wmoLetter.badgeTitle}
-                              </span>
-                            </div>
-                            <div style={{ textAlign: 'center', fontWeight: '800', fontSize: '0.9rem', color: '#0f172a', marginBottom: '0.65rem' }}>
-                              அரசு மருத்துவமனை, விருத்தாசலம், கடலூர் மாவட்டம்.
-                            </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', fontSize: '0.82rem', marginBottom: '0.65rem' }}>
-                              <div>
-                                <strong>அனுப்புநர்:</strong> மருத்துவ அலுவலர் ({activeTender.doctorName || '—'}), வார்டு: {activeTender.wardName || '—'}
-                              </div>
-                              <div>
-                                <strong>பெறுநர்:</strong> முதன்மைக் குடிமை மருத்துவ அலுவலர் / தலைமை மருந்தாளுநர், அரசு மருத்துவமனை, விருத்தாசலம்.
-                              </div>
-                            </div>
-                            <div style={{ fontWeight: '800', fontSize: '0.84rem', color: '#b91c1c', textAlign: 'center', borderBottom: '1.5px solid #16a34a', paddingBottom: '3px', marginBottom: '0.6rem' }}>
-                              {refNumberDisplay}
-                            </div>
-                            <div style={{ fontWeight: '800', fontSize: '0.84rem', marginBottom: '0.5rem', color: '#0f172a' }}>
-                              பொருள்: {wmoLetter.subject}
-                            </div>
-                            {wmoLetter.paragraphs.map((p, idx) => (
-                              <p key={idx} style={{ textIndent: '1.5rem', fontSize: '0.82rem', lineHeight: 1.55, margin: '0 0 0.5rem 0', color: '#1e293b' }}>
-                                {p}
-                              </p>
-                            ))}
-                            {/* Live Updated Requirement Items Table inside Original Requirement Letter */}
-                            <div style={{ overflowX: 'auto', marginTop: '0.75rem' }}>
-                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
-                                <thead>
-                                  <tr style={{ backgroundColor: '#dbeafe', color: '#1e3a8a' }}>
-                                    <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '55px' }}>Sl. No.</th>
-                                    <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '110px' }}>Batch No.</th>
-                                    <th style={{ padding: '6px 10px', border: '1px solid #475569', textAlign: 'left', whiteSpace: 'nowrap' }}>Item Name</th>
-                                    <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '75px' }}>Qty</th>
-                                    <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '85px' }}>Unit</th>
-                                    <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '105px' }}>Required Qty</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {wmoLetter.tableRows.map((rRow) => (
-                                    <tr key={`ltr-row-${rRow.slNo}`}>
-                                      <td style={{ padding: '5px 8px', border: '1px solid #475569', textAlign: 'center', fontWeight: '800' }}>{rRow.slNo}</td>
-                                      <td style={{ padding: '5px 8px', border: '1px solid #475569', textAlign: 'center', fontWeight: '800', color: '#b91c1c' }}>{rRow.batchNo}</td>
-                                      <td style={{ padding: '5px 10px', border: '1px solid #475569', fontWeight: '800', whiteSpace: 'nowrap' }}>{rRow.itemName}</td>
-                                      <td style={{ padding: '5px 8px', border: '1px solid #475569', textAlign: 'center', fontWeight: '800' }}>{rRow.itemQty}</td>
-                                      <td style={{ padding: '5px 8px', border: '1px solid #475569', textAlign: 'center', fontWeight: '700' }}>{rRow.unit}</td>
-                                      <td style={{ padding: '5px 8px', border: '1px solid #475569', textAlign: 'center', fontWeight: '800', color: '#15803d' }}>{rRow.requiredQty}</td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Chief Pharmacist Instruction Banner */}
-                        <div
-                          style={{
-                            backgroundColor: '#fef3c7',
-                            border: '1.5px solid #f59e0b',
-                            borderRadius: '8px',
-                            padding: '0.6rem 0.9rem',
-                            marginBottom: '0.75rem',
-                            fontSize: '0.84rem',
-                            fontWeight: '800',
-                            color: '#92400e',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            flexWrap: 'wrap',
-                            gap: '0.5rem',
-                          }}
-                        >
-                          <span>
-                            {isIndentRecord
-                              ? '💊 Chief Pharmacist Verification (Indent Preparation): Verify Approved Items, Remove Unnecessary Items & Confirm TNMS Non-Availability Remarks'
-                              : '💊 Chief Pharmacist Work: Fill TNMSC Rate (₹) and Old Rate (₹) (பழைய கொள்முதல் விலை) & Verify Stock'}
-                          </span>
-                          <span style={{ backgroundColor: '#ffffff', padding: '3px 10px', borderRadius: '6px', border: '1px solid #fcd34d', color: '#b45309', fontSize: '0.78rem' }}>
-                            Mandatory before forwarding to Tender Assistant
-                          </span>
-                        </div>
 
                         {/* Requirement Items Table (Checkbox, Sl. No., Batch Number, Item Name, Qty *, Unit *, Available Stock, Required Quantity, TNMSC Rate, Old Rate, Action) */}
                         <div
@@ -25964,6 +26569,7 @@ export default function ETenderSystemPage() {
                                             <button
                                               type="button"
                                               title="Edit Row"
+                                              disabled={!isRowLocked}
                                               onClick={() => {
                                                 updateActiveTender((t) => ({
                                                   ...t,
@@ -25971,24 +26577,27 @@ export default function ETenderSystemPage() {
                                                     i === idx ? { ...it, cpRowLocked: false } : it
                                                   ),
                                                 }));
+                                                setCpBottomSaveCompletedId(null);
                                                 showToast(`✎ Row #${idx + 1} unlocked for editing`);
                                               }}
                                               style={{
-                                                backgroundColor: !isRowLocked ? '#fef2f2' : '#ffffff',
-                                                color: '#dc2626',
-                                                border: '1.5px solid #ef4444',
+                                                backgroundColor: !isRowLocked ? '#f1f5f9' : '#ffffff',
+                                                color: !isRowLocked ? '#94a3b8' : '#dc2626',
+                                                border: !isRowLocked ? '1.5px solid #cbd5e1' : '1.5px solid #ef4444',
                                                 borderRadius: '5px',
                                                 padding: '3px 8px',
                                                 fontWeight: '900',
                                                 fontSize: '0.76rem',
-                                                cursor: 'pointer',
+                                                cursor: !isRowLocked ? 'not-allowed' : 'pointer',
+                                                opacity: !isRowLocked ? 0.6 : 1,
                                               }}
                                             >
                                               Edit
                                             </button>
                                             <button
                                               type="button"
-                                              title="Save & Lock Row"
+                                              title={isRowLocked ? 'Row Already Saved & Locked' : 'Save & Lock Row'}
+                                              disabled={isRowLocked}
                                               onClick={() => {
                                                 const updatedItems = (activeTender.items || []).map((it, i) =>
                                                   i === idx ? { ...it, cpRowLocked: true } : it
@@ -25998,17 +26607,18 @@ export default function ETenderSystemPage() {
                                                 showToast(`💾 Row #${idx + 1} (${item.itemName || 'Item'}) saved & Updated Requirement Letter synced!`);
                                               }}
                                               style={{
-                                                backgroundColor: isRowLocked ? '#16a34a' : '#dc2626',
+                                                backgroundColor: isRowLocked ? '#94a3b8' : '#dc2626',
                                                 color: '#ffffff',
                                                 border: 'none',
                                                 borderRadius: '5px',
                                                 padding: '4px 9px',
                                                 fontWeight: '900',
                                                 fontSize: '0.76rem',
-                                                cursor: 'pointer',
+                                                cursor: isRowLocked ? 'not-allowed' : 'pointer',
+                                                opacity: isRowLocked ? 0.6 : 1,
                                               }}
                                             >
-                                              Save
+                                              {isRowLocked ? 'Saved' : 'Save'}
                                             </button>
                                             <button
                                               type="button"
@@ -26300,233 +26910,242 @@ export default function ETenderSystemPage() {
                             ← Back
                           </button>
 
-                          <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                            <button
-                              type="button"
-                              disabled={isPharmacistStageLocked}
-                              onClick={() => {
-                                const note =
-                                  activeTender.pharmacistNote ||
-                                  activeTender.remarks ||
-                                  (isIndentRecord
-                                    ? DEFAULT_CP_TNMS_DECLARATION
-                                    : 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது.');
-                                const hasChecked = (activeTender.items || []).some((it) => Boolean(it.cpSelected));
-                                const updatedItems = (activeTender.items || []).map((it) =>
-                                  hasChecked
-                                    ? it.cpSelected
-                                      ? { ...it, verifiedByPharmacist: true, removedByPharmacist: false, cpRowLocked: true }
-                                      : it
-                                    : !it.removedByPharmacist
-                                    ? { ...it, verifiedByPharmacist: true, cpRowLocked: true }
-                                    : it
-                                );
-                                updateActiveTender({
-                                  items: updatedItems,
-                                  pharmacistNote: note,
-                                  remarks: note,
-                                });
-                                syncUpdatedRequirementLetterForCp(updatedItems, true);
-                                fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
-                                  method: 'POST',
-                                  headers: { 'Content-Type': 'application/json' },
-                                  body: JSON.stringify({
-                                    requirementId: activeTender.id,
-                                    originalRequirementRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
-                                    wardName: activeTender.wardName,
-                                    doctorName: activeTender.doctorName,
-                                    category: activeTender.category,
-                                    items: updatedItems,
-                                    documents: { ...activeTender, items: updatedItems, pharmacistNote: note, remarks: note },
-                                    chiefPharmacistForwarded: Boolean(activeTender.chiefPharmacistForwarded),
-                                  }),
-                                }).catch(() => {});
-                                showToast(`🔒 Saved & Locked for ${refNumberDisplay}`);
-                              }}
-                              style={{
-                                backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#15803d',
-                                color: '#ffffff',
-                                border: 'none',
-                                borderRadius: '8px',
-                                padding: '0.58rem 1.25rem',
-                                fontSize: '0.84rem',
-                                fontWeight: '800',
-                                cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '0.4rem',
-                              }}
-                            >
-                              <Lock size={15} /> Save &amp; Lock
-                            </button>
+                          {(() => {
+                            const activeCpItemsList = (activeTender.items || []).filter((it) => !it.removedByPharmacist);
+                            const allActiveCpRowsLocked =
+                              activeCpItemsList.length > 0 && activeCpItemsList.every((it) => Boolean(it.cpRowLocked));
+                            const isCpSaveLockDone = isPharmacistStageLocked || allActiveCpRowsLocked;
+                            const isCpSaveDone = isPharmacistStageLocked || cpBottomSaveCompletedId === activeTender.id;
+                            return (
+                              <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                                <button
+                                  type="button"
+                                  disabled={isCpSaveLockDone}
+                                  onClick={() => {
+                                    const note =
+                                      activeTender.pharmacistNote ||
+                                      activeTender.remarks ||
+                                      (isIndentRecord
+                                        ? DEFAULT_CP_TNMS_DECLARATION
+                                        : 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது.');
+                                    const hasChecked = (activeTender.items || []).some((it) => Boolean(it.cpSelected));
+                                    const updatedItems = (activeTender.items || []).map((it) =>
+                                      hasChecked
+                                        ? it.cpSelected
+                                          ? { ...it, verifiedByPharmacist: true, removedByPharmacist: false, cpRowLocked: true }
+                                          : it
+                                        : !it.removedByPharmacist
+                                        ? { ...it, verifiedByPharmacist: true, cpRowLocked: true }
+                                        : it
+                                    );
+                                    updateActiveTender({
+                                      items: updatedItems,
+                                      pharmacistNote: note,
+                                      remarks: note,
+                                    });
+                                    syncUpdatedRequirementLetterForCp(updatedItems, true);
+                                    fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
+                                      method: 'POST',
+                                      headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({
+                                        requirementId: activeTender.id,
+                                        originalRequirementRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
+                                        wardName: activeTender.wardName,
+                                        doctorName: activeTender.doctorName,
+                                        category: activeTender.category,
+                                        items: updatedItems,
+                                        documents: { ...activeTender, items: updatedItems, pharmacistNote: note, remarks: note },
+                                        chiefPharmacistForwarded: Boolean(activeTender.chiefPharmacistForwarded),
+                                      }),
+                                    }).catch(() => {});
+                                    showToast(`🔒 Saved & Locked for ${refNumberDisplay}`);
+                                  }}
+                                  style={{
+                                    backgroundColor: isCpSaveLockDone ? '#94a3b8' : '#15803d',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    borderRadius: '8px',
+                                    padding: '0.58rem 1.25rem',
+                                    fontSize: '0.84rem',
+                                    fontWeight: '800',
+                                    cursor: isCpSaveLockDone ? 'not-allowed' : 'pointer',
+                                    opacity: isCpSaveLockDone ? 0.6 : 1,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.4rem',
+                                  }}
+                                >
+                                  <Lock size={15} /> {isCpSaveLockDone ? 'Saved & Locked' : 'Save & Lock'}
+                                </button>
 
-                            <button
-                              type="button"
-                              disabled={isPharmacistStageLocked}
-                              onClick={() => {
-                                const checkedCount = (activeTender.items || []).filter((it) => Boolean(it.cpSelected)).length;
-                                if (checkedCount === 0) {
-                                  alert('Please select at least one item using the checkbox on the left to remove.');
-                                  return;
-                                }
-                                updateActiveTender((t) => ({
-                                  ...t,
-                                  items: (t.items || []).map((it) =>
-                                    it.cpSelected
-                                      ? { ...it, removedByPharmacist: true, verifiedByPharmacist: false, cpSelected: false, removeReason: 'Available in Hospital Stock / DMS' }
-                                      : it
-                                  ),
-                                }));
-                                showToast(`− Removed ${checkedCount} selected item(s)`);
-                              }}
-                              style={{
-                                backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#dc2626',
-                                color: '#ffffff',
-                                border: 'none',
-                                borderRadius: '8px',
-                                padding: '0.58rem 1.2rem',
-                                fontSize: '0.84rem',
-                                fontWeight: '800',
-                                cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '0.35rem',
-                              }}
-                            >
-                              − Remove Selected
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={isPharmacistStageLocked}
-                              onClick={() => {
-                                const checkedCount = (activeTender.items || []).filter((it) => Boolean(it.cpSelected)).length;
-                                if (checkedCount === 0) {
-                                  alert('Please select at least one item using the checkbox on the left to delete.');
-                                  return;
-                                }
-                                updateActiveTender((t) => {
-                                  const remaining = (t.items || []).filter((it) => !it.cpSelected);
-                                  if (remaining.length === 0) {
-                                    const first = (t.items || [])[0] || {};
-                                    return {
+                                <button
+                                  type="button"
+                                  disabled={isPharmacistStageLocked}
+                                  onClick={() => {
+                                    const checkedCount = (activeTender.items || []).filter((it) => Boolean(it.cpSelected)).length;
+                                    if (checkedCount === 0) {
+                                      alert('Please select at least one item using the checkbox on the left to remove.');
+                                      return;
+                                    }
+                                    updateActiveTender((t) => ({
                                       ...t,
-                                      items: [{ ...first, itemName: '', itemQty: 1, qty: 1, requiredQty: 0, tnmscRate: 0, oldRate: 0, cpSelected: false }],
-                                    };
-                                  }
-                                  return { ...t, items: remaining };
-                                });
-                                showToast(`🗑 Deleted ${checkedCount} selected item(s)`);
-                              }}
-                              style={{
-                                backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#b91c1c',
-                                color: '#ffffff',
-                                border: 'none',
-                                borderRadius: '8px',
-                                padding: '0.58rem 1.2rem',
-                                fontSize: '0.84rem',
-                                fontWeight: '800',
-                                cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '0.35rem',
-                              }}
-                            >
-                              🗑 Delete Selected
-                            </button>
+                                      items: (t.items || []).map((it) =>
+                                        it.cpSelected
+                                          ? { ...it, removedByPharmacist: true, verifiedByPharmacist: false, cpSelected: false, removeReason: 'Available in Hospital Stock / DMS' }
+                                          : it
+                                      ),
+                                    }));
+                                    showToast(`− Removed ${checkedCount} selected item(s)`);
+                                  }}
+                                  style={{
+                                    backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#dc2626',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    borderRadius: '8px',
+                                    padding: '0.58rem 1.2rem',
+                                    fontSize: '0.84rem',
+                                    fontWeight: '800',
+                                    cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.35rem',
+                                  }}
+                                >
+                                  − Remove Selected
+                                </button>
 
-                            <button
-                              type="button"
-                              disabled={isPharmacistStageLocked}
-                              onClick={() => {
-                                const note =
-                                  activeTender.pharmacistNote ||
-                                  activeTender.remarks ||
-                                  (isIndentRecord
-                                    ? DEFAULT_CP_TNMS_DECLARATION
-                                    : 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது.');
-                                updateActiveTender({ pharmacistNote: note, remarks: note });
-                                fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
-                                  method: 'POST',
-                                  headers: { 'Content-Type': 'application/json' },
-                                  body: JSON.stringify({
-                                    requirementId: activeTender.id,
-                                    originalRequirementRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
-                                    wardName: activeTender.wardName,
-                                    doctorName: activeTender.doctorName,
-                                    category: activeTender.category,
-                                    items: activeTender.items,
-                                    documents: { ...activeTender, pharmacistNote: note, remarks: note },
-                                    chiefPharmacistForwarded: Boolean(activeTender.chiefPharmacistForwarded),
-                                  }),
-                                }).catch(() => {});
-                                showToast(`✓ Chief Pharmacist verification note & rates saved for ${refNumberDisplay}`);
-                              }}
-                              style={{
-                                backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#1d4ed8',
-                                color: '#ffffff',
-                                border: 'none',
-                                borderRadius: '8px',
-                                padding: '0.58rem 1.35rem',
-                                fontSize: '0.85rem',
-                                fontWeight: '800',
-                                cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '0.35rem',
-                              }}
-                            >
-                              💾 Save
-                            </button>
+                                <button
+                                  type="button"
+                                  disabled={isPharmacistStageLocked}
+                                  onClick={() => {
+                                    const checkedCount = (activeTender.items || []).filter((it) => Boolean(it.cpSelected)).length;
+                                    if (checkedCount === 0) {
+                                      alert('Please select at least one item using the checkbox on the left to delete.');
+                                      return;
+                                    }
+                                    updateActiveTender((t) => {
+                                      const remaining = (t.items || []).filter((it) => !it.cpSelected);
+                                      if (remaining.length === 0) {
+                                        const first = (t.items || [])[0] || {};
+                                        return {
+                                          ...t,
+                                          items: [{ ...first, itemName: '', itemQty: 1, qty: 1, requiredQty: 0, tnmscRate: 0, oldRate: 0, cpSelected: false }],
+                                        };
+                                      }
+                                      return { ...t, items: remaining };
+                                    });
+                                    showToast(`🗑 Deleted ${checkedCount} selected item(s)`);
+                                  }}
+                                  style={{
+                                    backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#b91c1c',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    borderRadius: '8px',
+                                    padding: '0.58rem 1.2rem',
+                                    fontSize: '0.84rem',
+                                    fontWeight: '800',
+                                    cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.35rem',
+                                  }}
+                                >
+                                  🗑 Delete Selected
+                                </button>
 
-                            <button
-                              type="button"
-                              disabled={isPharmacistStageLocked}
-                              onClick={() => {
-                                const note =
-                                  activeTender.pharmacistNote ||
-                                  activeTender.remarks ||
-                                  (isIndentRecord
-                                    ? DEFAULT_CP_TNMS_DECLARATION
-                                    : 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது. உள்ளூர் கொள்முதல் மூலம் வாங்கப் பரிந்துரைக்கப்படுகிறது.');
-                                const currentId = activeTender.id;
-                                updateTenderStatus(
-                                  currentId,
-                                  'QUOTATION_CALL',
-                                  note,
-                                  'PHARMACIST_FORWARD_TO_TENDER_ASST'
-                                );
-                                if (isIndentRecord) {
-                                  appendIndentAuditLog(
-                                    'CP_VERIFIED_AND_FORWARDED_TO_TA',
-                                    singleAutoRefDisplay,
-                                    'Chief Pharmacist',
-                                    `Verified ${selectedPharmacistItems.length} item(s) (${removedPharmacistItems.length} removed) with TNMS Declaration and forwarded to Tender Assistant Dashboard.`
-                                  );
-                                }
-                                const nextPending = cpPendingOnlyList.find((t) => t.id !== currentId);
-                                if (nextPending) {
-                                  setSelectedTenderId(nextPending.id);
-                                }
-                                showToast('🔒 Forwarded to Tender Assistant! Item List hidden from Pending List & moved to Pending History (Reference Number Only).');
-                              }}
-                              style={{
-                                backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#ea580c',
-                                color: '#ffffff',
-                                border: 'none',
-                                borderRadius: '8px',
-                                padding: '0.58rem 1.5rem',
-                                fontSize: '0.86rem',
-                                fontWeight: '800',
-                                cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '0.45rem',
-                              }}
-                            >
-                              {isPharmacistStageLocked ? '🔒 Forwarded to Tender Assistant' : 'Forward to Tender Assistant →'}
-                            </button>
-                          </div>
+                                <button
+                                  type="button"
+                                  disabled={isCpSaveDone}
+                                  onClick={() => {
+                                    const note =
+                                      activeTender.pharmacistNote ||
+                                      activeTender.remarks ||
+                                      (isIndentRecord
+                                        ? DEFAULT_CP_TNMS_DECLARATION
+                                        : 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது.');
+                                    updateActiveTender({ pharmacistNote: note, remarks: note });
+                                    setCpBottomSaveCompletedId(activeTender.id);
+                                    fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
+                                      method: 'POST',
+                                      headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({
+                                        requirementId: activeTender.id,
+                                        originalRequirementRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
+                                        wardName: activeTender.wardName,
+                                        doctorName: activeTender.doctorName,
+                                        category: activeTender.category,
+                                        items: activeTender.items,
+                                        documents: { ...activeTender, pharmacistNote: note, remarks: note },
+                                        chiefPharmacistForwarded: Boolean(activeTender.chiefPharmacistForwarded),
+                                      }),
+                                    }).catch(() => {});
+                                    showToast(`✓ Chief Pharmacist verification note & rates saved for ${refNumberDisplay}`);
+                                  }}
+                                  style={{
+                                    backgroundColor: isCpSaveDone ? '#94a3b8' : '#1d4ed8',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    borderRadius: '8px',
+                                    padding: '0.58rem 1.35rem',
+                                    fontSize: '0.85rem',
+                                    fontWeight: '800',
+                                    cursor: isCpSaveDone ? 'not-allowed' : 'pointer',
+                                    opacity: isCpSaveDone ? 0.6 : 1,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.35rem',
+                                  }}
+                                >
+                                  💾 {isCpSaveDone ? 'Saved' : 'Save'}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={isPharmacistStageLocked}
+                                  onClick={() => {
+                                    const note =
+                                      activeTender.pharmacistNote ||
+                                      activeTender.remarks ||
+                                      (isIndentRecord
+                                        ? DEFAULT_CP_TNMS_DECLARATION
+                                        : 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது. உள்ளூர் கொள்முதல் மூலம் வாங்கப் பரிந்துரைக்கப்படுகிறது.');
+                                    const currentId = activeTender.id;
+                                    updateTenderStatus(
+                                      currentId,
+                                      'QUOTATION_CALL',
+                                      note,
+                                      'PHARMACIST_FORWARD_TO_TENDER_ASST'
+                                    );
+                                    if (isIndentRecord) {
+                                      appendIndentAuditLog(
+                                        'CP_VERIFIED_AND_FORWARDED_TO_TA',
+                                        singleAutoRefDisplay,
+                                        'Chief Pharmacist',
+                                        `Verified ${selectedPharmacistItems.length} item(s) (${removedPharmacistItems.length} removed) with TNMS Declaration and forwarded to Tender Assistant Dashboard.`
+                                      );
+                                    }
+                                    showToast('✓ Forwarded to Tender Assistant! Item data removed from this window.');
+                                  }}
+                                  style={{
+                                    backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#ea580c',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    borderRadius: '8px',
+                                    padding: '0.58rem 1.5rem',
+                                    fontSize: '0.86rem',
+                                    fontWeight: '800',
+                                    cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
+                                    opacity: isPharmacistStageLocked ? 0.6 : 1,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.45rem',
+                                  }}
+                                >
+                                  {isPharmacistStageLocked ? '🔒 Forwarded to Tender Assistant' : 'Forward to Tender Assistant →'}
+                                </button>
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
                     </>
@@ -27182,19 +27801,6 @@ export default function ETenderSystemPage() {
                 </div>
               );
             })()}
-          </div>
-        )}
-
-        {/* ── MANDATORY APPEND-ONLY AUDIT HISTORY PANEL (ALL E-TENDER DASHBOARDS EXCEPT TENDER ASSISTANT WHICH HAS ITS OWN WINDOW TAB) ── */}
-        {activeView !== 'TENDER_ASST' && (
-          <div style={{ marginTop: '1.5rem' }}>
-            <TenderAuditHistoryPanel
-              defaultReferenceNo={
-                activeTender && !activeTender.isPlaceholderTender
-                  ? String(activeTender.originalRefNo || activeTender.tenderFileNo || '').split(/\s+Dated:/i)[0].trim()
-                  : ''
-              }
-            />
           </div>
         )}
       </div>
