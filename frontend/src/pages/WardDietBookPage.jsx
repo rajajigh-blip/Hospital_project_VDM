@@ -1096,7 +1096,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
         ? `Date: ${formatIsoToSlash(reportFilterDate)}`
         : reportFilterMode === 'MONTH'
         ? `Month: ${reportFilterMonth}`
-        : 'All Saved Records (Permanent Record Storage)';
+        : 'All Saved Records (Permanent Storage)';
 
     const sheetData = [
       ['GOVERNMENT HOSPITAL, VIRUDHACHALAM - CUDDALORE DISTRICT'],
@@ -4490,7 +4490,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                         ? `Date: ${formatIsoToSlash(reportFilterDate)}`
                         : reportFilterMode === 'MONTH'
                         ? `Month: ${reportFilterMonth}`
-                        : 'All Saved Records (Permanent Record Storage)'}{' '}
+                        : 'All Saved Records (Permanent Storage)'}{' '}
                       | Ward: {reportFilterWard} | Nurse: {reportFilterNurse || 'All'}
                     </span>
                     <span>Printed On : {reportPrintedAt}</span>
@@ -4749,7 +4749,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                 ? `Date: ${formatIsoToSlash(reportFilterDate)}`
                 : reportFilterMode === 'MONTH'
                 ? `Month: ${reportFilterMonth}`
-                : 'All Saved Records (Permanent Record Storage)'}{' '}
+                : 'All Saved Records (Permanent Storage)'}{' '}
               | Ward: {reportFilterWard} | Nurse: {reportFilterNurse || 'All'}
             </span>
             <span>Printed On : {new Date().toLocaleString('en-IN')}</span>
