@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import {
   Home,
   Rocket,
@@ -8058,38 +8059,126 @@ export default function ETenderSystemPage() {
     showToast(`✓ New Quotation Entry started (${nextQuoteRefObj.refNo})`);
   };
 
-  // Excel Bulk Upload Method – Download Excel Template (.xlsx)
-  const handleDownloadQuotationExcelTemplate = () => {
+  // Excel Bulk Upload Method – Download Excel Template (.xlsx) with Native Column D & Column F Dropdown Lists (500 Rows)
+  const handleDownloadQuotationExcelTemplate = async () => {
     try {
-      const templateRows = [
-        [
-          'Sl.No',
-          'Batch No',
-          'Equipment / Repair Item Name',
-          'Category / Requirement Title',
-          'Qty',
-          'Unit',
-          'Available Stock',
-          'Required Qty',
-        ],
-        [1, 'B-002-01', 'Pipeline Repair', 'Pipeline Repair', 1, 'Box', 0, 1],
-        [2, 'B-002-02', 'Oxygen Regulator', 'Equipment', 2, 'Nos', 5, 2],
+      const workbook = new ExcelJS.Workbook();
+      const ws = workbook.addWorksheet('Quotation_Bulk_Template');
+      const wsLists = workbook.addWorksheet('Dropdown_Master_Lists');
+
+      // Build Category / Requirement Title dropdown options (5 standard + any custom added titles)
+      const baseCategories =
+        Array.isArray(CATEGORY_OPTIONS) && CATEGORY_OPTIONS.length > 0
+          ? CATEGORY_OPTIONS
+          : DEFAULT_WMO_CATEGORY_OPTIONS;
+      const categoryDropdownOptions = baseCategories.map((opt, idx) => {
+        const clean = String(opt || '').replace(/^\d+\.\s*/, '').trim();
+        return `${idx + 1}. ${clean}`;
+      });
+
+      const unitDropdownOptions = ['No', 'Set', 'Box', 'Kg', 'Lr', 'Length', 'Other'];
+
+      // Populate Master Dropdown Lists sheet (used for Column D & Column F data validation across 500 rows)
+      wsLists.columns = [
+        { header: 'Category / Requirement Title Options', key: 'categoryOpt', width: 58 },
+        { header: 'Unit Options', key: 'unitOpt', width: 18 },
       ];
-      const ws = XLSX.utils.aoa_to_sheet(templateRows);
-      ws['!cols'] = [
-        { wch: 8 },
-        { wch: 14 },
-        { wch: 30 },
-        { wch: 28 },
-        { wch: 10 },
-        { wch: 12 },
-        { wch: 16 },
-        { wch: 14 },
+      const listHeaderRow = wsLists.getRow(1);
+      listHeaderRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      listHeaderRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+
+      const maxListRows = Math.max(categoryDropdownOptions.length, unitDropdownOptions.length);
+      for (let i = 0; i < maxListRows; i++) {
+        wsLists.addRow({
+          categoryOpt: categoryDropdownOptions[i] || '',
+          unitOpt: unitDropdownOptions[i] || '',
+        });
+      }
+
+      const lastCatRow = Math.max(2, categoryDropdownOptions.length + 1);
+
+      // Setup Main Requirement Entry Template Columns (A to H)
+      ws.columns = [
+        { header: 'Sl.No', key: 'slNo', width: 10 },
+        { header: 'Batch No', key: 'batchNo', width: 16 },
+        { header: 'Equipment / Repair Item Name', key: 'itemName', width: 34 },
+        { header: 'Category / Requirement Title', key: 'categoryTitle', width: 52 },
+        { header: 'Qty', key: 'qty', width: 12 },
+        { header: 'Unit', key: 'unit', width: 16 },
+        { header: 'Available Stock', key: 'availableStock', width: 18 },
+        { header: 'Required Qty', key: 'requiredQty', width: 16 },
       ];
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Quotation_Bulk_Template');
-      XLSX.writeFile(wb, 'Quotation_Entry_Bulk_Upload_Template.xlsx');
-      showToast('✓ Downloaded Excel Template: Quotation_Entry_Bulk_Upload_Template.xlsx');
+
+      // Style Header Row (Row 1)
+      const headerRow = ws.getRow(1);
+      headerRow.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
+      headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F2942' } };
+      headerRow.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+      headerRow.height = 24;
+
+      // Add Sample Data Rows (Row 2 & Row 3)
+      ws.addRow({
+        slNo: 1,
+        batchNo: 'B-002-01',
+        itemName: 'Pipeline Repair',
+        categoryTitle:
+          categoryDropdownOptions[3] || '4. Pipeline Repair (குழாய் லைன் சரிசெய்தல்)',
+        qty: 1,
+        unit: 'Box',
+        availableStock: 0,
+        requiredQty: 1,
+      });
+
+      ws.addRow({
+        slNo: 2,
+        batchNo: 'B-002-02',
+        itemName: 'Oxygen Regulator',
+        categoryTitle:
+          categoryDropdownOptions[1] ||
+          '2. Medical Equipment Repair (மருத்துவ உபகரணங்கள் பழுதுபார்த்தல்)',
+        qty: 2,
+        unit: 'No',
+        availableStock: 5,
+        requiredQty: 2,
+      });
+
+      // Apply Native Excel Dropdown Data Validation to Column D (Category) & Column F (Unit) for Rows 2 to 500
+      for (let r = 2; r <= 500; r++) {
+        ws.getCell(`D${r}`).dataValidation = {
+          type: 'list',
+          allowBlank: true,
+          formulae: [`Dropdown_Master_Lists!$A$2:$A$${lastCatRow}`],
+          showErrorMessage: false,
+          showInputMessage: true,
+          promptTitle: 'Category / Requirement Title',
+          prompt: 'Click the dropdown arrow to select one of the 5 Category / Requirement Title options.',
+        };
+
+        ws.getCell(`F${r}`).dataValidation = {
+          type: 'list',
+          allowBlank: true,
+          formulae: ['"No,Set,Box,Kg,Lr,Length,Other"'],
+          showErrorMessage: false,
+          showInputMessage: true,
+          promptTitle: 'Unit Selection',
+          prompt: 'Select Unit: No, Set, Box, Kg, Lr, Length, Other',
+        };
+      }
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Requirement_Entry_Dropdown_Template.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+
+      showToast('✓ Downloaded Excel Dropdown Template (500 Rows): Requirement_Entry_Dropdown_Template.xlsx');
     } catch (err) {
       console.error('Excel Template download error:', err);
       showToast('⚠️ Could not download Excel Template.');
@@ -8206,9 +8295,28 @@ export default function ETenderSystemPage() {
         const uploadedRecords = sourceRows.map((dRow) => {
           const rawBatch = String(dRow[colMap.batchNo] ?? '').trim();
           const rawItemName = String(dRow[colMap.itemName] ?? '').trim();
-          const rawCategory = String(dRow[colMap.categoryTitle] ?? '').trim();
+          const rawCategoryCell = String(dRow[colMap.categoryTitle] ?? '').trim();
+          // Strip optional leading number prefix e.g. "4. Pipeline Repair (குழாய் லைன் சரிசெய்தல்)" -> "Pipeline Repair (குழாய் லைன் சரிசெய்தல்)"
+          const strippedCategory = rawCategoryCell.replace(/^\d+\.\s*/, '').trim();
+          const matchedCanonicalCategory =
+            CATEGORY_OPTIONS.find(
+              (opt) =>
+                opt.toLowerCase() === strippedCategory.toLowerCase() ||
+                opt.toLowerCase().startsWith(strippedCategory.toLowerCase())
+            ) ||
+            (strippedCategory.toLowerCase() === 'equipment'
+              ? CATEGORY_OPTIONS.find((opt) => opt.toLowerCase().includes('medical equipment')) || strippedCategory
+              : strippedCategory);
+          const rawCategory = matchedCanonicalCategory;
+
           const rawQty = String(dRow[colMap.qty] ?? '').trim();
-          const rawUnit = String(dRow[colMap.unit] ?? '').trim();
+          const rawUnitCell = String(dRow[colMap.unit] ?? '').trim();
+          const normalizedUnitLower = rawUnitCell.toLowerCase();
+          const matchedStdUnit =
+            normalizedUnitLower === 'nos' || normalizedUnitLower === '1 no' || normalizedUnitLower === 'no.'
+              ? 'No'
+              : [...WMO_STANDARD_UNITS, 'Other'].find((u) => u.toLowerCase() === normalizedUnitLower);
+          const rawUnit = matchedStdUnit || rawUnitCell;
           const rawAvailStock = String(dRow[colMap.availableStock] ?? '').trim();
           const rawReqQty = String(dRow[colMap.requiredQty] ?? '').trim();
 
@@ -8223,7 +8331,7 @@ export default function ETenderSystemPage() {
             categoryTitle: rawCategory,
             itemQty: rawQty,
             unit: rawUnit,
-            unitSelection: rawUnit,
+            unitSelection: rawUnit === 'Other' ? 'Other' : rawUnit,
             customUnit: '',
             availableStock: rawAvailStock,
             requiredQty: rawReqQty,
@@ -14279,7 +14387,7 @@ export default function ETenderSystemPage() {
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.45rem' }}>
                           <div style={{ fontSize: '0.86rem', fontWeight: '900', color: '#14532d', display: 'flex', alignItems: 'center', gap: '6px' }}>
                             <FileSpreadsheet size={16} color="#15803d" />
-                            <span>Excel Bulk Upload Method – Quotation Entry</span>
+                            <span>Excel Bulk Upload Method – Quotation Entry (Excel Dropdown Ready)</span>
                           </div>
                           <span
                             style={{
@@ -14292,12 +14400,13 @@ export default function ETenderSystemPage() {
                               padding: '2px 8px',
                             }}
                           >
-                            All Fields Optional • .xlsx / .xls
+                            Column D &amp; F Dropdown • 500 Rows • .xlsx
                           </span>
                         </div>
 
-                        <div style={{ fontSize: '0.74rem', fontWeight: '700', color: '#166534', lineHeight: 1.4 }}>
-                          Supports multiple Medicine, Equipment &amp; Repair Item entries in a single Excel upload. Empty cells &amp; incomplete records are accepted and editable before Save.
+                        <div style={{ fontSize: '0.73rem', fontWeight: '700', color: '#166534', lineHeight: 1.45 }}>
+                          <div>• <b>Category / Requirement Title (Column D Dropdown)</b>: 5 வகையான dropdown options.</div>
+                          <div>• <b>Unit (Column F Dropdown)</b>: No, Set, Box, Kg, Lr, Length, Other (500 Rows வரை பயன்படுத்தலாம் • Sample Data சேர்க்கப்பட்டுள்ளது).</div>
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.55rem' }}>
@@ -14328,7 +14437,7 @@ export default function ETenderSystemPage() {
                               boxShadow: '0 1px 3px rgba(37, 99, 235, 0.15)',
                             }}
                           >
-                            <Download size={14} /> Download Excel Template
+                            <Download size={14} /> 📥 Download Excel – Requirement Entry Dropdown
                           </button>
 
                           <button
@@ -14967,9 +15076,9 @@ export default function ETenderSystemPage() {
                                   {rowCategoryVal && !CATEGORY_OPTIONS.includes(rowCategoryVal) && (
                                     <option value={rowCategoryVal}>{rowCategoryVal}</option>
                                   )}
-                                  {CATEGORY_OPTIONS.map((cOpt) => (
+                                  {CATEGORY_OPTIONS.map((cOpt, cIdx) => (
                                     <option key={cOpt} value={cOpt}>
-                                      {cOpt}
+                                      {cIdx + 1}. {cOpt}
                                     </option>
                                   ))}
                                 </select>
