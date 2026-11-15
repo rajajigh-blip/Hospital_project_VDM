@@ -83,6 +83,16 @@ const formatNowTime12h = () => {
   return `${String(hours).padStart(2, '0')}:${minutes} ${ampm}`;
 };
 
+// Extract numeric serial from OP No (e.g. "OP-2026-565" -> 565) for reliable descending sort
+const getOpSerialNumber = (record) => {
+  if (!record) return 0;
+  if (typeof record.opSerial === 'number' && !isNaN(record.opSerial)) {
+    return record.opSerial;
+  }
+  const match = String(record.opNo || '').match(/(\d+)$/);
+  return match ? parseInt(match[1], 10) : 0;
+};
+
 /* Hospital Building SVG Illustration for the top-right of each printed OP Slip */
 const HospitalBuildingGraphic = () => (
   <svg width="78" height="48" viewBox="0 0 120 74" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ borderRadius: '6px', overflow: 'hidden', flexShrink: 0 }}>
@@ -410,7 +420,7 @@ const OpRegistrationPage = () => {
     return [];
   });
 
-  // Complete permanent DB records (for Excel Download & DB Backup)
+  // Complete permanent Master DB records (for OP Registration Dashboard Master DB File, Excel Download & DB Backup)
   const [allDbPatients, setAllDbPatients] = useState(() => {
     try {
       const saved = localStorage.getItem(ALL_DB_STORAGE_KEY);
@@ -430,7 +440,7 @@ const OpRegistrationPage = () => {
     return 560;
   });
 
-  // Form fields in Step 2 (Image 2)
+  // Form fields in Step 2
   const [nameInput, setNameInput] = useState('');
   const [ageInput, setAgeInput] = useState('');
   const [genderInput, setGenderInput] = useState('Male');
@@ -438,13 +448,19 @@ const OpRegistrationPage = () => {
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Step 3 confirmation box state
+  // Step 3 confirmation state
   const [lastRegistered, setLastRegistered] = useState(null);
 
-  // DB Backup & Records Modal state
+  // Master DB File & Backup Modal state (opened via "OP Registration Dashboard" button or "DB File & Backup" button)
   const [showDbBackupModal, setShowDbBackupModal] = useState(false);
   const [dbSearchQuery, setDbSearchQuery] = useState('');
   const [dbDateFilter, setDbDateFilter] = useState('ALL');
+
+  // Auto Print enabled state (both Auto Print 4/4 and Manual Print per row are supported)
+  const [autoPrintEnabled, setAutoPrintEnabled] = useState(true);
+
+  // Optional single-slip override when printing a specific record from Master DB modal
+  const [manualPrintOverrideSlips, setManualPrintOverrideSlips] = useState(null);
 
   // Active A4 Sheet Batch Index (4 patients per sheet)
   const totalBatches = Math.max(1, Math.ceil((patients.length || 1) / 4));
@@ -506,12 +522,14 @@ const OpRegistrationPage = () => {
                 setLastRegistered(data.patients[data.patients.length - 1]);
               }
               if (
+                autoPrintEnabled &&
                 data.patients.length > prevCountRef.current &&
                 data.patients.length > 0 &&
                 data.patients.length % 4 === 0 &&
                 !printedBatchesRef.current.has(latestBatchIdx)
               ) {
                 printedBatchesRef.current.add(latestBatchIdx);
+                setManualPrintOverrideSlips(null);
                 setTimeout(() => {
                   window.print();
                 }, 500);
@@ -533,7 +551,7 @@ const OpRegistrationPage = () => {
       isMounted = false;
       clearInterval(pollTimer);
     };
-  }, []);
+  }, [autoPrintEnabled]);
 
   // Compute current active batch (4 patients per A4 sheet)
   const safeBatchIdx = Math.min(selectedBatchIndex, Math.max(0, totalBatches - 1));
@@ -541,7 +559,12 @@ const OpRegistrationPage = () => {
   const currentBatchCount = currentBatchPatients.length;
   const isBatchFull = currentBatchCount === 4;
 
-  //Combined DB records (ensuring both server DB records and local records are included without duplicates)
+  // Descending order for the OP No. column in the active 4-row table (newest OP No. at top row!)
+  const descendingBatchPatients = React.useMemo(() => {
+    return [...currentBatchPatients].sort((a, b) => getOpSerialNumber(b) - getOpSerialNumber(a));
+  }, [currentBatchPatients]);
+
+  // Combined Master DB records sorted in DESCENDING order by OP No.
   const combinedDbRecords = React.useMemo(() => {
     const map = new Map();
     for (const r of allDbPatients) {
@@ -550,25 +573,68 @@ const OpRegistrationPage = () => {
     for (const r of patients) {
       if (r && r.opNo && !map.has(r.opNo)) map.set(r.opNo, r);
     }
-    return Array.from(map.values());
+    return Array.from(map.values()).sort((a, b) => getOpSerialNumber(b) - getOpSerialNumber(a));
   }, [allDbPatients, patients]);
 
-  // EXCEL DOWNLOAD (.xlsx) — Downloads complete OP Registration Database & Active Sheet Batch
+  // Mark patient(s) as printed in local state and PostgreSQL DB
+  const markRecordsPrinted = async (recordsToMark) => {
+    const valid = (recordsToMark || []).filter(Boolean);
+    if (valid.length === 0) return;
+
+    const opNoSet = new Set(valid.map((r) => r.opNo));
+    setPatients((prev) => prev.map((p) => (opNoSet.has(p.opNo) ? { ...p, printed: true } : p)));
+    setAllDbPatients((prev) => prev.map((p) => (opNoSet.has(p.opNo) ? { ...p, printed: true } : p)));
+
+    try {
+      await fetch('/api/op-registrations', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          opNos: Array.from(opNoSet)
+        })
+      });
+    } catch (e) {}
+  };
+
+  // MANUAL CLICK PRINT HANDLER (for each row's orange Printer button or Print Sheet button)
+  const handleManualPrintClick = (targetPatient = null, slotIndex = 0) => {
+    if (targetPatient) {
+      markRecordsPrinted([targetPatient]);
+      // If clicked on a specific patient in the active batch, print the current batch sheet (or place single record in slot)
+      const inCurrentBatch = currentBatchPatients.some((p) => p && p.opNo === targetPatient.opNo);
+      if (inCurrentBatch) {
+        setManualPrintOverrideSlips(null);
+      } else {
+        const singleSheet = [null, null, null, null];
+        singleSheet[slotIndex % 4] = targetPatient;
+        setManualPrintOverrideSlips(singleSheet);
+      }
+    } else {
+      // Print entire current batch manually
+      markRecordsPrinted(currentBatchPatients);
+      setManualPrintOverrideSlips(null);
+    }
+
+    setTimeout(() => {
+      window.print();
+    }, 150);
+  };
+
+  // EXCEL DOWNLOAD (.xlsx) — Downloads complete Master OP Registration Database (Descending Order) & Active Sheet Batch
   const handleDownloadExcel = () => {
-    const recordsToExport = combinedDbRecords.length > 0 ? combinedDbRecords : currentBatchPatients;
+    const recordsToExport = combinedDbRecords.length > 0 ? combinedDbRecords : descendingBatchPatients;
     const wb = XLSX.utils.book_new();
 
-    // Sheet 1: Complete OP Registration Database Backup
+    // Sheet 1: Complete Master OP Registration Database Backup (Descending Order)
     const fullDbRows = recordsToExport.map((p, idx) => ({
       'Sl.No': idx + 1,
-      'OP Number': p.opNo || '',
+      'OP Number (Descending)': p.opNo || '',
       'Patient Name (நோயாளி பெயர்)': p.name || '',
       'Age (வயது)': p.age || '',
       'Gender (பாலினம்)': p.gender || '',
       'Address (முகவரி)': p.address || '',
       'Registration Date (தேதி)': p.date || '',
       'Registration Time (நேரம்)': p.time || '',
-      'A4 Sheet Batch': `Sheet #${Math.floor(idx / 4) + 1}`,
       'Print Status': p.printed ? 'Printed (✓)' : 'Waiting (⏳)'
     }));
 
@@ -578,34 +644,32 @@ const OpRegistrationPage = () => {
         : [
             {
               'Sl.No': '',
-              'OP Number': 'No records yet',
+              'OP Number (Descending)': 'No records yet',
               'Patient Name (நோயாளி பெயர்)': '',
               'Age (வயது)': '',
               'Gender (பாலினம்)': '',
               'Address (முகவரி)': '',
               'Registration Date (தேதி)': '',
               'Registration Time (நேரம்)': '',
-              'A4 Sheet Batch': '',
               'Print Status': ''
             }
           ]
     );
     wsFull['!cols'] = [
       { wch: 8 },
-      { wch: 18 },
+      { wch: 22 },
       { wch: 26 },
       { wch: 12 },
       { wch: 14 },
       { wch: 24 },
       { wch: 16 },
       { wch: 16 },
-      { wch: 14 },
       { wch: 16 }
     ];
-    XLSX.utils.book_append_sheet(wb, wsFull, 'OP_Database_Backup');
+    XLSX.utils.book_append_sheet(wb, wsFull, 'Master_OP_DB_File');
 
-    // Sheet 2: Active Sheet Batch on Screen
-    const currentSheetRows = currentBatchPatients.map((p, idx) => ({
+    // Sheet 2: Active Sheet Batch on Screen (Descending Order)
+    const currentSheetRows = descendingBatchPatients.map((p, idx) => ({
       'Sl.No': idx + 1,
       'OP Number': p.opNo || '',
       'Patient Name': p.name || '',
@@ -633,7 +697,7 @@ const OpRegistrationPage = () => {
     }
 
     const fileDate = formatTodayDDMMYYYY().replace(/\//g, '-');
-    XLSX.writeFile(wb, `GH_Virudhachalam_OP_DB_Backup_${fileDate}.xlsx`);
+    XLSX.writeFile(wb, `GH_Virudhachalam_OP_Master_DB_${fileDate}.xlsx`);
   };
 
   // SQL DATABASE BACKUP DOWNLOAD (.sql)
@@ -642,7 +706,7 @@ const OpRegistrationPage = () => {
     const esc = (val) => String(val ?? '').replace(/'/g, "''");
     const lines = [
       `-- ====================================================================`,
-      `-- GOVERNMENT HOSPITAL, VIRUDHACHALAM - OP REGISTRATION DB BACKUP`,
+      `-- GOVERNMENT HOSPITAL, VIRUDHACHALAM - OP REGISTRATION MASTER DB FILE`,
       `-- Backup Date: ${formatTodayDDMMYYYY()} ${formatNowTime12h()}`,
       `-- Total Records: ${records.length}`,
       `-- ====================================================================`,
@@ -665,7 +729,7 @@ const OpRegistrationPage = () => {
     ];
 
     records.forEach((r, idx) => {
-      const serial = r.opSerial || idx + 561;
+      const serial = getOpSerialNumber(r) || idx + 561;
       lines.push(
         `INSERT INTO op_patient_registrations (op_serial, op_no, patient_name, age, gender, address, reg_date, reg_time, printed, archived) VALUES (${serial}, '${esc(r.opNo)}', '${esc(r.name)}', '${esc(r.age)}', '${esc(r.gender)}', '${esc(r.address)}', '${esc(r.date)}', '${esc(r.time)}', ${r.printed ? 'TRUE' : 'FALSE'}, ${r.archived ? 'TRUE' : 'FALSE'}) ON CONFLICT (op_no) DO NOTHING;`
       );
@@ -675,7 +739,7 @@ const OpRegistrationPage = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `GH_Virudhachalam_OP_DB_Backup_${formatTodayDDMMYYYY().replace(/\//g, '-')}.sql`;
+    a.download = `GH_Virudhachalam_OP_Master_DB_${formatTodayDDMMYYYY().replace(/\//g, '-')}.sql`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -687,7 +751,8 @@ const OpRegistrationPage = () => {
     const payload = {
       hospital: 'Government Hospital, Virudhachalam',
       district: 'Cuddalore District',
-      module: 'OP Registration & OP Slip Printing System',
+      module: 'OP Registration Dashboard - Master DB File',
+      order: 'DESCENDING_BY_OP_NO',
       backupDate: formatTodayDDMMYYYY(),
       backupTime: formatNowTime12h(),
       totalRecords: combinedDbRecords.length,
@@ -697,14 +762,14 @@ const OpRegistrationPage = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `GH_Virudhachalam_OP_DB_Backup_${formatTodayDDMMYYYY().replace(/\//g, '-')}.json`;
+    a.download = `GH_Virudhachalam_OP_Master_DB_${formatTodayDDMMYYYY().replace(/\//g, '-')}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
 
-  // Handle Step 2 Form Submit -> Sends data to Image 1 (OP Registration Dashboard) & Saves to PostgreSQL DB
+  // Handle Step 2 Form Submit -> Sends data to OP Registration Dashboard & Saves to PostgreSQL Master DB
   const handleRegisterSubmit = async (e) => {
     if (e) e.preventDefault();
     const trimmedName = nameInput.trim();
@@ -759,7 +824,11 @@ const OpRegistrationPage = () => {
 
     // 2. Local fallback if API didn't return
     if (!updatedList) {
-      const nextNum = opCounter + 1;
+      const maxExistingSerial = Math.max(
+        opCounter,
+        ...combinedDbRecords.map((r) => getOpSerialNumber(r))
+      );
+      const nextNum = maxExistingSerial + 1;
       const year = new Date().getFullYear();
       const newOpNo = `OP-${year}-${nextNum}`;
       createdPatient = {
@@ -802,16 +871,17 @@ const OpRegistrationPage = () => {
     setIsSubmitting(false);
     setTimeout(() => nameRef.current?.focus(), 50);
 
-    // Strict 4-Patient Auto-Print Rule: Only when 4th patient is registered (4/4), trigger A4 print!
-    if (countInThisBatch === 4 && !printedBatchesRef.current.has(newBatchIdx)) {
+    // AUTO PRINT MODE: When 4th patient is registered (4/4), automatically trigger A4 print!
+    if (autoPrintEnabled && countInThisBatch === 4 && !printedBatchesRef.current.has(newBatchIdx)) {
       printedBatchesRef.current.add(newBatchIdx);
+      setManualPrintOverrideSlips(null);
       setTimeout(() => {
         window.print();
       }, 500);
     }
   };
 
-  // Start a new 0/4 screen batch (archives active screen batch while preserving all DB records for Excel & DB Backup)
+  // Start a new 0/4 screen batch (archives active screen batch while preserving 100% of Master DB records)
   const handleStartFreshBatch = async () => {
     try {
       const res = await fetch('/api/op-registrations', { method: 'DELETE' });
@@ -840,6 +910,7 @@ const OpRegistrationPage = () => {
     return Array.from(s);
   }, [combinedDbRecords]);
 
+  // Filtered Master DB Records (already in Descending Order of OP No.)
   const filteredDbRecords = React.useMemo(() => {
     return combinedDbRecords.filter((r) => {
       if (dbDateFilter !== 'ALL' && r.date !== dbDateFilter) return false;
@@ -857,6 +928,9 @@ const OpRegistrationPage = () => {
 
   const qrTargetUrl = 'https://www.ghvdm.org/op-registration?view=mobile';
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(qrTargetUrl)}`;
+
+  // Slips to render on the A4 print sheet (in descending order matching the dashboard table, or manual override)
+  const slipsToPrint = manualPrintOverrideSlips || descendingBatchPatients;
 
   return (
     <div
@@ -911,7 +985,7 @@ const OpRegistrationPage = () => {
       `}</style>
 
       {/* SCREEN UI (Hidden during print) */}
-      <div className="no-print" style={{ maxWidth: '1500px', margin: '0 auto', padding: '0.75rem 1rem 2rem' }}>
+      <div className="no-print" style={{ maxWidth: '1380px', margin: '0 auto', padding: '0.75rem 1rem 2rem' }}>
         {/* TOP HEADER BANNER */}
         <header
           style={{
@@ -1326,10 +1400,7 @@ const OpRegistrationPage = () => {
                       }}
                     >
                       <Send size={18} />
-                      <div style={{ lineHeight: 1.15 }}>
-                        <div>பதிவு செய்</div>
-                        <div style={{ fontSize: '0.82rem' }}>Submit</div>
-                      </div>
+                      <span style={{ fontSize: '1.02rem' }}>பதிவு செய் / Submit</span>
                     </button>
                   </form>
                 </div>
@@ -1379,41 +1450,43 @@ const OpRegistrationPage = () => {
             </div>
           </div>
         ) : (
-          /* COMPUTER MODE: LEFT = IMAGE 2 (QR + MOBILE REGISTRATION FORM), RIGHT = IMAGE 1 (OP REGISTRATION DASHBOARD WITH EXCEL DOWNLOAD & DB BACKUP) */
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '320px minmax(0, 1fr)',
-              gap: '1.25rem',
-              marginTop: '1rem',
-              alignItems: 'start'
-            }}
-          >
-            {/* ================= LEFT COLUMN (IMAGE 2): 1. QR CODE -> 2. MOBILE INPUT FORM -> 3. OP NO CONFIRMATION ================= */}
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.45rem' }}>
-              {/* STEP 1: QR Code Scan Card */}
+          /* ================= COMPUTER MODE: EXACT LAYOUT MATCHING USER'S DESIGN ================= */
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '0.9rem' }}>
+            {/* TOP ROW: LEFT = [1] QR CODE SCAN CARD | RIGHT = [2] MOBILE REGISTRATION FORM CARD */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '280px minmax(0, 1fr)',
+                gap: '1.1rem',
+                alignItems: 'stretch'
+              }}
+            >
+              {/* STEP 1: QR Code Scan Card (Left) */}
               <div
                 style={{
-                  width: '100%',
                   background: 'linear-gradient(180deg, #ede9fe 0%, #f5f3ff 100%)',
                   border: '2px solid #c4b5fd',
-                  borderRadius: '16px',
-                  padding: '0.85rem',
+                  borderRadius: '18px',
+                  padding: '0.9rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
                   textAlign: 'center',
-                  boxShadow: '0 4px 12px rgba(109, 40, 217, 0.08)',
+                  boxShadow: '0 6px 18px rgba(109, 40, 217, 0.1)',
                   boxSizing: 'border-box'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', marginBottom: '0.55rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', width: '100%' }}>
                   <span
                     style={{
-                      width: '32px',
-                      height: '32px',
+                      width: '34px',
+                      height: '34px',
                       borderRadius: '50%',
                       background: '#6d28d9',
                       color: '#ffffff',
                       fontWeight: 900,
-                      fontSize: '1rem',
+                      fontSize: '1.05rem',
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -1422,7 +1495,7 @@ const OpRegistrationPage = () => {
                   >
                     1
                   </span>
-                  <div style={{ fontWeight: 900, color: '#1e1b4b', fontSize: '0.96rem', textAlign: 'left', lineHeight: 1.25 }}>
+                  <div style={{ fontWeight: 900, color: '#1e1b4b', fontSize: '1rem', textAlign: 'left', lineHeight: 1.25 }}>
                     QR Code-ஐ
                     <br />
                     Scan செய்யவும்
@@ -1432,88 +1505,113 @@ const OpRegistrationPage = () => {
                 <div
                   style={{
                     background: '#ffffff',
-                    padding: '0.55rem',
-                    borderRadius: '12px',
+                    padding: '0.65rem',
+                    borderRadius: '14px',
                     border: '2px solid #cbd5e1',
-                    display: 'inline-block'
+                    display: 'inline-block',
+                    margin: '0.5rem 0',
+                    boxShadow: '0 4px 10px rgba(0,0,0,0.06)'
                   }}
                 >
                   <img
                     src={qrImageUrl}
                     alt="GH Virudhachalam OP Registration QR Code"
-                    style={{ width: '136px', height: '136px', display: 'block' }}
+                    style={{ width: '165px', height: '165px', display: 'block' }}
                   />
                 </div>
-                <div style={{ fontSize: '0.72rem', color: '#4c1d95', fontWeight: 700, marginTop: '0.35rem' }}>
+
+                <div style={{ fontSize: '0.8rem', color: '#4c1d95', fontWeight: 800 }}>
                   📱 Scan for Mobile Self-Registration
                 </div>
               </div>
 
-              <div style={{ color: '#6d28d9', fontSize: '1.35rem', fontWeight: 900, lineHeight: 1 }}>⬇</div>
-
-              {/* STEP 2: Mobile Phone Registration Card */}
+              {/* STEP 2: Mobile Phone Registration Card (Right) */}
               <div
                 style={{
-                  width: '100%',
                   background: 'linear-gradient(180deg, #ede9fe 0%, #f5f3ff 100%)',
                   border: '2px solid #c4b5fd',
-                  borderRadius: '16px',
-                  padding: '0.85rem',
-                  boxShadow: '0 4px 12px rgba(109, 40, 217, 0.08)',
-                  boxSizing: 'border-box'
+                  borderRadius: '18px',
+                  padding: '0.85rem 1.25rem',
+                  boxShadow: '0 6px 18px rgba(109, 40, 217, 0.1)',
+                  boxSizing: 'border-box',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', marginBottom: '0.65rem' }}>
-                  <span
-                    style={{
-                      width: '32px',
-                      height: '32px',
-                      borderRadius: '50%',
-                      background: '#6d28d9',
-                      color: '#ffffff',
-                      fontWeight: 900,
-                      fontSize: '1rem',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0
-                    }}
-                  >
-                    2
-                  </span>
-                  <div style={{ fontWeight: 900, color: '#1e1b4b', fontSize: '0.96rem', lineHeight: 1.25 }}>
-                    பெயர், வயது
-                    <br />
-                    பதிவு செய்யவும்
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.55rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                    <span
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '50%',
+                        background: '#6d28d9',
+                        color: '#ffffff',
+                        fontWeight: 900,
+                        fontSize: '1.05rem',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0
+                      }}
+                    >
+                      2
+                    </span>
+                    <div style={{ fontWeight: 900, color: '#1e1b4b', fontSize: '1.1rem', lineHeight: 1.2 }}>
+                      பெயர், வயது பதிவு செய்யவும்
+                    </div>
                   </div>
+
+                  {lastRegistered && (
+                    <div
+                      style={{
+                        background: '#f0fdf4',
+                        border: '1.5px solid #4ade80',
+                        borderRadius: '999px',
+                        padding: '0.25rem 0.85rem',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.4rem',
+                        fontSize: '0.85rem',
+                        fontWeight: 900,
+                        color: '#15803d'
+                      }}
+                    >
+                      <CheckCircle2 size={16} />
+                      <span>பதிவு வெற்றி! OP No:</span>
+                      <span style={{ color: '#dc2626' }}>{lastRegistered.opNo}</span>
+                    </div>
+                  )}
                 </div>
 
+                {/* Dark Tablet/Phone Frame for Step 2 Form */}
                 <div
                   style={{
                     background: '#0f172a',
-                    borderRadius: '24px',
-                    padding: '8px',
+                    borderRadius: '22px',
+                    padding: '9px',
                     border: '3px solid #334155',
-                    boxShadow: '0 8px 20px rgba(15, 23, 42, 0.25)'
+                    boxShadow: '0 10px 24px rgba(15, 23, 42, 0.25)'
                   }}
                 >
-                  <div style={{ background: '#ffffff', borderRadius: '17px', overflow: 'hidden' }}>
+                  <div style={{ background: '#ffffff', borderRadius: '15px', overflow: 'hidden' }}>
                     <div
                       style={{
                         background: 'linear-gradient(135deg, #0b2e6b 0%, #1d4ed8 100%)',
-                        padding: '0.55rem 0.65rem',
+                        padding: '0.55rem 1rem',
                         color: '#ffffff',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '0.45rem'
+                        gap: '0.65rem'
                       }}
                     >
                       <img
                         src="/new_logo.jpg"
                         alt="Logo"
                         style={{
-                          width: '30px',
-                          height: '30px',
+                          width: '34px',
+                          height: '34px',
                           borderRadius: '50%',
                           background: '#ffffff',
                           padding: '1.5px',
@@ -1521,23 +1619,23 @@ const OpRegistrationPage = () => {
                         }}
                       />
                       <div style={{ lineHeight: 1.15 }}>
-                        <div style={{ fontSize: '0.8rem', fontWeight: 900 }}>GH Virudhachalam</div>
-                        <div style={{ fontSize: '0.73rem', fontWeight: 700, color: '#bae6fd' }}>OP Registration</div>
+                        <div style={{ fontSize: '0.98rem', fontWeight: 900 }}>GH Virudhachalam</div>
+                        <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#bae6fd' }}>OP Registration</div>
                       </div>
                     </div>
 
-                    <form onSubmit={handleRegisterSubmit} style={{ padding: '0.7rem' }}>
+                    <form onSubmit={handleRegisterSubmit} style={{ padding: '0.75rem 1rem' }}>
                       {formError && (
                         <div
                           style={{
                             background: '#fef2f2',
                             border: '1px solid #f87171',
                             color: '#b91c1c',
-                            padding: '0.35rem 0.5rem',
+                            padding: '0.35rem 0.6rem',
                             borderRadius: '6px',
-                            fontSize: '0.72rem',
+                            fontSize: '0.78rem',
                             fontWeight: 700,
-                            marginBottom: '0.45rem'
+                            marginBottom: '0.5rem'
                           }}
                         >
                           {formError}
@@ -1545,7 +1643,7 @@ const OpRegistrationPage = () => {
                       )}
 
                       <div style={{ marginBottom: '0.55rem' }}>
-                        <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800, color: '#1e293b', marginBottom: '0.2rem' }}>
+                        <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 900, color: '#1e293b', marginBottom: '0.22rem' }}>
                           👤 பெயர் / Name <span style={{ color: '#dc2626' }}>*</span>
                         </label>
                         <input
@@ -1562,10 +1660,10 @@ const OpRegistrationPage = () => {
                           placeholder="e.g. Rajamurukan"
                           style={{
                             width: '100%',
-                            padding: '0.48rem 0.6rem',
-                            borderRadius: '8px',
+                            padding: '0.52rem 0.75rem',
+                            borderRadius: '9px',
                             border: '1.5px solid #94a3b8',
-                            fontSize: '0.88rem',
+                            fontSize: '0.94rem',
                             fontWeight: 800,
                             color: '#0f172a',
                             boxSizing: 'border-box'
@@ -1573,9 +1671,9 @@ const OpRegistrationPage = () => {
                         />
                       </div>
 
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem', marginBottom: '0.55rem' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.55rem' }}>
                         <div>
-                          <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800, color: '#1e293b', marginBottom: '0.2rem' }}>
+                          <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 900, color: '#1e293b', marginBottom: '0.22rem' }}>
                             🗓️ வயது / Age <span style={{ color: '#dc2626' }}>*</span>
                           </label>
                           <input
@@ -1594,10 +1692,10 @@ const OpRegistrationPage = () => {
                             placeholder="53"
                             style={{
                               width: '100%',
-                              padding: '0.48rem 0.5rem',
-                              borderRadius: '8px',
+                              padding: '0.52rem 0.75rem',
+                              borderRadius: '9px',
                               border: '1.5px solid #94a3b8',
-                              fontSize: '0.88rem',
+                              fontSize: '0.94rem',
                               fontWeight: 800,
                               color: '#0f172a',
                               boxSizing: 'border-box'
@@ -1606,7 +1704,7 @@ const OpRegistrationPage = () => {
                         </div>
 
                         <div>
-                          <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800, color: '#1e293b', marginBottom: '0.2rem' }}>
+                          <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 900, color: '#1e293b', marginBottom: '0.22rem' }}>
                             ⚧ Gender <span style={{ color: '#dc2626' }}>*</span>
                           </label>
                           <select
@@ -1614,10 +1712,10 @@ const OpRegistrationPage = () => {
                             onChange={(e) => setGenderInput(e.target.value)}
                             style={{
                               width: '100%',
-                              padding: '0.48rem 0.35rem',
-                              borderRadius: '8px',
+                              padding: '0.52rem 0.65rem',
+                              borderRadius: '9px',
                               border: '1.5px solid #94a3b8',
-                              fontSize: '0.82rem',
+                              fontSize: '0.92rem',
                               fontWeight: 800,
                               color: '#0f172a',
                               background: '#ffffff',
@@ -1631,7 +1729,7 @@ const OpRegistrationPage = () => {
                       </div>
 
                       <div style={{ marginBottom: '0.65rem' }}>
-                        <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 800, color: '#1e293b', marginBottom: '0.2rem' }}>
+                        <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 900, color: '#1e293b', marginBottom: '0.22rem' }}>
                           📍 முகவரி / Address (விருப்பம்)
                         </label>
                         <input
@@ -1642,10 +1740,10 @@ const OpRegistrationPage = () => {
                           placeholder="(விருப்பம் / Optional)"
                           style={{
                             width: '100%',
-                            padding: '0.45rem 0.6rem',
-                            borderRadius: '8px',
+                            padding: '0.5rem 0.75rem',
+                            borderRadius: '9px',
                             border: '1.5px solid #cbd5e1',
-                            fontSize: '0.82rem',
+                            fontSize: '0.9rem',
                             fontWeight: 700,
                             color: '#0f172a',
                             boxSizing: 'border-box'
@@ -1664,115 +1762,34 @@ const OpRegistrationPage = () => {
                           borderRadius: '10px',
                           padding: '0.55rem',
                           fontWeight: 900,
-                          fontSize: '0.88rem',
+                          fontSize: '0.96rem',
                           cursor: 'pointer',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          gap: '0.4rem',
-                          boxShadow: '0 4px 10px rgba(22, 163, 74, 0.3)'
+                          gap: '0.55rem',
+                          boxShadow: '0 4px 12px rgba(22, 163, 74, 0.3)'
                         }}
                       >
-                        <Send size={15} />
-                        <div style={{ lineHeight: 1.15 }}>
+                        <Send size={17} />
+                        <div style={{ lineHeight: 1.1 }}>
                           <div>பதிவு செய்</div>
-                          <div style={{ fontSize: '0.74rem' }}>Submit</div>
+                          <div style={{ fontSize: '0.78rem' }}>Submit</div>
                         </div>
                       </button>
                     </form>
                   </div>
                 </div>
               </div>
-
-              <div style={{ color: '#6d28d9', fontSize: '1.35rem', fontWeight: 900, lineHeight: 1 }}>⬇</div>
-
-              {/* STEP 3: OP Number Confirmation Card */}
-              <div
-                style={{
-                  width: '100%',
-                  background: 'linear-gradient(180deg, #ede9fe 0%, #f5f3ff 100%)',
-                  border: '2px solid #c4b5fd',
-                  borderRadius: '16px',
-                  padding: '0.8rem',
-                  boxShadow: '0 4px 12px rgba(109, 40, 217, 0.08)',
-                  boxSizing: 'border-box'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', marginBottom: '0.55rem' }}>
-                  <span
-                    style={{
-                      width: '32px',
-                      height: '32px',
-                      borderRadius: '50%',
-                      background: '#6d28d9',
-                      color: '#ffffff',
-                      fontWeight: 900,
-                      fontSize: '1rem',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0
-                    }}
-                  >
-                    3
-                  </span>
-                  <div style={{ fontWeight: 900, color: '#1e1b4b', fontSize: '0.9rem', lineHeight: 1.25 }}>
-                    பதிவு வெற்றியாக
-                    <br />
-                    OP எண் வழங்கப்படும்
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    background: '#f0fdf4',
-                    border: '2px solid #4ade80',
-                    borderRadius: '12px',
-                    padding: '0.65rem',
-                    textAlign: 'center'
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.35rem',
-                      color: '#15803d',
-                      fontWeight: 900,
-                      fontSize: '0.95rem'
-                    }}
-                  >
-                    <CheckCircle2 size={18} />
-                    <span>பதிவு வெற்றி!</span>
-                  </div>
-                  <div
-                    style={{
-                      marginTop: '0.35rem',
-                      background: '#ffffff',
-                      borderRadius: '8px',
-                      padding: '0.38rem 0.5rem',
-                      border: '1px solid #bbf7d0',
-                      fontWeight: 900,
-                      fontSize: '0.98rem',
-                      color: '#0f172a'
-                    }}
-                  >
-                    OP No :{' '}
-                    <span style={{ color: '#dc2626' }}>
-                      {lastRegistered?.opNo || (patients.length > 0 ? patients[patients.length - 1].opNo : '—')}
-                    </span>
-                  </div>
-                </div>
-              </div>
             </div>
 
-            {/* ================= RIGHT COLUMN (IMAGE 1): OP REGISTRATION DASHBOARD + EXCEL DOWNLOAD + DB BACKUP ================= */}
+            {/* MIDDLE ROW: FULL-WIDTH OP REGISTRATION DASHBOARD MONITOR */}
             <div
               style={{
                 width: '100%',
                 background: '#1e293b',
                 borderRadius: '20px',
-                padding: '14px',
+                padding: '13px',
                 boxShadow: '0 16px 36px rgba(15, 23, 42, 0.25)',
                 border: '4px solid #334155',
                 boxSizing: 'border-box'
@@ -1789,7 +1806,7 @@ const OpRegistrationPage = () => {
                 <div
                   style={{
                     background: 'linear-gradient(90deg, #0b2e6b 0%, #1d4ed8 100%)',
-                    padding: '0.7rem 1.1rem',
+                    padding: '0.7rem 1.15rem',
                     color: '#ffffff',
                     display: 'flex',
                     alignItems: 'center',
@@ -1812,7 +1829,7 @@ const OpRegistrationPage = () => {
                       }}
                     />
                     <div>
-                      <div style={{ fontSize: '1.02rem', fontWeight: 900 }}>
+                      <div style={{ fontSize: '1.04rem', fontWeight: 900 }}>
                         அரசு மருத்துவமனை, விருத்தாசலம்
                       </div>
                       <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#dbeafe' }}>
@@ -1821,19 +1838,30 @@ const OpRegistrationPage = () => {
                     </div>
                   </div>
 
-                  <div
+                  {/* CLICKABLE MASTER DB FILE BUTTON: "OP Registration Dashboard" */}
+                  <button
+                    type="button"
+                    onClick={() => setShowDbBackupModal(true)}
+                    title="Click to open Master DB File (All OP Registrations, Excel & SQL Backup)"
                     style={{
                       background: '#ffffff',
                       color: '#0b2e6b',
-                      padding: '0.38rem 1rem',
+                      padding: '0.45rem 1.25rem',
                       borderRadius: '999px',
                       fontWeight: 900,
-                      fontSize: '0.92rem',
-                      boxShadow: '0 2px 6px rgba(0,0,0,0.15)'
+                      fontSize: '0.94rem',
+                      border: '2px solid #93c5fd',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      boxShadow: '0 3px 10px rgba(0,0,0,0.18)',
+                      transition: 'transform 0.15s ease, box-shadow 0.15s ease'
                     }}
                   >
-                    OP Registration Dashboard
-                  </div>
+                    <Database size={16} color="#1d4ed8" />
+                    <span>OP Registration Dashboard</span>
+                  </button>
                 </div>
 
                 {/* Monitor Batch Controls + Excel Download & DB Backup Bar */}
@@ -1876,7 +1904,7 @@ const OpRegistrationPage = () => {
                     })}
                   </div>
 
-                  {/* Action Buttons: Excel Download, DB Backup, Print Sheet, New 0/4 Batch */}
+                  {/* Action Buttons: Excel Download, DB File & Backup, Print Sheet, New 0/4 Batch */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                     <button
                       type="button"
@@ -1895,7 +1923,7 @@ const OpRegistrationPage = () => {
                         gap: '0.35rem',
                         boxShadow: '0 2px 6px rgba(5, 150, 105, 0.28)'
                       }}
-                      title="Download All OP Registrations as Excel (.xlsx)"
+                      title="Download Master OP Registrations as Excel (.xlsx)"
                     >
                       <FileSpreadsheet size={14} />
                       <span>Excel Download ({combinedDbRecords.length})</span>
@@ -1918,34 +1946,33 @@ const OpRegistrationPage = () => {
                         gap: '0.35rem',
                         boxShadow: '0 2px 6px rgba(109, 40, 217, 0.28)'
                       }}
-                      title="Open Database Backup & Full Records Viewer (Excel / SQL / JSON)"
+                      title="Open Master DB File & Backup Viewer (Excel / SQL / JSON)"
                     >
                       <Database size={14} />
                       <span>DB File &amp; Backup</span>
                     </button>
 
-                    {currentBatchCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => window.print()}
-                        style={{
-                          background: '#16a34a',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '7px',
-                          padding: '0.3rem 0.75rem',
-                          fontWeight: 800,
-                          fontSize: '0.78rem',
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.3rem'
-                        }}
-                      >
-                        <Printer size={14} />
-                        <span>Print Sheet</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleManualPrintClick(null)}
+                      style={{
+                        background: '#16a34a',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '7px',
+                        padding: '0.3rem 0.75rem',
+                        fontWeight: 800,
+                        fontSize: '0.78rem',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.3rem'
+                      }}
+                      title="Manual Print Current A4 Sheet"
+                    >
+                      <Printer size={14} />
+                      <span>Print Sheet</span>
+                    </button>
 
                     <button
                       type="button"
@@ -1970,7 +1997,7 @@ const OpRegistrationPage = () => {
                   </div>
                 </div>
 
-                {/* Monitor OP Table */}
+                {/* Monitor OP Table: OP No. in DESCENDING ORDER + Manual Click Orange Print Button in every row */}
                 <div style={{ padding: '0.85rem 1rem 1rem' }}>
                   <table
                     style={{
@@ -1986,17 +2013,32 @@ const OpRegistrationPage = () => {
                           color: '#ffffff'
                         }}
                       >
-                        <th style={{ padding: '0.6rem 0.65rem', textAlign: 'center', border: '1px solid #cbd5e1', width: '70px' }}>Sl.No</th>
-                        <th style={{ padding: '0.6rem 0.75rem', textAlign: 'left', border: '1px solid #cbd5e1' }}>OP No.</th>
-                        <th style={{ padding: '0.6rem 0.75rem', textAlign: 'left', border: '1px solid #cbd5e1' }}>Patient Name</th>
-                        <th style={{ padding: '0.6rem 0.65rem', textAlign: 'center', border: '1px solid #cbd5e1', width: '100px' }}>Age</th>
-                        <th style={{ padding: '0.6rem 0.65rem', textAlign: 'center', border: '1px solid #cbd5e1', width: '130px' }}>Time</th>
-                        <th style={{ padding: '0.6rem 0.65rem', textAlign: 'center', border: '1px solid #cbd5e1', width: '95px' }}>Print</th>
+                        <th style={{ padding: '0.6rem 0.65rem', textAlign: 'center', border: '1px solid #cbd5e1', width: '75px' }}>
+                          Sl.No
+                        </th>
+                        <th
+                          style={{ padding: '0.6rem 0.75rem', textAlign: 'left', border: '1px solid #cbd5e1', width: '210px' }}
+                          title="Sorted in Descending Order (Newest OP No. First)"
+                        >
+                          OP No. ↓
+                        </th>
+                        <th style={{ padding: '0.6rem 0.75rem', textAlign: 'left', border: '1px solid #cbd5e1' }}>
+                          Patient Name
+                        </th>
+                        <th style={{ padding: '0.6rem 0.65rem', textAlign: 'center', border: '1px solid #cbd5e1', width: '115px' }}>
+                          Age
+                        </th>
+                        <th style={{ padding: '0.6rem 0.65rem', textAlign: 'center', border: '1px solid #cbd5e1', width: '140px' }}>
+                          Time
+                        </th>
+                        <th style={{ padding: '0.6rem 0.65rem', textAlign: 'center', border: '1px solid #cbd5e1', width: '105px' }}>
+                          Print
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
                       {[0, 1, 2, 3].map((slotIdx) => {
-                        const p = currentBatchPatients[slotIdx];
+                        const p = descendingBatchPatients[slotIdx];
                         const isFourthRow = slotIdx === 3 && Boolean(p);
                         const genderShort = p
                           ? p.gender?.toLowerCase().startsWith('f') || p.gender === 'பெண்'
@@ -2019,12 +2061,12 @@ const OpRegistrationPage = () => {
                               transition: 'background 0.25s ease'
                             }}
                           >
-                            <td style={{ padding: '0.65rem', textAlign: 'center', border: '1px solid #cbd5e1', fontSize: '0.96rem' }}>
+                            <td style={{ padding: '0.6rem', textAlign: 'center', border: '1px solid #cbd5e1', fontSize: '0.96rem' }}>
                               {slotIdx + 1}
                             </td>
                             <td
                               style={{
-                                padding: '0.65rem 0.75rem',
+                                padding: '0.6rem 0.75rem',
                                 border: '1px solid #cbd5e1',
                                 color: p ? '#dc2626' : '#94a3b8',
                                 fontWeight: 900,
@@ -2035,7 +2077,7 @@ const OpRegistrationPage = () => {
                             </td>
                             <td
                               style={{
-                                padding: '0.65rem 0.75rem',
+                                padding: '0.6rem 0.75rem',
                                 border: '1px solid #cbd5e1',
                                 color: p ? '#0f172a' : '#94a3b8',
                                 fontWeight: 900,
@@ -2044,165 +2086,210 @@ const OpRegistrationPage = () => {
                             >
                               {p ? p.name : '—'}
                             </td>
-                            <td style={{ padding: '0.65rem', textAlign: 'center', border: '1px solid #cbd5e1', fontSize: '0.95rem' }}>
+                            <td style={{ padding: '0.6rem', textAlign: 'center', border: '1px solid #cbd5e1', fontSize: '0.95rem' }}>
                               {p ? `${p.age}/${genderShort}` : '—'}
                             </td>
-                            <td style={{ padding: '0.65rem', textAlign: 'center', border: '1px solid #cbd5e1', fontSize: '0.92rem' }}>
+                            <td style={{ padding: '0.6rem', textAlign: 'center', border: '1px solid #cbd5e1', fontSize: '0.92rem' }}>
                               {p ? p.time : '—'}
                             </td>
-                            <td style={{ padding: '0.65rem', textAlign: 'center', border: '1px solid #cbd5e1' }}>
-                              {p ? (
-                                isBatchFull || p.printed ? (
+                            {/* MANUAL CLICK ORANGE PRINT BUTTON IN EVERY ROW */}
+                            <td style={{ padding: '0.45rem', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', position: 'relative' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleManualPrintClick(p || null, slotIdx)}
+                                  title={
+                                    p
+                                      ? `Manual Click to Print (${p.opNo} - ${p.name})`
+                                      : `Manual Click to Print Sheet (Slot #${slotIdx + 1})`
+                                  }
+                                  style={{
+                                    width: '38px',
+                                    height: '38px',
+                                    borderRadius: '10px',
+                                    background: '#d97706',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    boxShadow: '0 2px 6px rgba(217, 119, 6, 0.35)',
+                                    transition: 'transform 0.12s ease, background 0.15s ease'
+                                  }}
+                                >
+                                  <Printer size={20} />
+                                </button>
+                                {p && (isBatchFull || p.printed) && (
                                   <span
                                     style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      width: '24px',
-                                      height: '24px',
+                                      position: 'absolute',
+                                      top: '-5px',
+                                      right: '-7px',
+                                      width: '16px',
+                                      height: '16px',
                                       borderRadius: '50%',
                                       background: '#16a34a',
                                       color: '#ffffff',
-                                      fontSize: '0.82rem',
-                                      fontWeight: 900
-                                    }}
-                                    title="Printed (4/4)"
-                                  >
-                                    ✓
-                                  </span>
-                                ) : (
-                                  <span
-                                    style={{
+                                      fontSize: '0.65rem',
+                                      fontWeight: 900,
                                       display: 'inline-flex',
                                       alignItems: 'center',
                                       justifyContent: 'center',
-                                      padding: '0.15rem 0.45rem',
-                                      borderRadius: '999px',
-                                      background: '#fef3c7',
-                                      color: '#b45309',
-                                      fontSize: '0.74rem',
-                                      fontWeight: 900,
-                                      border: '1px solid #fcd34d'
+                                      border: '1.5px solid #ffffff'
                                     }}
-                                    title="Waiting for 4/4 patients to Auto Print"
+                                    title="Printed (✓)"
                                   >
-                                    ⏳ {currentBatchCount}/4
+                                    ✓
                                   </span>
-                                )
-                              ) : (
-                                <span style={{ color: '#cbd5e1' }}>—</span>
-                              )}
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
                       })}
                     </tbody>
                   </table>
+                </div>
+              </div>
+            </div>
 
-                  {/* Monitor Bottom Status Bar: Registered Count (X / 4) + Auto Print Status */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'stretch',
-                      justifyContent: 'space-between',
-                      gap: '0.85rem',
-                      marginTop: '0.85rem',
-                      flexWrap: 'wrap'
-                    }}
-                  >
-                    {/* Registered Count Box */}
-                    <div
-                      style={{
-                        flex: '1',
-                        background: '#f8fafc',
-                        border: '2px solid #cbd5e1',
-                        borderRadius: '12px',
-                        padding: '0.6rem 0.9rem',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between'
-                      }}
-                    >
-                      <div style={{ lineHeight: 1.25 }}>
-                        <div style={{ fontSize: '0.86rem', fontWeight: 900, color: '#0f172a' }}>
-                          பதிவு எண்ணிக்கை /
-                        </div>
-                        <div style={{ fontSize: '0.86rem', fontWeight: 800, color: '#334155' }}>
-                          Registered Count :
-                        </div>
-                      </div>
-                      <div
-                        style={{
-                          fontSize: '1.6rem',
-                          fontWeight: 900,
-                          color: isBatchFull ? '#15803d' : '#d97706',
-                          background: isBatchFull ? '#dcfce7' : '#fef3c7',
-                          padding: '0.22rem 0.85rem',
-                          borderRadius: '10px',
-                          border: `1.5px solid ${isBatchFull ? '#4ade80' : '#fcd34d'}`
-                        }}
-                      >
-                        {currentBatchCount} / 4
-                      </div>
-                    </div>
-
-                    {/* Auto Print Status Box */}
-                    <div
-                      style={{
-                        flex: '1.3',
-                        background: isBatchFull ? '#f0fdf4' : '#fffbeb',
-                        border: `2px solid ${isBatchFull ? '#22c55e' : '#f59e0b'}`,
-                        borderRadius: '12px',
-                        padding: '0.6rem 0.9rem',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.65rem'
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: '40px',
-                          height: '40px',
-                          borderRadius: '10px',
-                          background: isBatchFull ? '#16a34a' : '#d97706',
-                          color: '#ffffff',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0
-                        }}
-                      >
-                        <Printer size={22} />
-                      </div>
-                      {isBatchFull ? (
-                        <div style={{ lineHeight: 1.25 }}>
-                          <div style={{ fontSize: '0.9rem', fontWeight: 900, color: '#14532d' }}>
-                            தானாக அச்சிடல் தொடங்குகிறது...
-                          </div>
-                          <div style={{ fontSize: '0.86rem', fontWeight: 900, color: '#15803d' }}>
-                            Auto Print Started... (Epson L6460)
-                          </div>
-                        </div>
-                      ) : (
-                        <div style={{ lineHeight: 1.25 }}>
-                          <div style={{ fontSize: '0.86rem', fontWeight: 900, color: '#92400e' }}>
-                            4 நோயாளிகள் முடிந்ததும் Auto Print ஆகும்
-                          </div>
-                          <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#b45309' }}>
-                            Waiting for {4 - currentBatchCount} more patient(s) to Auto Print
-                          </div>
-                        </div>
-                      )}
-                    </div>
+            {/* BOTTOM ROW (OUTSIDE MONITOR): REGISTERED COUNT (X / 4) + AUTO PRINT & MANUAL PRINT STATUS BAR */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'minmax(280px, 1fr) minmax(340px, 1.45fr)',
+                gap: '1.1rem',
+                alignItems: 'stretch'
+              }}
+            >
+              {/* Left Box: Registered Count */}
+              <div
+                style={{
+                  background: '#f8fafc',
+                  border: '2px solid #cbd5e1',
+                  borderRadius: '14px',
+                  padding: '0.7rem 1.15rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  boxShadow: '0 4px 12px rgba(15, 23, 42, 0.06)'
+                }}
+              >
+                <div style={{ lineHeight: 1.3 }}>
+                  <div style={{ fontSize: '0.94rem', fontWeight: 900, color: '#0f172a' }}>
+                    பதிவு எண்ணிக்கை /
+                  </div>
+                  <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#334155' }}>
+                    Registered Count :
                   </div>
                 </div>
+                <div
+                  style={{
+                    fontSize: '1.65rem',
+                    fontWeight: 900,
+                    color: isBatchFull ? '#15803d' : '#d97706',
+                    background: isBatchFull ? '#dcfce7' : '#fef3c7',
+                    padding: '0.25rem 0.95rem',
+                    borderRadius: '10px',
+                    border: `1.5px solid ${isBatchFull ? '#4ade80' : '#fcd34d'}`
+                  }}
+                >
+                  {currentBatchCount} / 4
+                </div>
+              </div>
+
+              {/* Right Box: Auto Print + Manual Print Status Box */}
+              <div
+                style={{
+                  background: isBatchFull ? '#f0fdf4' : '#fffbeb',
+                  border: `2px solid ${isBatchFull ? '#22c55e' : '#f59e0b'}`,
+                  borderRadius: '14px',
+                  padding: '0.7rem 1.15rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.75rem',
+                  boxShadow: '0 4px 12px rgba(15, 23, 42, 0.06)'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => handleManualPrintClick(null)}
+                    title="Click for Immediate Manual Print"
+                    style={{
+                      width: '44px',
+                      height: '44px',
+                      borderRadius: '11px',
+                      background: isBatchFull ? '#16a34a' : '#d97706',
+                      color: '#ffffff',
+                      border: 'none',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      boxShadow: '0 3px 8px rgba(217, 119, 6, 0.3)'
+                    }}
+                  >
+                    <Printer size={23} />
+                  </button>
+
+                  {isBatchFull ? (
+                    <div style={{ lineHeight: 1.3 }}>
+                      <div style={{ fontSize: '0.94rem', fontWeight: 900, color: '#14532d' }}>
+                        தானாக அச்சிடல் தொடங்குகிறது... (Auto &amp; Manual Print)
+                      </div>
+                      <div style={{ fontSize: '0.86rem', fontWeight: 900, color: '#15803d' }}>
+                        Auto Print Started (4/4) • Click 🖨️ anytime for Manual Print
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ lineHeight: 1.3 }}>
+                      <div style={{ fontSize: '0.92rem', fontWeight: 900, color: '#92400e' }}>
+                        4 நோயாளிகள் முடிந்ததும் Auto Print ஆகும்
+                      </div>
+                      <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#b45309' }}>
+                        Waiting for {4 - currentBatchCount} more patient(s) to Auto Print (or click 🖨️ for Manual Print)
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Auto-Print Toggle Badge */}
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    background: '#ffffff',
+                    border: '1.5px solid #fcd34d',
+                    borderRadius: '999px',
+                    padding: '0.28rem 0.65rem',
+                    fontSize: '0.75rem',
+                    fontWeight: 900,
+                    color: '#92400e',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap'
+                  }}
+                  title="Enable/Disable Automatic Printing on 4th Patient"
+                >
+                  <input
+                    type="checkbox"
+                    checked={autoPrintEnabled}
+                    onChange={(e) => setAutoPrintEnabled(e.target.checked)}
+                    style={{ accentColor: '#d97706', cursor: 'pointer' }}
+                  />
+                  <span>Auto Print</span>
+                </label>
               </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* DB FILE & DB BACKUP + EXCEL DOWNLOAD MODAL */}
+      {/* MASTER DB FILE, DB BACKUP & EXCEL DOWNLOAD MODAL (Opened by clicking "OP Registration Dashboard" or "DB File & Backup") */}
       {showDbBackupModal && (
         <div
           className="no-print"
@@ -2223,7 +2310,7 @@ const OpRegistrationPage = () => {
               background: '#ffffff',
               borderRadius: '18px',
               width: '100%',
-              maxWidth: '980px',
+              maxWidth: '1020px',
               maxHeight: '88vh',
               display: 'flex',
               flexDirection: 'column',
@@ -2247,10 +2334,10 @@ const OpRegistrationPage = () => {
                 <Database size={24} />
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 900 }}>
-                    OP Registration — DB File, DB Backup &amp; Excel Download
+                    OP Registration Dashboard — Master DB File &amp; Backup
                   </h3>
                   <div style={{ fontSize: '0.78rem', color: '#dbeafe', fontWeight: 700 }}>
-                    PostgreSQL Database (`op_patient_registrations`) • Total Saved Records: {combinedDbRecords.length}
+                    Master Database (`op_patient_registrations` • Descending Order by OP No.) • Total Records: {combinedDbRecords.length}
                   </div>
                 </div>
               </div>
@@ -2309,7 +2396,7 @@ const OpRegistrationPage = () => {
                   }}
                 >
                   <FileSpreadsheet size={18} />
-                  <span>Download Excel (.xlsx)</span>
+                  <span>Download Master Excel (.xlsx)</span>
                 </button>
 
                 {/* 2. SQL DB Backup Download (.sql) */}
@@ -2332,7 +2419,7 @@ const OpRegistrationPage = () => {
                   }}
                 >
                   <Database size={17} />
-                  <span>Download DB File (.sql Backup)</span>
+                  <span>Download Master DB (.sql)</span>
                 </button>
 
                 {/* 3. JSON DB Backup Download (.json) */}
@@ -2355,7 +2442,7 @@ const OpRegistrationPage = () => {
                   }}
                 >
                   <Download size={17} />
-                  <span>Download DB Backup (.json)</span>
+                  <span>Download Master Backup (.json)</span>
                 </button>
               </div>
 
@@ -2405,19 +2492,19 @@ const OpRegistrationPage = () => {
               </div>
             </div>
 
-            {/* Database Records Table */}
+            {/* Master Database Records Table (Descending Order by OP No.) */}
             <div style={{ padding: '1rem 1.25rem', overflowY: 'auto', flex: 1 }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}>
                 <thead>
                   <tr style={{ background: '#0b2e6b', color: '#ffffff' }}>
                     <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Sl.No</th>
-                    <th style={{ padding: '0.55rem 0.7rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>OP No.</th>
+                    <th style={{ padding: '0.55rem 0.7rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>OP No. ↓</th>
                     <th style={{ padding: '0.55rem 0.7rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Patient Name</th>
                     <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Age / Gender</th>
                     <th style={{ padding: '0.55rem 0.7rem', border: '1px solid #cbd5e1', textAlign: 'left' }}>Address</th>
                     <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Date</th>
                     <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Time</th>
-                    <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Print</th>
+                    <th style={{ padding: '0.55rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>Manual Print</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2447,12 +2534,27 @@ const OpRegistrationPage = () => {
                           </td>
                           <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>{r.date}</td>
                           <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>{r.time}</td>
-                          <td style={{ padding: '0.5rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                            {r.printed ? (
-                              <span style={{ color: '#16a34a', fontWeight: 900 }}>✓ Printed</span>
-                            ) : (
-                              <span style={{ color: '#d97706', fontWeight: 800 }}>⏳ Waiting</span>
-                            )}
+                          <td style={{ padding: '0.45rem', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleManualPrintClick(r, idx % 4)}
+                              title={`Manual Print ${r.opNo}`}
+                              style={{
+                                width: '34px',
+                                height: '34px',
+                                borderRadius: '8px',
+                                background: '#d97706',
+                                color: '#ffffff',
+                                border: 'none',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                boxShadow: '0 2px 5px rgba(217, 119, 6, 0.3)'
+                              }}
+                            >
+                              <Printer size={17} />
+                            </button>
                           </td>
                         </tr>
                       );
@@ -2468,7 +2570,7 @@ const OpRegistrationPage = () => {
       {/* PRINT-ONLY A4 CONTAINER (2×2 GRID = 4 OP SLIPS ON 1 A4 SHEET FOR EPSON L6460) */}
       <div id="epson-l6460-a4-print-sheet" style={{ display: 'none' }}>
         {[0, 1, 2, 3].map((slotIdx) => (
-          <OpSlipCard key={slotIdx} slip={currentBatchPatients[slotIdx] || null} index={slotIdx} />
+          <OpSlipCard key={slotIdx} slip={slipsToPrint[slotIdx] || null} index={slotIdx} />
         ))}
       </div>
     </div>

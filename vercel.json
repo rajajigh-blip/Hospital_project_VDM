@@ -5,6 +5,7 @@
   "rewrites": [
     { "source": "/api/send-vendor-otp", "destination": "/api/send-vendor-otp" },
     { "source": "/api/op-registrations", "destination": "/api/tenders-sql?route=op-registrations" },
+    { "source": "/api/ward-diet-book-records", "destination": "/api/tenders-sql?route=ward-diet-book-records" },
     { "source": "/api/tenders/etender/send-vendor-otp", "destination": "/api/send-vendor-otp" },
     { "source": "/api/send-etender-email", "destination": "/api/send-etender-email" },
     { "source": "/api/tenders/audit-history", "destination": "/api/tenders-sql?route=audit-history" },

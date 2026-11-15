@@ -284,6 +284,44 @@ async function ensureSchema(db) {
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_etender_req_orig_ref_unique ON etender_requirements (original_requirement_ref_no);`
   );
 
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS op_patient_registrations (
+      id BIGSERIAL PRIMARY KEY,
+      op_serial INTEGER NOT NULL,
+      op_no VARCHAR(64) UNIQUE NOT NULL,
+      patient_name VARCHAR(255) NOT NULL,
+      age VARCHAR(32) NOT NULL,
+      gender VARCHAR(32) NOT NULL,
+      address TEXT DEFAULT '',
+      reg_date VARCHAR(32) NOT NULL,
+      reg_time VARCHAR(32) NOT NULL,
+      printed BOOLEAN DEFAULT FALSE,
+      archived BOOLEAN DEFAULT FALSE,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );`
+  );
+  await safeExec(db, `ALTER TABLE op_patient_registrations ADD COLUMN IF NOT EXISTS archived BOOLEAN DEFAULT FALSE;`);
+
+  // Independent Isolated Database for Ward Diet Book (By Ward Staff Nurse)
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS ward_diet_book_records_db (
+      id BIGSERIAL PRIMARY KEY,
+      diet_date VARCHAR(32) NOT NULL,
+      ward_name VARCHAR(255) NOT NULL,
+      staff_nurse_name VARCHAR(255) DEFAULT '',
+      diet_count INTEGER NOT NULL DEFAULT 0,
+      egg_count INTEGER NOT NULL DEFAULT 0,
+      total_patient INTEGER NOT NULL DEFAULT 0,
+      self_diet INTEGER NOT NULL DEFAULT 0,
+      diet_remarks TEXT DEFAULT '',
+      ward_diet_book_photo TEXT DEFAULT '',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (diet_date, ward_name)
+    );`
+  );
+
   // Ensure previously approved records are present in central PostgreSQL database if table is empty
   try {
     const countRes = await db.query(`SELECT COUNT(*) AS cnt FROM approved_rate_master`);
@@ -1821,6 +1859,252 @@ export default async function handler(req, res) {
         } finally {
           client.release();
         }
+      }
+    }
+
+    if (route === 'op-registrations') {
+      if (req.method === 'GET') {
+        const allRes = await db.query(
+          `SELECT id, op_serial AS "opSerial", op_no AS "opNo", patient_name AS "name",
+                  age, gender, address, reg_date AS "date", reg_time AS "time", printed,
+                  COALESCE(archived, FALSE) AS archived, created_at AS "createdAt"
+           FROM op_patient_registrations
+           ORDER BY id ASC`
+        );
+        const allRows = allRes.rows || [];
+        const activeRows = allRows.filter((r) => !r.archived);
+        return res.status(200).json({
+          patients: activeRows,
+          allDbPatients: allRows
+        });
+      }
+
+      if (req.method === 'POST') {
+        const name = String(body.name || '').trim();
+        const age = String(body.age || '').trim();
+        const gender = String(body.gender || 'Male').trim();
+        const address = String(body.address || '').trim();
+        const date = String(body.date || '').trim();
+        const time = String(body.time || '').trim();
+
+        if (!name || !age) {
+          return res.status(400).json({ error: 'Name and Age are required' });
+        }
+
+        const maxRes = await db.query(
+          `SELECT COALESCE(MAX(op_serial), 560) AS max_serial FROM op_patient_registrations`
+        );
+        const nextSerial = Number(maxRes.rows[0]?.max_serial || 560) + 1;
+        const year = new Date().getFullYear();
+        const opNo = `OP-${year}-${nextSerial}`;
+
+        const insRes = await db.query(
+          `INSERT INTO op_patient_registrations
+            (op_serial, op_no, patient_name, age, gender, address, reg_date, reg_time, printed, archived)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, FALSE)
+           RETURNING id, op_serial AS "opSerial", op_no AS "opNo", patient_name AS "name",
+                     age, gender, address, reg_date AS "date", reg_time AS "time", printed, archived, created_at AS "createdAt"`,
+          [nextSerial, opNo, name, age, gender, address, date, time]
+        );
+
+        const allRes = await db.query(
+          `SELECT id, op_serial AS "opSerial", op_no AS "opNo", patient_name AS "name",
+                  age, gender, address, reg_date AS "date", reg_time AS "time", printed,
+                  COALESCE(archived, FALSE) AS archived, created_at AS "createdAt"
+           FROM op_patient_registrations
+           ORDER BY id ASC`
+        );
+        const allRows = allRes.rows || [];
+        const activeRows = allRows.filter((r) => !r.archived);
+        const totalActiveNow = activeRows.length;
+
+        // If 4th patient of the active batch is reached (totalActiveNow % 4 === 0), mark those 4 rows as printed = TRUE
+        if (totalActiveNow > 0 && totalActiveNow % 4 === 0) {
+          const last4Ids = activeRows.slice(totalActiveNow - 4).map((r) => r.id);
+          await db.query(
+            `UPDATE op_patient_registrations SET printed = TRUE WHERE id = ANY($1::bigint[])`,
+            [last4Ids]
+          );
+          for (let i = totalActiveNow - 4; i < totalActiveNow; i++) {
+            activeRows[i].printed = true;
+          }
+          for (const row of allRows) {
+            if (last4Ids.includes(row.id)) row.printed = true;
+          }
+        }
+
+        return res.status(200).json({
+          patient: insRes.rows[0],
+          patients: activeRows,
+          allDbPatients: allRows,
+          autoPrintTriggered: totalActiveNow > 0 && totalActiveNow % 4 === 0
+        });
+      }
+
+      if (req.method === 'PATCH' || req.method === 'PUT') {
+        const ids = Array.isArray(body.ids) ? body.ids : body.id ? [body.id] : [];
+        const opNos = Array.isArray(body.opNos) ? body.opNos : body.opNo ? [body.opNo] : [];
+        if (ids.length > 0) {
+          await db.query(
+            `UPDATE op_patient_registrations SET printed = TRUE WHERE id = ANY($1::bigint[])`,
+            [ids]
+          );
+        } else if (opNos.length > 0) {
+          await db.query(
+            `UPDATE op_patient_registrations SET printed = TRUE WHERE op_no = ANY($1::text[])`,
+            [opNos]
+          );
+        }
+        const allRes = await db.query(
+          `SELECT id, op_serial AS "opSerial", op_no AS "opNo", patient_name AS "name",
+                  age, gender, address, reg_date AS "date", reg_time AS "time", printed,
+                  COALESCE(archived, FALSE) AS archived, created_at AS "createdAt"
+           FROM op_patient_registrations
+           ORDER BY id ASC`
+        );
+        const allRows = allRes.rows || [];
+        const activeRows = allRows.filter((r) => !r.archived);
+        return res.status(200).json({
+          patients: activeRows,
+          allDbPatients: allRows
+        });
+      }
+
+      if (req.method === 'DELETE') {
+        // Archive active screen rows so screen resets to 0/4 while preserving 100% of DB records for Excel & DB Backup
+        await db.query(`UPDATE op_patient_registrations SET archived = TRUE WHERE COALESCE(archived, FALSE) = FALSE`);
+        const allRes = await db.query(
+          `SELECT id, op_serial AS "opSerial", op_no AS "opNo", patient_name AS "name",
+                  age, gender, address, reg_date AS "date", reg_time AS "time", printed,
+                  COALESCE(archived, FALSE) AS archived, created_at AS "createdAt"
+           FROM op_patient_registrations
+           ORDER BY id ASC`
+        );
+        return res.status(200).json({
+          patients: [],
+          allDbPatients: allRes.rows || []
+        });
+      }
+    }
+
+    // =========================================================================
+    // INDEPENDENT ISOLATED MODULE: WARD DIET BOOK (ward_diet_book_records_db)
+    // =========================================================================
+    if (route === 'ward-diet-book-records') {
+      // Requirement 6: 3-Month Data Retention Auto-Delete (applies strictly to ward_diet_book_records_db ONLY)
+      await safeExec(
+        db,
+        `DELETE FROM ward_diet_book_records_db
+         WHERE created_at < NOW() - INTERVAL '3 months'
+            OR (diet_date ~ '^\\d{4}-\\d{2}-\\d{2}$' AND diet_date::date < CURRENT_DATE - INTERVAL '3 months')`
+      );
+
+      const fetchAllValidRecordsAndNurses = async () => {
+        const rowsRes = await db.query(
+          `SELECT id,
+                  diet_date,
+                  ward_name,
+                  COALESCE(staff_nurse_name, '') AS staff_nurse_name,
+                  COALESCE(diet_count, 0) AS diet_count,
+                  COALESCE(egg_count, 0) AS egg_count,
+                  COALESCE(total_patient, 0) AS total_patient,
+                  COALESCE(self_diet, 0) AS self_diet,
+                  COALESCE(diet_remarks, '') AS diet_remarks,
+                  COALESCE(ward_diet_book_photo, '') AS ward_diet_book_photo,
+                  created_at
+           FROM ward_diet_book_records_db
+           ORDER BY diet_date DESC, id DESC`
+        );
+        const rows = rowsRes.rows || [];
+        const nurseMap = new Map();
+        for (const r of rows) {
+          const trimmed = String(r.staff_nurse_name || '').trim();
+          if (trimmed && !nurseMap.has(trimmed.toLowerCase())) {
+            nurseMap.set(trimmed.toLowerCase(), trimmed);
+          }
+        }
+        return {
+          records: rows,
+          nurseSuggestions: Array.from(nurseMap.values())
+        };
+      };
+
+      if (req.method === 'GET') {
+        const payload = await fetchAllValidRecordsAndNurses();
+        return res.status(200).json({
+          database: 'ward_diet_book_records_db',
+          retentionMonths: 3,
+          ...payload
+        });
+      }
+
+      if (req.method === 'POST') {
+        const dietDate = String(body.diet_date || '').trim();
+        const wardName = String(body.ward_name || '').trim();
+        const staffNurseName = String(body.staff_nurse_name || '').trim();
+        const dietCount = Math.max(0, parseInt(body.diet_count, 10) || 0);
+        const eggCount = Math.max(0, parseInt(body.egg_count, 10) || 0);
+        const totalPatient = Math.max(0, parseInt(body.total_patient, 10) || 0);
+        const selfDiet = Math.max(0, parseInt(body.self_diet, 10) || 0);
+        const dietRemarks = String(body.diet_remarks || '').trim();
+        const wardDietBookPhoto = String(body.ward_diet_book_photo || '');
+        const confirmUpdate = Boolean(body.confirmUpdate);
+
+        if (!dietDate || !wardName) {
+          return res.status(400).json({ error: 'Diet Date and Ward Name are required.' });
+        }
+
+        // Duplicate Record Check for same Ward + Diet Date
+        const existingRes = await db.query(
+          `SELECT id, diet_date, ward_name, staff_nurse_name, diet_count, egg_count, total_patient, self_diet, diet_remarks, created_at
+           FROM ward_diet_book_records_db
+           WHERE diet_date = $1 AND ward_name = $2
+           LIMIT 1`,
+          [dietDate, wardName]
+        );
+
+        if (existingRes.rows && existingRes.rows.length > 0 && !confirmUpdate) {
+          return res.status(409).json({
+            duplicate: true,
+            existingRecord: existingRes.rows[0],
+            error: `Duplicate Record: A record for ${wardName} on ${dietDate} already exists in ward_diet_book_records_db.`
+          });
+        }
+
+        const savedRes = await db.query(
+          `INSERT INTO ward_diet_book_records_db
+            (diet_date, ward_name, staff_nurse_name, diet_count, egg_count, total_patient, self_diet, diet_remarks, ward_diet_book_photo, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)
+           ON CONFLICT (diet_date, ward_name) DO UPDATE SET
+             staff_nurse_name = EXCLUDED.staff_nurse_name,
+             diet_count = EXCLUDED.diet_count,
+             egg_count = EXCLUDED.egg_count,
+             total_patient = EXCLUDED.total_patient,
+             self_diet = EXCLUDED.self_diet,
+             diet_remarks = EXCLUDED.diet_remarks,
+             ward_diet_book_photo = EXCLUDED.ward_diet_book_photo,
+             created_at = CURRENT_TIMESTAMP
+           RETURNING id, diet_date, ward_name, staff_nurse_name, diet_count, egg_count, total_patient, self_diet, diet_remarks, ward_diet_book_photo, created_at`,
+          [
+            dietDate,
+            wardName,
+            staffNurseName,
+            dietCount,
+            eggCount,
+            totalPatient,
+            selfDiet,
+            dietRemarks,
+            wardDietBookPhoto
+          ]
+        );
+
+        const payload = await fetchAllValidRecordsAndNurses();
+        return res.status(200).json({
+          success: true,
+          database: 'ward_diet_book_records_db',
+          record: savedRes.rows[0],
+          ...payload
+        });
       }
     }
 
