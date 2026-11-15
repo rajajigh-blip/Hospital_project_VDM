@@ -303,7 +303,7 @@ async function ensureSchema(db) {
   );
   await safeExec(db, `ALTER TABLE op_patient_registrations ADD COLUMN IF NOT EXISTS archived BOOLEAN DEFAULT FALSE;`);
 
-  // Independent Isolated Database for Ward Diet Book (By Ward Staff Nurse)
+  // Independent Isolated Database for Ward Diet Book (By Ward Staff Nurse) — Permanent Record Storage
   await safeExec(
     db,
     `CREATE TABLE IF NOT EXISTS ward_diet_book_records_db (
@@ -317,9 +317,14 @@ async function ensureSchema(db) {
       self_diet INTEGER NOT NULL DEFAULT 0,
       diet_remarks TEXT DEFAULT '',
       ward_diet_book_photo TEXT DEFAULT '',
+      photo_uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       UNIQUE (diet_date, ward_name)
     );`
+  );
+  await safeExec(
+    db,
+    `ALTER TABLE ward_diet_book_records_db ADD COLUMN IF NOT EXISTS photo_uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;`
   );
 
   // Ensure previously approved records are present in central PostgreSQL database if table is empty
@@ -1989,13 +1994,19 @@ export default async function handler(req, res) {
 
     // =========================================================================
     // INDEPENDENT ISOLATED MODULE: WARD DIET BOOK (ward_diet_book_records_db)
+    // Rule 1: Ward Diet Book Records -> PERMANENT STORAGE (NEVER auto-deleted!)
+    // Rule 2: Uploaded Photo ONLY -> Auto-cleared after 39 Hours 59 Minutes from upload time,
+    //         while preserving the Ward Diet Book Record permanently.
     // =========================================================================
     if (route === 'ward-diet-book-records') {
-      // Requirement 6: 3-Month Data Retention Auto-Delete (based strictly on record creation timestamp `created_at`)
+      // Clear ONLY expired photo data (> 39 hours 59 minutes after upload); NEVER delete any database record
       await safeExec(
         db,
-        `DELETE FROM ward_diet_book_records_db
-         WHERE created_at < NOW() - INTERVAL '3 months'`
+        `UPDATE ward_diet_book_records_db
+         SET ward_diet_book_photo = ''
+         WHERE ward_diet_book_photo IS NOT NULL
+           AND ward_diet_book_photo <> ''
+           AND COALESCE(photo_uploaded_at, created_at) < NOW() - INTERVAL '39 hours 59 minutes'`
       );
 
       const fetchAllValidRecordsAndNurses = async () => {
@@ -2010,6 +2021,7 @@ export default async function handler(req, res) {
                   COALESCE(self_diet, 0) AS self_diet,
                   COALESCE(diet_remarks, '') AS diet_remarks,
                   COALESCE(ward_diet_book_photo, '') AS ward_diet_book_photo,
+                  COALESCE(photo_uploaded_at, created_at) AS photo_uploaded_at,
                   created_at
            FROM ward_diet_book_records_db
            ORDER BY diet_date DESC, id DESC`
@@ -2032,7 +2044,8 @@ export default async function handler(req, res) {
         const payload = await fetchAllValidRecordsAndNurses();
         return res.status(200).json({
           database: 'ward_diet_book_records_db',
-          retentionMonths: 3,
+          storagePolicy: 'PERMANENT_RECORD_STORAGE',
+          photoRetentionMinutes: 2399,
           ...payload
         });
       }
@@ -2055,7 +2068,7 @@ export default async function handler(req, res) {
 
         // Duplicate Record Check for same Ward + Diet Date
         const existingRes = await db.query(
-          `SELECT id, diet_date, ward_name, staff_nurse_name, diet_count, egg_count, total_patient, self_diet, diet_remarks, created_at
+          `SELECT id, diet_date, ward_name, staff_nurse_name, diet_count, egg_count, total_patient, self_diet, diet_remarks, photo_uploaded_at, created_at
            FROM ward_diet_book_records_db
            WHERE diet_date = $1 AND ward_name = $2
            LIMIT 1`,
@@ -2072,8 +2085,8 @@ export default async function handler(req, res) {
 
         const savedRes = await db.query(
           `INSERT INTO ward_diet_book_records_db
-            (diet_date, ward_name, staff_nurse_name, diet_count, egg_count, total_patient, self_diet, diet_remarks, ward_diet_book_photo, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)
+            (diet_date, ward_name, staff_nurse_name, diet_count, egg_count, total_patient, self_diet, diet_remarks, ward_diet_book_photo, photo_uploaded_at, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
            ON CONFLICT (diet_date, ward_name) DO UPDATE SET
              staff_nurse_name = EXCLUDED.staff_nurse_name,
              diet_count = EXCLUDED.diet_count,
@@ -2081,9 +2094,15 @@ export default async function handler(req, res) {
              total_patient = EXCLUDED.total_patient,
              self_diet = EXCLUDED.self_diet,
              diet_remarks = EXCLUDED.diet_remarks,
-             ward_diet_book_photo = EXCLUDED.ward_diet_book_photo,
-             created_at = CURRENT_TIMESTAMP
-           RETURNING id, diet_date, ward_name, staff_nurse_name, diet_count, egg_count, total_patient, self_diet, diet_remarks, ward_diet_book_photo, created_at`,
+             ward_diet_book_photo = CASE
+               WHEN EXCLUDED.ward_diet_book_photo <> '' THEN EXCLUDED.ward_diet_book_photo
+               ELSE ward_diet_book_records_db.ward_diet_book_photo
+             END,
+             photo_uploaded_at = CASE
+               WHEN EXCLUDED.ward_diet_book_photo <> '' THEN CURRENT_TIMESTAMP
+               ELSE COALESCE(ward_diet_book_records_db.photo_uploaded_at, ward_diet_book_records_db.created_at)
+             END
+           RETURNING id, diet_date, ward_name, staff_nurse_name, diet_count, egg_count, total_patient, self_diet, diet_remarks, ward_diet_book_photo, photo_uploaded_at, created_at`,
           [
             dietDate,
             wardName,
@@ -2101,6 +2120,7 @@ export default async function handler(req, res) {
         return res.status(200).json({
           success: true,
           database: 'ward_diet_book_records_db',
+          storagePolicy: 'PERMANENT_RECORD_STORAGE',
           record: savedRes.rows[0],
           ...payload
         });

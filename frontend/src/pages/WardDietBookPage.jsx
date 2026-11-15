@@ -10,17 +10,36 @@ import { formatGlobalTitleCase } from '../utils/globalTextCaseFormatter';
 // 100% INDEPENDENT MODULE: WARD DIET BOOK (BY WARD STAFF NURSE)
 // Dedicated Isolated Database: `ward_diet_book_records_db`
 // Dedicated Isolated API Endpoint: `/api/ward-diet-book-records`
+// Storage Policy: PERMANENT RECORD STORAGE (Records are NEVER auto-deleted)
+// Photo Policy: Uploaded photos ONLY auto-delete after 39 Hours 59 Minutes
 // Zero data integration with any other dashboard or module.
 // ============================================================================
 const INDEPENDENT_API_URL = '/api/ward-diet-book-records';
 const ISOLATED_DB_STORAGE_KEY = 'ward_diet_book_records_db_v2';
 const ISOLATED_WARDS_STORAGE_KEY = 'ward_diet_book_custom_wards_v2';
 
-// 3-Month Data Retention Window (90 Days in milliseconds)
-const THREE_MONTHS_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
-
-// 39 Hours 59 Minutes Photo Retention
+// 39 Hours 59 Minutes Photo Retention (Uploaded photo ONLY — record remains permanently)
 const PHOTO_RETENTION_MS = (39 * 60 + 59) * 60 * 1000;
+
+// Safely persist permanent records to localStorage (stripping older base64 photos only if browser storage quota is exceeded, so records are NEVER lost)
+const savePermanentRecordsToLocalStorage = (records) => {
+  if (!Array.isArray(records)) return;
+  try {
+    localStorage.setItem(ISOLATED_DB_STORAGE_KEY, JSON.stringify(records));
+  } catch (quotaErr) {
+    try {
+      const compactRecords = records.map((r, idx) =>
+        idx < 10 ? r : { ...r, ward_diet_book_photo: '' }
+      );
+      localStorage.setItem(ISOLATED_DB_STORAGE_KEY, JSON.stringify(compactRecords));
+    } catch (innerErr) {
+      try {
+        const metadataOnlyRecords = records.map((r) => ({ ...r, ward_diet_book_photo: '' }));
+        localStorage.setItem(ISOLATED_DB_STORAGE_KEY, JSON.stringify(metadataOnlyRecords));
+      } catch (e) {}
+    }
+  }
+};
 
 export const DEFAULT_WARD_LIST = [
   'M1 Ward',
@@ -77,15 +96,11 @@ const parseSlashToIso = (slashStr) => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
-// Check if a record is within the 3-Month Data Retention period (strictly based on record creation time `created_at` so historical `diet_date` entries like 01/01/2024 are never discarded)
-const isRecordWithinThreeMonths = (record, nowMs = Date.now()) => {
-  if (!record || typeof record !== 'object') return false;
-  const cutoffMs = nowMs - THREE_MONTHS_RETENTION_MS;
-  if (record.created_at) {
-    const cMs = new Date(record.created_at).getTime();
-    if (!isNaN(cMs) && cMs < cutoffMs) return false;
-  }
-  return true;
+// Check if an uploaded photo is still within the 39 Hours 59 Minutes retention window
+// NOTE: Ward Diet Book database records are PERMANENTLY stored and NEVER deleted. Only the photo expires after 39h 59m.
+const isPhotoWithinRetentionWindow = (photoUploadedAtMs, nowMs = Date.now()) => {
+  if (!photoUploadedAtMs) return true;
+  return nowMs - Number(photoUploadedAtMs) < PHOTO_RETENTION_MS;
 };
 
 const formatRemainingRetention = (expiresAtMs, nowMs = Date.now()) => {
@@ -225,7 +240,10 @@ const normalizeDbRecord = (raw) => {
   const diet_remarks = rawRemarks ? formatGlobalTitleCase(rawRemarks) : 'Normal Diet';
 
   let ward_diet_book_photo = '';
-  let photoUploadedAtMs = Number(raw.photoUploadedAtMs) || 0;
+  let photoUploadedAtMs =
+    Number(raw.photoUploadedAtMs) ||
+    (raw.photo_uploaded_at ? new Date(raw.photo_uploaded_at).getTime() : 0) ||
+    0;
   if (typeof raw.ward_diet_book_photo === 'string' && raw.ward_diet_book_photo) {
     ward_diet_book_photo = raw.ward_diet_book_photo;
   } else if (raw.photo && typeof raw.photo.dataUrl === 'string') {
@@ -234,6 +252,12 @@ const normalizeDbRecord = (raw) => {
   }
 
   const created_at = raw.created_at || raw.createdAt || new Date().toISOString();
+  const effectivePhotoMs = photoUploadedAtMs || new Date(created_at).getTime() || Date.now();
+
+  // Separate Photo Retention Rule: Auto-clear ONLY the photo if 39 Hours 59 Minutes have elapsed since upload; the record itself is permanently stored.
+  if (ward_diet_book_photo && !isPhotoWithinRetentionWindow(effectivePhotoMs)) {
+    ward_diet_book_photo = '';
+  }
 
   return {
     id: raw.id || `wdb_${diet_date}_${ward_name}`,
@@ -246,7 +270,7 @@ const normalizeDbRecord = (raw) => {
     self_diet,
     diet_remarks,
     ward_diet_book_photo,
-    photoUploadedAtMs: photoUploadedAtMs || new Date(created_at).getTime() || Date.now(),
+    photoUploadedAtMs: effectivePhotoMs,
     created_at
   };
 };
@@ -334,11 +358,10 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
         ...(savedV1 ? JSON.parse(savedV1) : [])
       ];
       if (Array.isArray(combinedRaw) && combinedRaw.length > 0) {
-        const nowMs = Date.now();
         const map = new Map();
         combinedRaw
           .map(normalizeDbRecord)
-          .filter((r) => r && isRecordWithinThreeMonths(r, nowMs))
+          .filter(Boolean)
           .forEach((r) => {
             map.set(`${r.diet_date}__${r.ward_name}`, r);
           });
@@ -418,11 +441,9 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     setDateInputText(formatIsoToSlash(selectedDate));
   }, [selectedDate]);
 
-  // Save isolated records to localStorage whenever dbRecords updates
+  // Save isolated records to localStorage whenever dbRecords updates (Permanent Record Storage)
   useEffect(() => {
-    try {
-      localStorage.setItem(ISOLATED_DB_STORAGE_KEY, JSON.stringify(dbRecords));
-    } catch (e) {}
+    savePermanentRecordsToLocalStorage(dbRecords);
   }, [dbRecords]);
 
   // Close nurse suggestion dropdown when clicking outside
@@ -438,6 +459,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
 
   // =========================================================================
   // FETCH RECORDS FROM DEDICATED DATABASE (`ward_diet_book_records_db`)
+  // All records are permanently stored and never auto-deleted.
   // =========================================================================
   const fetchIsolatedDbRecords = useCallback(async () => {
     try {
@@ -445,25 +467,29 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
       if (!res.ok) return;
       const data = await res.json();
       if (Array.isArray(data.records)) {
-        const nowMs = Date.now();
         const remoteNormalized = data.records
           .map(normalizeDbRecord)
-          .filter((r) => r && isRecordWithinThreeMonths(r, nowMs));
+          .filter(Boolean);
 
         setDbRecords((prevLocal) => {
           const map = new Map();
-          // Keep local records within 3 months first, then merge remote DB records (preserving local photo if remote photo is empty)
+          // Keep all permanent local records first, then merge remote DB records (preserving local photo if within 39h 59m window)
           prevLocal.forEach((r) => {
-            if (r && isRecordWithinThreeMonths(r, nowMs)) {
+            if (r) {
               map.set(`${r.diet_date}__${r.ward_name}`, r);
             }
           });
           remoteNormalized.forEach((r) => {
             const key = `${r.diet_date}__${r.ward_name}`;
             const existingLocal = map.get(key);
+            const fallbackLocalPhoto =
+              existingLocal?.ward_diet_book_photo &&
+              isPhotoWithinRetentionWindow(existingLocal?.photoUploadedAtMs)
+                ? existingLocal.ward_diet_book_photo
+                : '';
             map.set(key, {
               ...r,
-              ward_diet_book_photo: r.ward_diet_book_photo || existingLocal?.ward_diet_book_photo || ''
+              ward_diet_book_photo: r.ward_diet_book_photo || fallbackLocalPhoto || ''
             });
           });
           return Array.from(map.values()).sort((a, b) =>
@@ -481,32 +507,43 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
   }, [fetchIsolatedDbRecords]);
 
   // =========================================================================
-  // REQUIREMENT 6: 3-MONTH DATA RETENTION SCHEDULED JOB
-  // Automatically deletes records older than 3 months from `ward_diet_book_records_db` ONLY.
-  // Does NOT reset or touch form inputs!
+  // SEPARATE PHOTO RETENTION TIMER (39 HOURS 59 MINUTES FOR PHOTO ONLY)
+  // Ward Diet Book Records are PERMANENTLY stored and NEVER deleted.
+  // Only the uploaded photo (`ward_diet_book_photo`) is cleared after 39 Hours 59 Minutes.
   // =========================================================================
   useEffect(() => {
-    const runRetentionCleanup = () => {
+    const runPhotoOnlyExpiryCheck = () => {
       const currentMs = Date.now();
       setNowTickMs(currentMs);
       setDbRecords((prev) => {
-        const filtered = prev.filter((r) => isRecordWithinThreeMonths(r, currentMs));
-        return filtered.length === prev.length ? prev : filtered;
+        let changed = false;
+        const next = prev.map((r) => {
+          if (
+            r &&
+            r.ward_diet_book_photo &&
+            !isPhotoWithinRetentionWindow(r.photoUploadedAtMs, currentMs)
+          ) {
+            changed = true;
+            return { ...r, ward_diet_book_photo: '' };
+          }
+          return r;
+        });
+        return changed ? next : prev;
       });
     };
 
-    const timerId = setInterval(runRetentionCleanup, 30000);
+    const timerId = setInterval(runPhotoOnlyExpiryCheck, 30000);
     return () => clearInterval(timerId);
   }, []);
 
   // =========================================================================
   // REQUIREMENT 3: STAFF NURSE NAME AUTO SUGGESTION (UNIQUE & DEDUPLICATED)
-  // Derived strictly from valid records in `ward_diet_book_records_db`
+  // Derived strictly from all permanent records in `ward_diet_book_records_db`
   // =========================================================================
   const uniqueNurseSuggestions = useMemo(() => {
     const map = new Map();
     dbRecords.forEach((r) => {
-      if (!isRecordWithinThreeMonths(r)) return;
+      if (!r) return;
       const trimmed = formatGlobalTitleCase(String(r.staff_nurse_name || '').trim());
       if (trimmed && !map.has(trimmed.toLowerCase())) {
         map.set(trimmed.toLowerCase(), trimmed);
@@ -805,6 +842,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
       let savedRecord = normalizeDbRecord({
         id: existingRecordForWardAndDate?.id || `wdb_${Date.now()}`,
         ...payload,
+        photoUploadedAtMs: finalPhotoDataUrl ? Date.now() : 0,
         created_at: new Date().toISOString()
       });
 
@@ -812,10 +850,8 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
         const filtered = prev.filter(
           (r) => !(r.diet_date === savedRecord.diet_date && r.ward_name === savedRecord.ward_name)
         );
-        const nextList = [savedRecord, ...filtered].filter((r) => isRecordWithinThreeMonths(r));
-        try {
-          localStorage.setItem(ISOLATED_DB_STORAGE_KEY, JSON.stringify(nextList));
-        } catch (e) {}
+        const nextList = [savedRecord, ...filtered];
+        savePermanentRecordsToLocalStorage(nextList);
         return nextList;
       });
 
@@ -823,7 +859,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
       setReportFilterDate(effectiveDietDate);
       setReportFilterMonth(effectiveDietDate.slice(0, 7));
 
-      // 2. Also persist to PostgreSQL backend (`ward_diet_book_records_db`)
+      // 2. Also persist permanently to PostgreSQL backend (`ward_diet_book_records_db`)
       try {
         let res = await fetch(INDEPENDENT_API_URL, {
           method: 'POST',
@@ -831,7 +867,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
           body: JSON.stringify(payload)
         });
 
-        // If photo base64 payload was too large for serverless body limit, retry metadata save without photo so DB row is still persisted
+        // If photo base64 payload was too large for serverless body limit, retry metadata save without photo so DB row is still permanently persisted
         if (!res.ok && finalPhotoDataUrl) {
           res = await fetch(INDEPENDENT_API_URL, {
             method: 'POST',
@@ -852,15 +888,14 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
             }
           }
           if (Array.isArray(data.records)) {
-            const nowMs = Date.now();
             const remoteNormalized = data.records
               .map(normalizeDbRecord)
-              .filter((r) => r && isRecordWithinThreeMonths(r, nowMs));
+              .filter(Boolean);
 
             setDbRecords((prevLocal) => {
               const map = new Map();
               prevLocal.forEach((r) => {
-                if (r && isRecordWithinThreeMonths(r, nowMs)) {
+                if (r) {
                   map.set(`${r.diet_date}__${r.ward_name}`, r);
                 }
               });
@@ -876,9 +911,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
               const merged = Array.from(map.values()).sort(
                 (a, b) => b.diet_date.localeCompare(a.diet_date) || String(b.id).localeCompare(String(a.id))
               );
-              try {
-                localStorage.setItem(ISOLATED_DB_STORAGE_KEY, JSON.stringify(merged));
-              } catch (e) {}
+              savePermanentRecordsToLocalStorage(merged);
               return merged;
             });
           }
@@ -1001,11 +1034,11 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
 
   // =========================================================================
   // REQUIREMENT 7: INDEPENDENT REPORT MODULE (Date-wise, Ward-wise, Nurse-wise, Monthly)
-  // Fetches data strictly from `ward_diet_book_records_db`
+  // Fetches all permanent records strictly from `ward_diet_book_records_db`
   // =========================================================================
   const filteredReportRecords = useMemo(() => {
     return dbRecords.filter((r) => {
-      if (!isRecordWithinThreeMonths(r, nowTickMs)) return false;
+      if (!r) return false;
       if (reportFilterMode === 'DATE' && reportFilterDate && r.diet_date !== reportFilterDate) {
         return false;
       }
@@ -1023,7 +1056,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
       }
       return true;
     });
-  }, [dbRecords, reportFilterMode, reportFilterDate, reportFilterMonth, reportFilterWard, reportFilterNurse, nowTickMs]);
+  }, [dbRecords, reportFilterMode, reportFilterDate, reportFilterMonth, reportFilterWard, reportFilterNurse]);
 
   const reportGrandTotals = useMemo(() => {
     return filteredReportRecords.reduce(
@@ -1063,7 +1096,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
         ? `Date: ${formatIsoToSlash(reportFilterDate)}`
         : reportFilterMode === 'MONTH'
         ? `Month: ${reportFilterMonth}`
-        : 'All Saved Records (3-Month Retention)';
+        : 'All Saved Records (Permanent Record Storage)';
 
     const sheetData = [
       ['GOVERNMENT HOSPITAL, VIRUDHACHALAM - CUDDALORE DISTRICT'],
@@ -1190,9 +1223,9 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
       `-- ====================================================================`,
       `-- GOVERNMENT HOSPITAL, VIRUDHACHALAM - WARD DIET BOOK ISOLATED DB BACKUP`,
       `-- Database Table: ward_diet_book_records_db`,
-      `-- Retention Policy: 3 Months`,
+      `-- Storage Policy: Permanent Record Storage (Photos Auto-Delete After 39 Hours 59 Minutes)`,
       `-- Backup Date: ${new Date().toLocaleString('en-IN')}`,
-      `-- Total Valid Records: ${dbRecords.length}`,
+      `-- Total Saved Records: ${dbRecords.length}`,
       `-- ====================================================================`,
       ``,
       `CREATE TABLE IF NOT EXISTS ward_diet_book_records_db (`,
@@ -4153,7 +4186,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                   📖 Ward Diet Book – Independent Report Module (`ward_diet_book_records_db`)
                 </div>
                 <div style={{ fontSize: '0.76rem', color: '#bae6fd', fontWeight: 700 }}>
-                  100% Isolated Database • 3-Month Auto Retention • Total Saved Records: {dbRecords.length}
+                  100% Isolated Database • Permanent Record Storage • Total Saved Records: {dbRecords.length}
                 </div>
               </div>
 
@@ -4457,7 +4490,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                         ? `Date: ${formatIsoToSlash(reportFilterDate)}`
                         : reportFilterMode === 'MONTH'
                         ? `Month: ${reportFilterMonth}`
-                        : 'All Saved Records (3-Month Retention)'}{' '}
+                        : 'All Saved Records (Permanent Record Storage)'}{' '}
                       | Ward: {reportFilterWard} | Nurse: {reportFilterNurse || 'All'}
                     </span>
                     <span>Printed On : {reportPrintedAt}</span>
@@ -4716,7 +4749,8 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                 ? `Date: ${formatIsoToSlash(reportFilterDate)}`
                 : reportFilterMode === 'MONTH'
                 ? `Month: ${reportFilterMonth}`
-                : 'All Saved Records'}
+                : 'All Saved Records (Permanent Record Storage)'}{' '}
+              | Ward: {reportFilterWard} | Nurse: {reportFilterNurse || 'All'}
             </span>
             <span>Printed On : {new Date().toLocaleString('en-IN')}</span>
           </div>
