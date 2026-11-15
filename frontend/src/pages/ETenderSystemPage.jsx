@@ -24965,6 +24965,9 @@ export default function ETenderSystemPage() {
                                       Old Rate (₹) *<br />
                                       <span style={{ fontSize: '0.68rem', fontWeight: '700' }}>(பழைய விலை - Chief Pharmacist Fill)</span>
                                     </th>
+                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '145px', textAlign: 'center', backgroundColor: '#f8fafc', color: '#0f172a' }}>
+                                      Edit / Save 🔒
+                                    </th>
                                     <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '138px', textAlign: 'center' }}>Action</th>
                                   </tr>
                                 </thead>
@@ -24976,6 +24979,7 @@ export default function ETenderSystemPage() {
                                       : [rawUnit, ...WMO_STANDARD_UNITS];
                                     const isRowRemoved = Boolean(item.removedByPharmacist);
                                     const isRowVerified = Boolean(item.verifiedByPharmacist) && !isRowRemoved;
+                                    const isRowLocked = Boolean(item.cpRowLocked);
                                     return (
                                       <tr
                                         key={item.id || idx}
@@ -25013,6 +25017,7 @@ export default function ETenderSystemPage() {
                                         <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a' }}>
                                           <input
                                             type="text"
+                                            disabled={isRowLocked}
                                             placeholder="Enter Item Name..."
                                             value={item.itemName || ''}
                                             onChange={(e) => {
@@ -25029,6 +25034,7 @@ export default function ETenderSystemPage() {
                                               border: '1px solid #94a3b8',
                                               fontWeight: '700',
                                               color: '#0f172a',
+                                              backgroundColor: isRowLocked ? '#f1f5f9' : '#ffffff',
                                               textDecoration: isRowRemoved ? 'line-through' : 'none',
                                               boxSizing: 'border-box',
                                             }}
@@ -25038,6 +25044,7 @@ export default function ETenderSystemPage() {
                                           <input
                                             type="number"
                                             min="1"
+                                            disabled={isRowLocked}
                                             value={item.itemQty ?? item.qty ?? item.requiredQty ?? 1}
                                             onChange={(e) => {
                                               const val = Number(e.target.value || 0);
@@ -25056,12 +25063,14 @@ export default function ETenderSystemPage() {
                                               textAlign: 'center',
                                               fontWeight: '800',
                                               color: '#0f172a',
+                                              backgroundColor: isRowLocked ? '#f1f5f9' : '#ffffff',
                                               boxSizing: 'border-box',
                                             }}
                                           />
                                         </td>
                                         <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', backgroundColor: '#fffaf5' }}>
                                           <select
+                                            disabled={isRowLocked}
                                             value={rawUnit}
                                             onChange={(e) => {
                                               const val = e.target.value;
@@ -25078,9 +25087,9 @@ export default function ETenderSystemPage() {
                                               textAlign: 'center',
                                               fontWeight: '700',
                                               color: '#0f172a',
-                                              backgroundColor: '#ffffff',
+                                              backgroundColor: isRowLocked ? '#f1f5f9' : '#ffffff',
                                               boxSizing: 'border-box',
-                                              cursor: 'pointer',
+                                              cursor: isRowLocked ? 'not-allowed' : 'pointer',
                                             }}
                                           >
                                             {unitOptions.map((uOpt) => (
@@ -25098,6 +25107,7 @@ export default function ETenderSystemPage() {
                                         <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
                                           <input
                                             type="number"
+                                            disabled={isRowLocked}
                                             value={item.availableStock ?? 0}
                                             onChange={(e) => {
                                               const val = Number(e.target.value || 0);
@@ -25106,12 +25116,22 @@ export default function ETenderSystemPage() {
                                                 items: t.items.map((it, i) => (i === idx ? { ...it, availableStock: val } : it)),
                                               }));
                                             }}
-                                            style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', textAlign: 'right', fontWeight: '700', boxSizing: 'border-box' }}
+                                            style={{
+                                              width: '100%',
+                                              padding: '5px 8px',
+                                              borderRadius: '6px',
+                                              border: '1px solid #94a3b8',
+                                              textAlign: 'right',
+                                              fontWeight: '700',
+                                              backgroundColor: isRowLocked ? '#f1f5f9' : '#ffffff',
+                                              boxSizing: 'border-box',
+                                            }}
                                           />
                                         </td>
                                         <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
                                           <input
                                             type="number"
+                                            disabled={isRowLocked}
                                             value={item.requiredQty ?? 0}
                                             onChange={(e) => {
                                               const val = Number(e.target.value || 0);
@@ -25120,13 +25140,24 @@ export default function ETenderSystemPage() {
                                                 items: t.items.map((it, i) => (i === idx ? { ...it, requiredQty: val } : it)),
                                               }));
                                             }}
-                                            style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1px solid #94a3b8', textAlign: 'right', fontWeight: '800', color: '#15803d', boxSizing: 'border-box' }}
+                                            style={{
+                                              width: '100%',
+                                              padding: '5px 8px',
+                                              borderRadius: '6px',
+                                              border: '1px solid #94a3b8',
+                                              textAlign: 'right',
+                                              fontWeight: '800',
+                                              color: '#15803d',
+                                              backgroundColor: isRowLocked ? '#f1f5f9' : '#ffffff',
+                                              boxSizing: 'border-box',
+                                            }}
                                           />
                                         </td>
                                         <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', backgroundColor: '#eff6ff' }}>
                                           <input
                                             type="number"
                                             step="0.01"
+                                            disabled={isRowLocked}
                                             placeholder="Enter TNMSC Rate"
                                             value={item.tnmscRate ?? 0}
                                             onChange={(e) => {
@@ -25136,13 +25167,24 @@ export default function ETenderSystemPage() {
                                                 items: t.items.map((it, i) => (i === idx ? { ...it, tnmscRate: val } : it)),
                                               }));
                                             }}
-                                            style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #2563eb', textAlign: 'right', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
+                                            style={{
+                                              width: '100%',
+                                              padding: '5px 8px',
+                                              borderRadius: '6px',
+                                              border: '1.5px solid #2563eb',
+                                              textAlign: 'right',
+                                              fontWeight: '800',
+                                              color: '#1e3a8a',
+                                              backgroundColor: isRowLocked ? '#f1f5f9' : '#ffffff',
+                                              boxSizing: 'border-box',
+                                            }}
                                           />
                                         </td>
                                         <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', backgroundColor: '#fffbeb' }}>
                                           <input
                                             type="number"
                                             step="0.01"
+                                            disabled={isRowLocked}
                                             placeholder="Enter Old Rate"
                                             value={item.oldRate ?? item.marketRate ?? 0}
                                             onChange={(e) => {
@@ -25154,8 +25196,112 @@ export default function ETenderSystemPage() {
                                                 ),
                                               }));
                                             }}
-                                            style={{ width: '100%', padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #d97706', textAlign: 'right', fontWeight: '800', color: '#92400e', backgroundColor: '#ffffff', boxSizing: 'border-box' }}
+                                            style={{
+                                              width: '100%',
+                                              padding: '5px 8px',
+                                              borderRadius: '6px',
+                                              border: '1.5px solid #d97706',
+                                              textAlign: 'right',
+                                              fontWeight: '800',
+                                              color: '#92400e',
+                                              backgroundColor: isRowLocked ? '#f1f5f9' : '#ffffff',
+                                              boxSizing: 'border-box',
+                                            }}
                                           />
+                                        </td>
+                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap', backgroundColor: '#ffffff' }}>
+                                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                                            <button
+                                              type="button"
+                                              title="Edit Row"
+                                              onClick={() => {
+                                                updateActiveTender((t) => ({
+                                                  ...t,
+                                                  items: t.items.map((it, i) =>
+                                                    i === idx ? { ...it, cpRowLocked: false } : it
+                                                  ),
+                                                }));
+                                                showToast(`✎ Row #${idx + 1} unlocked for editing`);
+                                              }}
+                                              style={{
+                                                backgroundColor: !isRowLocked ? '#fef2f2' : '#ffffff',
+                                                color: '#dc2626',
+                                                border: '1.5px solid #ef4444',
+                                                borderRadius: '5px',
+                                                padding: '3px 8px',
+                                                fontWeight: '900',
+                                                fontSize: '0.76rem',
+                                                cursor: 'pointer',
+                                              }}
+                                            >
+                                              Edit
+                                            </button>
+                                            <button
+                                              type="button"
+                                              title="Save & Lock Row"
+                                              onClick={() => {
+                                                const updatedItems = (activeTender.items || []).map((it, i) =>
+                                                  i === idx ? { ...it, cpRowLocked: true } : it
+                                                );
+                                                updateActiveTender({ items: updatedItems });
+                                                fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
+                                                  method: 'POST',
+                                                  headers: { 'Content-Type': 'application/json' },
+                                                  body: JSON.stringify({
+                                                    requirementId: activeTender.id,
+                                                    originalRequirementRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
+                                                    wardName: activeTender.wardName,
+                                                    doctorName: activeTender.doctorName,
+                                                    category: activeTender.category,
+                                                    items: updatedItems,
+                                                    documents: { ...activeTender, items: updatedItems },
+                                                    chiefPharmacistForwarded: Boolean(activeTender.chiefPharmacistForwarded),
+                                                  }),
+                                                }).catch(() => {});
+                                                showToast(`💾 Row #${idx + 1} (${item.itemName || 'Item'}) saved & locked`);
+                                              }}
+                                              style={{
+                                                backgroundColor: isRowLocked ? '#16a34a' : '#dc2626',
+                                                color: '#ffffff',
+                                                border: 'none',
+                                                borderRadius: '5px',
+                                                padding: '4px 9px',
+                                                fontWeight: '900',
+                                                fontSize: '0.76rem',
+                                                cursor: 'pointer',
+                                              }}
+                                            >
+                                              Save
+                                            </button>
+                                            <button
+                                              type="button"
+                                              title={isRowLocked ? 'Row Locked (Click Edit to unlock)' : 'Click to Lock Row'}
+                                              onClick={() => {
+                                                const nextLock = !isRowLocked;
+                                                updateActiveTender((t) => ({
+                                                  ...t,
+                                                  items: t.items.map((it, i) =>
+                                                    i === idx ? { ...it, cpRowLocked: nextLock } : it
+                                                  ),
+                                                }));
+                                                showToast(nextLock ? `🔒 Row #${idx + 1} locked` : `🔓 Row #${idx + 1} unlocked`);
+                                              }}
+                                              style={{
+                                                backgroundColor: isRowLocked ? '#f1f5f9' : '#ffffff',
+                                                color: isRowLocked ? '#0f172a' : '#475569',
+                                                border: '1.5px solid #64748b',
+                                                borderRadius: '5px',
+                                                width: '26px',
+                                                height: '26px',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                cursor: 'pointer',
+                                              }}
+                                            >
+                                              {isRowLocked ? <Lock size={14} /> : <Unlock size={14} />}
+                                            </button>
+                                          </div>
                                         </td>
                                         <td style={{ padding: '6px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>
                                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
@@ -25392,36 +25538,58 @@ export default function ETenderSystemPage() {
                               type="button"
                               disabled={isPharmacistStageLocked}
                               onClick={() => {
+                                const note =
+                                  activeTender.pharmacistNote ||
+                                  activeTender.remarks ||
+                                  (isIndentRecord
+                                    ? DEFAULT_CP_TNMS_DECLARATION
+                                    : 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது.');
                                 const hasChecked = (activeTender.items || []).some((it) => Boolean(it.cpSelected));
-                                updateActiveTender((t) => ({
-                                  ...t,
-                                  items: (t.items || []).map((it) =>
-                                    hasChecked
-                                      ? it.cpSelected
-                                        ? { ...it, verifiedByPharmacist: true, removedByPharmacist: false }
-                                        : it
-                                      : !it.removedByPharmacist
-                                      ? { ...it, verifiedByPharmacist: true }
+                                const updatedItems = (activeTender.items || []).map((it) =>
+                                  hasChecked
+                                    ? it.cpSelected
+                                      ? { ...it, verifiedByPharmacist: true, removedByPharmacist: false, cpRowLocked: true }
                                       : it
-                                  ),
-                                }));
-                                showToast('✓ Selected items approved & verified by Chief Pharmacist');
+                                    : !it.removedByPharmacist
+                                    ? { ...it, verifiedByPharmacist: true, cpRowLocked: true }
+                                    : it
+                                );
+                                updateActiveTender({
+                                  items: updatedItems,
+                                  pharmacistNote: note,
+                                  remarks: note,
+                                });
+                                fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    requirementId: activeTender.id,
+                                    originalRequirementRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
+                                    wardName: activeTender.wardName,
+                                    doctorName: activeTender.doctorName,
+                                    category: activeTender.category,
+                                    items: updatedItems,
+                                    documents: { ...activeTender, items: updatedItems, pharmacistNote: note, remarks: note },
+                                    chiefPharmacistForwarded: Boolean(activeTender.chiefPharmacistForwarded),
+                                  }),
+                                }).catch(() => {});
+                                showToast(`🔒 Saved & Locked for ${refNumberDisplay}`);
                               }}
                               style={{
                                 backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#15803d',
                                 color: '#ffffff',
                                 border: 'none',
                                 borderRadius: '8px',
-                                padding: '0.58rem 1.2rem',
+                                padding: '0.58rem 1.25rem',
                                 fontSize: '0.84rem',
                                 fontWeight: '800',
                                 cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
                                 display: 'inline-flex',
                                 alignItems: 'center',
-                                gap: '0.35rem',
+                                gap: '0.4rem',
                               }}
                             >
-                              ✓ Approve / Verify
+                              <Lock size={15} /> Save &amp; Lock
                             </button>
 
                             <button
