@@ -52,12 +52,13 @@ import DietDashboard from './pages/DietDashboard';
 import DietItemsReceivedPage from './pages/DietItemsReceivedPage';
 import WardDietBookPage from './pages/WardDietBookPage';
 import OpRegistrationPage from './pages/OpRegistrationPage';
-
-
-
 import { useAutoLogout } from './hooks/useAutoLogout';
 import { DialogProvider } from './components/DialogContext';
+import { RedCloseButton, GlobalRedCloseManager } from './components/RedCloseButton';
+import { installGlobalTextCaseFormatter } from './utils/globalTextCaseFormatter';
 import './App.css';
+
+installGlobalTextCaseFormatter();
 
 
 // Helper to decode token safely
@@ -360,6 +361,7 @@ const HIDE_HEADER_PATHS = [
 
 function AppLayout() {
   const location = useLocation();
+  const navigate = useNavigate();
   const hideHeader = HIDE_HEADER_PATHS.includes(location.pathname);
 
   // Initialize global inactivity auto-logout
@@ -367,10 +369,22 @@ function AppLayout() {
 
   return (
     <div className="app-container">
+      <GlobalRedCloseManager />
       {!hideHeader && (
-        <header className="app-header">
+        <header className="app-header" style={{ position: 'relative' }}>
           <img src="/new_logo.jpg" alt="GHVDM Logo" className="tn-logo" style={{ borderRadius: '50%' }} />
           <h1 className="header-title">Government Hospital Virudhachalam</h1>
+          <RedCloseButton
+            onClick={() => {
+              if (window.history.length > 2) {
+                navigate(-1);
+              } else {
+                navigate('/departments');
+              }
+            }}
+            title="Close Window & Return to Previous Screen"
+            style={{ position: 'absolute', right: '14px', top: '50%', transform: 'translateY(-50%)' }}
+          />
         </header>
       )}
       <main className="app-main">

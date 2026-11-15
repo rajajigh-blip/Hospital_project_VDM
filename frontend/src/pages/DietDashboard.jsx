@@ -28,6 +28,7 @@ import DietReport from '../components/reports/DietReport';
 import HospitalDietDbBackupView from '../components/diet/HospitalDietDbBackupView';
 import FoodItemSupplierModal from '../components/diet/FoodItemSupplierModal';
 import MonthlyDietSheetModal from '../components/diet/MonthlyDietSheetModal';
+import RedCloseButton from '../components/RedCloseButton';
 import DietItemsReceivedPage from './DietItemsReceivedPage';
 import { getStoredContractors, getStoredDietItems, deduplicateActiveAndTemporaryPatients, isPatientActive, isTrueActivePatient, getWardDisplayWithFull } from '../utils/activePatientsHelper';
 
@@ -357,6 +358,21 @@ export default function DietDashboard() {
               Home
             </span>
           </Link>
+
+          <RedCloseButton
+            onClick={() => {
+              if (showMonthlyModal) {
+                setShowMonthlyModal(false);
+              } else if (showSupplierModal) {
+                setShowSupplierModal(false);
+              } else if (currentScreen !== 'MAIN_MENU') {
+                setCurrentScreen('MAIN_MENU');
+              } else {
+                navigate('/departments');
+              }
+            }}
+            title="Close Window & Return to Previous Screen"
+          />
         </div>
       </header>
 

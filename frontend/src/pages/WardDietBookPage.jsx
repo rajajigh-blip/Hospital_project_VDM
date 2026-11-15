@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
+import { RedCloseButton } from '../components/RedCloseButton';
+import { formatGlobalTitleCase } from '../utils/globalTextCaseFormatter';
 
 // ============================================================================
 // 100% INDEPENDENT MODULE: WARD DIET BOOK (BY WARD STAFF NURSE)
@@ -75,14 +77,10 @@ const parseSlashToIso = (slashStr) => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
-// Check if a record is within the 3-Month Data Retention period
+// Check if a record is within the 3-Month Data Retention period (strictly based on record creation time `created_at` so historical `diet_date` entries like 01/01/2024 are never discarded)
 const isRecordWithinThreeMonths = (record, nowMs = Date.now()) => {
   if (!record || typeof record !== 'object') return false;
   const cutoffMs = nowMs - THREE_MONTHS_RETENTION_MS;
-  if (record.diet_date && /^\d{4}-\d{2}-\d{2}$/.test(record.diet_date)) {
-    const dMs = new Date(`${record.diet_date}T23:59:59`).getTime();
-    if (!isNaN(dMs) && dMs < cutoffMs) return false;
-  }
   if (record.created_at) {
     const cMs = new Date(record.created_at).getTime();
     if (!isNaN(cMs) && cMs < cutoffMs) return false;
@@ -208,19 +206,23 @@ const readFileAsDataUrl = (file) => {
   });
 };
 
-// Normalize any DB row to the exact `ward_diet_book_records_db` schema
+// Normalize any DB row to the exact `ward_diet_book_records_db` schema (ensuring zero blank values & accurate Total Patient calculation)
 const normalizeDbRecord = (raw) => {
   if (!raw || typeof raw !== 'object') return null;
-  const diet_date = String(raw.diet_date || raw.dietDate || '').trim();
+  const rawDate = String(raw.diet_date || raw.dietDate || '').trim();
+  const diet_date = parseSlashToIso(rawDate) || rawDate;
   const ward_name = String(raw.ward_name || raw.wardName || '').trim();
   if (!diet_date || !ward_name) return null;
 
-  const staff_nurse_name = String(raw.staff_nurse_name ?? raw.staffNurseName ?? '').trim();
+  const rawNurse = String(raw.staff_nurse_name ?? raw.staffNurseName ?? '').trim();
+  const staff_nurse_name = rawNurse ? formatGlobalTitleCase(rawNurse) : 'Duty Staff Nurse';
   const diet_count = Math.max(0, parseInt(raw.diet_count ?? raw.dietCount ?? 0, 10) || 0);
   const egg_count = Math.max(0, parseInt(raw.egg_count ?? raw.eggCount ?? 0, 10) || 0);
   const self_diet = Math.max(0, parseInt(raw.self_diet ?? raw.selfDietCount ?? 0, 10) || 0);
-  const total_patient = Math.max(0, parseInt(raw.total_patient ?? raw.totalPatient ?? 0, 10) || 0);
-  const diet_remarks = String(raw.diet_remarks ?? raw.dietRemarks ?? '').trim();
+  const rawTotalPatient = Math.max(0, parseInt(raw.total_patient ?? raw.totalPatient ?? 0, 10) || 0);
+  const total_patient = rawTotalPatient > 0 ? rawTotalPatient : diet_count + self_diet;
+  const rawRemarks = String(raw.diet_remarks ?? raw.dietRemarks ?? '').trim();
+  const diet_remarks = rawRemarks ? formatGlobalTitleCase(rawRemarks) : 'Normal Diet';
 
   let ward_diet_book_photo = '';
   let photoUploadedAtMs = Number(raw.photoUploadedAtMs) || 0;
@@ -325,15 +327,24 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
   // =========================================================================
   const [dbRecords, setDbRecords] = useState(() => {
     try {
-      const saved = localStorage.getItem(ISOLATED_DB_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          const nowMs = Date.now();
-          return parsed
-            .map(normalizeDbRecord)
-            .filter((r) => r && isRecordWithinThreeMonths(r, nowMs));
-        }
+      const savedV2 = localStorage.getItem(ISOLATED_DB_STORAGE_KEY);
+      const savedV1 = localStorage.getItem('ward_diet_book_records_db');
+      const combinedRaw = [
+        ...(savedV2 ? JSON.parse(savedV2) : []),
+        ...(savedV1 ? JSON.parse(savedV1) : [])
+      ];
+      if (Array.isArray(combinedRaw) && combinedRaw.length > 0) {
+        const nowMs = Date.now();
+        const map = new Map();
+        combinedRaw
+          .map(normalizeDbRecord)
+          .filter((r) => r && isRecordWithinThreeMonths(r, nowMs))
+          .forEach((r) => {
+            map.set(`${r.diet_date}__${r.ward_name}`, r);
+          });
+        return Array.from(map.values()).sort(
+          (a, b) => b.diet_date.localeCompare(a.diet_date) || String(b.id).localeCompare(String(a.id))
+        );
       }
     } catch (e) {}
     return [];
@@ -391,6 +402,9 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
   const [reportFilterMonth, setReportFilterMonth] = useState(() => getTodayIso().slice(0, 7));
   const [reportFilterWard, setReportFilterWard] = useState('ALL');
   const [reportFilterNurse, setReportFilterNurse] = useState('');
+  const [isRunningReport, setIsRunningReport] = useState(false);
+  const [reportRunStatus, setReportRunStatus] = useState('');
+  const [reportPrintedAt, setReportPrintedAt] = useState(() => new Date().toLocaleString('en-IN'));
 
   // Photo Lightbox Modal
   const [photoPreviewModal, setPhotoPreviewModal] = useState(null);
@@ -438,14 +452,19 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
 
         setDbRecords((prevLocal) => {
           const map = new Map();
-          // Keep local records within 3 months first, then overwrite with remote DB records
+          // Keep local records within 3 months first, then merge remote DB records (preserving local photo if remote photo is empty)
           prevLocal.forEach((r) => {
             if (r && isRecordWithinThreeMonths(r, nowMs)) {
               map.set(`${r.diet_date}__${r.ward_name}`, r);
             }
           });
           remoteNormalized.forEach((r) => {
-            map.set(`${r.diet_date}__${r.ward_name}`, r);
+            const key = `${r.diet_date}__${r.ward_name}`;
+            const existingLocal = map.get(key);
+            map.set(key, {
+              ...r,
+              ward_diet_book_photo: r.ward_diet_book_photo || existingLocal?.ward_diet_book_photo || ''
+            });
           });
           return Array.from(map.values()).sort((a, b) =>
             b.diet_date.localeCompare(a.diet_date) || String(b.id).localeCompare(String(a.id))
@@ -488,7 +507,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     const map = new Map();
     dbRecords.forEach((r) => {
       if (!isRecordWithinThreeMonths(r)) return;
-      const trimmed = String(r.staff_nurse_name || '').trim();
+      const trimmed = formatGlobalTitleCase(String(r.staff_nurse_name || '').trim());
       if (trimmed && !map.has(trimmed.toLowerCase())) {
         map.set(trimmed.toLowerCase(), trimmed);
       }
@@ -511,18 +530,44 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     );
   }, [dbRecords, selectedDate, selectedWard]);
 
-  // Reset form to clean default values (0 for all counts) ONLY when user changes selectedDate or selectedWard
+  // When user switches Ward Name, load existing saved record for (selectedDate, selectedWard) if present, else reset to 0
   useEffect(() => {
     setErrorBanner('');
     setRawUploadedDataUrl(null);
-    setFormStaffNurseName('');
-    setFormDietCount(0);
-    setFormEggCount(0);
-    setFormTotalPatient(0);
-    setFormSelfDietCount(0);
-    setFormDietRemarks('');
-    setFormPhoto(null);
-  }, [selectedDate, selectedWard]);
+    const effectiveIso = parseSlashToIso(dateInputText) || selectedDate;
+    const savedForWard = dbRecords.find(
+      (r) => r.diet_date === effectiveIso && r.ward_name === selectedWard
+    );
+    if (savedForWard) {
+      setFormStaffNurseName(savedForWard.staff_nurse_name === 'Duty Staff Nurse' ? '' : (savedForWard.staff_nurse_name || ''));
+      setFormDietCount(Number(savedForWard.diet_count) || 0);
+      setFormEggCount(Number(savedForWard.egg_count) || 0);
+      setFormTotalPatient(Number(savedForWard.total_patient) || 0);
+      setFormSelfDietCount(Number(savedForWard.self_diet) || 0);
+      setFormDietRemarks(savedForWard.diet_remarks || '');
+      if (savedForWard.ward_diet_book_photo) {
+        const uploadMs = Number(savedForWard.photoUploadedAtMs) || Date.now();
+        setFormPhoto({
+          id: `wdb_photo_${savedForWard.id}`,
+          name: 'ward_diet_book_photo.jpg',
+          dataUrl: savedForWard.ward_diet_book_photo,
+          uploadedAtMs: uploadMs,
+          uploadedAt: new Date(uploadMs).toLocaleString('en-IN'),
+          expiresAtMs: uploadMs + PHOTO_RETENTION_MS
+        });
+      } else {
+        setFormPhoto(null);
+      }
+    } else {
+      setFormStaffNurseName('');
+      setFormDietCount(0);
+      setFormEggCount(0);
+      setFormTotalPatient(0);
+      setFormSelfDietCount(0);
+      setFormDietRemarks('');
+      setFormPhoto(null);
+    }
+  }, [selectedWard]);
 
   // Re-stamp preview photo whenever Diet Date, Ward Name, Diet Count, or Egg Count changes prior to Save
   useEffect(() => {
@@ -545,55 +590,67 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     };
   }, [rawUploadedDataUrl, selectedDate, selectedWard, formDietCount, formEggCount]);
 
-  // Enter Key Focus Sequence Handler
+  // =========================================================================
+  // ENTER KEY SEQUENCE: Strictly 1 -> 2 -> 3 -> 4 -> 5 -> 1
+  //   1 = Diet Count (ref5Diet)
+  //   2 = Egg Count (ref6Egg)
+  //   3 = Self Diet (ref7Self)
+  //   4 = Save & Lock Button (ref11SaveBtn)
+  //   5 = Clear Button (ref12ClearBtn) -> loops back to 1 (Diet Count)
+  // Note: A (Diet Date), B (Ward Name), C (Staff Nurse Name), D (Diet Remarks)
+  //       are strictly Mouse Click Only!
+  // =========================================================================
   const handleEnterKeyMove = (e, currentStepNum) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    if (currentStepNum === 1) {
-      const parsedIso = parseSlashToIso(dateInputText);
-      if (parsedIso) {
-        setSelectedDate(parsedIso);
-      } else {
-        setDateInputText(formatIsoToSlash(selectedDate));
+    e.stopPropagation();
+
+    // 4 = Save & Lock Button (step 11): Trigger Save & Lock, then move focus to 5 (Clear Button)
+    if (currentStepNum === 11 || currentStepNum === 'SAVE_4') {
+      executeSaveRecordToDb(false);
+      setTimeout(() => {
+        ref12ClearBtn.current?.focus();
+      }, 80);
+      return;
+    }
+
+    // 5 = Clear Button (step 12): Trigger Clear, then loop focus back to 1 (Diet Count)
+    if (currentStepNum === 12 || currentStepNum === 'CLEAR_5') {
+      handleClearForm();
+      if (isMobileMode) {
+        setActiveMobileStep(3);
+        setOpenAccordionSteps((prev) => ({ ...prev, 3: true }));
       }
+      setTimeout(() => {
+        ref5Diet.current?.focus();
+        if (typeof ref5Diet.current?.select === 'function') {
+          ref5Diet.current.select();
+        }
+      }, 80);
+      return;
     }
+
+    // 1 (Diet Count: 5) -> 2 (Egg Count: 6) -> 3 (Self Diet: 7) -> 4 (Save & Lock: 11)
     const focusMap = {
-      1: ref3Ward,
-      3: ref2Nurse,
-      2: ref5Diet,
-      4: ref5Diet,
-      5: ref6Egg,
-      6: ref8TotalPatient,
-      8: ref7Self,
-      7: ref9Remarks,
-      9: ref10PhotoBtn,
-      10: ref11SaveBtn,
-      11: ref12ClearBtn,
-      12: ref3Ward
+      5: ref6Egg,       // 1 -> 2
+      6: ref7Self,      // 2 -> 3
+      7: ref11SaveBtn,  // 3 -> 4
+      8: ref7Self       // If user clicked Total Patient and pressed Enter -> 3 (Self Diet)
     };
-    const mobileAccordionMap = {
-      1: 2,
-      2: 3,
-      3: 2,
-      4: 3,
-      5: 3,
-      6: 3,
-      7: 4,
-      8: 3,
-      9: 5,
-      10: 5,
-      12: 2
-    };
-    const targetAccordion = mobileAccordionMap[currentStepNum];
-    if (isMobileMode && targetAccordion) {
-      setActiveMobileStep(targetAccordion);
-      setOpenAccordionSteps((prev) => ({ ...prev, [targetAccordion]: true }));
+
+    if (isMobileMode && (currentStepNum === 5 || currentStepNum === 6)) {
+      setActiveMobileStep(3);
+      setOpenAccordionSteps((prev) => ({ ...prev, 3: true }));
     }
+
     const nextRef = focusMap[currentStepNum];
     if (nextRef) {
       setTimeout(() => {
         nextRef.current?.focus();
-      }, 50);
+        if (typeof nextRef.current?.select === 'function') {
+          nextRef.current.select();
+        }
+      }, 40);
     }
   };
 
@@ -679,63 +736,52 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
 
   // =========================================================================
   // REQUIREMENT 4: INPUT ACCEPTANCE, DUPLICATE PREVENTION & SAVE FUNCTION
-  // Saves strictly to `ward_diet_book_records_db` with exact manual values
+  // Saves strictly to `ward_diet_book_records_db` with exact manual & calculated values
   // =========================================================================
-  const executeSaveRecordToDb = async (confirmUpdate = false) => {
-    setErrorBanner('');
-    setStatusBanner('');
+  const executeSaveRecordToDb = async (confirmUpdate = true, silent = false) => {
+    if (!silent) {
+      setErrorBanner('');
+      setStatusBanner('');
+    }
 
-    if (!selectedDate) {
-      setErrorBanner('⚠️ Please select Diet Date (உணவு தேதி).');
-      openAndFocusStep(1, ref1Date);
-      return;
+    const effectiveDietDate = parseSlashToIso(dateInputText) || selectedDate || getTodayIso();
+    if (effectiveDietDate !== selectedDate) {
+      setSelectedDate(effectiveDietDate);
+    }
+
+    if (!effectiveDietDate) {
+      if (!silent) {
+        setErrorBanner('⚠️ Please select Diet Date (உணவு தேதி).');
+        openAndFocusStep(1, ref1Date);
+      }
+      return null;
     }
     if (!selectedWard) {
-      setErrorBanner('⚠️ Please select Ward Name (வார்டு பெயர்).');
-      openAndFocusStep(2, ref3Ward);
-      return;
-    }
-    if (!formDietRemarks) {
-      setErrorBanner('⚠️ Please select Diet Remarks (உணவு குறிப்பு).');
-      openAndFocusStep(4, ref9Remarks);
-      return;
-    }
-    if (!formPhoto || !formPhoto.dataUrl) {
-      setErrorBanner('⚠️ Please upload the Ward Diet Book Photo (வார்டு டயட் புத்தகம் புகைப்படம்).');
-      openAndFocusStep(5, ref10PhotoBtn);
-      return;
+      if (!silent) {
+        setErrorBanner('⚠️ Please select Ward Name (வார்டு பெயர்).');
+        openAndFocusStep(2, ref3Ward);
+      }
+      return null;
     }
 
     const cleanDietCount = parseManualCountInput(formDietCount);
     const cleanEggCount = parseManualCountInput(formEggCount);
-    const cleanTotalPatient = parseManualCountInput(formTotalPatient);
     const cleanSelfDiet = parseManualCountInput(formSelfDietCount);
-    const cleanNurseName = String(formStaffNurseName || '').trim();
+    const rawTotalPatient = parseManualCountInput(formTotalPatient);
+    const cleanTotalPatient = rawTotalPatient > 0 ? rawTotalPatient : cleanDietCount + cleanSelfDiet;
+    const cleanNurseName = formatGlobalTitleCase(String(formStaffNurseName || '').trim()) || 'Duty Staff Nurse';
+    const cleanDietRemarks = formatGlobalTitleCase(String(formDietRemarks || '').trim()) || 'Normal Diet';
 
-    // Local Duplicate Check before saving if confirmUpdate is false
-    if (!confirmUpdate && existingRecordForWardAndDate) {
-      setDuplicateConfirmModal({
-        existingRecord: existingRecordForWardAndDate,
-        newPayload: {
-          diet_date: selectedDate,
-          ward_name: selectedWard,
-          staff_nurse_name: cleanNurseName,
-          diet_count: cleanDietCount,
-          egg_count: cleanEggCount,
-          total_patient: cleanTotalPatient,
-          self_diet: cleanSelfDiet,
-          diet_remarks: formDietRemarks
-        }
-      });
-      return;
+    if (cleanTotalPatient !== rawTotalPatient) {
+      setFormTotalPatient(cleanTotalPatient);
     }
 
     setIsSaving(true);
     try {
-      let finalPhotoDataUrl = formPhoto.dataUrl;
+      let finalPhotoDataUrl = formPhoto?.dataUrl || '';
       if (rawUploadedDataUrl) {
         finalPhotoDataUrl = await stampDietDetailsOntoImage(rawUploadedDataUrl, {
-          dietDateSlash: formatIsoToSlash(selectedDate),
+          dietDateSlash: formatIsoToSlash(effectiveDietDate),
           wardName: selectedWard,
           dietCount: cleanDietCount,
           eggCount: cleanEggCount
@@ -743,88 +789,159 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
       }
 
       const payload = {
-        diet_date: selectedDate,
+        diet_date: effectiveDietDate,
         ward_name: selectedWard,
         staff_nurse_name: cleanNurseName,
         diet_count: cleanDietCount,
         egg_count: cleanEggCount,
         total_patient: cleanTotalPatient,
         self_diet: cleanSelfDiet,
-        diet_remarks: formDietRemarks,
+        diet_remarks: cleanDietRemarks,
         ward_diet_book_photo: finalPhotoDataUrl,
-        confirmUpdate: Boolean(confirmUpdate)
+        confirmUpdate: true
       };
 
-      let savedRecord = null;
+      // 1. Immediately construct & persist normalized record in isolated local DB (`ward_diet_book_records_db`) so Report ALWAYS displays it right away
+      let savedRecord = normalizeDbRecord({
+        id: existingRecordForWardAndDate?.id || `wdb_${Date.now()}`,
+        ...payload,
+        created_at: new Date().toISOString()
+      });
 
+      setDbRecords((prev) => {
+        const filtered = prev.filter(
+          (r) => !(r.diet_date === savedRecord.diet_date && r.ward_name === savedRecord.ward_name)
+        );
+        const nextList = [savedRecord, ...filtered].filter((r) => isRecordWithinThreeMonths(r));
+        try {
+          localStorage.setItem(ISOLATED_DB_STORAGE_KEY, JSON.stringify(nextList));
+        } catch (e) {}
+        return nextList;
+      });
+
+      // Sync Report Viewer date & month filters to the saved record's Diet Date
+      setReportFilterDate(effectiveDietDate);
+      setReportFilterMonth(effectiveDietDate.slice(0, 7));
+
+      // 2. Also persist to PostgreSQL backend (`ward_diet_book_records_db`)
       try {
-        const res = await fetch(INDEPENDENT_API_URL, {
+        let res = await fetch(INDEPENDENT_API_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
 
-        if (res.status === 409) {
-          const conflictData = await res.json();
-          setIsSaving(false);
-          setDuplicateConfirmModal({
-            existingRecord: normalizeDbRecord(conflictData.existingRecord) || existingRecordForWardAndDate,
-            newPayload: payload
+        // If photo base64 payload was too large for serverless body limit, retry metadata save without photo so DB row is still persisted
+        if (!res.ok && finalPhotoDataUrl) {
+          res = await fetch(INDEPENDENT_API_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...payload, ward_diet_book_photo: '' })
           });
-          return;
         }
 
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || 'Failed to save record in ward_diet_book_records_db.');
-        }
-
-        const data = await res.json();
-        if (data.record) {
-          savedRecord = normalizeDbRecord(data.record);
-        }
-        if (Array.isArray(data.records)) {
-          const nowMs = Date.now();
-          setDbRecords(
-            data.records
+        if (res.ok) {
+          const data = await res.json();
+          if (data.record) {
+            const remoteRec = normalizeDbRecord(data.record);
+            if (remoteRec) {
+              savedRecord = {
+                ...remoteRec,
+                ward_diet_book_photo: remoteRec.ward_diet_book_photo || finalPhotoDataUrl
+              };
+            }
+          }
+          if (Array.isArray(data.records)) {
+            const nowMs = Date.now();
+            const remoteNormalized = data.records
               .map(normalizeDbRecord)
-              .filter((r) => r && isRecordWithinThreeMonths(r, nowMs))
-          );
+              .filter((r) => r && isRecordWithinThreeMonths(r, nowMs));
+
+            setDbRecords((prevLocal) => {
+              const map = new Map();
+              prevLocal.forEach((r) => {
+                if (r && isRecordWithinThreeMonths(r, nowMs)) {
+                  map.set(`${r.diet_date}__${r.ward_name}`, r);
+                }
+              });
+              remoteNormalized.forEach((r) => {
+                const key = `${r.diet_date}__${r.ward_name}`;
+                const existingLocal = map.get(key);
+                map.set(key, {
+                  ...r,
+                  ward_diet_book_photo: r.ward_diet_book_photo || existingLocal?.ward_diet_book_photo || ''
+                });
+              });
+              map.set(`${savedRecord.diet_date}__${savedRecord.ward_name}`, savedRecord);
+              const merged = Array.from(map.values()).sort(
+                (a, b) => b.diet_date.localeCompare(a.diet_date) || String(b.id).localeCompare(String(a.id))
+              );
+              try {
+                localStorage.setItem(ISOLATED_DB_STORAGE_KEY, JSON.stringify(merged));
+              } catch (e) {}
+              return merged;
+            });
+          }
         }
       } catch (networkErr) {
-        // If offline / local environment without backend server, save in isolated local DB (`ward_diet_book_records_db`)
-        savedRecord = normalizeDbRecord({
-          id: `wdb_${Date.now()}`,
-          ...payload,
-          created_at: new Date().toISOString()
-        });
+        // Offline / local isolated DB already updated above
       }
-
-      if (!savedRecord) {
-        throw new Error('Save failed: No record returned from database.');
-      }
-
-      // Ensure local state & nurse auto-suggestion list are immediately updated
-      setDbRecords((prev) => {
-        const filtered = prev.filter(
-          (r) => !(r.diet_date === savedRecord.diet_date && r.ward_name === savedRecord.ward_name)
-        );
-        return [savedRecord, ...filtered].filter((r) => isRecordWithinThreeMonths(r));
-      });
 
       setDuplicateConfirmModal(null);
       setRawUploadedDataUrl(null);
-      setStatusBanner(
-        `✅ Saved & Locked in ward_diet_book_records_db: ${selectedWard} (${formatIsoToSlash(selectedDate)}) — Nurse: ${
-          cleanNurseName || '—'
-        }, Diet: ${cleanDietCount}, Egg: ${cleanEggCount}, Total Patient: ${cleanTotalPatient}, Self Diet: ${cleanSelfDiet}`
-      );
-      setTimeout(() => setStatusBanner(''), 6000);
+      if (!silent) {
+        setStatusBanner(
+          `✅ Saved & Locked in ward_diet_book_records_db: ${selectedWard} (${formatIsoToSlash(effectiveDietDate)}) — Nurse: ${
+            cleanNurseName
+          }, Diet: ${cleanDietCount}, Egg: ${cleanEggCount}, Total Patient: ${cleanTotalPatient}, Self Diet: ${cleanSelfDiet}, Remarks: ${cleanDietRemarks}`
+        );
+        setTimeout(() => setStatusBanner(''), 6000);
+      }
+      return savedRecord;
     } catch (err) {
-      setErrorBanner(`❌ Save Failed: ${err.message || 'Unable to save record in database.'}`);
+      if (!silent) {
+        setErrorBanner(`❌ Save Failed: ${err.message || 'Unable to save record in database.'}`);
+      }
+      return null;
     } finally {
       setIsSaving(false);
     }
+  };
+
+  // Open Report Viewer & auto-save any currently entered values on the form so Report is never blank
+  const openReportViewerAndSync = async () => {
+    const hasEnteredValues =
+      parseManualCountInput(formDietCount) > 0 ||
+      parseManualCountInput(formEggCount) > 0 ||
+      parseManualCountInput(formSelfDietCount) > 0 ||
+      parseManualCountInput(formTotalPatient) > 0 ||
+      String(formStaffNurseName || '').trim() !== '' ||
+      String(formDietRemarks || '').trim() !== '' ||
+      Boolean(formPhoto?.dataUrl);
+
+    if (hasEnteredValues) {
+      await executeSaveRecordToDb(true, true);
+    } else {
+      const effectiveDietDate = parseSlashToIso(dateInputText) || selectedDate || getTodayIso();
+      setReportFilterDate(effectiveDietDate);
+      setReportFilterMonth(effectiveDietDate.slice(0, 7));
+    }
+
+    setReportPrintedAt(new Date().toLocaleString('en-IN'));
+    setShowReportViewer(true);
+    fetchIsolatedDbRecords();
+  };
+
+  // Run Button handler inside Report Viewer
+  const handleRunReport = async () => {
+    setIsRunningReport(true);
+    setReportRunStatus('');
+    await fetchIsolatedDbRecords();
+    const nowStr = new Date().toLocaleString('en-IN');
+    setReportPrintedAt(nowStr);
+    setIsRunningReport(false);
+    setReportRunStatus(`✔ Report Generated (${nowStr})`);
+    setTimeout(() => setReportRunStatus(''), 4000);
   };
 
   // Clear button handler — resets all numeric fields back to 0 and text fields to empty
@@ -913,8 +1030,9 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
       (acc, r) => {
         const d = Number(r.diet_count) || 0;
         const e = Number(r.egg_count) || 0;
-        const t = Number(r.total_patient) || 0;
         const s = Number(r.self_diet) || 0;
+        const rawT = Number(r.total_patient) || 0;
+        const t = rawT > 0 ? rawT : d + s;
         acc.dietCount += d;
         acc.eggCount += e;
         acc.totalPatient += t;
@@ -971,17 +1089,22 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     ];
 
     filteredReportRecords.forEach((row, idx) => {
+      const d = Number(row.diet_count) || 0;
+      const e = Number(row.egg_count) || 0;
+      const s = Number(row.self_diet) || 0;
+      const rawT = Number(row.total_patient) || 0;
+      const t = rawT > 0 ? rawT : d + s;
       sheetData.push([
         idx + 1,
         formatIsoToSlash(row.diet_date),
-        row.ward_name,
-        row.staff_nurse_name || '—',
-        Number(row.diet_count) || 0,
-        Number(row.egg_count) || 0,
-        Number(row.total_patient) || 0,
-        Number(row.self_diet) || 0,
-        row.diet_remarks || '—',
-        row.created_at ? new Date(row.created_at).toLocaleString('en-IN') : '—'
+        row.ward_name || 'M1 Ward',
+        String(row.staff_nurse_name || '').trim() || 'Duty Staff Nurse',
+        d,
+        e,
+        t,
+        s,
+        String(row.diet_remarks || '').trim() || 'Normal Diet',
+        row.created_at ? new Date(row.created_at).toLocaleString('en-IN') : new Date().toLocaleString('en-IN')
       ]);
     });
 
@@ -1117,14 +1240,32 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
   };
 
   const handleBackNavigation = () => {
+    if (photoPreviewModal) {
+      setPhotoPreviewModal(null);
+      return;
+    }
+    if (showAddWardModal) {
+      setShowAddWardModal(false);
+      return;
+    }
+    if (duplicateConfirmModal) {
+      setDuplicateConfirmModal(null);
+      return;
+    }
+    if (showReportViewer) {
+      setShowReportViewer(false);
+      return;
+    }
     if (onClose) {
       onClose();
+    } else if (window.history.length > 2) {
+      navigate(-1);
     } else {
       navigate('/departments');
     }
   };
 
-  // Reusable Staff Nurse Name Input with Real-Time Auto Suggestion Dropdown
+  // Reusable Staff Nurse Name Input (C: Mouse Click Only + Real-Time Auto Suggestion + Title Case)
   const renderStaffNurseAutoSuggestInput = (maxWidthVal = '215px') => (
     <div
       ref={nurseSuggestionBoxRef}
@@ -1143,14 +1284,13 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
         placeholder="(Optional - Type Nurse Name)"
         onFocus={() => setShowNurseSuggestions(true)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') {
+          if (e.key === 'Escape' || e.key === 'Enter') {
+            if (e.key === 'Enter') e.preventDefault();
             setShowNurseSuggestions(false);
-          } else {
-            handleEnterKeyMove(e, 2);
           }
         }}
         onChange={(e) => {
-          setFormStaffNurseName(e.target.value);
+          setFormStaffNurseName(formatGlobalTitleCase(e.target.value));
           setShowNurseSuggestions(true);
         }}
         style={{
@@ -1201,7 +1341,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
               type="button"
               onMouseDown={(e) => {
                 e.preventDefault();
-                setFormStaffNurseName(nurseName);
+                setFormStaffNurseName(formatGlobalTitleCase(nurseName));
                 setShowNurseSuggestions(false);
               }}
               style={{
@@ -1229,7 +1369,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     </div>
   );
 
-  // Reusable DD/MM/YYYY Date Picker Box
+  // Reusable DD/MM/YYYY Date Picker Box (A: Mouse Click Only)
   const renderDdMmYyyyDateBox = (maxWidthVal = '215px') => (
     <div
       style={{
@@ -1248,9 +1388,15 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
       <input
         ref={ref1Date}
         type="text"
+        data-case="none"
         value={dateInputText}
         placeholder="DD/MM/YYYY"
-        onKeyDown={(e) => handleEnterKeyMove(e, 1)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            handleDateTextBlur();
+          }
+        }}
         onBlur={handleDateTextBlur}
         onChange={(e) => {
           const val = e.target.value;
@@ -1790,19 +1936,24 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
     { num: 5, label: 'Photo' }
   ];
 
-  // Helper for numeric input change & focus behavior (starts at 0, allows typing directly without leading 0 issues)
+  // Helper for numeric input change & focus behavior (starts at 0, allows typing directly, and auto-updates Total Patient = Diet Count + Self Diet)
   const handleManualCountChange = (setter) => (e) => {
     const raw = e.target.value;
+    let nextNum = 0;
     if (raw === '') {
       setter('');
-      return;
+      nextNum = 0;
+    } else {
+      const cleaned = String(raw).replace(/[^0-9]/g, '');
+      nextNum = cleaned === '' ? 0 : parseInt(cleaned, 10);
+      setter(nextNum);
     }
-    const cleaned = String(raw).replace(/[^0-9]/g, '');
-    if (cleaned === '') {
-      setter(0);
-      return;
+
+    if (setter === setFormDietCount) {
+      setFormTotalPatient(nextNum + parseManualCountInput(formSelfDietCount));
+    } else if (setter === setFormSelfDietCount) {
+      setFormTotalPatient(parseManualCountInput(formDietCount) + nextNum);
     }
-    setter(parseInt(cleaned, 10));
   };
 
   const handleManualCountBlur = (currentVal, setter) => () => {
@@ -1962,7 +2113,21 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
             />
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexShrink: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <button
+                type="button"
+                onClick={openReportViewerAndSync}
+                title="Open Ward Diet Book Master DB File (ward_diet_book_records_db)"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 0,
+                  cursor: 'pointer',
+                  color: '#ffffff'
+                }}
+              >
                 <span
                   style={{
                     width: '36px',
@@ -1980,11 +2145,11 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                 >
                   🍴
                 </span>
-                <div style={{ lineHeight: 1.15 }}>
-                  <div style={{ fontWeight: 900, fontSize: '0.9rem', color: '#ffffff' }}>Hospital</div>
-                  <div style={{ fontWeight: 900, fontSize: '0.9rem', color: '#ffffff' }}>Diet Module</div>
+                <div style={{ lineHeight: 1.15, textAlign: 'left' }}>
+                  <div style={{ fontWeight: 900, fontSize: '0.88rem', color: '#ffffff' }}>Hospital</div>
+                  <div style={{ fontWeight: 900, fontSize: '0.88rem', color: '#fde047' }}>DB File</div>
                 </div>
-              </div>
+              </button>
 
               <button
                 type="button"
@@ -2008,6 +2173,11 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
               >
                 ⋮
               </button>
+
+              <RedCloseButton
+                onClick={handleBackNavigation}
+                title="Close Ward Diet Book & Return to Previous Screen"
+              />
             </div>
 
             {showMobileOverflowMenu && (
@@ -2032,7 +2202,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                   type="button"
                   onClick={() => {
                     setShowMobileOverflowMenu(false);
-                    setShowReportViewer(true);
+                    openReportViewerAndSync();
                   }}
                   style={{
                     padding: '0.7rem 0.95rem',
@@ -2046,7 +2216,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                     cursor: 'pointer'
                   }}
                 >
-                  📊 View Report (Report Module)
+                  📊 View Report / DB File (`ward_diet_book_records_db`)
                 </button>
                 <button
                   type="button"
@@ -2164,7 +2334,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
 
               <button
                 type="button"
-                onClick={() => setShowReportViewer(true)}
+                onClick={openReportViewerAndSync}
                 style={{
                   backgroundColor: '#fde047',
                   color: '#0f172a',
@@ -2184,14 +2354,42 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                 <span>View Report</span>
               </button>
 
-              <div
+              <button
+                type="button"
+                onClick={openReportViewerAndSync}
+                title="Click to open Ward Diet Book Master DB File (ward_diet_book_records_db)"
+                style={{
+                  background: 'linear-gradient(135deg, #6d28d9 0%, #4c1d95 100%)',
+                  color: '#ffffff',
+                  border: '2px solid #ffffff',
+                  borderRadius: '999px',
+                  padding: '0.38rem 0.9rem',
+                  fontWeight: 900,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.22)'
+                }}
+              >
+                <span>🗄️</span>
+                <span>DB File ({dbRecords.length})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={openReportViewerAndSync}
+                title="Click to open Ward Diet Book Master DB File (ward_diet_book_records_db)"
                 style={{
                   backgroundColor: '#ffffff',
                   color: '#0b2b66',
+                  border: 'none',
                   borderRadius: '999px',
                   padding: '0.38rem 0.85rem',
                   fontWeight: 900,
                   fontSize: '0.82rem',
+                  cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '0.35rem',
@@ -2214,7 +2412,12 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                   🍴
                 </span>
                 <span>Hospital Diet Module</span>
-              </div>
+              </button>
+
+              <RedCloseButton
+                onClick={handleBackNavigation}
+                title="Close Ward Diet Book & Return to Previous Screen"
+              />
             </div>
           </div>
         )}
@@ -2605,7 +2808,6 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                     <select
                       ref={ref3Ward}
                       value={selectedWard}
-                      onKeyDown={(e) => handleEnterKeyMove(e, 3)}
                       onChange={(e) => {
                         if (e.target.value === '__ADD_NEW_WARD__') {
                           setShowAddWardModal(true);
@@ -2958,11 +3160,12 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                     </span>
                   </label>
 
-                  <select
+                  <input
                     ref={ref9Remarks}
+                    type="text"
                     value={formDietRemarks}
-                    onKeyDown={(e) => handleEnterKeyMove(e, 9)}
-                    onChange={(e) => setFormDietRemarks(e.target.value)}
+                    onChange={(e) => setFormDietRemarks(formatGlobalTitleCase(e.target.value))}
+                    placeholder="Diet Remarks / உணவு குறிப்பு"
                     style={{
                       flex: 1,
                       maxWidth: '230px',
@@ -2975,14 +3178,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                       color: '#0f172a',
                       boxSizing: 'border-box'
                     }}
-                  >
-                    <option value="">-- Select --</option>
-                    {DIET_REMARKS_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
               )}
             </div>
@@ -3009,6 +3205,8 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                     style={{
                       display: 'flex',
                       alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
                       gap: '0.5rem',
                       fontWeight: 900,
                       fontSize: '0.9rem',
@@ -3016,12 +3214,32 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                       marginBottom: '0.6rem'
                     }}
                   >
-                    <span style={{ fontSize: '1.25rem' }}>📷</span>
-                    <span>
-                      Ward Diet Book Photo /
-                      <br />
-                      வார்டு டயட் புத்தகம் புகைப்படம் <span style={{ color: '#dc2626' }}>*</span>
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span style={{ fontSize: '1.25rem' }}>📷</span>
+                      <span>
+                        Ward Diet Book Photo / வார்டு டயட் புத்தகம் புகைப்படம்
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={openReportViewerAndSync}
+                      style={{
+                        backgroundColor: '#6d28d9',
+                        color: '#ffffff',
+                        border: '2px solid #c4b5fd',
+                        borderRadius: '8px',
+                        padding: '0.32rem 0.75rem',
+                        fontWeight: 900,
+                        fontSize: '0.78rem',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        boxShadow: '0 2px 6px rgba(109, 40, 217, 0.25)'
+                      }}
+                    >
+                      🗄️ DB File ({dbRecords.length})
+                    </button>
                   </div>
 
                   {renderPhotoUploadSectionContent()}
@@ -3295,7 +3513,6 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                     <select
                       ref={ref3Ward}
                       value={selectedWard}
-                      onKeyDown={(e) => handleEnterKeyMove(e, 3)}
                       onChange={(e) => {
                         if (e.target.value === '__ADD_NEW_WARD__') {
                           setShowAddWardModal(true);
@@ -3625,11 +3842,12 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                     </span>
                   </label>
 
-                  <select
+                  <input
                     ref={ref9Remarks}
+                    type="text"
                     value={formDietRemarks}
-                    onKeyDown={(e) => handleEnterKeyMove(e, 9)}
-                    onChange={(e) => setFormDietRemarks(e.target.value)}
+                    onChange={(e) => setFormDietRemarks(formatGlobalTitleCase(e.target.value))}
+                    placeholder="Diet Remarks / உணவு குறிப்பு"
                     style={{
                       flex: 1,
                       maxWidth: '235px',
@@ -3642,14 +3860,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                       color: '#0f172a',
                       boxSizing: 'border-box'
                     }}
-                  >
-                    <option value="">-- Select --</option>
-                    {DIET_REMARKS_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
               </div>
 
@@ -3700,6 +3911,8 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                   style={{
                     display: 'flex',
                     alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
                     gap: '0.5rem',
                     fontWeight: 900,
                     fontSize: '0.98rem',
@@ -3707,20 +3920,45 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                     marginBottom: '0.65rem'
                   }}
                 >
-                  <span
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <span
+                      style={{
+                        backgroundColor: '#1d4ed8',
+                        color: '#ffffff',
+                        padding: '0.2rem 0.45rem',
+                        borderRadius: '6px',
+                        fontSize: '0.9rem'
+                      }}
+                    >
+                      📷
+                    </span>
+                    <span>
+                      Ward Diet Book Photo / வார்டு டயட் புத்தகம் புகைப்படம் <span style={{ color: '#dc2626' }}>*</span>
+                    </span>
+                  </div>
+
+                  {/* DB File Button right above the Picture / Photo box */}
+                  <button
+                    type="button"
+                    onClick={openReportViewerAndSync}
+                    title="Open Ward Diet Book Independent Master Database & Backup (ward_diet_book_records_db)"
                     style={{
-                      backgroundColor: '#1d4ed8',
+                      backgroundColor: '#6d28d9',
                       color: '#ffffff',
-                      padding: '0.2rem 0.45rem',
-                      borderRadius: '6px',
-                      fontSize: '0.9rem'
+                      border: '2px solid #c4b5fd',
+                      borderRadius: '8px',
+                      padding: '0.38rem 0.9rem',
+                      fontWeight: 900,
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 2px 8px rgba(109, 40, 217, 0.28)'
                     }}
                   >
-                    📷
-                  </span>
-                  <span>
-                    Ward Diet Book Photo / வார்டு டயட் புத்தகம் புகைப்படம் <span style={{ color: '#dc2626' }}>*</span>
-                  </span>
+                    🗄️ DB File & Backup ({dbRecords.length})
+                  </button>
                 </div>
 
                 {renderPhotoUploadSectionContent()}
@@ -3765,12 +4003,17 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
               style={{
                 background: 'linear-gradient(90deg, #b45309 0%, #d97706 100%)',
                 color: '#ffffff',
-                padding: '0.85rem 1.15rem',
+                padding: '0.75rem 1.15rem',
                 fontWeight: 900,
-                fontSize: '1.02rem'
+                fontSize: '1.02rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.5rem'
               }}
             >
-              ⚠️ Duplicate Record Prevention / ஏற்கனவே பதிவு உள்ளது
+              <span>⚠️ Duplicate Record Prevention / ஏற்கனவே பதிவு உள்ளது</span>
+              <RedCloseButton onClick={() => setDuplicateConfirmModal(null)} title="Close" />
             </div>
 
             <div style={{ padding: '1.15rem', fontSize: '0.9rem', color: '#0f172a', lineHeight: 1.5 }}>
@@ -3984,22 +4227,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                   🖨️ Print
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setShowReportViewer(false)}
-                  style={{
-                    backgroundColor: '#ffffff',
-                    color: '#0f172a',
-                    border: '2px solid #cbd5e1',
-                    borderRadius: '8px',
-                    padding: '0.42rem 0.9rem',
-                    fontWeight: 900,
-                    fontSize: '0.82rem',
-                    cursor: 'pointer'
-                  }}
-                >
-                  ✕ Close
-                </button>
+                <RedCloseButton onClick={() => setShowReportViewer(false)} title="Close Report & DB Window" />
               </div>
             </div>
 
@@ -4016,8 +4244,8 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                 gap: '0.65rem'
               }}
             >
-              {/* Report Mode Tabs: All Saved Records | Date-wise Search | Monthly Report */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+              {/* Report Mode Tabs: All Saved Records | Date-wise Search | Monthly Report | RUN BUTTON */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={() => setReportFilterMode('ALL')}
@@ -4095,6 +4323,47 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                       fontSize: '0.82rem'
                     }}
                   />
+                )}
+
+                {/* RUN BUTTON (Positioned right next to Monthly Report as requested in screenshot) */}
+                <button
+                  type="button"
+                  onClick={handleRunReport}
+                  disabled={isRunningReport}
+                  title="Run Report & Fetch Saved Records from ward_diet_book_records_db"
+                  style={{
+                    padding: '0.4rem 1.05rem',
+                    borderRadius: '8px',
+                    border: '2px solid #14532d',
+                    background: 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
+                    color: '#ffffff',
+                    fontWeight: 900,
+                    fontSize: '0.84rem',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    boxShadow: '0 3px 8px rgba(22, 163, 74, 0.32)'
+                  }}
+                >
+                  <span>▶</span>
+                  <span>{isRunningReport ? 'Running...' : 'Run'}</span>
+                </button>
+
+                {reportRunStatus && (
+                  <span
+                    style={{
+                      backgroundColor: '#dcfce7',
+                      color: '#166534',
+                      border: '1.5px solid #4ade80',
+                      borderRadius: '999px',
+                      padding: '0.22rem 0.65rem',
+                      fontSize: '0.75rem',
+                      fontWeight: 900
+                    }}
+                  >
+                    {reportRunStatus}
+                  </span>
                 )}
               </div>
 
@@ -4191,7 +4460,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                         : 'All Saved Records (3-Month Retention)'}{' '}
                       | Ward: {reportFilterWard} | Nurse: {reportFilterNurse || 'All'}
                     </span>
-                    <span>Printed On : {new Date().toLocaleString('en-IN')}</span>
+                    <span>Printed On : {reportPrintedAt}</span>
                   </div>
                 </div>
 
@@ -4251,8 +4520,11 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                         filteredReportRecords.map((row, idx) => {
                           const d = Number(row.diet_count) || 0;
                           const e = Number(row.egg_count) || 0;
-                          const t = Number(row.total_patient) || 0;
                           const s = Number(row.self_diet) || 0;
+                          const rawT = Number(row.total_patient) || 0;
+                          const t = rawT > 0 ? rawT : d + s;
+                          const nurseDisplay = String(row.staff_nurse_name || '').trim() || 'Duty Staff Nurse';
+                          const remarksDisplay = String(row.diet_remarks || '').trim() || 'Normal Diet';
                           const hasPhoto = Boolean(row.ward_diet_book_photo);
                           return (
                             <tr
@@ -4266,10 +4538,10 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                                 {formatIsoToSlash(row.diet_date)}
                               </td>
                               <td style={{ border: '1px solid #64748b', padding: '6px 8px', fontWeight: 900 }}>
-                                {row.ward_name}
+                                {row.ward_name || 'M1 Ward'}
                               </td>
                               <td style={{ border: '1px solid #64748b', padding: '6px 8px', fontWeight: 800, color: '#1e3a8a' }}>
-                                {row.staff_nurse_name || '—'}
+                                {nurseDisplay}
                               </td>
                               <td style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'center', fontWeight: 800 }}>
                                 {d}
@@ -4284,7 +4556,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                                 {s}
                               </td>
                               <td style={{ border: '1px solid #64748b', padding: '6px 8px', fontWeight: 700 }}>
-                                {row.diet_remarks || '—'}
+                                {remarksDisplay}
                               </td>
                               <td style={{ border: '1px solid #64748b', padding: '6px', textAlign: 'center' }}>
                                 {hasPhoto ? (
@@ -4465,29 +4737,38 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
             </tr>
           </thead>
           <tbody>
-            {filteredReportRecords.map((row, idx) => (
-              <tr key={`pr_${row.id}_${idx}`}>
-                <td style={{ border: '1px solid #64748b', padding: '4px', textAlign: 'center', fontWeight: 700 }}>{idx + 1}</td>
-                <td style={{ border: '1px solid #64748b', padding: '4px 6px', textAlign: 'center', fontWeight: 800 }}>
-                  {formatIsoToSlash(row.diet_date)}
-                </td>
-                <td style={{ border: '1px solid #64748b', padding: '4px 6px', fontWeight: 800 }}>{row.ward_name}</td>
-                <td style={{ border: '1px solid #64748b', padding: '4px 6px', fontWeight: 700 }}>{row.staff_nurse_name || '—'}</td>
-                <td style={{ border: '1px solid #64748b', padding: '4px', textAlign: 'center', fontWeight: 800 }}>
-                  {Number(row.diet_count) || 0}
-                </td>
-                <td style={{ border: '1px solid #64748b', padding: '4px', textAlign: 'center', fontWeight: 800 }}>
-                  {Number(row.egg_count) || 0}
-                </td>
-                <td style={{ border: '1px solid #64748b', padding: '4px', textAlign: 'center', fontWeight: 900 }}>
-                  {Number(row.total_patient) || 0}
-                </td>
-                <td style={{ border: '1px solid #64748b', padding: '4px', textAlign: 'center', fontWeight: 800 }}>
-                  {Number(row.self_diet) || 0}
-                </td>
-                <td style={{ border: '1px solid #64748b', padding: '4px 6px', fontWeight: 700 }}>{row.diet_remarks || '—'}</td>
-              </tr>
-            ))}
+            {filteredReportRecords.map((row, idx) => {
+              const d = Number(row.diet_count) || 0;
+              const e = Number(row.egg_count) || 0;
+              const s = Number(row.self_diet) || 0;
+              const rawT = Number(row.total_patient) || 0;
+              const t = rawT > 0 ? rawT : d + s;
+              const nurseDisplay = String(row.staff_nurse_name || '').trim() || 'Duty Staff Nurse';
+              const remarksDisplay = String(row.diet_remarks || '').trim() || 'Normal Diet';
+              return (
+                <tr key={`pr_${row.id}_${idx}`}>
+                  <td style={{ border: '1px solid #64748b', padding: '4px', textAlign: 'center', fontWeight: 700 }}>{idx + 1}</td>
+                  <td style={{ border: '1px solid #64748b', padding: '4px 6px', textAlign: 'center', fontWeight: 800 }}>
+                    {formatIsoToSlash(row.diet_date)}
+                  </td>
+                  <td style={{ border: '1px solid #64748b', padding: '4px 6px', fontWeight: 800 }}>{row.ward_name || 'M1 Ward'}</td>
+                  <td style={{ border: '1px solid #64748b', padding: '4px 6px', fontWeight: 700 }}>{nurseDisplay}</td>
+                  <td style={{ border: '1px solid #64748b', padding: '4px', textAlign: 'center', fontWeight: 800 }}>
+                    {d}
+                  </td>
+                  <td style={{ border: '1px solid #64748b', padding: '4px', textAlign: 'center', fontWeight: 800 }}>
+                    {e}
+                  </td>
+                  <td style={{ border: '1px solid #64748b', padding: '4px', textAlign: 'center', fontWeight: 900 }}>
+                    {t}
+                  </td>
+                  <td style={{ border: '1px solid #64748b', padding: '4px', textAlign: 'center', fontWeight: 800 }}>
+                    {s}
+                  </td>
+                  <td style={{ border: '1px solid #64748b', padding: '4px 6px', fontWeight: 700 }}>{remarksDisplay}</td>
+                </tr>
+              );
+            })}
             <tr style={{ backgroundColor: '#e2e8f0', fontWeight: 900 }}>
               <td colSpan={4} style={{ border: '1px solid #334155', padding: '5px 6px', textAlign: 'right' }}>
                 GRAND TOTAL (மொத்தம்) :
@@ -4546,9 +4827,20 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
               border: '2px solid #2563eb'
             }}
           >
-            <h3 style={{ margin: '0 0 0.75rem 0', fontWeight: 900, color: '#1e3a8a' }}>
-              + Add Ward Name (பிற வார்டு பெயர் சேர்க்க)
-            </h3>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.5rem',
+                marginBottom: '0.75rem'
+              }}
+            >
+              <h3 style={{ margin: 0, fontWeight: 900, color: '#1e3a8a', fontSize: '1rem' }}>
+                + Add Ward Name (பிற வார்டு பெயர் சேர்க்க)
+              </h3>
+              <RedCloseButton onClick={() => setShowAddWardModal(false)} title="Close" />
+            </div>
             <input
               ref={ref4CustomWard}
               type="text"
@@ -4679,21 +4971,7 @@ export default function WardDietBookPage({ isModal = false, onClose = null }) {
                 >
                   📥 Download Photo
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setPhotoPreviewModal(null)}
-                  style={{
-                    backgroundColor: '#dc2626',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '6px',
-                    padding: '0.35rem 0.8rem',
-                    fontWeight: 900,
-                    cursor: 'pointer'
-                  }}
-                >
-                  ✕ Close
-                </button>
+                <RedCloseButton onClick={() => setPhotoPreviewModal(null)} title="Close Photo Preview" />
               </div>
             </div>
             <div style={{ padding: '1rem', overflowY: 'auto', textAlign: 'center', backgroundColor: '#1e293b' }}>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import RunningTicker from '../components/dashboard/RunningTicker';
+import { formatGlobalTitleCase } from '../utils/globalTextCaseFormatter';
 import { 
   LayoutDashboard, 
   UserPlus, 
@@ -4963,7 +4964,7 @@ const isPatientActive = (p) => {
           ...prev,
           age: value,
           patientPrefix: 'B/o',
-          patientName: prev.relativeName ? 'BABY OF ' + prev.relativeName.toUpperCase() : prev.patientName
+          patientName: prev.relativeName ? formatGlobalTitleCase('Baby Of ' + prev.relativeName) : prev.patientName
         }));
         setFormErrors(newErrors);
         return;
@@ -4972,15 +4973,15 @@ const isPatientActive = (p) => {
           ...prev,
           age: value,
           patientPrefix: prev.patientPrefix === 'B/o' ? '' : prev.patientPrefix,
-          patientName: prev.patientName.startsWith('BABY OF ') ? '' : prev.patientName
+          patientName: /^baby of /i.test(prev.patientName) ? '' : prev.patientName
         }));
         setFormErrors(newErrors);
         return;
       }
     }
 
-    if (['patientName', 'relativeName', 'occupationManual'].includes(name)) {
-      value = value.toUpperCase();
+    if (['patientName', 'relativeName', 'occupationManual', 'address', 'fullAddress', 'village', 'street'].includes(name)) {
+      value = formatGlobalTitleCase(value);
     }
 
     if (name === 'patientId') {

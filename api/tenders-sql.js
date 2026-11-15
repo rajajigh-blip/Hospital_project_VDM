@@ -1991,12 +1991,11 @@ export default async function handler(req, res) {
     // INDEPENDENT ISOLATED MODULE: WARD DIET BOOK (ward_diet_book_records_db)
     // =========================================================================
     if (route === 'ward-diet-book-records') {
-      // Requirement 6: 3-Month Data Retention Auto-Delete (applies strictly to ward_diet_book_records_db ONLY)
+      // Requirement 6: 3-Month Data Retention Auto-Delete (based strictly on record creation timestamp `created_at`)
       await safeExec(
         db,
         `DELETE FROM ward_diet_book_records_db
-         WHERE created_at < NOW() - INTERVAL '3 months'
-            OR (diet_date ~ '^\\d{4}-\\d{2}-\\d{2}$' AND diet_date::date < CURRENT_DATE - INTERVAL '3 months')`
+         WHERE created_at < NOW() - INTERVAL '3 months'`
       );
 
       const fetchAllValidRecordsAndNurses = async () => {

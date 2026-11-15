@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import * as XLSX from 'xlsx';
+import RedCloseButton from '../components/RedCloseButton';
+import { formatGlobalTitleCase } from '../utils/globalTextCaseFormatter';
 import {
   Printer,
   CheckCircle2,
@@ -772,8 +774,9 @@ const OpRegistrationPage = () => {
   // Handle Step 2 Form Submit -> Sends data to OP Registration Dashboard & Saves to PostgreSQL Master DB
   const handleRegisterSubmit = async (e) => {
     if (e) e.preventDefault();
-    const trimmedName = nameInput.trim();
+    const trimmedName = formatGlobalTitleCase(nameInput.trim());
     const trimmedAge = String(ageInput).trim();
+    const formattedAddress = formatGlobalTitleCase(addressInput.trim());
 
     if (!trimmedName) {
       setFormError('தயவுசெய்து நோயாளியின் பெயரை உள்ளிடவும் / Please enter Patient Name');
@@ -805,7 +808,7 @@ const OpRegistrationPage = () => {
           name: trimmedName,
           age: trimmedAge,
           gender: genderInput,
-          address: addressInput.trim(),
+          address: formattedAddress,
           date: regDate,
           time: regTime
         })
@@ -838,7 +841,7 @@ const OpRegistrationPage = () => {
         name: trimmedName,
         age: trimmedAge,
         gender: genderInput,
-        address: addressInput.trim(),
+        address: formattedAddress,
         date: regDate,
         time: regTime,
         printed: false
@@ -1156,24 +1159,27 @@ const OpRegistrationPage = () => {
             </div>
           </div>
 
-          {/* Right: White Pill Title Box */}
-          <div
-            style={{
-              background: '#f8fafc',
-              color: '#0f172a',
-              borderRadius: '14px',
-              padding: '0.5rem 1.15rem',
-              textAlign: 'center',
-              border: '2px solid #93c5fd',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.12)'
-            }}
-          >
-            <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#0b2e6b' }}>
-              வெளிநோயாளர் பதிவு (OP)
+          {/* Right: White Pill Title Box + Global Red Close (✕) Button */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+            <div
+              style={{
+                background: '#f8fafc',
+                color: '#0f172a',
+                borderRadius: '14px',
+                padding: '0.5rem 1.15rem',
+                textAlign: 'center',
+                border: '2px solid #93c5fd',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.12)'
+              }}
+            >
+              <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#0b2e6b' }}>
+                வெளிநோயாளர் பதிவு (OP)
+              </div>
+              <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#1e3a8a' }}>
+                OP Registration &amp; OP Slip Printing System
+              </div>
             </div>
-            <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#1e3a8a' }}>
-              OP Registration &amp; OP Slip Printing System
-            </div>
+            <RedCloseButton onClick={() => navigate('/departments')} title="Close OP Registration & Return to Dashboard" />
           </div>
         </header>
 
@@ -2342,24 +2348,7 @@ const OpRegistrationPage = () => {
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowDbBackupModal(false)}
-                style={{
-                  background: 'rgba(255,255,255,0.18)',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '8px',
-                  width: '34px',
-                  height: '34px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
-                }}
-              >
-                <X size={20} />
-              </button>
+              <RedCloseButton onClick={() => setShowDbBackupModal(false)} title="Close Master DB & Backup Window" />
             </div>
 
             {/* Download Action Cards Bar */}

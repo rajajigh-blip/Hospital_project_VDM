@@ -3,6 +3,10 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 import './i18n';
+import { installGlobalTextCaseFormatter } from './utils/globalTextCaseFormatter';
+
+// Install Global Text Case Formatter (Title Case for all text inputs, Sentence Case for Discharge Summary)
+installGlobalTextCaseFormatter();
 
 // Automatic Pre-Reset Snapshot Recovery & Cross-Domain (ghvdm.org <-> www.ghvdm.org) Storage Bridge
 function restoreGhvdmPreResetSnapshotInStorage() {
