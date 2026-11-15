@@ -3014,7 +3014,10 @@ export default function ETenderSystemPage() {
   // Helper: Generate Official Tamil Letter Data for the 4 Categories
   const getOfficialLetterDetails = (categoryValue, rowsList) => {
     const catKey = resolveCategoryKey(categoryValue);
-    const validRows = (rowsList || []).filter((r) => r.itemName && r.itemName.trim() !== '');
+    const validRows = (rowsList || []).filter(
+      (r) => r && !r.removedByPharmacist && ((r.itemName && String(r.itemName).trim() !== '') || r.addedByPharmacist)
+    );
+    const namedRows = validRows.filter((r) => r.itemName && String(r.itemName).trim() !== '');
     const defaultFallbacks = {
       'Medicine Procurement': ['Paracetamol Tablets IP 500mg (10×10)', 'Amoxicillin Capsules IP 500mg'],
       'Medical Equipment Repair': ['Oxygen Concentrator', 'Suction Machine'],
@@ -3024,10 +3027,10 @@ export default function ETenderSystemPage() {
     const fallbackPair = defaultFallbacks[catKey] || defaultFallbacks['Medicine Procurement'];
 
     let itemPairText = '';
-    if (validRows.length >= 2) {
-      itemPairText = `${validRows[0].itemName.trim()} மற்றும் ${validRows[1].itemName.trim()}`;
-    } else if (validRows.length === 1) {
-      itemPairText = validRows[0].itemName.trim();
+    if (namedRows.length >= 2) {
+      itemPairText = `${namedRows[0].itemName.trim()} மற்றும் ${namedRows[1].itemName.trim()}`;
+    } else if (namedRows.length === 1) {
+      itemPairText = namedRows[0].itemName.trim();
     } else {
       itemPairText = `${fallbackPair[0]} மற்றும் ${fallbackPair[1]}`;
     }
@@ -3037,11 +3040,11 @@ export default function ETenderSystemPage() {
         ? validRows.map((r, idx) => ({
             slNo: idx + 1,
             batchNo: r.batchNo || `B-${generatedSeqNo || 126}-${String(idx + 1).padStart(2, '0')}`,
-            itemName: String(r.itemName || '').trim(),
+            itemName: String(r.itemName || '').trim() || '—',
             categoryTitle: String(r.categoryTitle || categoryValue || wmoCategory || 'Medicine Procurement (மருந்துகள் கொள்முதல்)').trim(),
-            itemQty: String(r.itemQty ?? r.qty ?? 1).replace(/[^0-9.]/g, '') || '1',
-            unit: String(r.unit || '1 No').trim(),
-            requiredQty: String(r.requiredQty ?? 1).replace(/[^0-9.]/g, '') || String(r.requiredQty ?? 1),
+            itemQty: String(r.itemQty ?? r.qty ?? r.requiredQty ?? 1).replace(/[^0-9.]/g, '') || '1',
+            unit: String(r.unit || 'No').trim(),
+            requiredQty: String(r.requiredQty ?? r.itemQty ?? r.qty ?? 1).replace(/[^0-9.]/g, '') || String(r.requiredQty ?? 1),
           }))
         : [
             {
@@ -3491,7 +3494,8 @@ export default function ETenderSystemPage() {
         <tr>
           <th class="col-sl">Sl. No.</th>
           <th class="col-batch">Batch No.</th>
-          <th class="item-name">Name of the Items</th>
+          <th class="item-name">Item Name</th>
+          <th class="col-qty">Qty</th>
           <th class="col-unit">Unit</th>
           <th class="col-qty">Required Qty</th>
         </tr>
@@ -3503,6 +3507,7 @@ export default function ETenderSystemPage() {
           <td class="col-sl" style="font-weight: 700;">${row.slNo}</td>
           <td class="col-batch" style="font-weight: 700; color: #b91c1c;">${row.batchNo}</td>
           <td class="item-name" style="font-weight: 700;">${row.itemName}</td>
+          <td class="col-qty" style="font-weight: 700;">${row.itemQty}</td>
           <td class="col-unit" style="font-weight: 700;">${row.unit}</td>
           <td class="col-qty" style="font-weight: 700;">${row.requiredQty}</td>
         </tr>`
@@ -3755,6 +3760,7 @@ export default function ETenderSystemPage() {
         <tr>
           <th class="col-sl">Sl.No.</th>
           <th class="col-item">Item Name</th>
+          <th class="col-qty">Qty</th>
           <th class="col-unit">Unit</th>
           <th class="col-qty">Required Qty</th>
           <th class="col-rate">Approved Rate (₹)</th>
@@ -3763,17 +3769,20 @@ export default function ETenderSystemPage() {
       </thead>
       <tbody>
         ${
-          (itemsList || []).length === 0
-            ? `<tr><td colspan="6" style="text-align:center; padding:12px; white-space:nowrap;">No items selected yet.</td></tr>`
+          (itemsList || []).filter((it) => !it?.removedByPharmacist).length === 0
+            ? `<tr><td colspan="7" style="text-align:center; padding:12px; white-space:nowrap;">No items selected yet.</td></tr>`
             : (itemsList || [])
+                .filter((it) => !it?.removedByPharmacist)
                 .map((it, i) => {
                   const rate = Number(it.approvedRate || 0);
-                  const qty = Number(it.requiredQty || 1);
+                  const itemQtyVal = Number(it.itemQty ?? it.qty ?? it.requiredQty ?? 1);
+                  const qty = Number(it.requiredQty ?? itemQtyVal ?? 1);
                   const amt = rate * qty;
                   return `<tr>
               <td class="col-sl" style="font-weight:800;">${i + 1}</td>
-              <td class="col-item" style="font-weight:700;">${it.itemName}</td>
-              <td class="col-unit">${it.unit || 'Box'}</td>
+              <td class="col-item" style="font-weight:700;">${it.itemName || '—'}</td>
+              <td class="col-qty" style="font-weight:800;">${itemQtyVal}</td>
+              <td class="col-unit">${it.unit || 'No'}</td>
               <td class="col-qty" style="font-weight:800;">${qty}</td>
               <td class="col-rate" style="font-weight:800;">₹${rate.toFixed(2)}</td>
               <td class="col-amt" style="font-weight:900; color:#14532d;">₹${amt.toFixed(2)}</td>
@@ -3782,7 +3791,7 @@ export default function ETenderSystemPage() {
                 .join('')
         }
         <tr style="background:#f0fdf4; font-weight:900;">
-          <td colspan="5" style="text-align:right; white-space:nowrap;">Total Estimated Amount (₹):</td>
+          <td colspan="6" style="text-align:right; white-space:nowrap;">Total Estimated Amount (₹):</td>
           <td class="col-amt" style="color:#14532d;">₹${totalAmt.toFixed(2)}</td>
         </tr>
       </tbody>
@@ -12028,7 +12037,9 @@ export default function ETenderSystemPage() {
       >
         <div
           style={{
-            maxWidth: '1440px',
+            maxWidth: '100%',
+            width: '100%',
+            boxSizing: 'border-box',
             margin: '0 auto',
             display: 'flex',
             alignItems: 'center',
@@ -12195,7 +12206,7 @@ export default function ETenderSystemPage() {
       )}
 
       {/* ── MAIN BODY CONTAINER ── */}
-      <div style={{ maxWidth: '1440px', margin: '1rem auto', padding: '0 1rem' }}>
+      <div style={{ maxWidth: '100%', width: '100%', boxSizing: 'border-box', margin: '0.75rem auto', padding: '0 0.75rem' }}>
 
         {activeView === 'HUB' ? (
           <>
@@ -25279,6 +25290,52 @@ export default function ETenderSystemPage() {
               const cpForwardedHistoryList = activeTendersList.filter((t) => getCentralWorkflowStage(t) >= 3);
               const hideIndentItemsAfterForward = isIndentRecord && isPharmacistStageLocked;
 
+              const syncUpdatedRequirementLetterForCp = (nextItems, syncBackend = false) => {
+                const updatedTenderSnapshot = {
+                  ...activeTender,
+                  items: nextItems,
+                  selectedItemIds: nextItems.map((it) => it.id).filter(Boolean),
+                };
+                try {
+                  const builtLetter = isIndentRecord
+                    ? buildIndentLetterHtmlAndMeta(nextItems, updatedTenderSnapshot)
+                    : buildQuotationLetterHtmlAndMeta(updatedTenderSnapshot);
+                  if (builtLetter && builtLetter.pdfHtml) {
+                    saveWmoCompletedPdfLetterToDb(builtLetter, syncBackend);
+                  }
+                } catch {}
+                if (syncBackend && !activeTender.isPlaceholderTender) {
+                  fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      requirementId: activeTender.id,
+                      originalRequirementRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
+                      wardName: activeTender.wardName,
+                      doctorName: activeTender.doctorName,
+                      category: activeTender.category,
+                      items: nextItems,
+                      documents: updatedTenderSnapshot,
+                      chiefPharmacistForwarded: Boolean(activeTender.chiefPharmacistForwarded),
+                    }),
+                  }).catch(() => {});
+                  syncWmoRequisitionToSql({
+                    referenceNo: activeTender.originalRefNo || activeTender.tenderFileNo,
+                    requirementType: isIndentRecord ? 'Indent Preparation' : 'Quotation',
+                    wardName: activeTender.wardName,
+                    doctorName: activeTender.doctorName || 'Ward Medical Officer',
+                    category: activeTender.category || 'Medicine Procurement',
+                    items: nextItems,
+                    uploadedFileName: activeTender.uploadedFileName || '',
+                    requirementDate: dateForRef,
+                    isLocked: true,
+                    status: activeTender.status || 'PENDING_PHARMACIST',
+                    forwardedToPharmacist: true,
+                    skipAudit: true,
+                  });
+                }
+              };
+
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                   {/* Compact Top Bar: Single Active Requirement Reference Number (Indent OR Quotation) + Requirement Switcher + Letter Actions */}
@@ -25425,7 +25482,7 @@ export default function ETenderSystemPage() {
                               gap: '0.4rem',
                             }}
                           >
-                            <Download size={14} /> Download / Print Original Requirement Letter
+                            <Download size={14} /> Download / Print Updated Requirement Letter
                           </button>
                         </div>
                       )}
@@ -25505,6 +25562,33 @@ export default function ETenderSystemPage() {
                                 {p}
                               </p>
                             ))}
+                            {/* Live Updated Requirement Items Table inside Original Requirement Letter */}
+                            <div style={{ overflowX: 'auto', marginTop: '0.75rem' }}>
+                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                                <thead>
+                                  <tr style={{ backgroundColor: '#dbeafe', color: '#1e3a8a' }}>
+                                    <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '55px' }}>Sl. No.</th>
+                                    <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '110px' }}>Batch No.</th>
+                                    <th style={{ padding: '6px 10px', border: '1px solid #475569', textAlign: 'left', whiteSpace: 'nowrap' }}>Item Name</th>
+                                    <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '75px' }}>Qty</th>
+                                    <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '85px' }}>Unit</th>
+                                    <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '105px' }}>Required Qty</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {wmoLetter.tableRows.map((rRow) => (
+                                    <tr key={`ltr-row-${rRow.slNo}`}>
+                                      <td style={{ padding: '5px 8px', border: '1px solid #475569', textAlign: 'center', fontWeight: '800' }}>{rRow.slNo}</td>
+                                      <td style={{ padding: '5px 8px', border: '1px solid #475569', textAlign: 'center', fontWeight: '800', color: '#b91c1c' }}>{rRow.batchNo}</td>
+                                      <td style={{ padding: '5px 10px', border: '1px solid #475569', fontWeight: '800', whiteSpace: 'nowrap' }}>{rRow.itemName}</td>
+                                      <td style={{ padding: '5px 8px', border: '1px solid #475569', textAlign: 'center', fontWeight: '800' }}>{rRow.itemQty}</td>
+                                      <td style={{ padding: '5px 8px', border: '1px solid #475569', textAlign: 'center', fontWeight: '700' }}>{rRow.unit}</td>
+                                      <td style={{ padding: '5px 8px', border: '1px solid #475569', textAlign: 'center', fontWeight: '800', color: '#15803d' }}>{rRow.requiredQty}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
                           </div>
                         )}
 
@@ -25537,10 +25621,23 @@ export default function ETenderSystemPage() {
                         </div>
 
                         {/* Requirement Items Table (Checkbox, Sl. No., Batch Number, Item Name, Qty *, Unit *, Available Stock, Required Quantity, TNMSC Rate, Old Rate, Action) */}
-                        <div style={{ overflowX: 'auto', opacity: isPharmacistStageLocked ? 0.65 : 1, pointerEvents: isPharmacistStageLocked ? 'none' : 'auto' }}>
+                        <div
+                          style={{
+                            width: '100%',
+                            overflowX: 'auto',
+                            WebkitOverflowScrolling: 'touch',
+                            opacity: isPharmacistStageLocked ? 0.65 : 1,
+                            pointerEvents: isPharmacistStageLocked ? 'none' : 'auto',
+                          }}
+                        >
                           {(() => {
                             const allCpItems = activeTender.items || [];
                             const allChecked = allCpItems.length > 0 && allCpItems.every((it) => Boolean(it.cpSelected));
+                            const maxItemNameChars = Math.max(
+                              42,
+                              ...allCpItems.map((it) => String(it.itemName || '').length)
+                            );
+                            const itemNameColMinWidth = Math.max(440, maxItemNameChars * 10 + 48);
                             return (
                               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', backgroundColor: isPharmacistStageLocked ? '#f1f5f9' : '#ffffff' }}>
                                 <thead>
@@ -25562,7 +25659,21 @@ export default function ETenderSystemPage() {
                                     </th>
                                     <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '50px', textAlign: 'center' }}>Sl. No.</th>
                                     <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '120px', textAlign: 'center', color: '#b91c1c' }}>Batch Number</th>
-                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', minWidth: '180px' }}>Item Name</th>
+                                    <th
+                                      style={{
+                                        padding: '10px 14px',
+                                        border: '1px solid #cbd5e1',
+                                        minWidth: `${itemNameColMinWidth}px`,
+                                        textAlign: 'center',
+                                        fontSize: '1.15rem',
+                                        fontWeight: '900',
+                                        color: '#0b3558',
+                                        backgroundColor: '#dbeafe',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                    >
+                                      Item Name
+                                    </th>
                                     <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '82px', textAlign: 'center', color: '#b91c1c', backgroundColor: '#fff7ed' }}>
                                       Qty *
                                     </th>
@@ -25590,7 +25701,7 @@ export default function ETenderSystemPage() {
                                     <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '145px', textAlign: 'center', backgroundColor: '#f8fafc', color: '#0f172a' }}>
                                       Edit / Save 🔒
                                     </th>
-                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '138px', textAlign: 'center' }}>Action</th>
+                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '110px', textAlign: 'center' }}>Action</th>
                                   </tr>
                                 </thead>
                                 <tbody>
@@ -25636,26 +25747,42 @@ export default function ETenderSystemPage() {
                                         <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#b91c1c', backgroundColor: '#fef2f2' }}>
                                           {item.batchNo || `B-${activeTender.refCode || 126}-${String(idx + 1).padStart(2, '0')}`}
                                         </td>
-                                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '700', color: '#0f172a' }}>
+                                        <td
+                                          style={{
+                                            padding: '6px 10px',
+                                            border: '1px solid #cbd5e1',
+                                            fontWeight: '900',
+                                            color: '#0f172a',
+                                            whiteSpace: 'nowrap',
+                                            minWidth: `${itemNameColMinWidth}px`,
+                                          }}
+                                        >
                                           <input
                                             type="text"
                                             disabled={isRowLocked}
                                             placeholder="Enter Item Name..."
+                                            title={item.itemName || ''}
                                             value={item.itemName || ''}
                                             onChange={(e) => {
                                               const val = e.target.value;
-                                              updateActiveTender((t) => ({
-                                                ...t,
-                                                items: t.items.map((it, i) => (i === idx ? { ...it, itemName: val } : it)),
-                                              }));
+                                              const nextItems = (activeTender.items || []).map((it, i) =>
+                                                i === idx ? { ...it, itemName: val } : it
+                                              );
+                                              updateActiveTender({ items: nextItems });
+                                              syncUpdatedRequirementLetterForCp(nextItems, false);
                                             }}
                                             style={{
                                               width: '100%',
-                                              padding: '5px 8px',
+                                              minWidth: `${Math.max(410, String(item.itemName || '').length * 10 + 32)}px`,
+                                              padding: '6px 10px',
                                               borderRadius: '6px',
                                               border: '1px solid #94a3b8',
-                                              fontWeight: '700',
+                                              fontSize: '0.98rem',
+                                              fontWeight: '900',
                                               color: '#0f172a',
+                                              whiteSpace: 'nowrap',
+                                              overflow: 'visible',
+                                              textOverflow: 'clip',
                                               backgroundColor: isRowLocked ? '#f1f5f9' : '#ffffff',
                                               textDecoration: isRowRemoved ? 'line-through' : 'none',
                                               boxSizing: 'border-box',
@@ -25670,12 +25797,11 @@ export default function ETenderSystemPage() {
                                             value={item.itemQty ?? item.qty ?? item.requiredQty ?? 1}
                                             onChange={(e) => {
                                               const val = Number(e.target.value || 0);
-                                              updateActiveTender((t) => ({
-                                                ...t,
-                                                items: t.items.map((it, i) =>
-                                                  i === idx ? { ...it, itemQty: val, qty: val, requiredQty: val } : it
-                                                ),
-                                              }));
+                                              const nextItems = (activeTender.items || []).map((it, i) =>
+                                                i === idx ? { ...it, itemQty: val, qty: val, requiredQty: val } : it
+                                              );
+                                              updateActiveTender({ items: nextItems });
+                                              syncUpdatedRequirementLetterForCp(nextItems, false);
                                             }}
                                             style={{
                                               width: '100%',
@@ -25696,10 +25822,11 @@ export default function ETenderSystemPage() {
                                             value={rawUnit}
                                             onChange={(e) => {
                                               const val = e.target.value;
-                                              updateActiveTender((t) => ({
-                                                ...t,
-                                                items: t.items.map((it, i) => (i === idx ? { ...it, unit: val } : it)),
-                                              }));
+                                              const nextItems = (activeTender.items || []).map((it, i) =>
+                                                i === idx ? { ...it, unit: val } : it
+                                              );
+                                              updateActiveTender({ items: nextItems });
+                                              syncUpdatedRequirementLetterForCp(nextItems, false);
                                             }}
                                             style={{
                                               width: '100%',
@@ -25757,10 +25884,11 @@ export default function ETenderSystemPage() {
                                             value={item.requiredQty ?? 0}
                                             onChange={(e) => {
                                               const val = Number(e.target.value || 0);
-                                              updateActiveTender((t) => ({
-                                                ...t,
-                                                items: t.items.map((it, i) => (i === idx ? { ...it, requiredQty: val } : it)),
-                                              }));
+                                              const nextItems = (activeTender.items || []).map((it, i) =>
+                                                i === idx ? { ...it, requiredQty: val } : it
+                                              );
+                                              updateActiveTender({ items: nextItems });
+                                              syncUpdatedRequirementLetterForCp(nextItems, false);
                                             }}
                                             style={{
                                               width: '100%',
@@ -25866,21 +25994,8 @@ export default function ETenderSystemPage() {
                                                   i === idx ? { ...it, cpRowLocked: true } : it
                                                 );
                                                 updateActiveTender({ items: updatedItems });
-                                                fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
-                                                  method: 'POST',
-                                                  headers: { 'Content-Type': 'application/json' },
-                                                  body: JSON.stringify({
-                                                    requirementId: activeTender.id,
-                                                    originalRequirementRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
-                                                    wardName: activeTender.wardName,
-                                                    doctorName: activeTender.doctorName,
-                                                    category: activeTender.category,
-                                                    items: updatedItems,
-                                                    documents: { ...activeTender, items: updatedItems },
-                                                    chiefPharmacistForwarded: Boolean(activeTender.chiefPharmacistForwarded),
-                                                  }),
-                                                }).catch(() => {});
-                                                showToast(`💾 Row #${idx + 1} (${item.itemName || 'Item'}) saved & locked`);
+                                                syncUpdatedRequirementLetterForCp(updatedItems, true);
+                                                showToast(`💾 Row #${idx + 1} (${item.itemName || 'Item'}) saved & Updated Requirement Letter synced!`);
                                               }}
                                               style={{
                                                 backgroundColor: isRowLocked ? '#16a34a' : '#dc2626',
@@ -25929,45 +26044,15 @@ export default function ETenderSystemPage() {
                                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                                             <button
                                               type="button"
-                                              title="Approve / Verify Item"
-                                              onClick={() => {
-                                                updateActiveTender((t) => ({
-                                                  ...t,
-                                                  items: t.items.map((it, i) =>
-                                                    i === idx ? { ...it, verifiedByPharmacist: true, removedByPharmacist: false } : it
-                                                  ),
-                                                }));
-                                                showToast(`✓ Item #${idx + 1} verified`);
-                                              }}
-                                              style={{
-                                                backgroundColor: '#16a34a',
-                                                color: '#ffffff',
-                                                border: 'none',
-                                                borderRadius: '5px',
-                                                width: '26px',
-                                                height: '26px',
-                                                fontWeight: '900',
-                                                fontSize: '0.78rem',
-                                                cursor: 'pointer',
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'center',
-                                              }}
-                                            >
-                                              ✓
-                                            </button>
-                                            <button
-                                              type="button"
                                               title="Remove Item (Available in Stock)"
                                               onClick={() => {
-                                                updateActiveTender((t) => ({
-                                                  ...t,
-                                                  items: t.items.map((it, i) =>
-                                                    i === idx
-                                                      ? { ...it, removedByPharmacist: true, verifiedByPharmacist: false, removeReason: 'Available in Hospital Stock / DMS' }
-                                                      : it
-                                                  ),
-                                                }));
+                                                const nextItems = (activeTender.items || []).map((it, i) =>
+                                                  i === idx
+                                                    ? { ...it, removedByPharmacist: true, verifiedByPharmacist: false, removeReason: 'Available in Hospital Stock / DMS' }
+                                                    : it
+                                                );
+                                                updateActiveTender({ items: nextItems });
+                                                syncUpdatedRequirementLetterForCp(nextItems, true);
                                                 showToast(`Removed Item #${idx + 1} from forwarding list`);
                                               }}
                                               style={{
@@ -25991,20 +26076,20 @@ export default function ETenderSystemPage() {
                                               type="button"
                                               title="Delete Row"
                                               onClick={() => {
-                                                updateActiveTender((t) => {
-                                                  if ((t.items || []).length <= 1) {
-                                                    return {
-                                                      ...t,
-                                                      items: t.items.map((it, i) =>
-                                                        i === idx ? { ...it, itemName: '', itemQty: 1, qty: 1, requiredQty: 0, tnmscRate: 0, oldRate: 0, cpSelected: false } : it
-                                                      ),
-                                                    };
-                                                  }
-                                                  return {
-                                                    ...t,
-                                                    items: t.items.filter((_, i) => i !== idx),
-                                                  };
+                                                const currentItems = activeTender.items || [];
+                                                const nextItems =
+                                                  currentItems.length <= 1
+                                                    ? currentItems.map((it, i) =>
+                                                        i === idx
+                                                          ? { ...it, itemName: '', itemQty: 1, qty: 1, requiredQty: 0, tnmscRate: 0, oldRate: 0, cpSelected: false }
+                                                          : it
+                                                      )
+                                                    : currentItems.filter((_, i) => i !== idx);
+                                                updateActiveTender({
+                                                  items: nextItems,
+                                                  selectedItemIds: nextItems.map((it) => it.id),
                                                 });
+                                                syncUpdatedRequirementLetterForCp(nextItems, true);
                                                 showToast(`🗑 Deleted Row #${idx + 1}`);
                                               }}
                                               style={{
@@ -26027,12 +26112,11 @@ export default function ETenderSystemPage() {
                                               type="button"
                                               title="Restore / Reset Row"
                                               onClick={() => {
-                                                updateActiveTender((t) => ({
-                                                  ...t,
-                                                  items: t.items.map((it, i) =>
-                                                    i === idx ? { ...it, removedByPharmacist: false, verifiedByPharmacist: false } : it
-                                                  ),
-                                                }));
+                                                const nextItems = (activeTender.items || []).map((it, i) =>
+                                                  i === idx ? { ...it, removedByPharmacist: false, verifiedByPharmacist: false } : it
+                                                );
+                                                updateActiveTender({ items: nextItems });
+                                                syncUpdatedRequirementLetterForCp(nextItems, true);
                                                 showToast(`↺ Restored Row #${idx + 1}`);
                                               }}
                                               style={{
@@ -26061,6 +26145,67 @@ export default function ETenderSystemPage() {
                               </table>
                             );
                           })()}
+                        </div>
+
+                        {/* Bottom-Left + Add Row Button (Automatically updates Original Requirement Letter) */}
+                        <div style={{ marginTop: '0.65rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                          <button
+                            type="button"
+                            disabled={isPharmacistStageLocked}
+                            onClick={() => {
+                              const currentItems = activeTender.items || [];
+                              const nextIdx = currentItems.length + 1;
+                              const rawSeq =
+                                activeTender.refCode ||
+                                String(activeTender.originalRefNo || activeTender.tenderFileNo || '').match(/R\.No:(\d+)/i)?.[1] ||
+                                '048';
+                              const paddedSeq = String(rawSeq).padStart(3, '0');
+                              const newRow = {
+                                id: `ti-${Date.now()}-${nextIdx}`,
+                                itemId: `ITEM-CP-${Date.now()}-${nextIdx}`,
+                                batchNo: `B-${paddedSeq}-${String(nextIdx).padStart(2, '0')}`,
+                                itemName: '',
+                                categoryTitle: activeTender.category || 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
+                                itemQty: 1,
+                                qty: 1,
+                                unit: 'No',
+                                availableStock: 0,
+                                requiredQty: 1,
+                                tnmscRate: 0,
+                                oldRate: 0,
+                                marketRate: 0,
+                                cpSelected: false,
+                                cpRowLocked: false,
+                                verifiedByPharmacist: false,
+                                removedByPharmacist: false,
+                                addedByPharmacist: true,
+                              };
+                              const nextItems = [...currentItems, newRow];
+                              updateActiveTender((t) => ({
+                                ...t,
+                                items: nextItems,
+                                selectedItemIds: nextItems.map((it) => it.id),
+                              }));
+                              syncUpdatedRequirementLetterForCp(nextItems, true);
+                              showToast(`➕ Added Row #${nextIdx} (${newRow.batchNo}) — Original Requirement Letter automatically updated!`);
+                            }}
+                            style={{
+                              backgroundColor: '#eff6ff',
+                              color: '#1d4ed8',
+                              border: '1.5px solid #2563eb',
+                              borderRadius: '8px',
+                              padding: '0.45rem 1.05rem',
+                              fontSize: '0.84rem',
+                              fontWeight: '900',
+                              cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.4rem',
+                              boxShadow: '0 2px 5px rgba(37, 99, 235, 0.12)',
+                            }}
+                          >
+                            + Add Row
+                          </button>
                         </div>
                       </>
                     )}
@@ -26181,6 +26326,7 @@ export default function ETenderSystemPage() {
                                   pharmacistNote: note,
                                   remarks: note,
                                 });
+                                syncUpdatedRequirementLetterForCp(updatedItems, true);
                                 fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
                                   method: 'POST',
                                   headers: { 'Content-Type': 'application/json' },
