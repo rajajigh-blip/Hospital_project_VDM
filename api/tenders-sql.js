@@ -564,17 +564,16 @@ async function computeDatabaseMaxGlobalSerial(db) {
 
   try {
     const wmoQ = await db.query(
-      `SELECT reference_no, global_serial, workflow_status, items_json FROM ward_medical_officer_requisitions`
+      `SELECT reference_no, global_serial, workflow_status, is_locked, forwarded_to_pharmacist FROM ward_medical_officer_requisitions`
     );
     for (const r of wmoQ.rows) {
       const st = String(r.workflow_status || '').toUpperCase();
-      // Include all saved, forwarded, or rejected/deleted records; ignore empty auto-drafts that have 0 named items
-      if (st === 'DRAFT') {
-        const items = safeJsonParse(r.items_json, []);
-        const hasNamed = Array.isArray(items) && items.some((it) => it && String(it.itemName || '').trim() !== '');
-        if (!hasNamed) continue;
+      const refStr = String(r.reference_no || '').trim();
+      // Strictly ignore uncommitted temporary numbers (Temp-XXXX) and unlocked DRAFT / CANCELLED entries
+      if (st === 'DRAFT' || st === 'CANCELLED' || /^TEMP-/i.test(refStr)) {
+        continue;
       }
-      recordRef(r.reference_no, Number(r.global_serial || 0));
+      recordRef(refStr, Number(r.global_serial || 0));
     }
   } catch {}
 
@@ -826,154 +825,283 @@ export default async function handler(req, res) {
       }
 
       if (req.method === 'POST') {
-        const refNo = String(body.referenceNo || `R.No.Auto/${Date.now()}`).trim();
-        const existingQ = await db.query(
-          `SELECT * FROM ward_medical_officer_requisitions WHERE reference_no = $1 LIMIT 1`,
-          [refNo]
-        );
-        const existing = existingQ.rows[0] || null;
-        const prevStatus = existing ? existing.workflow_status || existing.status : 'None';
+        const rawRefNo = String(body.referenceNo || `Temp-0001`).trim();
+        const previousTempRefNo = body.previousTempRefNo ? String(body.previousTempRefNo).trim() : '';
+        const requestedStatus = String(body.status || body.workflowStatus || 'SAVED').trim().toUpperCase();
 
-        const reqType = String(body.requirementType || existing?.requirement_type || 'Quotation').trim();
-        const wardName = String(body.wardName || existing?.ward_name || 'General Ward').trim();
-        const doctorName = String(body.doctorName || existing?.doctor_name || 'Ward Medical Officer').trim();
-        const category = String(body.category || existing?.category || 'Medicine Procurement').trim();
-        const incomingItemsJson =
-          typeof body.items === 'string' ? body.items : JSON.stringify(body.items || []);
-        const itemsJson =
-          incomingItemsJson && incomingItemsJson !== '[]' && incomingItemsJson !== 'null'
-            ? incomingItemsJson
-            : existing?.items_json || '[]';
-        const uploadedFileName =
-          body.uploadedFileName !== undefined ? String(body.uploadedFileName) : existing?.uploaded_file_name || '';
-        const uploadedFileData =
-          body.uploadedFileData !== undefined ? String(body.uploadedFileData) : existing?.uploaded_file_data || '';
-        const requirementDate =
-          body.requirementDate !== undefined
-            ? String(body.requirementDate)
-            : existing?.requirement_date || formatNowIstDdMmYyyyTime().slice(0, 10);
-        const status = String(body.status || body.workflowStatus || existing?.workflow_status || 'SAVED').trim();
-        const isLocked =
-          body.isLocked !== undefined ? Boolean(body.isLocked) : status !== 'DRAFT';
-        const forwarded = Boolean(body.forwardedToPharmacist || existing?.forwarded_to_pharmacist);
-        const forwardedAt = forwarded
-          ? existing?.forwarded_at || formatNowIstDdMmYyyyTime()
-          : existing?.forwarded_at || null;
-        const fullPayloadJson =
-          body.fullPayload !== undefined
-            ? typeof body.fullPayload === 'string'
-              ? body.fullPayload
-              : JSON.stringify(body.fullPayload)
-            : existing?.full_payload_json || null;
-
-        let saved;
-        if (existing) {
-          const updQ = await db.query(
-            `UPDATE ward_medical_officer_requisitions
-             SET requirement_type = $2,
-                 ward_name = $3,
-                 doctor_name = $4,
-                 category = $5,
-                 items_json = $6,
-                 uploaded_file_name = $7,
-                 uploaded_file_data = $8,
-                 requirement_date = $9,
-                 is_locked = $10,
-                 full_payload_json = $11,
-                 workflow_status = $12,
-                 forwarded_to_pharmacist = $13,
-                 forwarded_at = $14,
-                 updated_at = NOW()
-             WHERE reference_no = $1
-             RETURNING *`,
-            [
-              refNo,
-              reqType,
-              wardName,
-              doctorName,
-              category,
-              itemsJson,
-              uploadedFileName,
-              uploadedFileData,
-              requirementDate,
-              isLocked,
-              fullPayloadJson,
-              status,
-              forwarded,
-              forwardedAt,
-            ]
-          );
-          saved = updQ.rows[0];
-        } else {
-          const insQ = await db.query(
-            `INSERT INTO ward_medical_officer_requisitions
-              (reference_no, requirement_type, ward_name, doctor_name, category, items_json,
-               uploaded_file_name, uploaded_file_data, requirement_date, is_locked, full_payload_json,
-               workflow_status, forwarded_to_pharmacist, forwarded_at, created_at, updated_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,NOW(),NOW())
-             RETURNING *`,
-            [
-              refNo,
-              reqType,
-              wardName,
-              doctorName,
-              category,
-              itemsJson,
-              uploadedFileName,
-              uploadedFileData,
-              requirementDate,
-              isLocked,
-              fullPayloadJson,
-              status,
-              forwarded,
-              forwardedAt,
-            ]
-          );
-          saved = insQ.rows[0];
-        }
-
-        // Permanently register serial number when a non-empty record is saved or forwarded
-        if (status !== 'DRAFT' || (itemsJson && itemsJson !== '[]' && itemsJson !== 'null')) {
-          const parsedSer = await registerReferenceInGlobalRegistry(db, {
-            referenceNo: refNo,
-            recordId: String(saved.id),
-            wardCode: wardName,
-            moduleType: /indent/i.test(reqType) || /\/indent\//i.test(refNo) ? 'INDENT' : 'QUOTATION',
-            status,
-            allocatedBy: doctorName,
-          });
-          if (parsedSer > 0) {
-            await safeExec(
-              db,
-              `UPDATE ward_medical_officer_requisitions SET global_serial = $2 WHERE id = $1 AND global_serial IS NULL`,
-              [saved.id, parsedSer]
-            );
+        // Handle Cancel / Discard of uncommitted Temporary Number or Draft
+        if (requestedStatus === 'CANCELLED' || body.action === 'CANCEL_DRAFT') {
+          const client = await db.connect();
+          try {
+            await client.query('BEGIN');
+            const targetRefs = [rawRefNo, previousTempRefNo].filter(Boolean);
+            for (const tRef of targetRefs) {
+              const cleanTRef = String(tRef).split(/\s+Dated:/i)[0].trim();
+              await client.query(
+                `DELETE FROM ward_medical_officer_requisitions
+                 WHERE (reference_no = $1 OR reference_no LIKE $2) AND is_locked = FALSE`,
+                [tRef, `${cleanTRef}%`]
+              );
+              if (/^TEMP-/i.test(cleanTRef)) {
+                await client.query(
+                  `DELETE FROM etender_requirements
+                   WHERE (original_requirement_ref_no = $1 OR original_requirement_ref_no LIKE $2 OR requirement_id = $1)
+                     AND is_locked = FALSE AND chief_pharmacist_forwarded = FALSE`,
+                  [tRef, `${cleanTRef}%`]
+                );
+              }
+            }
+            if (!body.skipAudit) {
+              await appendAuditRecord(client, {
+                referenceNo: rawRefNo,
+                userName: String(body.doctorName || 'Ward Medical Officer').trim(),
+                userRole: 'Ward Medical Officer',
+                actionType: 'Cancel Quotation Entry',
+                previousData: `Uncommitted / Draft Ref: ${rawRefNo}`,
+                updatedData: 'Cancelled & Temporary Number Removed',
+                remarks: String(body.remarks || 'Uncommitted Temporary Quotation Cancelled and Removed'),
+                status: 'Cancelled',
+              });
+            }
+            await client.query('COMMIT');
+            return res.status(200).json({
+              success: true,
+              cancelled: true,
+              referenceNo: rawRefNo,
+              status: 'CANCELLED',
+              savedAt: formatNowIstDdMmYyyyTime(),
+            });
+          } catch (cancelErr) {
+            try {
+              await client.query('ROLLBACK');
+            } catch {}
+            throw cancelErr;
+          } finally {
+            client.release();
           }
         }
 
-        if (!body.skipAudit) {
-          const actType = String(
-            body.actionType || body.action || (forwarded ? 'Forward to Chief Pharmacist' : 'Save / Update')
-          );
-          await appendAuditRecord(db, {
-            referenceNo: refNo,
-            userName: doctorName,
-            userRole: 'Ward Medical Officer',
-            actionType: actType,
-            previousData: `Status: ${prevStatus}`,
-            updatedData: `Ward: ${wardName} | Category: ${category} | Status: ${status}`,
-            remarks: String(body.remarks || 'WMO Requisition saved in SQL'),
-            status,
-          });
-        }
+        const client = await db.connect();
+        try {
+          await client.query('BEGIN');
 
-        return res.status(200).json({
-          id: saved.id,
-          referenceNo: saved.reference_no,
-          status: saved.workflow_status,
-          forwardedToPharmacist: Boolean(saved.forwarded_to_pharmacist),
-          savedAt: formatNowIstDdMmYyyyTime(),
-        });
+          let refNo = rawRefNo;
+          const lookupRef = previousTempRefNo || refNo;
+          const existingQ = await client.query(
+            `SELECT * FROM ward_medical_officer_requisitions WHERE reference_no = $1 OR reference_no = $2 ORDER BY is_locked DESC, updated_at DESC LIMIT 1`,
+            [refNo, lookupRef]
+          );
+          const existing = existingQ.rows[0] || null;
+          const prevStatus = existing ? existing.workflow_status || existing.status : 'None';
+
+          const reqType = String(body.requirementType || existing?.requirement_type || 'Quotation').trim();
+          const wardName = String(body.wardName || existing?.ward_name || 'General Ward').trim();
+          const wardCode = String(body.wardCode || extractWardAndTypeFromRef(refNo, 'M1', 'QUOTATION').wardCode || 'M1').trim();
+          const doctorName = String(body.doctorName || existing?.doctor_name || 'Ward Medical Officer').trim();
+          const category = String(body.category || existing?.category || 'Medicine Procurement').trim();
+          const incomingItemsJson =
+            typeof body.items === 'string' ? body.items : JSON.stringify(body.items || []);
+          const itemsJson =
+            incomingItemsJson && incomingItemsJson !== '[]' && incomingItemsJson !== 'null'
+              ? incomingItemsJson
+              : existing?.items_json || '[]';
+          const uploadedFileName =
+            body.uploadedFileName !== undefined ? String(body.uploadedFileName) : existing?.uploaded_file_name || '';
+          const uploadedFileData =
+            body.uploadedFileData !== undefined ? String(body.uploadedFileData) : existing?.uploaded_file_data || '';
+          const requirementDate =
+            body.requirementDate !== undefined
+              ? String(body.requirementDate)
+              : existing?.requirement_date || formatNowIstDdMmYyyyTime().slice(0, 10);
+          const status = String(body.status || body.workflowStatus || existing?.workflow_status || 'SAVED').trim();
+          const statusUpper = status.toUpperCase();
+          const isDraftStatus = statusUpper === 'DRAFT';
+          const isLocked =
+            body.isLocked !== undefined ? Boolean(body.isLocked) : !isDraftStatus;
+          const forwarded = Boolean(body.forwardedToPharmacist || existing?.forwarded_to_pharmacist);
+          const forwardedAt = forwarded
+            ? existing?.forwarded_at || formatNowIstDdMmYyyyTime()
+            : existing?.forwarded_at || null;
+
+          let allocatedSerial = existing?.global_serial ? Number(existing.global_serial) : 0;
+
+          // SQL Transaction & Unique Constraint Protection:
+          // Allocate Permanent Reference Number ONLY on Save & Lock / Save & Forward (NEVER on Quotation Open or Save Draft)
+          if (!isDraftStatus && (isLocked || forwarded || statusUpper === 'LOCKED' || statusUpper === 'FORWARDED_TO_PHARMACIST' || statusUpper === 'SAVED')) {
+            await client.query('LOCK TABLE etender_global_serial_registry IN EXCLUSIVE MODE');
+
+            const cleanExistingRef = existing?.reference_no ? String(existing.reference_no).split(/\s+Dated:/i)[0].trim() : '';
+            const cleanIncomingRef = String(refNo).split(/\s+Dated:/i)[0].trim();
+            const isExistingPermanent = cleanExistingRef.startsWith('R.No:') && !/^TEMP-/i.test(cleanExistingRef);
+            const isIncomingPermanent = cleanIncomingRef.startsWith('R.No:') && !/^TEMP-/i.test(cleanIncomingRef);
+
+            if (isExistingPermanent && existing?.is_locked) {
+              // Reuse already locked permanent Reference Number — prevent duplicate generation on Save & Forward after Save & Lock
+              refNo = existing.reference_no;
+              allocatedSerial = Number(existing.global_serial) || extractGlobalSerialFromRef(cleanExistingRef);
+            } else {
+              const moduleType = /indent/i.test(reqType) || /\/indent\//i.test(refNo) ? 'INDENT' : 'QUOTATION';
+              const year = new Date().getFullYear();
+              const state = await computeDatabaseMaxGlobalSerial(client);
+              const reqSerial = isIncomingPermanent ? extractGlobalSerialFromRef(cleanIncomingRef) : 0;
+
+              // Check if this cleanIncomingRef is already registered for the same record
+              let existingRegRow = null;
+              if (isIncomingPermanent) {
+                const regCheck = await client.query(
+                  `SELECT * FROM etender_global_serial_registry WHERE LOWER(reference_no) = LOWER($1) LIMIT 1`,
+                  [cleanIncomingRef]
+                );
+                existingRegRow = regCheck.rows[0] || null;
+              }
+
+              if (existingRegRow && existing && String(existing.reference_no).startsWith(cleanIncomingRef)) {
+                allocatedSerial = Number(existingRegRow.global_serial);
+              } else if (reqSerial > 0 && !state.usedSerials.includes(reqSerial) && reqSerial >= state.maxSerial) {
+                allocatedSerial = reqSerial;
+                await client.query(`SELECT setval('etender_global_serial_seq', $1, true)`, [allocatedSerial]);
+              } else {
+                const seqRes = await client.query(`SELECT nextval('etender_global_serial_seq') AS next_val`);
+                const candidate = Number(seqRes.rows[0]?.next_val || 1);
+                allocatedSerial = Math.max(candidate, state.maxSerial + 1);
+                if (allocatedSerial > candidate) {
+                  await client.query(`SELECT setval('etender_global_serial_seq', $1, true)`, [allocatedSerial]);
+                }
+              }
+
+              const paddedSerial = String(allocatedSerial).padStart(3, '0');
+              const typeSegment = moduleType === 'QUOTATION' ? 'Quotation' : 'Indent';
+              const cleanPermanentRef = `R.No:${paddedSerial}/${typeSegment}/${wardCode}/${year}`;
+              const datePart = String(requirementDate || '').replace(/\//g, '-');
+              refNo = datePart ? `${cleanPermanentRef} Dated:${datePart}` : cleanPermanentRef;
+
+              await client.query(
+                `INSERT INTO etender_global_serial_registry
+                  (global_serial, reference_no, module_type, ward_code, year, record_id, status, allocated_by, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
+                 ON CONFLICT (global_serial) DO UPDATE SET
+                   status = EXCLUDED.status,
+                   updated_at = NOW()`,
+                [
+                  allocatedSerial,
+                  cleanPermanentRef,
+                  moduleType,
+                  wardCode,
+                  year,
+                  body.recordId ? String(body.recordId) : existing ? String(existing.id) : null,
+                  forwarded ? 'FORWARDED_TO_PHARMACIST' : 'LOCKED',
+                  doctorName,
+                ]
+              );
+            }
+
+            // If upgrading from a Temporary Draft Reference Number (e.g. Temp-0001), remove any separate Temp row
+            if (previousTempRefNo && previousTempRefNo !== refNo) {
+              await client.query(
+                `DELETE FROM ward_medical_officer_requisitions WHERE reference_no = $1 AND reference_no <> $2`,
+                [previousTempRefNo, refNo]
+              );
+            }
+            if (existing && existing.reference_no !== refNo && /^TEMP-/i.test(existing.reference_no)) {
+              await client.query(
+                `DELETE FROM ward_medical_officer_requisitions WHERE id = $1`,
+                [existing.id]
+              );
+            }
+          }
+
+          const fullPayloadJson =
+            body.fullPayload !== undefined
+              ? typeof body.fullPayload === 'string'
+                ? body.fullPayload
+                : JSON.stringify(body.fullPayload)
+              : existing?.full_payload_json || null;
+
+          const upsertQ = await client.query(
+            `INSERT INTO ward_medical_officer_requisitions
+              (reference_no, requirement_type, ward_name, doctor_name, category, items_json,
+               uploaded_file_name, uploaded_file_data, requirement_date, is_locked, full_payload_json,
+               workflow_status, forwarded_to_pharmacist, forwarded_at, global_serial, created_at, updated_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW(),NOW())
+             ON CONFLICT (reference_no) DO UPDATE SET
+               requirement_type = EXCLUDED.requirement_type,
+               ward_name = EXCLUDED.ward_name,
+               doctor_name = EXCLUDED.doctor_name,
+               category = EXCLUDED.category,
+               items_json = EXCLUDED.items_json,
+               uploaded_file_name = EXCLUDED.uploaded_file_name,
+               uploaded_file_data = EXCLUDED.uploaded_file_data,
+               requirement_date = EXCLUDED.requirement_date,
+               is_locked = EXCLUDED.is_locked,
+               full_payload_json = EXCLUDED.full_payload_json,
+               workflow_status = EXCLUDED.workflow_status,
+               forwarded_to_pharmacist = EXCLUDED.forwarded_to_pharmacist,
+               forwarded_at = EXCLUDED.forwarded_at,
+               global_serial = COALESCE(EXCLUDED.global_serial, ward_medical_officer_requisitions.global_serial),
+               updated_at = NOW()
+             RETURNING *`,
+            [
+              refNo,
+              reqType,
+              wardName,
+              doctorName,
+              category,
+              itemsJson,
+              uploadedFileName,
+              uploadedFileData,
+              requirementDate,
+              isLocked,
+              fullPayloadJson,
+              status,
+              forwarded,
+              forwardedAt,
+              allocatedSerial > 0 ? allocatedSerial : null,
+            ]
+          );
+          const saved = upsertQ.rows[0];
+
+          if (!body.skipAudit) {
+            const actType = String(
+              body.actionType ||
+                body.action ||
+                (forwarded ? 'Save & Forward to Chief Pharmacist' : isLocked ? 'Save & Lock' : 'Save Draft')
+            );
+            await appendAuditRecord(client, {
+              referenceNo: refNo,
+              userName: doctorName,
+              userRole: 'Ward Medical Officer',
+              actionType: actType,
+              previousData: `Previous Ref: ${previousTempRefNo || rawRefNo} | Status: ${prevStatus}`,
+              updatedData: `Ref: ${refNo} | Ward: ${wardName} | Category: ${category} | Status: ${status}`,
+              remarks: String(body.remarks || 'WMO Requisition saved in SQL'),
+              status,
+            });
+          }
+
+          await client.query('COMMIT');
+
+          return res.status(200).json({
+            id: saved.id,
+            referenceNo: saved.reference_no,
+            cleanReferenceNo: String(saved.reference_no || '').split(/\s+Dated:/i)[0].trim(),
+            globalSerial: saved.global_serial ? Number(saved.global_serial) : allocatedSerial || null,
+            paddedSerial:
+              saved.global_serial || allocatedSerial
+                ? String(saved.global_serial || allocatedSerial).padStart(3, '0')
+                : null,
+            isLocked: Boolean(saved.is_locked),
+            status: saved.workflow_status,
+            forwardedToPharmacist: Boolean(saved.forwarded_to_pharmacist),
+            savedAt: formatNowIstDdMmYyyyTime(),
+          });
+        } catch (txErr) {
+          try {
+            await client.query('ROLLBACK');
+          } catch {}
+          throw txErr;
+        } finally {
+          client.release();
+        }
       }
     }
 
