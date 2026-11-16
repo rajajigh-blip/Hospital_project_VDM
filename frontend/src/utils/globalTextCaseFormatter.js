@@ -188,6 +188,22 @@ export function getFormattingModeForElement(el) {
   if (explicitCase === 'sentence') return 'SENTENCE';
   if (explicitCase === 'title') return 'TITLE';
 
+  // Never apply Capital / Small / First Letter Capital / Uppercase rules on Login pages or inside Login forms
+  try {
+    const currentPath = (typeof window !== 'undefined' && window.location ? window.location.pathname : '').toLowerCase();
+    if (currentPath === '/' || currentPath.includes('login') || currentPath.includes('auth')) {
+      return 'NONE';
+    }
+    if (
+      el.closest &&
+      el.closest('.login-form, .auth-form, .login-card, .login-wrapper, .auth-page, .landing-wrapper, [data-login-form]')
+    ) {
+      return 'NONE';
+    }
+  } catch (e) {
+    // ignore DOM lookup errors
+  }
+
   if (tag === 'INPUT') {
     const inputType = (el.getAttribute('type') || 'text').toLowerCase().trim();
     if (EXCLUDED_INPUT_TYPES.has(inputType)) return 'NONE';
@@ -203,8 +219,12 @@ export function getFormattingModeForElement(el) {
 
   const signature = getElementFieldSignature(el);
 
-  // Exclude email, password, or URL fields identified by name/placeholder
-  if (/\b(email|e-mail|password|passcode|login\s*id|url|website|http)\b/i.test(signature)) {
+  // Exclude username, user ID, email, password, login, or URL fields identified by name/placeholder/label
+  if (
+    /\b(username|user\s*name|user\s*id|userid|identifier|email|e-mail|password|passcode|pass|login|url|website|http)\b/i.test(
+      signature
+    )
+  ) {
     return 'NONE';
   }
 

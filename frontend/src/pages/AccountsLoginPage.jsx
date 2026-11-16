@@ -44,9 +44,10 @@ const AccountsLoginPage = () => {
     const cleanRawId = (identifier || '').trim();
     const cleanLowerId = cleanRawId.toLowerCase();
     const cleanPassword = (password || '').trim();
+    const cleanLowerPass = cleanPassword.toLowerCase();
 
     const isOfficialUser = cleanLowerId === 'accounts@gmail.com' || cleanLowerId === 'accounts' || cleanLowerId === 'admin' || cleanLowerId === 'rajaji.gh@gmail.com' || cleanLowerId === '9442831005';
-    const isMasterHospitalPass = cleanPassword === 'Accounts@123' || cleanPassword === '123456' || cleanPassword === 'admin123' || cleanPassword === 'Rajaji@132134' || cleanPassword === 'password123';
+    const isMasterHospitalPass = cleanLowerPass === 'accounts@123' || cleanLowerPass === '123456' || cleanLowerPass === 'admin123' || cleanLowerPass === 'rajaji@132134' || cleanLowerPass === 'password123';
 
     // Check local registered accounts users first
     const localUsers = JSON.parse(localStorage.getItem('gh_accounts_registered_users') || '[]');

@@ -32,7 +32,7 @@ const PaidBillLoginPage = () => {
 
     try {
       // Direct shortcut for instant access if backend offline
-      if (email.trim().toLowerCase() === 'paidbill@gmail.com' && password.trim() === 'Paid') {
+      if (email.trim().toLowerCase() === 'paidbill@gmail.com' && password.trim().toLowerCase() === 'paid') {
         const directToken = 'paid_bill_token_' + Date.now();
         localStorage.setItem('paidBillToken', directToken);
         localStorage.setItem('paidBillEmail', email.trim());
@@ -62,7 +62,7 @@ const PaidBillLoginPage = () => {
     } catch (err) {
       console.error(err);
       // Fallback offline support
-      if (email.trim().toLowerCase() === 'paidbill@gmail.com' && password.trim() === 'Paid') {
+      if (email.trim().toLowerCase() === 'paidbill@gmail.com' && password.trim().toLowerCase() === 'paid') {
         const directToken = 'paid_bill_token_' + Date.now();
         localStorage.setItem('paidBillToken', directToken);
         localStorage.setItem('paidBillEmail', email.trim());

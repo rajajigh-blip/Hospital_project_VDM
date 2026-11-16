@@ -80,7 +80,9 @@ const LandingPage = () => {
 
   const handlePortalLoginSubmit = (e) => {
     e.preventDefault();
-    if (loginUsername === 'GHVDM2023' && loginPassword === 'ghvdm230325') {
+    const cleanUser = (loginUsername || '').trim().toLowerCase();
+    const cleanPass = (loginPassword || '').trim().toLowerCase();
+    if (cleanUser === 'ghvdm2023' && cleanPass === 'ghvdm230325') {
       try {
         localStorage.setItem(PORTAL_UNLOCK_SESSION_KEY, 'true');
         sessionStorage.setItem(PORTAL_UNLOCK_SESSION_KEY, 'true');
@@ -91,7 +93,7 @@ const LandingPage = () => {
       setLoginPassword('');
       setLoginError('');
     } else {
-      setLoginError('Invalid User Name or Password! (Case-Sensitive)');
+      setLoginError('Invalid User Name or Password!');
     }
   };
 
@@ -130,17 +132,17 @@ const LandingPage = () => {
                   </Link>
                   <div className="dropdown-divider" />
                   
-                  <div className="dropdown-section-label">1. Administration</div>
+                  <div className="dropdown-section-label">Administration</div>
                   <Link to="/official-login" className="dropdown-item">🛡️ Higher Official</Link>
                   <Link to="/login" className="dropdown-item">🏥 Admission</Link>
                   <Link to="/paid-bill-login" className="dropdown-item" style={{ color: '#dc2626', fontWeight: '600' }}>🧾 Paid Bills Entry</Link>
                   <div className="dropdown-divider" />
                   
-                  <div className="dropdown-section-label">2. Billing Entry</div>
+                  <div className="dropdown-section-label">Billing Entry</div>
                   <Link to="/bill-login" className="dropdown-item">📋 Billing Entry</Link>
                   <div className="dropdown-divider" />
                   
-                  <div className="dropdown-section-label">3. Assistant Sections</div>
+                  <div className="dropdown-section-label">Assistant Sections</div>
                   <Link to="/assistant-login?role=A1" className="dropdown-item">👤 B1 (Assistant-1)</Link>
                   <Link to="/assistant-login?role=CMCHIS" className="dropdown-item">👤 CMCHIS (Assistant-4)</Link>
                   <div className="dropdown-divider" />
@@ -184,7 +186,7 @@ const LandingPage = () => {
         <div className="container hero-content">
           <div className="hero-text-area">
             <div className="badge">{'Modern Healthcare'}</div>
-            <h1 className="hero-title">{'WELCOME TO GOVT HOSPITAL VIRUDHACHALAM'}</h1>
+            <h1 className="hero-title">{'Welcome to Govt Hospital Virudhachalam'}</h1>
             <p className="hero-subtitle">
               {'Streamlining patient admissions, optimizing hospital workflows, and delivering the best care possible with our state-of-the-art management system.'}
             </p>
@@ -352,6 +354,8 @@ const LandingPage = () => {
                     id="ghvdm-static-portal-user"
                     name="ghvdm_static_portal_user_code"
                     type="text"
+                    data-case="none"
+                    autoCapitalize="none"
                     autoComplete="off"
                     spellCheck={false}
                     readOnly={!inputsReady}
@@ -413,6 +417,8 @@ const LandingPage = () => {
                     id="ghvdm-static-portal-pass"
                     name="ghvdm_static_portal_pass_code"
                     type="text"
+                    data-case="none"
+                    autoCapitalize="none"
                     autoComplete="new-password"
                     spellCheck={false}
                     readOnly={!inputsReady}

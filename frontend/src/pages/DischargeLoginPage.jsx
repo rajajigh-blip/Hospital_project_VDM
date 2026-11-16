@@ -326,8 +326,9 @@ export default function DischargeLoginPage() {
         return;
       }
 
-      // 3. Password check (if registered password exists)
-      if (officer.password && officer.password !== password && password !== 'password123') {
+      // 3. Password check (if registered password exists - case-insensitive)
+      const lowerInputPass = (password || '').trim().toLowerCase();
+      if (officer.password && officer.password.toLowerCase() !== lowerInputPass && lowerInputPass !== 'password123') {
         setError('Invalid Password. Please enter the correct password.');
         setIsLoading(false);
         return;

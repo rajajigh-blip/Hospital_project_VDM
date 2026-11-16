@@ -44,9 +44,10 @@ const DietLoginPage = () => {
     const cleanRawId = (identifier || '').trim();
     const cleanLowerId = cleanRawId.toLowerCase();
     const cleanPassword = (password || '').trim();
+    const cleanLowerPass = cleanPassword.toLowerCase();
 
     const isOfficialDiet = cleanLowerId === 'diet@gmail.com' || cleanLowerId === 'diet' || cleanRawId === '9442831007' || cleanLowerId === 'admin';
-    const isDietPass = cleanPassword === 'Diet123' || cleanPassword === 'diet123' || cleanPassword === '123456' || cleanPassword === 'admin123' || cleanPassword === 'password123';
+    const isDietPass = cleanLowerPass === 'diet123' || cleanLowerPass === '123456' || cleanLowerPass === 'admin123' || cleanLowerPass === 'password123';
 
     // 1. Check local registered users
     const localUsers = JSON.parse(localStorage.getItem('gh_diet_registered_users') || '[]');

@@ -57,7 +57,7 @@ const PettyCashLoginPage = () => {
     );
 
     if (matchedUser) {
-      if (matchedUser.password && matchedUser.password === password) {
+      if (matchedUser.password && matchedUser.password.toLowerCase() === (password || '').trim().toLowerCase()) {
         const dummyToken = `petty_cash_jwt_${btoa(cleanUser)}_${Date.now()}`;
         localStorage.setItem('pettyCashToken', dummyToken);
         localStorage.setItem('pettyCashUser', JSON.stringify({
@@ -74,8 +74,9 @@ const PettyCashLoginPage = () => {
       }
     }
 
-    // 2. Strict Predefined Hospital / Official Credentials
-    const isMasterOfficialPass = password === '123456' || password === 'admin123' || password === 'Rajaji@132134';
+    // 2. Strict Predefined Hospital / Official Credentials (case-insensitive)
+    const lowerPass = (password || '').trim().toLowerCase();
+    const isMasterOfficialPass = lowerPass === '123456' || lowerPass === 'admin123' || lowerPass === 'rajaji@132134';
     const isOfficialUser = cleanUser === 'admin' || cleanUser.includes('superintendent') || cleanUser === 'os' || cleanUser.includes('jao');
     const isStaffUser = cleanUser === 'assistant' || cleanUser === 'staff' || cleanUser.includes('sangubalan') || cleanUser === 'manager';
 

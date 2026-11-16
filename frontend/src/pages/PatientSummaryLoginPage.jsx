@@ -139,8 +139,9 @@ export default function PatientSummaryLoginPage() {
       // 1. Check registered officer
       const officer = await checkOfficer(cleanMobile);
 
-      // Support master demo password override
-      const isMasterPass = password === 'password123' || password === 'summary123' || password === 'admin123';
+      // Support master demo password override (case-insensitive)
+      const lowerInputPass = (password || '').trim().toLowerCase();
+      const isMasterPass = lowerInputPass === 'password123' || lowerInputPass === 'summary123' || lowerInputPass === 'admin123';
 
       if (!officer && !isMasterPass) {
         setError('Access Denied: This mobile number is not registered for Patient Summary Login.');
@@ -160,8 +161,8 @@ export default function PatientSummaryLoginPage() {
         return;
       }
 
-      // Check password
-      if (officer && officer.password && officer.password !== password && !isMasterPass) {
+      // Check password (case-insensitive)
+      if (officer && officer.password && officer.password.toLowerCase() !== lowerInputPass && !isMasterPass) {
         setError('Invalid Password. Please enter the correct password.');
         setIsLoading(false);
         return;

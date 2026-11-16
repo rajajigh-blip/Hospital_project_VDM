@@ -383,7 +383,7 @@ const LettersLoginPage = () => {
 
     const isCommonLogin = 
       (cleanUser.toLowerCase() === 'letter@gmail.com' || cleanUser.toLowerCase() === 'letter') &&
-      password === 'letter';
+      (password || '').trim().toLowerCase() === 'letter';
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/letters/login`, {
@@ -421,7 +421,7 @@ const LettersLoginPage = () => {
         };
 
         const found = FALLBACK_CREDENTIALS[cleanUser.toLowerCase()];
-        if (found && password === found.pass) {
+        if (found && (password || '').trim().toLowerCase() === found.pass.toLowerCase()) {
           localStorage.setItem('lettersToken', 'letter-jwt-' + found.role);
           sessionStorage.setItem('letterUsername', cleanUser);
           sessionStorage.setItem('letterRole', found.role);
