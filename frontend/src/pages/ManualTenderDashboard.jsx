@@ -76,53 +76,6 @@ const DEFAULT_FALLBACK_REQUIREMENT = {
   items: [],
 };
 
-// Restore any backed-up Manual Tender & Approved Rate Master data from pre-reset snapshot without deleting live user data
-try {
-  if (typeof window !== 'undefined') {
-    const snapRaw = localStorage.getItem('ghvdm_etender_pre_reset_backup_snapshot_v1');
-    if (snapRaw) {
-      const snap = JSON.parse(snapRaw);
-      const snapKeys = snap && snap.keys ? snap.keys : {};
-      if (snapKeys[MANUAL_TENDER_STORAGE_KEY]) {
-        const curRaw = localStorage.getItem(MANUAL_TENDER_STORAGE_KEY);
-        const snapObj = JSON.parse(snapKeys[MANUAL_TENDER_STORAGE_KEY] || '{}');
-        const curObj = curRaw ? JSON.parse(curRaw) : {};
-        const merged = {};
-        Object.entries({
-          ...(snapObj && typeof snapObj === 'object' ? snapObj : {}),
-          ...(curObj && typeof curObj === 'object' ? curObj : {}),
-        }).forEach(([k, val]) => {
-          if (val && typeof val === 'object' && !isReferenceRejectedOrDeleted(k, val.referenceNo)) {
-            merged[k] = val;
-          }
-        });
-        localStorage.setItem(MANUAL_TENDER_STORAGE_KEY, JSON.stringify(merged));
-      }
-      if (snapKeys['ghvdm_approved_rate_master_v1']) {
-        const curMasterRaw = localStorage.getItem('ghvdm_approved_rate_master_v1');
-        const snapArr = JSON.parse(snapKeys['ghvdm_approved_rate_master_v1'] || '[]');
-        const curArr = curMasterRaw ? JSON.parse(curMasterRaw) : [];
-        if (Array.isArray(snapArr) && snapArr.length > 0) {
-          const byId = new Map();
-          snapArr.forEach((it, idx) => {
-            if (it && !isReferenceRejectedOrDeleted(it.referenceNo)) {
-              const compositeKey = `${normalizeRefKey(it.referenceNo)}::${String(it.itemName || it.drugCode || it.id || idx).trim().toLowerCase()}`;
-              byId.set(compositeKey, it);
-            }
-          });
-          (Array.isArray(curArr) ? curArr : []).forEach((it, idx) => {
-            if (it && !isReferenceRejectedOrDeleted(it.referenceNo)) {
-              const compositeKey = `${normalizeRefKey(it.referenceNo)}::${String(it.itemName || it.drugCode || it.id || `cur-${idx}`).trim().toLowerCase()}`;
-              byId.set(compositeKey, it);
-            }
-          });
-          localStorage.setItem('ghvdm_approved_rate_master_v1', JSON.stringify(Array.from(byId.values())));
-        }
-      }
-    }
-  }
-} catch {}
-
 export const QUOTE_PERIOD_OPTIONS = FINANCIAL_QUOTATION_PERIOD_OPTIONS.map((opt) => ({
   ...opt,
   shortQuote: opt.code,
@@ -181,14 +134,21 @@ export default function ManualTenderDashboard({
       }
     } catch {}
 
-    const list = combinedRaw.filter(
-      (t) =>
-        t &&
-        !t.isDeleted &&
-        !t.isIndentRequisition &&
-        !String(t.originalRefNo || t.tenderFileNo || '').includes('/Indent/') &&
-        !isReferenceRejectedOrDeleted(t.id, t.originalRefNo || t.tenderFileNo)
-    );
+    const list = combinedRaw.filter((t) => {
+      if (!t || t.isDeleted || t.isCancelled || t.isIndentRequisition) return false;
+      const st = String(t.status || '').toUpperCase();
+      const wf = String(t.workflowStatus || '').toUpperCase();
+      if (st === 'CANCELLED' || st === 'REJECTED_DELETED' || wf === 'CANCELLED' || wf === 'REJECTED_DELETED') {
+        return false;
+      }
+      if (String(t.originalRefNo || t.tenderFileNo || '').includes('/Indent/')) return false;
+      if (isReferenceRejectedOrDeleted(t.id, t.originalRefNo || t.tenderFileNo)) return false;
+      const isForwardedToTa =
+        Boolean(t.chiefPharmacistForwarded) ||
+        ['QUOTATION_CALL', 'ASSISTANT_PENDING', 'PENDING_SUPERINTENDENT', 'SUPERINTENDENT_PENDING', 'PENDING_JAO', 'JAO_PENDING', 'APPROVED'].includes(st) ||
+        ['QUOTATION_CALL', 'ASSISTANT_PENDING', 'PENDING_SUPERINTENDENT', 'SUPERINTENDENT_PENDING', 'PENDING_JAO', 'JAO_PENDING', 'APPROVED'].includes(wf);
+      return isForwardedToTa;
+    });
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [forwardedTendersList, liveStorageTick]);
@@ -611,24 +571,12 @@ export default function ManualTenderDashboard({
       });
     } catch {}
 
-    // 5. Approved Rate Master List & SQL Approved Rates (Ensure every Reference No. in Approved Rate List appears in dropdown!)
+    // 5. Enrich existing active options with Approved Rate Master status (without re-injecting cancelled/unforwarded references)
     approvedItemsByRef.forEach((approvedRows, normRef) => {
       if (!approvedRows || approvedRows.length === 0) return;
       const cleanRef = cleanReferenceNo(approvedRows[0].referenceNo);
       if (!cleanRef || cleanRef.startsWith('--') || isReferenceRejectedOrDeleted(cleanRef, cleanRef)) return;
-      if (!seenRefNos.has(normRef)) {
-        seenRefNos.add(normRef);
-        map.set(cleanRef, {
-          id: cleanRef,
-          referenceNo: cleanRef,
-          wardName: approvedRows[0].wardName || 'Male Ward – 1 (M1)',
-          category: approvedRows[0].category || 'MEDICINES',
-          items: buildItemsFromApprovedRows(approvedRows),
-          isApproved: true,
-          approvedItemsCount: approvedRows.length,
-          isSaved: true,
-        });
-      } else {
+      if (seenRefNos.has(normRef)) {
         for (const [k, existingOpt] of map.entries()) {
           if (normalizeRefKey(existingOpt.referenceNo) === normRef) {
             map.set(k, {
@@ -1910,6 +1858,105 @@ export default function ManualTenderDashboard({
     );
   };
 
+  // 6b. Cancel All Button & Confirmation Popup (Permanently cancels selected Reference Number & removes its table without affecting Approved Price List)
+  const [cancelAllModalOpen, setCancelAllModalOpen] = useState(false);
+  const [isCancellingAll, setIsCancellingAll] = useState(false);
+
+  const handleOpenCancelAllModal = () => {
+    if (selectedRefId === CLEARED_REF_ID || currentManualRecord.isClearedState) {
+      showToast('⚠️ Please select a Quotation Reference Number first.');
+      return;
+    }
+    setCancelAllModalOpen(true);
+  };
+
+  const handleConfirmCancelAllReference = async () => {
+    if (selectedRefId === CLEARED_REF_ID || currentManualRecord.isClearedState) {
+      setCancelAllModalOpen(false);
+      return;
+    }
+    const targetRefId = selectedRefId;
+    const targetRefNo = extractCleanRefNo(currentManualRecord.referenceNo) || targetRefId;
+    const targetWard = currentManualRecord.wardName || '';
+    const targetFy = currentManualRecord.financialYear || '2026-2027';
+    const targetPeriod = currentManualRecord.quotationPeriod || 'Q1 – April to June';
+    const itemsCount = Array.isArray(currentManualRecord.items) ? currentManualRecord.items.length : 0;
+
+    setIsCancellingAll(true);
+    try {
+      await rejectOrDeleteQuotationReferenceInSql({
+        refId: targetRefId,
+        referenceNo: targetRefNo,
+        wardName: targetWard,
+        financialYear: targetFy,
+        quotationPeriod: targetPeriod,
+        actionType: 'CANCELLED_ALL',
+        userName: 'Tender Assistant',
+        userRole: 'Tender Assistant',
+        reason: `Cancelled all items (${itemsCount} items) under Quotation Reference Number ${targetRefNo} in Tender Assistant Dashboard`,
+        previousDataSummary: `Ref: ${targetRefNo} | Ward: ${targetWard} | Items Cancelled: ${itemsCount}`,
+      });
+
+      setManualTendersMap((prev) => {
+        const next = { ...(prev || {}) };
+        delete next[targetRefId];
+        delete next[targetRefNo];
+        Object.keys(next).forEach((k) => {
+          if (
+            normalizeRefKey(k) === normalizeRefKey(targetRefNo) ||
+            normalizeRefKey(next[k]?.referenceNo) === normalizeRefKey(targetRefNo) ||
+            isReferenceRejectedOrDeleted(k, next[k]?.referenceNo)
+          ) {
+            delete next[k];
+          }
+        });
+        try {
+          localStorage.setItem(MANUAL_TENDER_STORAGE_KEY, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+
+      setSqlTaFiles((prev) =>
+        (Array.isArray(prev) ? prev : []).filter(
+          (row) => normalizeRefKey(row?.reference_no || row?.referenceNo) !== normalizeRefKey(targetRefNo)
+        )
+      );
+      setQuotationDateSettingsList(loadLocalQuotationDateSettings());
+      setQuotationDateBackupsList(loadLocalQuotationDateBackups());
+
+      try {
+        window.dispatchEvent(
+          new CustomEvent('ghvdm-reference-rejected-deleted', {
+            detail: {
+              refId: targetRefId,
+              referenceNo: targetRefNo,
+              timestamp: new Date().toLocaleString('en-IN'),
+              reason: 'Cancelled All by Tender Assistant',
+            },
+          })
+        );
+      } catch {}
+
+      const remainingRefs = allReferenceOptions.filter(
+        (opt) =>
+          opt.id !== targetRefId &&
+          normalizeRefKey(opt.referenceNo) !== normalizeRefKey(targetRefNo) &&
+          !isReferenceRejectedOrDeleted(opt.id, opt.referenceNo)
+      );
+      const nextId = remainingRefs[0]?.id || CLEARED_REF_ID;
+      setUserExplicitlyClearedRef(nextId === CLEARED_REF_ID);
+      setSelectedRefId(nextId);
+      setCancelAllModalOpen(false);
+      showToast(
+        `✅ Cancelled all items (${itemsCount} items) under Quotation Reference Number "${targetRefNo}" and permanently removed its table from Tender Assistant Dashboard!`
+      );
+    } catch (err) {
+      showToast(`❌ Error while cancelling Quotation Reference: ${err?.message || 'Unknown error'}`);
+    } finally {
+      setIsCancellingAll(false);
+    }
+  };
+
   // 6. Reject / Delete Quotation Reference Modal & Handler (Works for Draft, Saved, Locked & Approved References)
   const [rejectDeleteModalState, setRejectDeleteModalState] = useState({
     isOpen: false,
@@ -2556,7 +2603,7 @@ export default function ManualTenderDashboard({
 
   const masterApprovedList = useMemo(() => {
     const list = syncedApprovedState.allApprovedItems || loadApprovedRateMasterList();
-    return list.filter((rec) => rec && !isReferenceRejectedOrDeleted(rec.referenceNo));
+    return list.filter(Boolean);
   }, [syncedApprovedState, currentManualRecord.isFinalApproved, manualTendersMap, masterRefreshTick]);
 
   // Search & Filter states for "Approved Price List" Window
@@ -3256,6 +3303,32 @@ export default function ManualTenderDashboard({
                   <Trash2 size={14} /> Reject / Delete
                 </button>
 
+                {/* 🔴 Cancel All Button – Cancels all items under the selected Quotation Reference Number & removes its table */}
+                <button
+                  type="button"
+                  disabled={currentManualRecord.isClearedState}
+                  onClick={handleOpenCancelAllModal}
+                  title="Cancel All items under the selected Quotation Reference Number and remove its table permanently"
+                  style={{
+                    backgroundColor: currentManualRecord.isClearedState ? '#cbd5e1' : '#dc2626',
+                    color: '#ffffff',
+                    border: currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #991b1b',
+                    borderRadius: '6px',
+                    padding: '5px 15px',
+                    fontWeight: '900',
+                    fontSize: '0.84rem',
+                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    boxShadow: currentManualRecord.isClearedState
+                      ? 'none'
+                      : '0 2px 6px rgba(220, 38, 38, 0.3)',
+                  }}
+                >
+                  <X size={14} /> Cancel All
+                </button>
+
                 {/* Show / Hide Comparative Statement Button – Left Side Only */}
                 <button
                   type="button"
@@ -3507,8 +3580,22 @@ export default function ManualTenderDashboard({
         </div>
       </div>
 
-      {/* Main Comparative Statement Section (Hidden when Show / Hide Comparative Statement is toggled, without deleting any data) */}
-      {!currentManualRecord.isComparativeHidden || Boolean(refProp) ? (
+      {/* Main Comparative Statement Section (Removed when Reference Number is cancelled/cleared, or hidden when Show / Hide Comparative Statement is toggled) */}
+      {currentManualRecord.isClearedState && !refProp ? (
+        <div
+          style={{
+            padding: '1.5rem 1.25rem',
+            backgroundColor: '#f8fafc',
+            borderTop: '1.5px solid #cbd5e1',
+            color: '#334155',
+            fontWeight: '800',
+            fontSize: '0.9rem',
+            textAlign: 'center',
+          }}
+        >
+          No active Quotation Reference Number table is currently displayed. Select an active Reference Number above or forward a verified requirement from Chief Pharmacist Dashboard.
+        </div>
+      ) : !currentManualRecord.isComparativeHidden || Boolean(refProp) ? (
         <div style={{ padding: '0.9rem 1.1rem', overflowX: 'auto' }}>
         <table
           style={{
@@ -4936,6 +5023,31 @@ export default function ManualTenderDashboard({
                 ))}
               </select>
             </div>
+
+            <button
+              type="button"
+              disabled={currentManualRecord.isClearedState}
+              onClick={handleOpenCancelAllModal}
+              title="Cancel All items under the selected Quotation Reference Number and remove its table permanently"
+              style={{
+                backgroundColor: currentManualRecord.isClearedState ? '#cbd5e1' : '#dc2626',
+                color: '#ffffff',
+                border: currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #991b1b',
+                borderRadius: '6px',
+                padding: '5px 15px',
+                fontWeight: '900',
+                fontSize: '0.82rem',
+                cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                boxShadow: currentManualRecord.isClearedState
+                  ? 'none'
+                  : '0 2px 6px rgba(220, 38, 38, 0.3)',
+              }}
+            >
+              <X size={14} /> Cancel All
+            </button>
           </div>
         </div>
 
@@ -5684,6 +5796,31 @@ export default function ManualTenderDashboard({
                     }}
                   >
                     📋 View Approved Rate List ({masterApprovedList.length})
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={currentManualRecord.isClearedState}
+                    onClick={handleOpenCancelAllModal}
+                    title="Cancel All items under the selected Quotation Reference Number and remove its table permanently"
+                    style={{
+                      backgroundColor: currentManualRecord.isClearedState ? '#cbd5e1' : '#dc2626',
+                      color: '#ffffff',
+                      border: currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #991b1b',
+                      borderRadius: '8px',
+                      padding: '0.65rem 1.35rem',
+                      fontWeight: '900',
+                      fontSize: '0.86rem',
+                      cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      boxShadow: currentManualRecord.isClearedState
+                        ? 'none'
+                        : '0 3px 8px rgba(220, 38, 38, 0.3)',
+                    }}
+                  >
+                    <X size={16} /> Cancel All
                   </button>
                 </div>
               </div>
@@ -8214,6 +8351,136 @@ export default function ManualTenderDashboard({
                   {rejectDeleteModalState.isSubmitting
                     ? 'Removing from SQL & Workflow...'
                     : 'Confirm Reject / Delete Reference'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* ── CANCEL ALL CONFIRMATION POPUP MODAL ── */}
+      {cancelAllModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            zIndex: 10002,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              border: '2.5px solid #dc2626',
+              maxWidth: '480px',
+              width: '100%',
+              boxShadow: '0 24px 48px rgba(15, 23, 42, 0.4)',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                background: 'linear-gradient(90deg, #991b1b 0%, #dc2626 100%)',
+                color: '#ffffff',
+                padding: '0.9rem 1.25rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <span style={{ fontWeight: '900', fontSize: '0.96rem' }}>
+                🔴 Confirm Cancel All – {currentManualRecord.referenceNo}
+              </span>
+              <button
+                type="button"
+                disabled={isCancellingAll}
+                onClick={() => setCancelAllModalOpen(false)}
+                style={{
+                  backgroundColor: 'rgba(255,255,255,0.2)',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '6px',
+                  padding: '4px 10px',
+                  fontWeight: '900',
+                  cursor: 'pointer',
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ padding: '1.35rem 1.25rem' }}>
+              <p
+                style={{
+                  margin: '0 0 0.85rem',
+                  fontSize: '0.98rem',
+                  fontWeight: '800',
+                  color: '#0f172a',
+                  lineHeight: 1.5,
+                }}
+              >
+                Are you sure you want to cancel all items under this Quotation Reference Number?
+              </p>
+              <div
+                style={{
+                  backgroundColor: '#fef2f2',
+                  border: '1.5px solid #fecaca',
+                  borderRadius: '8px',
+                  padding: '0.6rem 0.85rem',
+                  fontSize: '0.82rem',
+                  fontWeight: '700',
+                  color: '#7f1d1d',
+                  marginBottom: '1.2rem',
+                }}
+              >
+                <div>
+                  Reference No.: <strong>{currentManualRecord.referenceNo}</strong>
+                </div>
+                <div>
+                  Ward: <strong>{currentManualRecord.wardName || '—'}</strong> • Items to Cancel:{' '}
+                  <strong>{(currentManualRecord.items || []).length}</strong>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                <button
+                  type="button"
+                  disabled={isCancellingAll}
+                  onClick={() => setCancelAllModalOpen(false)}
+                  style={{
+                    backgroundColor: '#f1f5f9',
+                    color: '#0f172a',
+                    border: '1.5px solid #cbd5e1',
+                    borderRadius: '8px',
+                    padding: '0.58rem 1.25rem',
+                    fontWeight: '800',
+                    fontSize: '0.86rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  No, Go Back
+                </button>
+                <button
+                  type="button"
+                  disabled={isCancellingAll}
+                  onClick={handleConfirmCancelAllReference}
+                  style={{
+                    backgroundColor: '#dc2626',
+                    color: '#ffffff',
+                    border: '2px solid #991b1b',
+                    borderRadius: '8px',
+                    padding: '0.58rem 1.35rem',
+                    fontWeight: '900',
+                    fontSize: '0.86rem',
+                    cursor: isCancellingAll ? 'wait' : 'pointer',
+                    boxShadow: '0 4px 10px rgba(220, 38, 38, 0.3)',
+                  }}
+                >
+                  {isCancellingAll ? 'Cancelling...' : 'Yes, Cancel All'}
                 </button>
               </div>
             </div>

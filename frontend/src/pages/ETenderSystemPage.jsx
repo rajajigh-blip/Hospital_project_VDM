@@ -1329,7 +1329,10 @@ export default function ETenderSystemPage() {
               const fullRefLine = String(wRow.referenceNo).includes('Dated:')
                 ? wRow.referenceNo
                 : `${cleanRef} Dated:${dateDash}`;
-              const isForwarded = Boolean(wRow.forwardedToPharmacist);
+              const isCpForwardedRow =
+                Boolean(fullSnap?.chiefPharmacistForwarded) ||
+                ['ASSISTANT_PENDING', 'QUOTATION_CALL', 'SUPERINTENDENT_PENDING', 'JAO_PENDING', 'APPROVED'].includes(rowStatusUpper);
+              const isForwarded = Boolean(wRow.forwardedToPharmacist || isCpForwardedRow);
               const isRowLocked = Boolean(!isDraftRow && (wRow.isLocked || rowStatusUpper === 'LOCKED' || isForwarded));
               const restoredTender = {
                 ...(fullSnap && typeof fullSnap === 'object' ? fullSnap : {}),
@@ -1353,10 +1356,26 @@ export default function ETenderSystemPage() {
                 uploadedFileName: wRow.uploadedFileName || '',
                 uploadedFileData: wRow.uploadedFileData || '',
                 category: wRow.category || 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
-                status: isForwarded ? 'PENDING_PHARMACIST' : isRowLocked ? 'LOCKED' : isDraftRow ? 'DRAFT' : 'WARD_PENDING',
-                workflowStatus: isForwarded ? 'PHARMACIST_PENDING' : isRowLocked ? 'LOCKED' : isDraftRow ? 'DRAFT' : 'WARD_PENDING',
+                status: isCpForwardedRow
+                  ? 'QUOTATION_CALL'
+                  : isForwarded
+                  ? 'PENDING_PHARMACIST'
+                  : isRowLocked
+                  ? 'LOCKED'
+                  : isDraftRow
+                  ? 'DRAFT'
+                  : 'WARD_PENDING',
+                workflowStatus: isCpForwardedRow
+                  ? 'ASSISTANT_PENDING'
+                  : isForwarded
+                  ? 'PHARMACIST_PENDING'
+                  : isRowLocked
+                  ? 'LOCKED'
+                  : isDraftRow
+                  ? 'DRAFT'
+                  : 'WARD_PENDING',
                 forwardedToPharmacist: isForwarded,
-                chiefPharmacistForwarded: Boolean(fullSnap?.chiefPharmacistForwarded),
+                chiefPharmacistForwarded: isCpForwardedRow,
                 isLocked: isRowLocked,
                 isWmoLocked: isRowLocked,
                 items: parsedItems,
@@ -1367,18 +1386,29 @@ export default function ETenderSystemPage() {
               nextList.unshift(restoredTender);
               byRef.set(cleanRef, restoredTender);
               addedOrUpdated = true;
-            } else if ((!existing.items || existing.items.length === 0) && parsedItems.length > 0) {
-              const idx = nextList.findIndex((x) => x && x.id === existing.id);
-              if (idx >= 0) {
-                nextList[idx] = {
-                  ...existing,
-                  items: parsedItems,
-                  category: existing.category || wRow.category,
-                  doctorName: existing.doctorName || wRow.doctorName,
-                  uploadedFileName: existing.uploadedFileName || wRow.uploadedFileName || '',
-                  uploadedFileData: existing.uploadedFileData || wRow.uploadedFileData || '',
-                };
-                addedOrUpdated = true;
+            } else {
+              const isCpForwardedRow =
+                Boolean(existing.chiefPharmacistForwarded) ||
+                Boolean(fullSnap?.chiefPharmacistForwarded) ||
+                ['ASSISTANT_PENDING', 'QUOTATION_CALL', 'SUPERINTENDENT_PENDING', 'JAO_PENDING', 'APPROVED'].includes(rowStatusUpper);
+              const needsItemRestore = (!existing.items || existing.items.length === 0) && parsedItems.length > 0;
+              const needsCpForwardSync = isCpForwardedRow && !existing.chiefPharmacistForwarded;
+              if (needsItemRestore || needsCpForwardSync) {
+                const idx = nextList.findIndex((x) => x && x.id === existing.id);
+                if (idx >= 0) {
+                  nextList[idx] = {
+                    ...existing,
+                    items: needsItemRestore ? parsedItems : existing.items,
+                    category: existing.category || wRow.category,
+                    doctorName: existing.doctorName || wRow.doctorName,
+                    uploadedFileName: existing.uploadedFileName || wRow.uploadedFileName || '',
+                    uploadedFileData: existing.uploadedFileData || wRow.uploadedFileData || '',
+                    chiefPharmacistForwarded: isCpForwardedRow,
+                    status: isCpForwardedRow ? 'QUOTATION_CALL' : existing.status,
+                    workflowStatus: isCpForwardedRow ? 'ASSISTANT_PENDING' : existing.workflowStatus,
+                  };
+                  addedOrUpdated = true;
+                }
               }
             }
           });
@@ -1927,6 +1957,8 @@ export default function ETenderSystemPage() {
       return [];
     }
   });
+  const [cpCancelAllModalOpen, setCpCancelAllModalOpen] = useState(false);
+  const [isCpCancellingAll, setIsCpCancellingAll] = useState(false);
   const [taShowWmoLetter, setTaShowWmoLetter] = useState(false);
   const [activeUtilityPanel, setActiveUtilityPanel] = useState(null); // 'STATUS' | 'MASTER' | 'AUDIT' | 'BACKUP' | null
   const [taShowStatusPanel, setTaShowStatusPanel] = useState(false); // Tender Assistant sidebar: Overall Tender Status tracker
@@ -6424,23 +6456,33 @@ export default function ETenderSystemPage() {
     return 'WARD_PENDING';
   };
 
-  const allNonDeletedTenders = tenders.filter((t) => !t.isDeleted);
+  const allNonDeletedTenders = tenders.filter(
+    (t) =>
+      t &&
+      !t.isDeleted &&
+      !t.isCancelled &&
+      String(t.status || '').toUpperCase() !== 'CANCELLED' &&
+      String(t.status || '').toUpperCase() !== 'REJECTED_DELETED' &&
+      String(t.workflowStatus || '').toUpperCase() !== 'CANCELLED' &&
+      String(t.workflowStatus || '').toUpperCase() !== 'REJECTED_DELETED' &&
+      !isReferenceRejectedOrDeleted(t.id, t.originalRefNo || t.tenderFileNo || t.quotationRefNo)
+  );
   // Once JAO Approved (stage === 6), auto-remove from ALL pending dashboards (Ward MO, Chief Pharmacist, Tender Assistant, Superintendent, JAO Pending)
   const nonApprovedActiveTenders = allNonDeletedTenders.filter((t) => getCentralWorkflowStage(t) < 6);
   const wmoTendersList = nonApprovedActiveTenders;
-  const permanentPharmacistTenders = nonApprovedActiveTenders.filter(
+  // Chief Pharmacist Dashboard ONLY shows unforwarded requirements (Stage <= 2 and !chiefPharmacistForwarded)
+  const pharmacistTendersList = nonApprovedActiveTenders.filter(
     (t) =>
-      getCentralWorkflowStage(t) >= 1 &&
+      !t.isPlaceholderTender &&
+      !t.chiefPharmacistForwarded &&
+      getCentralWorkflowStage(t) <= 2 &&
       !t.isTemporaryRef &&
       !/^Temp-/i.test(String(t.originalRefNo || t.tenderFileNo || '').trim())
   );
-  const pharmacistTendersList =
-    permanentPharmacistTenders.length > 0
-      ? permanentPharmacistTenders
-      : nonApprovedActiveTenders.filter((t) => getCentralWorkflowStage(t) >= 1);
-  const forwardedTendersList = [...nonApprovedActiveTenders].sort(
-    (a, b) => getCentralWorkflowStage(b) - getCentralWorkflowStage(a)
-  );
+  // Tender Assistant Dashboard ONLY receives requirements forwarded by Chief Pharmacist (chiefPharmacistForwarded or Stage >= 3)
+  const forwardedTendersList = [...nonApprovedActiveTenders]
+    .filter((t) => !t.isPlaceholderTender && (Boolean(t.chiefPharmacistForwarded) || getCentralWorkflowStage(t) >= 3))
+    .sort((a, b) => getCentralWorkflowStage(b) - getCentralWorkflowStage(a));
   const superintendentTendersList = nonApprovedActiveTenders.filter((t) => getCentralWorkflowStage(t) >= 4);
   const jaoTendersList = nonApprovedActiveTenders.filter((t) => getCentralWorkflowStage(t) === 5);
   const approvedTendersList = allNonDeletedTenders.filter((t) => isTenderFullyCompletedForApprovedRateTable(t));
@@ -6501,15 +6543,9 @@ export default function ETenderSystemPage() {
     activeView === 'WARD_MO'
       ? wmoTendersList
       : activeView === 'PHARMACIST'
-      ? pharmacistTendersList.length > 0
-        ? pharmacistTendersList
-        : nonApprovedActiveTenders
+      ? pharmacistTendersList
       : activeView === 'TENDER_ASST'
-      ? allNonDeletedTenders.length > 0
-        ? allNonDeletedTenders
-        : forwardedTendersList.length > 0
-        ? forwardedTendersList
-        : nonApprovedActiveTenders
+      ? forwardedTendersList
       : activeView === 'SUPERINTENDENT'
       ? superintendentTendersList.length > 0
         ? superintendentTendersList
@@ -6520,9 +6556,16 @@ export default function ETenderSystemPage() {
         : nonApprovedActiveTenders
       : nonApprovedActiveTenders;
 
-  const activeTendersList = baseActiveTendersList.length > 0 ? baseActiveTendersList : [emptyTemplateTender];
+  const activeTendersList =
+    activeView === 'PHARMACIST' || activeView === 'TENDER_ASST'
+      ? baseActiveTendersList
+      : baseActiveTendersList.length > 0
+      ? baseActiveTendersList
+      : [emptyTemplateTender];
   const activeTender =
-    activeTendersList.find((t) => t.id === selectedTenderId) || activeTendersList[0] || emptyTemplateTender;
+    activeView === 'PHARMACIST' || activeView === 'TENDER_ASST'
+      ? activeTendersList.find((t) => t.id === selectedTenderId) || activeTendersList[0] || null
+      : activeTendersList.find((t) => t.id === selectedTenderId) || activeTendersList[0] || emptyTemplateTender;
 
   // Section 1, 2, 4, 5, 6, 7 & 9: Quarter Selection, Automatic Quotation Period Mapping & Strict Quarter-Wise Rate Isolation
   const getQuarterDisplayName = (qKey) => {
@@ -9829,6 +9872,43 @@ export default function ETenderSystemPage() {
     }).catch(() => {});
 
     if (nextStatus === 'QUOTATION_CALL' || nextStatus === 'ASSISTANT_PENDING') {
+      const updatedDocSnapshot = {
+        ...targetTender,
+        status: 'QUOTATION_CALL',
+        workflowStatus: 'ASSISTANT_PENDING',
+        forwardedToPharmacist: true,
+        chiefPharmacistForwarded: true,
+        pharmacistNote: roleNote || targetTender.pharmacistNote || '',
+        remarks: roleNote || targetTender.remarks || '',
+      };
+      fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requirementId: targetTender.id,
+          originalRequirementRefNo: targetTender.originalRefNo || targetTender.tenderFileNo,
+          wardName: targetTender.wardName,
+          doctorName: targetTender.doctorName,
+          category: targetTender.category,
+          items: targetTender.items,
+          documents: updatedDocSnapshot,
+          chiefPharmacistForwarded: true,
+        }),
+      }).catch(() => {});
+      syncWmoRequisitionToSql({
+        referenceNo: targetTender.originalRefNo || targetTender.tenderFileNo,
+        requirementType: targetTender.isIndentRequisition ? 'Indent Preparation' : 'Quotation',
+        wardName: targetTender.wardName,
+        doctorName: targetTender.doctorName || 'Ward Medical Officer',
+        category: targetTender.category || 'Medicine Procurement',
+        items: targetTender.items,
+        uploadedFileName: targetTender.uploadedFileName || '',
+        requirementDate: toDashFormat(targetTender.requisitionDate || targetTender.requirementDate || getBritishDateNow()),
+        isLocked: true,
+        status: 'ASSISTANT_PENDING',
+        forwardedToPharmacist: true,
+        skipAudit: true,
+      });
       syncCpVerificationToSql({
         referenceNo: targetTender.originalRefNo || targetTender.tenderFileNo,
         wardName: targetTender.wardName,
@@ -9839,6 +9919,8 @@ export default function ETenderSystemPage() {
         forwardedToAssistant: true,
         action: 'Approval / Rejection / Return',
       });
+      const remainingCpItems = pharmacistTendersList.filter((t) => t.id !== tenderId);
+      setSelectedTenderId(remainingCpItems[0]?.id || '');
     } else if (nextStatus === 'PENDING_SUPERINTENDENT' || nextStatus === 'SUPERINTENDENT_PENDING') {
       recordTenderAuditEvent({
         referenceNo: targetTender.originalRefNo || targetTender.tenderFileNo,
@@ -14038,7 +14120,7 @@ export default function ETenderSystemPage() {
                         const draftList = allQuotationRecords.filter((t) => classifyRecord(t) === 'DRAFT');
                         const lockedList = allQuotationRecords.filter((t) => classifyRecord(t) === 'LOCKED');
                         const forwardedList = allQuotationRecords.filter((t) => classifyRecord(t) === 'FORWARDED');
-                        const orderedQuotationOptions = [...draftList, ...lockedList, ...forwardedList];
+                        const orderedQuotationOptions = [...draftList, ...lockedList];
 
                         return (
                           <div
@@ -18597,7 +18679,7 @@ export default function ETenderSystemPage() {
             {/* 4. TENDER ASSISTANT DASHBOARD – MANUAL TENDER / QUOTATION WORKFLOW */}
             {activeView === 'TENDER_ASST' && (
               <ManualTenderDashboard
-                forwardedTendersList={allNonDeletedTenders.length > 0 ? allNonDeletedTenders : forwardedTendersList}
+                forwardedTendersList={forwardedTendersList}
                 selectedTenderId={selectedTenderId}
                 onSelectTenderId={setSelectedTenderId}
                 onOpenApprovedRateModal={() => setShowApprovedItemModal(true)}
@@ -25698,11 +25780,11 @@ export default function ETenderSystemPage() {
                 ? activeTender.indentRefNo || refNumberDisplay || `R.No:001/Indent/${wardForRef}/2026 Dated:${dateForRef}`
                 : activeTender.quotationRefNo || refNumberDisplay || `R.No:001/Quotation/${wardForRef}/2026 Dated:${dateForRef}`;
 
-              // Separate Active Pending Requirements (Stage <= 2) vs Forwarded History (Stage >= 3)
+              // Active Pending Requirements in Chief Pharmacist Dashboard (Forwarded records are completely removed from Chief Pharmacist Dashboard)
               const cpPendingOnlyList = activeTendersList.filter(
-                (t) => !t.isPlaceholderTender && getCentralWorkflowStage(t) <= 2
+                (t) => !t.isPlaceholderTender && !t.chiefPharmacistForwarded && getCentralWorkflowStage(t) <= 2
               );
-              const cpForwardedHistoryList = activeTendersList.filter((t) => getCentralWorkflowStage(t) >= 3);
+              const cpForwardedHistoryList = [];
               const hideIndentItemsAfterForward = isPharmacistStageLocked;
               const allActiveCpRowsLocked =
                 selectedPharmacistItems.length > 0 &&
@@ -26875,39 +26957,26 @@ export default function ETenderSystemPage() {
                             type="button"
                             disabled={isPharmacistStageLocked}
                             onClick={() => {
-                              const allPendingIds = activeTendersList
-                                .filter((t) => !t.isPlaceholderTender && getCentralWorkflowStage(t) <= 2)
-                                .map((t) => t.id);
-                              const mergedHiddenIds = Array.from(new Set([...cpHiddenPendingIds, ...allPendingIds]));
-                              setCpHiddenPendingIds(mergedHiddenIds);
-                              try {
-                                localStorage.setItem('ghvdm_cp_hidden_pending_ids_v1', JSON.stringify(mergedHiddenIds));
-                              } catch {}
-                              updateActiveTender((t) => ({
-                                ...t,
-                                items: (t.items || []).map((it) => ({
-                                  ...it,
-                                  cpSelected: false,
-                                })),
-                              }));
-                              showToast('✓ All Pending Verification proceedings hidden from Chief Pharmacist view (Database records safely preserved)');
+                              setCpCancelAllModalOpen(true);
                             }}
                             style={{
-                              backgroundColor: '#ffffff',
-                              color: isPharmacistStageLocked ? '#94a3b8' : '#dc2626',
-                              border: `2px solid ${isPharmacistStageLocked ? '#cbd5e1' : '#dc2626'}`,
-                              borderRadius: '6px',
-                              padding: '0.52rem 1.35rem',
-                              fontSize: '0.9rem',
+                              backgroundColor: isPharmacistStageLocked ? '#94a3b8' : '#dc2626',
+                              color: '#ffffff',
+                              border: `2px solid ${isPharmacistStageLocked ? '#cbd5e1' : '#b91c1c'}`,
+                              borderRadius: '8px',
+                              padding: '0.56rem 1.35rem',
+                              fontSize: '0.88rem',
                               fontWeight: '900',
                               cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
                               opacity: isPharmacistStageLocked ? 0.6 : 1,
                               display: 'inline-flex',
                               alignItems: 'center',
                               justifyContent: 'center',
+                              gap: '6px',
+                              boxShadow: '0 2px 6px rgba(220, 38, 38, 0.25)',
                             }}
                           >
-                            Cancel All
+                            🔴 Cancel All
                           </button>
 
                           {(() => {
@@ -27196,10 +27265,184 @@ export default function ETenderSystemPage() {
                       </div>
                     </div>
                   )}
+                  {/* Cancel All Confirmation Modal in Chief Pharmacist Dashboard */}
+                  {cpCancelAllModalOpen && (
+                    <div
+                      style={{
+                        position: 'fixed',
+                        inset: 0,
+                        backgroundColor: 'rgba(15, 23, 42, 0.72)',
+                        zIndex: 10025,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '1rem',
+                      }}
+                    >
+                      <div
+                        style={{
+                          backgroundColor: '#ffffff',
+                          borderRadius: '14px',
+                          width: '100%',
+                          maxWidth: '540px',
+                          border: '2px solid #dc2626',
+                          boxShadow: '0 22px 48px rgba(0, 0, 0, 0.35)',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <div
+                          style={{
+                            backgroundColor: '#dc2626',
+                            color: '#ffffff',
+                            padding: '1rem 1.35rem',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <div style={{ fontWeight: '900', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span>🔴 Cancel All Confirmation</span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isCpCancellingAll}
+                            onClick={() => setCpCancelAllModalOpen(false)}
+                            style={{
+                              backgroundColor: 'rgba(255,255,255,0.2)',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '6px',
+                              padding: '4px 10px',
+                              fontWeight: '900',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            ✕
+                          </button>
+                        </div>
+
+                        <div style={{ padding: '1.5rem 1.4rem', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+                          <div
+                            style={{
+                              backgroundColor: '#fef2f2',
+                              border: '1.5px solid #fca5a5',
+                              borderRadius: '10px',
+                              padding: '1rem 1.15rem',
+                              fontSize: '0.96rem',
+                              fontWeight: '900',
+                              color: '#991b1b',
+                              textAlign: 'center',
+                              lineHeight: 1.5,
+                            }}
+                          >
+                            Are you sure you want to cancel all items under this Quotation Reference Number?
+                          </div>
+
+                          <div
+                            style={{
+                              backgroundColor: '#f8fafc',
+                              border: '1px solid #cbd5e1',
+                              borderRadius: '8px',
+                              padding: '0.85rem 1rem',
+                              fontSize: '0.85rem',
+                              color: '#1e293b',
+                              lineHeight: 1.55,
+                            }}
+                          >
+                            <div>
+                              <strong>Selected Reference No.:</strong>{' '}
+                              <span style={{ color: '#dc2626', fontWeight: '900' }}>{singleAutoRefDisplay}</span>
+                            </div>
+                            <div>
+                              <strong>Ward:</strong> {activeTender.wardName || '—'} &nbsp;|&nbsp;{' '}
+                              <strong>Total Items to Cancel:</strong> {(activeTender.items || []).length}
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.25rem' }}>
+                            <button
+                              type="button"
+                              disabled={isCpCancellingAll}
+                              onClick={() => setCpCancelAllModalOpen(false)}
+                              style={{
+                                backgroundColor: '#f1f5f9',
+                                color: '#334155',
+                                border: '1.5px solid #cbd5e1',
+                                borderRadius: '8px',
+                                padding: '0.62rem 1.25rem',
+                                fontWeight: '900',
+                                fontSize: '0.88rem',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              No, Go Back
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isCpCancellingAll}
+                              onClick={async () => {
+                                const targetId = activeTender.id;
+                                const rawRef = String(activeTender.originalRefNo || activeTender.tenderFileNo || '').split(/\s+Dated:/i)[0].trim();
+                                const itemsCount = (activeTender.items || []).length;
+                                setIsCpCancellingAll(true);
+                                try {
+                                  await rejectOrDeleteQuotationReferenceInSql({
+                                    refId: targetId,
+                                    referenceNo: rawRef,
+                                    wardName: activeTender.wardName || '',
+                                    financialYear: '2026-2027',
+                                    quotationPeriod: activeTender.quarterPeriod || 'Q1 – April to June',
+                                    actionType: 'CANCELLED_ALL',
+                                    userName: 'Chief Pharmacist',
+                                    userRole: 'Chief Pharmacist',
+                                    reason: `Cancelled all items (${itemsCount} items) under Quotation Reference Number ${rawRef} in Chief Pharmacist Dashboard`,
+                                    previousDataSummary: `Ref: ${rawRef} | Ward: ${activeTender.wardName || ''} | Items Cancelled: ${itemsCount}`,
+                                  });
+                                  setTenders((prev) =>
+                                    prev.map((t) => {
+                                      if (!t) return t;
+                                      const tRef = String(t.originalRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim();
+                                      if (t.id === targetId || (rawRef && tRef === rawRef)) {
+                                        return { ...t, isDeleted: true, isCancelled: true, status: 'CANCELLED', workflowStatus: 'CANCELLED' };
+                                      }
+                                      return t;
+                                    })
+                                  );
+                                  const remainingCp = pharmacistTendersList.filter((t) => t.id !== targetId);
+                                  setSelectedTenderId(remainingCp[0]?.id || '');
+                                  setCpCancelAllModalOpen(false);
+                                  showToast(`✅ Cancelled all items (${itemsCount} items) under Quotation Reference Number "${rawRef}"!`);
+                                } catch (err) {
+                                  showToast(`❌ Error cancelling Quotation Reference: ${err?.message || 'Unknown error'}`);
+                                } finally {
+                                  setIsCpCancellingAll(false);
+                                }
+                              }}
+                              style={{
+                                backgroundColor: '#dc2626',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '8px',
+                                padding: '0.62rem 1.35rem',
+                                fontWeight: '900',
+                                fontSize: '0.88rem',
+                                cursor: isCpCancellingAll ? 'wait' : 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                boxShadow: '0 4px 12px rgba(220, 38, 38, 0.3)',
+                              }}
+                            >
+                              {isCpCancellingAll ? 'Cancelling...' : 'Yes, Cancel All'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })()}
-
             {/* 5. SHARED TENDER WORKFLOW & COMPARATIVE STATEMENT TABLE FOR HIGHER OFFICIAL (CCSMO) */}
             {activeView === 'HIGHER_OFFICIAL' && !activeTender && (
               <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '2rem', textAlign: 'center' }}>

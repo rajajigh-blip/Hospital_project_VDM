@@ -657,7 +657,9 @@ export default async function handler(req, res) {
     if (route === 'wmo-requisition') {
       if (req.method === 'GET') {
         const q = await db.query(
-          `SELECT * FROM ward_medical_officer_requisitions ORDER BY updated_at DESC, id DESC LIMIT 500`
+          `SELECT * FROM ward_medical_officer_requisitions
+           WHERE UPPER(COALESCE(workflow_status, '')) NOT IN ('CANCELLED', 'REJECTED_DELETED')
+           ORDER BY updated_at DESC, id DESC LIMIT 500`
         );
         return res.status(200).json(
           q.rows.map((r) => ({
@@ -1069,7 +1071,9 @@ export default async function handler(req, res) {
     if (route === 'etender-requirements') {
       if (req.method === 'GET') {
         const q = await db.query(
-          `SELECT * FROM etender_requirements ORDER BY updated_at DESC, id DESC LIMIT 500`
+          `SELECT * FROM etender_requirements
+           WHERE UPPER(COALESCE(workflow_status, '')) NOT IN ('CANCELLED', 'REJECTED_DELETED')
+           ORDER BY updated_at DESC, id DESC LIMIT 500`
         );
         return res.status(200).json(q.rows.map(formatRequirementRow));
       }
@@ -1179,6 +1183,19 @@ export default async function handler(req, res) {
           );
         }
 
+        if (cpForwarded) {
+          await safeExec(
+            db,
+            `UPDATE ward_medical_officer_requisitions
+             SET workflow_status = $2,
+                 forwarded_to_pharmacist = TRUE,
+                 items_json = COALESCE($3, items_json),
+                 updated_at = NOW()
+             WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER(SPLIT_PART($1, ' Dated:', 1))`,
+            [origRef, workflowStatus, itemDetailsJson]
+          );
+        }
+
         return res.status(200).json(formatRequirementRow(saved));
       }
     }
@@ -1193,18 +1210,19 @@ export default async function handler(req, res) {
           : String(body.targetStage || 'PHARMACIST_PENDING').trim();
 
       const existingQ = await db.query(
-        `SELECT * FROM etender_requirements WHERE requirement_id = $1 OR original_requirement_ref_no = $2 LIMIT 1`,
+        `SELECT * FROM etender_requirements WHERE requirement_id = $1 OR original_requirement_ref_no = $2 OR LOWER(SPLIT_PART(original_requirement_ref_no, ' Dated:', 1)) = LOWER(SPLIT_PART($2, ' Dated:', 1)) LIMIT 1`,
         [reqId, origRef]
       );
       const existing = existingQ.rows[0] || null;
+      const cpForwarded =
+        targetStage === 'ASSISTANT_PENDING' ||
+        targetStage === 'QUOTATION_CALL' ||
+        targetStage === 'SUPERINTENDENT_PENDING' ||
+        targetStage === 'JAO_PENDING' ||
+        targetStage === 'APPROVED' ||
+        Boolean(existing?.chief_pharmacist_forwarded);
+
       if (existing) {
-        const cpForwarded =
-          targetStage === 'ASSISTANT_PENDING' ||
-          targetStage === 'QUOTATION_CALL' ||
-          targetStage === 'SUPERINTENDENT_PENDING' ||
-          targetStage === 'JAO_PENDING' ||
-          targetStage === 'APPROVED' ||
-          Boolean(existing.chief_pharmacist_forwarded);
         await db.query(
           `UPDATE etender_requirements
            SET workflow_status = $2,
@@ -1215,12 +1233,45 @@ export default async function handler(req, res) {
           [existing.id, targetStage, cpForwarded, body.remarks || body.pharmacistRecommendation || null]
         );
       }
+
+      if (cpForwarded && origRef) {
+        await safeExec(
+          db,
+          `UPDATE ward_medical_officer_requisitions
+           SET workflow_status = $2,
+               forwarded_to_pharmacist = TRUE,
+               updated_at = NOW()
+           WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER(SPLIT_PART($1, ' Dated:', 1))`,
+          [origRef, targetStage === 'QUOTATION_CALL' ? 'ASSISTANT_PENDING' : targetStage]
+        );
+      }
       return res.status(200).json({ success: true, requirementId: reqId, workflowStatus: targetStage });
     }
 
     // 6. Chief Pharmacist Verification
     if (route === 'cp-verification' && req.method === 'POST') {
       const refNo = String(body.referenceNo || 'N/A').trim();
+      if (body.forwardedToAssistant || body.verificationStatus === 'VERIFIED_AND_FORWARDED') {
+        await safeExec(
+          db,
+          `UPDATE ward_medical_officer_requisitions
+           SET workflow_status = 'ASSISTANT_PENDING',
+               forwarded_to_pharmacist = TRUE,
+               updated_at = NOW()
+           WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER(SPLIT_PART($1, ' Dated:', 1))`,
+          [refNo]
+        );
+        await safeExec(
+          db,
+          `UPDATE etender_requirements
+           SET workflow_status = 'ASSISTANT_PENDING',
+               chief_pharmacist_forwarded = TRUE,
+               pharmacist_recommendation = COALESCE($2, pharmacist_recommendation),
+               updated_at = NOW()
+           WHERE LOWER(SPLIT_PART(original_requirement_ref_no, ' Dated:', 1)) = LOWER(SPLIT_PART($1, ' Dated:', 1))`,
+          [refNo, body.recommendation || null]
+        );
+      }
       await appendAuditRecord(db, {
         referenceNo: refNo,
         userName: body.verifiedBy || 'Chief Pharmacist',
@@ -1313,11 +1364,16 @@ export default async function handler(req, res) {
         const refFilter = String(req.query?.referenceNo || '').trim();
         const q = refFilter
           ? await db.query(
-              `SELECT * FROM tender_assistant_comparative_files WHERE LOWER(reference_no) = LOWER($1) ORDER BY saved_at DESC, id DESC`,
+              `SELECT * FROM tender_assistant_comparative_files
+               WHERE LOWER(reference_no) = LOWER($1)
+                 AND UPPER(COALESCE(workflow_status, '')) NOT IN ('CANCELLED', 'REJECTED_DELETED')
+               ORDER BY saved_at DESC, id DESC`,
               [refFilter]
             )
           : await db.query(
-              `SELECT * FROM tender_assistant_comparative_files ORDER BY saved_at DESC, id DESC LIMIT 500`
+              `SELECT * FROM tender_assistant_comparative_files
+               WHERE UPPER(COALESCE(workflow_status, '')) NOT IN ('CANCELLED', 'REJECTED_DELETED')
+               ORDER BY saved_at DESC, id DESC LIMIT 500`
             );
         return res.status(200).json(
           q.rows.map((r) => ({
@@ -1499,7 +1555,11 @@ export default async function handler(req, res) {
     // 9. Quotation Date Settings (`quotation_date_settings`)
     if (route === 'quotation-date-settings') {
       if (req.method === 'GET') {
-        const q = await db.query(`SELECT * FROM quotation_date_settings ORDER BY id DESC LIMIT 500`);
+        const q = await db.query(
+          `SELECT * FROM quotation_date_settings
+           WHERE UPPER(COALESCE(save_status, '')) NOT IN ('CANCELLED', 'REJECTED_DELETED')
+           ORDER BY id DESC LIMIT 500`
+        );
         return res.status(200).json(
           q.rows.map((r) => ({
             id: r.id,
@@ -1644,32 +1704,74 @@ export default async function handler(req, res) {
       }
     }
 
-    // 11. Reject / Delete Reference
+    // 11. Reject / Delete / Cancel All Reference
     if (route === 'reject-delete-reference' && req.method === 'POST') {
       const refNo = String(body.referenceNo || '').trim();
-      const actionLabel = String(body.actionType || 'Rejected & Deleted').trim();
+      const cleanRef = refNo.split(/\s+Dated:/i)[0].trim();
+      const refId = String(body.refId || cleanRef).trim();
+      const actionLabel = String(body.actionType || 'CANCELLED').trim();
+      const isCancelAll = /CANCEL/i.test(actionLabel);
+      const nextStatus = isCancelAll ? 'CANCELLED' : 'REJECTED_DELETED';
+
       await db.query(
-        `UPDATE ward_medical_officer_requisitions SET workflow_status = 'REJECTED_DELETED', updated_at = NOW() WHERE reference_no = $1`,
-        [refNo]
+        `UPDATE ward_medical_officer_requisitions
+         SET workflow_status = $3,
+             updated_at = NOW()
+         WHERE reference_no = $1
+            OR LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($2)`,
+        [refNo, cleanRef, nextStatus]
       );
-      // Permanently keep the rejected/deleted serial number in the global registry so it is NEVER reused
+
+      await safeExec(
+        db,
+        `UPDATE etender_requirements
+         SET workflow_status = $4,
+             updated_at = NOW()
+         WHERE original_requirement_ref_no = $1
+            OR LOWER(SPLIT_PART(original_requirement_ref_no, ' Dated:', 1)) = LOWER($2)
+            OR requirement_id = $3`,
+        [refNo, cleanRef, refId, nextStatus]
+      );
+
+      await safeExec(
+        db,
+        `DELETE FROM tender_assistant_comparative_files
+         WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+        [cleanRef]
+      );
+
+      await safeExec(
+        db,
+        `DELETE FROM quotation_date_settings
+         WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+        [cleanRef]
+      );
+
+      await safeExec(
+        db,
+        `DELETE FROM quotation_company_list
+         WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+        [cleanRef]
+      );
+
+      // Permanently keep the cancelled/rejected/deleted serial number in the global registry so it is NEVER reused
       await registerReferenceInGlobalRegistry(db, {
-        referenceNo: refNo,
-        status: 'REJECTED_DELETED',
-        allocatedBy: body.userName || 'Authorised Officer',
+        referenceNo: cleanRef || refNo,
+        status: nextStatus,
+        allocatedBy: body.userName || 'Tender Assistant',
       });
-      // Never delete from approved_rate_master — all Approved Rate Master records are preserved permanently
+      // Never delete from approved_rate_master — all Approved Price List records are preserved permanently
       await appendAuditRecord(db, {
-        referenceNo: refNo,
-        userName: body.userName || 'Authorised Officer',
-        userRole: body.userRole || 'Ward Medical Officer',
+        referenceNo: cleanRef || refNo,
+        userName: body.userName || 'Tender Assistant',
+        userRole: body.userRole || 'Tender Assistant',
         actionType: actionLabel,
         previousData: body.previousData || 'Active Record',
-        updatedData: `Status: REJECTED_DELETED (${actionLabel})`,
-        remarks: body.remarks || body.reason || `${actionLabel} from Quotation Register`,
-        status: 'Rejected / Deleted',
+        updatedData: `Status: ${nextStatus} (${actionLabel})`,
+        remarks: body.remarks || body.reason || `${actionLabel} from Tender Assistant Dashboard`,
+        status: isCancelAll ? 'Cancelled' : 'Rejected / Deleted',
       });
-      return res.status(200).json({ success: true, referenceNo: refNo, status: 'REJECTED_DELETED' });
+      return res.status(200).json({ success: true, referenceNo: cleanRef || refNo, status: nextStatus });
     }
 
     // 12. Permanent WMO PDF Letters (`wmo_pdf_letters`)
