@@ -22,7 +22,14 @@ import {
   EyeOff,
   Database,
   RotateCcw,
+  Search,
+  AlertCircle,
 } from 'lucide-react';
+import {
+  fetchMasterCompanies,
+  getInitialMasterCompanies,
+  formatCompanyCode,
+} from '../utils/companyMasterIntegration';
 import {
   loadApprovedRateMasterList,
   upsertItemsToApprovedRateMaster,
@@ -648,6 +655,8 @@ export default function ManualTenderDashboard({
     const resolvedId = nextId || CLEARED_REF_ID;
     setUserExplicitlyClearedRef(resolvedId === CLEARED_REF_ID);
     setSelectedRefId(resolvedId);
+    setDuplicateCompanyWarning('');
+    setSelectedMasterCompany(null);
     if (resolvedId === CLEARED_REF_ID) {
       setSelectedApprovedRateRefFilter('ALL');
     } else {
@@ -1015,6 +1024,90 @@ export default function ManualTenderDashboard({
   const [newCompanyAddress, setNewCompanyAddress] = useState('');
   const [newCompanyEmail, setNewCompanyEmail] = useState('');
 
+  // Billing Entry Dashboard – Company Master Search & Add Integration State
+  const [billingMasterCompaniesList, setBillingMasterCompaniesList] = useState(() => getInitialMasterCompanies());
+  const [companySearchPanelOpen, setCompanySearchPanelOpen] = useState(false);
+  const [companySearchQuery, setCompanySearchQuery] = useState('');
+  const [showCompanySuggestDropdown, setShowCompanySuggestDropdown] = useState(false);
+  const [selectedMasterCompany, setSelectedMasterCompany] = useState(null);
+  const [duplicateCompanyWarning, setDuplicateCompanyWarning] = useState('');
+  const companySearchWrapperRef = useRef(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    fetchMasterCompanies().then((list) => {
+      if (isMounted && Array.isArray(list) && list.length > 0) {
+        setBillingMasterCompaniesList(list);
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [liveStorageTick]);
+
+  useEffect(() => {
+    const handleClickOutsideSearch = (e) => {
+      if (companySearchWrapperRef.current && !companySearchWrapperRef.current.contains(e.target)) {
+        setShowCompanySuggestDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutsideSearch);
+    return () => document.removeEventListener('mousedown', handleClickOutsideSearch);
+  }, []);
+
+  const normalizeCompanyNameForDuplicateCheck = (nameStr) =>
+    String(nameStr || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+
+  const isCompanyDuplicateInCurrentRef = (candidateName) => {
+    const normCand = normalizeCompanyNameForDuplicateCheck(candidateName);
+    if (!normCand) return false;
+    return (currentManualRecord.companies || []).some(
+      (c) => normalizeCompanyNameForDuplicateCheck(c?.name) === normCand
+    );
+  };
+
+  const resolveMasterCompanyEmail = (comp) => {
+    const rawEmail = String(comp?.emailId || comp?.email || '').trim().toLowerCase();
+    if (rawEmail) return rawEmail;
+    const slug = String(comp?.name || 'company')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '')
+      .slice(0, 18);
+    return `${slug || 'company'}@gmail.com`;
+  };
+
+  const resolveMasterCompanyAddress = (comp) => {
+    const rawAddr = String(comp?.address || comp?.fullAddress || '').trim();
+    if (rawAddr) return rawAddr;
+    return `${comp?.name || 'Company'}, Virudhachalam / Cuddalore District, Tamil Nadu.`;
+  };
+
+  const filteredBillingMasterCompanies = useMemo(() => {
+    const q = String(companySearchQuery || '').trim().toLowerCase();
+    const list = Array.isArray(billingMasterCompaniesList) ? billingMasterCompaniesList : [];
+    if (!q) return list.slice(0, 50);
+    return list
+      .filter((c) => {
+        if (!c) return false;
+        const name = String(c.name || c.companyName || '').toLowerCase();
+        const addr = String(c.address || '').toLowerCase();
+        const email = String(c.emailId || c.email || '').toLowerCase();
+        const code = String(c.companyCode || formatCompanyCode(c) || '').toLowerCase();
+        const idStr = String(c.id ?? '').toLowerCase();
+        return (
+          name.includes(q) ||
+          addr.includes(q) ||
+          email.includes(q) ||
+          code.includes(q) ||
+          idStr === q
+        );
+      })
+      .slice(0, 50);
+  }, [billingMasterCompaniesList, companySearchQuery]);
+
   // Document Preview / PDF / Mail state
   const [activePreviewModal, setActivePreviewModal] = useState(null); // 'QUOTATION_LETTER' | 'COMPARATIVE_STATEMENT' | 'SUPPLY_ORDER' | null
   const [selectedQuotationCompanyId, setSelectedQuotationCompanyId] = useState('ALL');
@@ -1198,9 +1291,111 @@ export default function ManualTenderDashboard({
   };
 
   // Handlers
+  const handleSelectCompanyFromBillingMaster = (comp) => {
+    if (!comp) return;
+    setSelectedMasterCompany(comp);
+    setCompanySearchQuery(comp.name || '');
+    setShowCompanySuggestDropdown(false);
+    const compName = String(comp.name || comp.companyName || '').trim();
+    if (isCompanyDuplicateInCurrentRef(compName)) {
+      const warnMsg = `⚠️ Duplicate Warning: "${compName}" இந்த Reference Number-ல் (${currentManualRecord.referenceNo}) ஏற்கனவே சேர்க்கப்பட்டுள்ளது! (Company already added under this Reference Number).`;
+      setDuplicateCompanyWarning(warnMsg);
+    } else {
+      setDuplicateCompanyWarning('');
+    }
+  };
+
+  const handleAddSelectedBillingMasterCompany = (compOverride = null) => {
+    if (isTopHalfRedRoundLocked) {
+      showToast('🔒 To Be Red Round பகுதி Save செய்யப்பட்டு Lock செய்யப்பட்டுள்ளது. மீண்டும் Edit செய்ய அனுமதியில்லை.');
+      return;
+    }
+    if (selectedRefId === CLEARED_REF_ID || currentManualRecord.isClearedState) {
+      showToast('⚠️ முதலில் Reference No. தேர்வு செய்யவும்.');
+      return;
+    }
+    const targetComp =
+      compOverride ||
+      selectedMasterCompany ||
+      filteredBillingMasterCompanies.find(
+        (c) => normalizeCompanyNameForDuplicateCheck(c.name) === normalizeCompanyNameForDuplicateCheck(companySearchQuery)
+      );
+    if (!targetComp) {
+      showToast('⚠️ தயவுசெய்து Billing Entry Company Master பட்டியலிலிருந்து ஒரு நிறுவனத்தைத் தேர்வு செய்யவும்.');
+      return;
+    }
+
+    const compName = String(targetComp.name || targetComp.companyName || '').trim();
+    const compAddress = resolveMasterCompanyAddress(targetComp);
+    const compEmail = resolveMasterCompanyEmail(targetComp);
+
+    if (isCompanyDuplicateInCurrentRef(compName)) {
+      const warnMsg = `⚠️ Duplicate Warning: "${compName}" இந்த Reference Number-ல் (${currentManualRecord.referenceNo}) ஏற்கனவே சேர்க்கப்பட்டுள்ளது! ஒரே Reference Number-ல் Duplicate Company சேர்க்க அனுமதியில்லை.`;
+      setDuplicateCompanyWarning(warnMsg);
+      showToast(warnMsg);
+      return;
+    }
+
+    setDuplicateCompanyWarning('');
+    const nextIdx = (currentManualRecord.companies || []).length + 1;
+    const generatedCompId = `COMP-${String(nextIdx).padStart(3, '0')}`;
+
+    const newComp = {
+      id: generatedCompId,
+      companyId: generatedCompId,
+      masterCompanyId: targetComp.id ?? targetComp.companyId ?? null,
+      masterCompanyCode: targetComp.companyCode || formatCompanyCode(targetComp),
+      referenceNo: currentManualRecord.referenceNo,
+      uniqueNo: currentManualRecord.referenceNo,
+      permanentNo: currentManualRecord.referenceNo,
+      primaryNo: currentManualRecord.referenceNo,
+      label: `Company ${nextIdx}`,
+      name: compName,
+      shortHeaderName: compName.slice(0, 10),
+      address: compAddress,
+      email: compEmail,
+      source: 'BILLING_MASTER',
+    };
+
+    const nextCompaniesList = [...(currentManualRecord.companies || []), newComp];
+    updateCurrentManualRecord({
+      companies: nextCompaniesList,
+    });
+
+    syncQuotationCompaniesToSql({
+      referenceNo: currentManualRecord.referenceNo,
+      companies: nextCompaniesList,
+      wardName: currentManualRecord.wardName,
+      financialYear: currentManualRecord.financialYear,
+      quotationPeriod: currentManualRecord.quotationPeriod,
+      savedBy: 'Tender Assistant',
+      action: 'Saved (Company Added from Billing Entry Master)',
+      remarks: `Added from Billing Master ${newComp.companyId} (${newComp.label}): ${compName} | Address: ${compAddress} | Email: ${compEmail}`,
+    });
+
+    recordTenderAuditEvent({
+      referenceNo: currentManualRecord.referenceNo,
+      userName: 'Tender Assistant',
+      userRole: 'Tender Assistant',
+      action: 'Saved (Company Added from Billing Entry Master)',
+      previousData: `Companies Count: ${(currentManualRecord.companies || []).length}`,
+      updatedData: `Added ${newComp.companyId} (${newComp.label}): ${compName} | Address: ${compAddress} | Email: ${compEmail}`,
+      remarks: `Company selected from Billing Entry Company Master and linked with Reference No.: ${currentManualRecord.referenceNo}`,
+    });
+
+    setSelectedMasterCompany(null);
+    setCompanySearchQuery('');
+    setShowCompanySuggestDropdown(false);
+    showToast(`✓ "${compName}" (${newComp.companyId}) Billing Entry Company Master-லிருந்து தேர்வு செய்யப்பட்டு Company List & Quotation Call Letter-ல் சேர்க்கப்பட்டது!`);
+  };
+
   const handleAddCompany = () => {
     if (isTopHalfRedRoundLocked) {
       showToast('🔒 To Be Red Round பகுதி Save செய்யப்பட்டு Lock செய்யப்பட்டுள்ளது. மீண்டும் Edit செய்ய அனுமதியில்லை.');
+      return;
+    }
+    if (selectedRefId === CLEARED_REF_ID || currentManualRecord.isClearedState) {
+      showToast('⚠️ முதலில் Reference No. தேர்வு செய்யவும்.');
       return;
     }
     const trimmed = newCompanyName.trim();
@@ -1218,14 +1413,13 @@ export default function ManualTenderDashboard({
       showToast('⚠️ தயவுசெய்து Company Email ID * உள்ளிடவும் (Mandatory).');
       return;
     }
-    if (
-      (currentManualRecord.companies || []).some(
-        (c) => String(c.name).trim().toLowerCase() === trimmed.toLowerCase()
-      )
-    ) {
-      showToast(`⚠️ "${trimmed}" ஏற்கனவே சேர்க்கப்பட்டுள்ளது.`);
+    if (isCompanyDuplicateInCurrentRef(trimmed)) {
+      const warnMsg = `⚠️ Duplicate Warning: "${trimmed}" இந்த Reference Number-ல் (${currentManualRecord.referenceNo}) ஏற்கனவே சேர்க்கப்பட்டுள்ளது! ஒரே Reference Number-ல் Duplicate Company சேர்க்க அனுமதியில்லை.`;
+      setDuplicateCompanyWarning(warnMsg);
+      showToast(warnMsg);
       return;
     }
+    setDuplicateCompanyWarning('');
     const nextIdx = (currentManualRecord.companies || []).length + 1;
     const generatedCompId = `COMP-${String(nextIdx).padStart(3, '0')}`;
     const resolvedAddress = trimmedAddr;
@@ -1243,6 +1437,7 @@ export default function ManualTenderDashboard({
       shortHeaderName: trimmed.slice(0, 10),
       address: resolvedAddress,
       email: resolvedEmail,
+      source: 'MANUAL_TYPING',
     };
 
     const nextCompaniesList = [...(currentManualRecord.companies || []), newComp];
@@ -5048,8 +5243,387 @@ export default function ManualTenderDashboard({
             >
               <X size={14} /> Cancel All
             </button>
+
+            {/* 1. New Company Search Button (Billing Entry Dashboard Company Search & Add Integration) */}
+            <button
+              type="button"
+              disabled={isTopHalfRedRoundLocked}
+              onClick={() => {
+                setCompanySearchPanelOpen((prev) => !prev);
+                setDuplicateCompanyWarning('');
+              }}
+              title="Search and select registered companies from Billing Entry Dashboard (Company Master Database)"
+              style={{
+                backgroundColor: isTopHalfRedRoundLocked
+                  ? '#94a3b8'
+                  : companySearchPanelOpen
+                  ? '#0f766e'
+                  : '#0284c7',
+                color: '#ffffff',
+                border: isTopHalfRedRoundLocked
+                  ? '2px solid #64748b'
+                  : companySearchPanelOpen
+                  ? '2px solid #115e59'
+                  : '2px solid #0369a1',
+                borderRadius: '6px',
+                padding: '5px 15px',
+                fontWeight: '900',
+                fontSize: '0.82rem',
+                cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                boxShadow: isTopHalfRedRoundLocked ? 'none' : '0 2px 6px rgba(2, 132, 199, 0.3)',
+              }}
+            >
+              <Search size={14} /> Search Company (Billing Entry Master)
+            </button>
           </div>
         </div>
+
+        {/* ── DUPLICATE COMPANY WARNING BANNER ── */}
+        {duplicateCompanyWarning && (
+          <div
+            style={{
+              backgroundColor: '#fef2f2',
+              border: '1.5px solid #ef4444',
+              borderRadius: '8px',
+              padding: '0.55rem 0.9rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.75rem',
+              color: '#991b1b',
+              fontSize: '0.82rem',
+              fontWeight: '800',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <AlertCircle size={16} color="#dc2626" />
+              <span>{duplicateCompanyWarning}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDuplicateCompanyWarning('')}
+              style={{
+                backgroundColor: 'transparent',
+                border: 'none',
+                color: '#991b1b',
+                fontWeight: '900',
+                cursor: 'pointer',
+                fontSize: '0.85rem',
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {/* ── BILLING ENTRY DASHBOARD – COMPANY MASTER SEARCH & AUTO-SUGGESTION BOX ── */}
+        {companySearchPanelOpen && (
+          <div
+            ref={companySearchWrapperRef}
+            style={{
+              backgroundColor: '#f0fdf4',
+              border: '2px solid #16a34a',
+              borderRadius: '10px',
+              padding: '0.85rem 1rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.65rem',
+              boxShadow: '0 4px 12px rgba(22, 163, 74, 0.12)',
+              position: 'relative',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '0.5rem',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    backgroundColor: '#15803d',
+                    color: '#ffffff',
+                    padding: '3px 10px',
+                    borderRadius: '6px',
+                    fontSize: '0.76rem',
+                    fontWeight: '900',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                  }}
+                >
+                  <Search size={13} /> Billing Entry Dashboard – Company Master Search
+                </span>
+                <span style={{ fontSize: '0.76rem', fontWeight: '800', color: '#166534' }}>
+                  Total Registered Companies: <strong>{billingMasterCompaniesList.length}</strong> | Target Reference No.:{' '}
+                  <strong>{currentManualRecord.referenceNo}</strong>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCompanySearchPanelOpen(false);
+                  setShowCompanySuggestDropdown(false);
+                }}
+                style={{
+                  backgroundColor: '#ffffff',
+                  color: '#166534',
+                  border: '1px solid #86efac',
+                  borderRadius: '6px',
+                  padding: '3px 10px',
+                  fontSize: '0.74rem',
+                  fontWeight: '800',
+                  cursor: 'pointer',
+                }}
+              >
+                ✕ Close Search
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'minmax(260px, 1.5fr) auto',
+                gap: '0.65rem',
+                alignItems: 'center',
+              }}
+            >
+              <div style={{ position: 'relative' }}>
+                <input
+                  type="text"
+                  disabled={isTopHalfRedRoundLocked}
+                  placeholder="🔍 Search Company by Name, Address, Email ID, or Company Code from Billing Entry Dashboard..."
+                  value={companySearchQuery}
+                  onFocus={() => setShowCompanySuggestDropdown(true)}
+                  onChange={(e) => {
+                    setCompanySearchQuery(e.target.value);
+                    setSelectedMasterCompany(null);
+                    setDuplicateCompanyWarning('');
+                    setShowCompanySuggestDropdown(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (selectedMasterCompany) {
+                        handleAddSelectedBillingMasterCompany(selectedMasterCompany);
+                      } else if (filteredBillingMasterCompanies.length > 0) {
+                        handleSelectCompanyFromBillingMaster(filteredBillingMasterCompanies[0]);
+                      }
+                    }
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '0.56rem 0.85rem',
+                    borderRadius: '8px',
+                    border: '2px solid #16a34a',
+                    backgroundColor: '#ffffff',
+                    color: '#0f172a',
+                    fontWeight: '800',
+                    fontSize: '0.85rem',
+                    boxSizing: 'border-box',
+                  }}
+                />
+
+                {/* Auto-Suggestion Dropdown showing Company Name, Full Company Address & Company Email ID */}
+                {showCompanySuggestDropdown && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: 'calc(100% + 4px)',
+                      left: 0,
+                      right: 0,
+                      maxHeight: '290px',
+                      overflowY: 'auto',
+                      backgroundColor: '#ffffff',
+                      border: '2px solid #16a34a',
+                      borderRadius: '10px',
+                      boxShadow: '0 12px 28px rgba(15, 23, 42, 0.22)',
+                      zIndex: 1200,
+                    }}
+                  >
+                    {filteredBillingMasterCompanies.length === 0 ? (
+                      <div style={{ padding: '0.85rem 1rem', fontSize: '0.82rem', fontWeight: '700', color: '#64748b' }}>
+                        No matching company found in Billing Entry Company Master. You can also type manually below.
+                      </div>
+                    ) : (
+                      filteredBillingMasterCompanies.map((comp, cIdx) => {
+                        const cName = String(comp.name || comp.companyName || '').trim();
+                        const cAddr = resolveMasterCompanyAddress(comp);
+                        const cEmail = resolveMasterCompanyEmail(comp);
+                        const isAlreadyAdded = isCompanyDuplicateInCurrentRef(cName);
+                        const isSelected =
+                          selectedMasterCompany &&
+                          String(selectedMasterCompany.id ?? selectedMasterCompany.name) ===
+                            String(comp.id ?? comp.name);
+                        return (
+                          <div
+                            key={comp.id || cIdx}
+                            onMouseDown={(ev) => {
+                              ev.preventDefault();
+                              handleSelectCompanyFromBillingMaster(comp);
+                            }}
+                            style={{
+                              padding: '0.6rem 0.9rem',
+                              borderBottom: '1px solid #e2e8f0',
+                              backgroundColor: isSelected
+                                ? '#dcfce7'
+                                : isAlreadyAdded
+                                ? '#fef2f2'
+                                : cIdx % 2 === 0
+                                ? '#ffffff'
+                                : '#f8fafc',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: '0.75rem',
+                            }}
+                          >
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <span
+                                  style={{
+                                    backgroundColor: '#dbeafe',
+                                    color: '#1e3a8a',
+                                    padding: '1px 6px',
+                                    borderRadius: '4px',
+                                    fontSize: '0.68rem',
+                                    fontWeight: '900',
+                                  }}
+                                >
+                                  {comp.companyCode || formatCompanyCode(comp)}
+                                </span>
+                                <span style={{ fontWeight: '900', fontSize: '0.85rem', color: '#0f172a' }}>
+                                  {cName}
+                                </span>
+                                {isAlreadyAdded && (
+                                  <span
+                                    style={{
+                                      backgroundColor: '#fee2e2',
+                                      color: '#dc2626',
+                                      border: '1px solid #fca5a5',
+                                      padding: '1px 7px',
+                                      borderRadius: '999px',
+                                      fontSize: '0.68rem',
+                                      fontWeight: '900',
+                                    }}
+                                  >
+                                    Already Added
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: '0.76rem', fontWeight: '700', color: '#334155' }}>
+                                📍 <strong>Address:</strong> {cAddr}
+                              </div>
+                              <div style={{ fontSize: '0.74rem', fontWeight: '800', color: '#15803d' }}>
+                                ✉️ <strong>Email ID:</strong> {cEmail}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onMouseDown={(ev) => {
+                                ev.preventDefault();
+                                ev.stopPropagation();
+                                handleSelectCompanyFromBillingMaster(comp);
+                                handleAddSelectedBillingMasterCompany(comp);
+                              }}
+                              style={{
+                                backgroundColor: isAlreadyAdded ? '#94a3b8' : '#16a34a',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '6px',
+                                padding: '5px 12px',
+                                fontSize: '0.75rem',
+                                fontWeight: '900',
+                                cursor: isAlreadyAdded ? 'not-allowed' : 'pointer',
+                                whiteSpace: 'nowrap',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {isAlreadyAdded ? 'Duplicate' : '+ Add Company'}
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={isTopHalfRedRoundLocked}
+                onClick={() => handleAddSelectedBillingMasterCompany()}
+                style={{
+                  backgroundColor: isTopHalfRedRoundLocked ? '#94a3b8' : '#16a34a',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.58rem 1.25rem',
+                  fontWeight: '900',
+                  fontSize: '0.85rem',
+                  cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  whiteSpace: 'nowrap',
+                  boxShadow: isTopHalfRedRoundLocked ? 'none' : '0 2px 6px rgba(22, 163, 74, 0.28)',
+                }}
+              >
+                <Plus size={16} /> Add Company
+              </button>
+            </div>
+
+            {/* Selected Billing Master Company Preview Card (Company Name, Full Company Address & Company Email ID) */}
+            {selectedMasterCompany && (
+              <div
+                style={{
+                  backgroundColor: '#ffffff',
+                  border: '1.5px solid #86efac',
+                  borderRadius: '8px',
+                  padding: '0.55rem 0.85rem',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                  gap: '0.6rem',
+                  fontSize: '0.78rem',
+                }}
+              >
+                <div>
+                  <span style={{ color: '#475569', fontWeight: '800', display: 'block', fontSize: '0.7rem' }}>
+                    Selected Company Name:
+                  </span>
+                  <strong style={{ color: '#0b3558', fontSize: '0.84rem' }}>
+                    {selectedMasterCompany.name}
+                  </strong>
+                </div>
+                <div>
+                  <span style={{ color: '#475569', fontWeight: '800', display: 'block', fontSize: '0.7rem' }}>
+                    Full Company Address:
+                  </span>
+                  <strong style={{ color: '#1e293b' }}>
+                    {resolveMasterCompanyAddress(selectedMasterCompany)}
+                  </strong>
+                </div>
+                <div>
+                  <span style={{ color: '#475569', fontWeight: '800', display: 'block', fontSize: '0.7rem' }}>
+                    Company Email ID:
+                  </span>
+                  <strong style={{ color: '#15803d' }}>
+                    {resolveMasterCompanyEmail(selectedMasterCompany)}
+                  </strong>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         <div
           style={{
@@ -5081,7 +5655,17 @@ export default function ManualTenderDashboard({
               readOnly={isTopHalfRedRoundLocked}
               placeholder="e.g. Sri Rajaya Agency"
               value={newCompanyName}
-              onChange={(e) => setNewCompanyName(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setNewCompanyName(val);
+                if (val.trim() && isCompanyDuplicateInCurrentRef(val)) {
+                  setDuplicateCompanyWarning(
+                    `⚠️ Duplicate Warning: "${val.trim()}" இந்த Reference Number-ல் (${currentManualRecord.referenceNo}) ஏற்கனவே சேர்க்கப்பட்டுள்ளது! (Company already added under this Reference Number).`
+                  );
+                } else {
+                  setDuplicateCompanyWarning('');
+                }
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
