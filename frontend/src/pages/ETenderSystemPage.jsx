@@ -358,8 +358,10 @@ const INITIAL_CONFIDENTIAL_VAULT = {};
 const INITIAL_TENDERS = [];
 
 const ETENDER_API_BASE = import.meta.env.VITE_API_BASE_URL || '';
-const ETENDER_CLEAN_RESET_VERSION_KEY = 'ghvdm_etender_clean_reset_2026_11_02_v3';
+const ETENDER_CLEAN_RESET_VERSION_KEY = 'ghvdm_etender_clean_reset_2026_11_16_empty_v2';
 const ETENDER_LOCAL_STORAGE_KEYS_TO_RESET = [
+  'ghvdm_etender_pre_reset_backup_snapshot_v1',
+  'ghvdm_wmo_pre_mod_backup_v1',
   'ghvdm_etender_files',
   'ghvdm_etender_companies',
   'ghvdm_etender_company_mappings_v1',
@@ -371,11 +373,29 @@ const ETENDER_LOCAL_STORAGE_KEYS_TO_RESET = [
   'ghvdm_16col_approved_rate_backup_v1',
   'ghvdm_wmo_locked_indent_ref_v1',
   'ghvdm_wmo_locked_quotation_ref_v1',
+  'ghvdm_wmo_draft_rows_v1',
+  'ghvdm_wmo_indent_cart_v1',
+  'ghvdm_wmo_last_saved_id_v1',
+  'ghvdm_wmo_last_saved_indent_id_v1',
+  'ghvdm_wmo_saved_snapshot_sig_v1',
+  'ghvdm_wmo_completed_pdf_letters_v1',
+  'ghvdm_wmo_cancelled_count_v1',
+  'ghvdm_wmo_uploaded_file_v1',
+  'ghvdm_wmo_form_locked_v1',
   'ghvdm_etender_quotation_serial_v1',
   'ghvdm_etender_global_serial_v1',
   'ghvdm_etender_indent_serial_v1',
+  'ghvdm_permanent_allocated_serials_v1',
   'ghvdm_manual_tenders_v1',
   'ghvdm_approved_rate_master_v1',
+  'ghvdm_approved_rate_permanent_vault_v1',
+  'ghvdm_tender_audit_history_v1',
+  'ghvdm_tender_audit_history_append_only_v1',
+  'ghvdm_quotation_date_settings_sql_v1',
+  'ghvdm_quotation_date_settings_backup_sql_v1',
+  'ghvdm_quotation_company_list_sql_v1',
+  'ghvdm_rejected_deleted_references_v1',
+  'ghvdm_cp_hidden_pending_ids_v1',
 ];
 
 const mergeEtenderStorageKeyValues = (key, incomingRaw, existingRaw) => {
@@ -478,27 +498,22 @@ const mergeEtenderStorageKeyValues = (key, incomingRaw, existingRaw) => {
 
 const recoverEtenderDataFromSnapshots = () => {
   try {
-    const snapRaw = localStorage.getItem('ghvdm_etender_pre_reset_backup_snapshot_v1');
-    if (snapRaw) {
-      const snap = JSON.parse(snapRaw);
-      const snapKeys = snap && snap.keys && typeof snap.keys === 'object' ? snap.keys : {};
-      Object.entries(snapKeys).forEach(([k, val]) => {
-        if (!k || typeof val !== 'string') return;
-        const currentVal = localStorage.getItem(k);
-        const mergedVal = mergeEtenderStorageKeyValues(k, val, currentVal);
-        if (mergedVal) {
-          localStorage.setItem(k, mergedVal);
-        }
+    localStorage.removeItem('ghvdm_etender_pre_reset_backup_snapshot_v1');
+    localStorage.removeItem('ghvdm_wmo_pre_mod_backup_v1');
+    if (localStorage.getItem(ETENDER_CLEAN_RESET_VERSION_KEY) !== 'COMPLETED') {
+      ETENDER_LOCAL_STORAGE_KEYS_TO_RESET.forEach((k) => {
+        try {
+          localStorage.removeItem(k);
+        } catch {}
       });
+      localStorage.setItem(ETENDER_CLEAN_RESET_VERSION_KEY, 'COMPLETED');
     }
-    localStorage.setItem(ETENDER_CLEAN_RESET_VERSION_KEY, 'COMPLETED');
     return true;
   } catch {
     return false;
   }
 };
 
-// Automatically recover any backed-up E-Tender data before component state initializes (never erase user data)
 recoverEtenderDataFromSnapshots();
 
 export default function ETenderSystemPage() {
@@ -860,15 +875,20 @@ export default function ETenderSystemPage() {
         });
       }
 
+      if (Array.isArray(sqlApprovedRows) && incomingFromSql.length === 0) {
+        try {
+          localStorage.removeItem('ghvdm_approved_rate_master_v1');
+          localStorage.removeItem('ghvdm_approved_rate_permanent_vault_v1');
+        } catch {}
+        setApprovedRateMasterList([]);
+        setApprovedRateMasterVersion((v) => v + 1);
+        return [];
+      }
+
       const localBefore = loadApprovedRateMasterList();
       let merged = localBefore;
       if (incomingFromSql.length > 0) {
         merged = upsertItemsToApprovedRateMaster(incomingFromSql);
-      }
-
-      // If this computer has local approved items not yet in PostgreSQL, push them up to PostgreSQL
-      if (merged.length > 0 && (!Array.isArray(sqlApprovedRows) || merged.length > sqlApprovedRows.length)) {
-        syncApprovedRateMasterToSql(merged, merged[0]?.referenceNo || 'R.No:001/Quotation/M1/2026').catch(() => {});
       }
 
       setApprovedRateMasterList(merged);
@@ -1118,25 +1138,18 @@ export default function ETenderSystemPage() {
         if (host !== 'ghvdm.org' && host !== 'www.ghvdm.org') return;
         if (event.data?.type === 'GHVDM_STORAGE_BRIDGE_PAYLOAD' && event.data?.entries) {
           const remoteEntries = event.data.entries;
+          if (remoteEntries[ETENDER_CLEAN_RESET_VERSION_KEY] !== 'COMPLETED') return;
           let updatedAny = false;
-          // First check if remote has pre-reset snapshot
-          if (remoteEntries['ghvdm_etender_pre_reset_backup_snapshot_v1']) {
-            try {
-              const rSnap = JSON.parse(remoteEntries['ghvdm_etender_pre_reset_backup_snapshot_v1']);
-              const rKeys = rSnap && rSnap.keys && typeof rSnap.keys === 'object' ? rSnap.keys : {};
-              Object.entries(rKeys).forEach(([k, val]) => {
-                if (!k || typeof val !== 'string') return;
-                const cur = localStorage.getItem(k);
-                const merged = mergeEtenderStorageKeyValues(k, val, cur);
-                if (merged && merged !== cur) {
-                  localStorage.setItem(k, merged);
-                  updatedAny = true;
-                }
-              });
-            } catch {}
-          }
           Object.entries(remoteEntries).forEach(([k, val]) => {
-            if (!k || !k.startsWith('ghvdm_') || typeof val !== 'string') return;
+            if (
+              !k ||
+              !k.startsWith('ghvdm_') ||
+              k === 'ghvdm_etender_pre_reset_backup_snapshot_v1' ||
+              k === 'ghvdm_wmo_pre_mod_backup_v1' ||
+              typeof val !== 'string'
+            ) {
+              return;
+            }
             const cur = localStorage.getItem(k);
             const merged = mergeEtenderStorageKeyValues(k, val, cur);
             if (merged && merged !== cur) {
@@ -1272,43 +1285,6 @@ export default function ETenderSystemPage() {
             }
           });
           const mergedList = Array.from(byKey.values());
-          // Push local non-placeholder records that actually have items and a permanent Reference Number to backend so backend database stays in sync without ever wiping items
-          mergedList.forEach((t) => {
-            const refCandidate = String(t?.originalRefNo || t?.tenderFileNo || t?.quotationRefNo || '').trim();
-            if (
-              !t ||
-              t.isPlaceholderTender ||
-              t.isDeleted ||
-              t.isDraft ||
-              t.isTemporaryRef ||
-              t.status === 'DRAFT' ||
-              /^TEMP-/i.test(refCandidate) ||
-              !Array.isArray(t.items) ||
-              t.items.length === 0 ||
-              isReferenceRejectedOrDeleted(t.id, t.originalRefNo || t.tenderFileNo || t.quotationRefNo)
-            ) {
-              return;
-            }
-            fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                requirementId: t.id,
-                originalRequirementRefNo: t.originalRefNo || t.tenderFileNo,
-                wardName: t.wardName,
-                doctorName: t.doctorName,
-                category: t.category,
-                items: t.items || [],
-                documents: t,
-                quarterPeriod: t.quarterPeriod || '',
-                tenderPeriodFrom: t.tenderPeriodFrom || '',
-                tenderPeriodTo: t.tenderPeriodTo || '',
-                tenderOpeningDate: t.tenderOpeningDate || '',
-                tenderOpeningStatus: t.tenderOpeningStatus || 'Not Opened',
-                chiefPharmacistForwarded: Boolean(t.chiefPharmacistForwarded),
-              }),
-            }).catch(() => {});
-          });
           return changed ? mergedList : prevTenders;
         });
       })
@@ -1686,26 +1662,10 @@ export default function ETenderSystemPage() {
   const [wmoTenderHistorySearch, setWmoTenderHistorySearch] = useState('');
   const [wmoTenderHistoryTypeFilter, setWmoTenderHistoryTypeFilter] = useState('ALL');
 
-  // Requirement #8 (Data Protection): Take complete Pre-Modification Database Backup automatically before any modification
+  // Clean any legacy pre-mod backup snapshot
   useEffect(() => {
     try {
-      if (!localStorage.getItem('ghvdm_wmo_pre_mod_backup_v1')) {
-        const snapshot = {
-          backedUpAt: new Date().toISOString(),
-          note: 'Automatic Pre-Modification Complete WMO Database Backup (Zero Data Loss Protection)',
-          tendersRaw: localStorage.getItem('ghvdm_etender_files'),
-          wmoDraftRows: localStorage.getItem('ghvdm_wmo_draft_rows_v1'),
-          wmoIndentCart: localStorage.getItem('ghvdm_wmo_indent_cart_v1'),
-          wmoLockedQuotationRef: localStorage.getItem('ghvdm_wmo_locked_quotation_ref_v1'),
-          wmoLockedIndentRef: localStorage.getItem('ghvdm_wmo_locked_indent_ref_v1'),
-          quotationSerial: localStorage.getItem('ghvdm_etender_quotation_serial_v1'),
-          indentSerial: localStorage.getItem('ghvdm_etender_indent_serial_v1'),
-          globalSerial: localStorage.getItem('ghvdm_etender_global_serial_v1'),
-          pdfLetters: localStorage.getItem('ghvdm_wmo_completed_pdf_letters_v1'),
-          auditHistory: localStorage.getItem('ghvdm_tender_audit_history_v1'),
-        };
-        localStorage.setItem('ghvdm_wmo_pre_mod_backup_v1', JSON.stringify(snapshot));
-      }
+      localStorage.removeItem('ghvdm_wmo_pre_mod_backup_v1');
     } catch {}
   }, []);
 

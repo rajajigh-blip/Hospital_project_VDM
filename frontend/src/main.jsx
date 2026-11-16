@@ -8,96 +8,51 @@ import { installGlobalTextCaseFormatter } from './utils/globalTextCaseFormatter'
 // Install Global Text Case Formatter (Title Case for all text inputs, Sentence Case for Discharge Summary)
 installGlobalTextCaseFormatter();
 
-// Automatic Pre-Reset Snapshot Recovery & Cross-Domain (ghvdm.org <-> www.ghvdm.org) Storage Bridge
-function restoreGhvdmPreResetSnapshotInStorage() {
+const ETENDER_CLEAN_RESET_VERSION_KEY = 'ghvdm_etender_clean_reset_2026_11_16_empty_v2';
+
+function cleanResetGhvdmEtenderStorageOnce() {
   try {
-    const snapRaw = localStorage.getItem('ghvdm_etender_pre_reset_backup_snapshot_v1');
-    if (!snapRaw) return;
-    const snap = JSON.parse(snapRaw);
-    const snapKeys = snap && snap.keys && typeof snap.keys === 'object' ? snap.keys : {};
-    const arrayKeys = [
-      'ghvdm_etender_files',
-      'ghvdm_etender_companies',
-      'ghvdm_etender_company_mappings_v1',
-      'ghvdm_etender_emails',
-      'ghvdm_indent_email_dispatch_v1',
-      'ghvdm_indent_audit_trail_v1',
-      'ghvdm_approved_rate_master_v1',
-      'ghvdm_approved_rate_permanent_vault_v1',
-    ];
-    const objectKeys = [
-      'ghvdm_manual_tenders_v1',
-      'ghvdm_ref_company_links_v1',
-      'ghvdm_etender_confidential_vault_v2',
-      'ghvdm_16col_approved_rate_backup_v1',
-      'ghvdm_wmo_locked_indent_ref_v1',
-      'ghvdm_wmo_locked_quotation_ref_v1',
-    ];
-    const serialKeys = [
-      'ghvdm_etender_quotation_serial_v1',
-      'ghvdm_etender_global_serial_v1',
-      'ghvdm_etender_indent_serial_v1',
-    ];
-
-    arrayKeys.forEach((k) => {
-      if (!snapKeys[k]) return;
-      try {
-        const snapArr = JSON.parse(snapKeys[k]);
-        if (!Array.isArray(snapArr) || snapArr.length === 0) return;
-        const curRaw = localStorage.getItem(k);
-        const curArr = curRaw ? JSON.parse(curRaw) : [];
-        const map = new Map();
-        const getKey = (item, idx) =>
-          k === 'ghvdm_approved_rate_master_v1'
-            ? `${String(item?.referenceNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase()}::${String(item?.itemName || item?.drugCode || item?.id || idx).trim().toLowerCase()}`
-            : String(
-                item?.id ||
-                  item?.originalRefNo ||
-                  item?.tenderFileNo ||
-                  item?.drugCode ||
-                  item?.companyCode ||
-                  item?.name ||
-                  `idx-${idx}`
-              );
-        snapArr.forEach((it, idx) => {
-          if (it) map.set(getKey(it, idx), it);
-        });
-        (Array.isArray(curArr) ? curArr : []).forEach((it, idx) => {
-          if (it) map.set(getKey(it, `cur-${idx}`), it);
-        });
-        localStorage.setItem(k, JSON.stringify(Array.from(map.values())));
-      } catch {}
-    });
-
-    objectKeys.forEach((k) => {
-      if (!snapKeys[k]) return;
-      try {
-        const snapObj = JSON.parse(snapKeys[k]);
-        if (!snapObj || typeof snapObj !== 'object') return;
-        const curRaw = localStorage.getItem(k);
-        const curObj = curRaw ? JSON.parse(curRaw) : {};
-        const merged = { ...snapObj, ...(curObj && typeof curObj === 'object' ? curObj : {}) };
-        localStorage.setItem(k, JSON.stringify(merged));
-      } catch {}
-    });
-
-    serialKeys.forEach((k) => {
-      if (!snapKeys[k]) return;
-      const snapNum = parseInt(snapKeys[k], 10);
-      const curNum = parseInt(localStorage.getItem(k) || '0', 10);
-      if (!isNaN(snapNum) && snapNum > (isNaN(curNum) ? 0 : curNum)) {
-        localStorage.setItem(k, String(snapNum));
+    localStorage.removeItem('ghvdm_etender_pre_reset_backup_snapshot_v1');
+    localStorage.removeItem('ghvdm_wmo_pre_mod_backup_v1');
+    if (localStorage.getItem(ETENDER_CLEAN_RESET_VERSION_KEY) !== 'COMPLETED') {
+      const keysToRemove = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (
+          key &&
+          key !== ETENDER_CLEAN_RESET_VERSION_KEY &&
+          (key.startsWith('ghvdm_etender_') ||
+            key.startsWith('ghvdm_wmo_') ||
+            key.startsWith('ghvdm_tender_') ||
+            key.startsWith('ghvdm_quotation_') ||
+            key.startsWith('ghvdm_indent_') ||
+            key.startsWith('ghvdm_manual_') ||
+            key.startsWith('ghvdm_ref_') ||
+            key.startsWith('ghvdm_16col_') ||
+            key.startsWith('ghvdm_approved_rate_') ||
+            key.startsWith('ghvdm_permanent_') ||
+            key.startsWith('ghvdm_cp_') ||
+            key.startsWith('ghvdm_rejected_'))
+        ) {
+          keysToRemove.push(key);
+        }
       }
-    });
+      keysToRemove.forEach((k) => {
+        try {
+          localStorage.removeItem(k);
+        } catch {}
+      });
+      localStorage.setItem(ETENDER_CLEAN_RESET_VERSION_KEY, 'COMPLETED');
+    }
   } catch {}
 }
 
-restoreGhvdmPreResetSnapshotInStorage();
+cleanResetGhvdmEtenderStorageOnce();
 
 if (typeof window !== 'undefined' && window.location.search.includes('__ghvdm_storage_bridge=1')) {
   const sendBridgeDump = () => {
     try {
-      restoreGhvdmPreResetSnapshotInStorage();
+      cleanResetGhvdmEtenderStorageOnce();
       const entries = {};
       for (let i = 0; i < localStorage.length; i += 1) {
         const key = localStorage.key(i);
@@ -126,6 +81,7 @@ if (typeof window !== 'undefined' && window.location.search.includes('__ghvdm_st
       if (event.data?.type === 'GHVDM_STORAGE_BRIDGE_REQUEST') {
         sendBridgeDump();
       } else if (event.data?.type === 'GHVDM_STORAGE_BRIDGE_WRITE' && event.data?.entries) {
+        if (event.data.entries[ETENDER_CLEAN_RESET_VERSION_KEY] !== 'COMPLETED') return;
         Object.entries(event.data.entries).forEach(([k, v]) => {
           if (k && k.startsWith('ghvdm_') && typeof v === 'string') {
             localStorage.setItem(k, v);
