@@ -1959,6 +1959,14 @@ export default function ETenderSystemPage() {
     } catch {}
   }, [wmoLastSavedIndentId]);
   const [pharmacistShowLetter, setPharmacistShowLetter] = useState(false);
+  const [cpHiddenPendingIds, setCpHiddenPendingIds] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('ghvdm_cp_hidden_pending_ids_v1') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
   const [taShowWmoLetter, setTaShowWmoLetter] = useState(false);
   const [activeUtilityPanel, setActiveUtilityPanel] = useState(null); // 'STATUS' | 'MASTER' | 'AUDIT' | 'BACKUP' | null
   const [taShowStatusPanel, setTaShowStatusPanel] = useState(false); // Tender Assistant sidebar: Overall Tender Status tracker
@@ -25723,7 +25731,7 @@ export default function ETenderSystemPage() {
 
               // Separate Active Pending Requirements (Stage <= 2) vs Forwarded History (Stage >= 3)
               const cpPendingOnlyList = activeTendersList.filter(
-                (t) => !t.isPlaceholderTender && getCentralWorkflowStage(t) <= 2
+                (t) => !t.isPlaceholderTender && getCentralWorkflowStage(t) <= 2 && !cpHiddenPendingIds.includes(t.id)
               );
               const cpForwardedHistoryList = activeTendersList.filter((t) => getCentralWorkflowStage(t) >= 3);
               const hideIndentItemsAfterForward = isPharmacistStageLocked;
@@ -25841,11 +25849,7 @@ export default function ETenderSystemPage() {
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flex: 1, minWidth: '260px' }}>
-                        <select
-                          value={activeTender.id}
-                          onChange={(e) => {
-                            if (e.target.value) setSelectedTenderId(e.target.value);
-                          }}
+                        <div
                           style={{
                             flex: 1,
                             padding: '0.45rem 0.75rem',
@@ -25857,31 +25861,8 @@ export default function ETenderSystemPage() {
                             color: '#0f172a',
                           }}
                         >
-                          {cpPendingOnlyList.length > 0 && (
-                            <optgroup label="Pending Verification (Active Pending List)">
-                              {cpPendingOnlyList.map((t) => {
-                                const rLabel = (t.originalRefNo || t.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
-                                return (
-                                  <option key={t.id} value={t.id}>
-                                    {`${rLabel} — Ward: ${t.wardName || 'Ward'}`}
-                                  </option>
-                                );
-                              })}
-                            </optgroup>
-                          )}
-                          {cpForwardedHistoryList.length > 0 && (
-                            <optgroup label="Pending History (Forwarded to Tender Assistant – Locked)">
-                              {cpForwardedHistoryList.map((t) => {
-                                const rLabel = (t.originalRefNo || t.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
-                                return (
-                                  <option key={t.id} value={t.id}>
-                                    {`🔒 ${rLabel} (Forwarded – Reference Number Only)`}
-                                  </option>
-                                );
-                              })}
-                            </optgroup>
-                          )}
-                        </select>
+                          {`${(activeTender.originalRefNo || activeTender.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:')} — Ward: ${activeTender.wardName || 'Ward'}`}
+                        </div>
                       </div>
 
                       <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
@@ -26908,6 +26889,45 @@ export default function ETenderSystemPage() {
                             }}
                           >
                             ← Back
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isPharmacistStageLocked}
+                            onClick={() => {
+                              const allPendingIds = activeTendersList
+                                .filter((t) => !t.isPlaceholderTender && getCentralWorkflowStage(t) <= 2)
+                                .map((t) => t.id);
+                              const mergedHiddenIds = Array.from(new Set([...cpHiddenPendingIds, ...allPendingIds]));
+                              setCpHiddenPendingIds(mergedHiddenIds);
+                              try {
+                                localStorage.setItem('ghvdm_cp_hidden_pending_ids_v1', JSON.stringify(mergedHiddenIds));
+                              } catch {}
+                              updateActiveTender((t) => ({
+                                ...t,
+                                items: (t.items || []).map((it) => ({
+                                  ...it,
+                                  cpSelected: false,
+                                })),
+                              }));
+                              showToast('✓ All Pending Verification proceedings hidden from Chief Pharmacist view (Database records safely preserved)');
+                            }}
+                            style={{
+                              backgroundColor: '#ffffff',
+                              color: isPharmacistStageLocked ? '#94a3b8' : '#dc2626',
+                              border: `2px solid ${isPharmacistStageLocked ? '#cbd5e1' : '#dc2626'}`,
+                              borderRadius: '6px',
+                              padding: '0.52rem 1.35rem',
+                              fontSize: '0.9rem',
+                              fontWeight: '900',
+                              cursor: isPharmacistStageLocked ? 'not-allowed' : 'pointer',
+                              opacity: isPharmacistStageLocked ? 0.6 : 1,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            Cancel All
                           </button>
 
                           {(() => {
