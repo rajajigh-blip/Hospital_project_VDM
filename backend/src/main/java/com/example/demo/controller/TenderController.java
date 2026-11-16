@@ -97,10 +97,15 @@ public class TenderController {
         String password = credentials.get("password");
 
         try {
-            Optional<TenderUser> userOpt = userRepository.findByUsername(username);
+            String cleanUser = username != null ? username.trim().toLowerCase() : "";
+            String cleanPass = password != null ? password.trim() : "";
+            Optional<TenderUser> userOpt = userRepository.findByUsername(cleanUser);
             if (userOpt.isPresent()) {
                 TenderUser user = userOpt.get();
-                if (passwordEncoder.matches(password, user.getPassword())) {
+                boolean matches = passwordEncoder.matches(cleanPass, user.getPassword())
+                        || passwordEncoder.matches(cleanPass.toLowerCase(), user.getPassword())
+                        || passwordEncoder.matches(cleanPass.toUpperCase(), user.getPassword());
+                if (matches) {
                     String token = jwtUtils.generateToken(user.getUsername(), user.getRole());
                     return ResponseEntity.ok(Map.of(
                         "message", "Login successful",

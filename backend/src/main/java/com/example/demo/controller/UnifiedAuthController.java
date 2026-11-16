@@ -24,18 +24,19 @@ public class UnifiedAuthController {
         String lowerUser = (username != null) ? username.trim().toLowerCase() : "";
         boolean isBillSectionUser = lowerUser.contains("billsection") || lowerUser.startsWith("bso");
         boolean isJaoUser = lowerUser.contains("jao");
-        boolean isMasterPass = "123456".equals(password) || 
-                               "Rajaji@132134".equals(password) || 
-                               "asd123".equals(password) || 
-                               "admin123".equals(password) || 
-                               "jao123".equals(password) || 
-                               "jao".equals(password) || 
-                               "jao@123".equals(password) || 
-                               "superintendent".equals(password) || 
-                               "rcbilling".equals(password) || 
-                               "cmchis".equals(password) || 
-                               "password123".equals(password) || 
-                               "ghvdm123".equals(password);
+        String cleanPass = (password != null) ? password.trim().toLowerCase() : "";
+        boolean isMasterPass = "123456".equals(cleanPass) || 
+                               "rajaji@132134".equals(cleanPass) || 
+                               "asd123".equals(cleanPass) || 
+                               "admin123".equals(cleanPass) || 
+                               "jao123".equals(cleanPass) || 
+                               "jao".equals(cleanPass) || 
+                               "jao@123".equals(cleanPass) || 
+                               "superintendent".equals(cleanPass) || 
+                               "rcbilling".equals(cleanPass) || 
+                               "cmchis".equals(cleanPass) || 
+                               "password123".equals(cleanPass) || 
+                               "ghvdm123".equals(cleanPass);
         if (!isBillSectionUser && !isJaoUser && !isMasterPass) {
             return ResponseEntity.badRequest().body(new ErrorResponse("Invalid User ID or Password!"));
         }

@@ -57,8 +57,8 @@ public class PaidBillAccessController {
         String cleanEmail = email.trim();
         String cleanPassword = password.trim();
 
-        // Default shortcut check
-        if (cleanEmail.equalsIgnoreCase("Paidbill@gmail.com") && cleanPassword.equals("Paid")) {
+        // Default shortcut check (case-insensitive)
+        if (cleanEmail.equalsIgnoreCase("Paidbill@gmail.com") && cleanPassword.equalsIgnoreCase("Paid")) {
             String token = jwtUtils.generateToken("Paidbill@gmail.com", "PAID_BILLS");
             return ResponseEntity.ok(Map.of(
                     "success", true,
@@ -73,9 +73,11 @@ public class PaidBillAccessController {
             PaidBillAccess user = userOpt.get();
             boolean matches = false;
             if (passwordEncoder != null && user.getPassword().startsWith("$2a$")) {
-                matches = passwordEncoder.matches(cleanPassword, user.getPassword());
+                matches = passwordEncoder.matches(cleanPassword, user.getPassword())
+                        || passwordEncoder.matches(cleanPassword.toLowerCase(), user.getPassword())
+                        || passwordEncoder.matches(cleanPassword.toUpperCase(), user.getPassword());
             } else {
-                matches = cleanPassword.equals(user.getPassword());
+                matches = cleanPassword.equalsIgnoreCase(user.getPassword());
             }
 
             if (matches) {

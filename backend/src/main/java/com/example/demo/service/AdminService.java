@@ -20,11 +20,19 @@ public class AdminService {
     private PasswordEncoder passwordEncoder;
 
     public Admin login(String email, String password) {
-        Optional<Admin> adminOpt = adminRepository.findByEmail(email);
+        String cleanEmail = email != null ? email.trim() : "";
+        String cleanPass = password != null ? password.trim() : "";
+        Optional<Admin> adminOpt = adminRepository.findByEmail(cleanEmail);
+        if (adminOpt.isEmpty()) {
+            adminOpt = adminRepository.findByEmail(cleanEmail.toLowerCase());
+        }
         
         if (adminOpt.isPresent()) {
             Admin admin = adminOpt.get();
-            if (passwordEncoder.matches(password, admin.getPassword())) {
+            boolean matches = passwordEncoder.matches(cleanPass, admin.getPassword())
+                    || passwordEncoder.matches(cleanPass.toLowerCase(), admin.getPassword())
+                    || passwordEncoder.matches(cleanPass.toUpperCase(), admin.getPassword());
+            if (matches) {
                 if ("PENDING_APPROVAL".equals(admin.getStatus())) {
                     throw new RuntimeException("Your account is pending approval from a higher official.");
                 } else if ("PAUSED".equals(admin.getStatus())) {
@@ -57,10 +65,18 @@ public class AdminService {
     }
 
     public boolean loginOfficialStep1(String email, String password) {
-        Optional<Admin> adminOpt = adminRepository.findByEmail(email);
+        String cleanEmail = email != null ? email.trim() : "";
+        String cleanPass = password != null ? password.trim() : "";
+        Optional<Admin> adminOpt = adminRepository.findByEmail(cleanEmail);
+        if (adminOpt.isEmpty()) {
+            adminOpt = adminRepository.findByEmail(cleanEmail.toLowerCase());
+        }
         if (adminOpt.isPresent()) {
             Admin admin = adminOpt.get();
-            if (passwordEncoder.matches(password, admin.getPassword())) {
+            boolean matches = passwordEncoder.matches(cleanPass, admin.getPassword())
+                    || passwordEncoder.matches(cleanPass.toLowerCase(), admin.getPassword())
+                    || passwordEncoder.matches(cleanPass.toUpperCase(), admin.getPassword());
+            if (matches) {
                 if (!"SUPER_ADMIN".equals(admin.getRole())) {
                     throw new RuntimeException("Access Denied: You do not have Higher Official privileges.");
                 }
