@@ -6468,7 +6468,16 @@ export default function ETenderSystemPage() {
   // Once JAO Approved (stage === 6), auto-remove from ALL pending dashboards (Ward MO, Chief Pharmacist, Tender Assistant, Superintendent, JAO Pending)
   const nonApprovedActiveTenders = allNonDeletedTenders.filter((t) => getCentralWorkflowStage(t) < 6);
   const wmoTendersList = nonApprovedActiveTenders;
-  const pharmacistTendersList = nonApprovedActiveTenders.filter((t) => getCentralWorkflowStage(t) >= 1);
+  const permanentPharmacistTenders = nonApprovedActiveTenders.filter(
+    (t) =>
+      getCentralWorkflowStage(t) >= 1 &&
+      !t.isTemporaryRef &&
+      !/^Temp-/i.test(String(t.originalRefNo || t.tenderFileNo || '').trim())
+  );
+  const pharmacistTendersList =
+    permanentPharmacistTenders.length > 0
+      ? permanentPharmacistTenders
+      : nonApprovedActiveTenders.filter((t) => getCentralWorkflowStage(t) >= 1);
   const forwardedTendersList = [...nonApprovedActiveTenders].sort(
     (a, b) => getCentralWorkflowStage(b) - getCentralWorkflowStage(a)
   );
@@ -25731,7 +25740,7 @@ export default function ETenderSystemPage() {
 
               // Separate Active Pending Requirements (Stage <= 2) vs Forwarded History (Stage >= 3)
               const cpPendingOnlyList = activeTendersList.filter(
-                (t) => !t.isPlaceholderTender && getCentralWorkflowStage(t) <= 2 && !cpHiddenPendingIds.includes(t.id)
+                (t) => !t.isPlaceholderTender && getCentralWorkflowStage(t) <= 2
               );
               const cpForwardedHistoryList = activeTendersList.filter((t) => getCentralWorkflowStage(t) >= 3);
               const hideIndentItemsAfterForward = isPharmacistStageLocked;
@@ -25849,7 +25858,11 @@ export default function ETenderSystemPage() {
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flex: 1, minWidth: '260px' }}>
-                        <div
+                        <select
+                          value={activeTender.id}
+                          onChange={(e) => {
+                            if (e.target.value) setSelectedTenderId(e.target.value);
+                          }}
                           style={{
                             flex: 1,
                             padding: '0.45rem 0.75rem',
@@ -25861,27 +25874,34 @@ export default function ETenderSystemPage() {
                             color: '#0f172a',
                           }}
                         >
-                          {`${(activeTender.originalRefNo || activeTender.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:')} — Ward: ${activeTender.wardName || 'Ward'}`}
-                        </div>
+                          {cpPendingOnlyList.length > 0 && (
+                            <optgroup label="Pending Verification (Active Pending List)">
+                              {cpPendingOnlyList.map((t) => {
+                                const rLabel = (t.originalRefNo || t.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
+                                return (
+                                  <option key={t.id} value={t.id}>
+                                    {`${rLabel} — Ward: ${t.wardName || 'Ward'}`}
+                                  </option>
+                                );
+                              })}
+                            </optgroup>
+                          )}
+                          {cpForwardedHistoryList.length > 0 && (
+                            <optgroup label="Pending History (Forwarded to Tender Assistant – Locked)">
+                              {cpForwardedHistoryList.map((t) => {
+                                const rLabel = (t.originalRefNo || t.tenderFileNo || '').replace(/\s+Dated:/, ' Dated:');
+                                return (
+                                  <option key={t.id} value={t.id}>
+                                    {`🔒 ${rLabel} (Forwarded – Reference Number Only)`}
+                                  </option>
+                                );
+                              })}
+                            </optgroup>
+                          )}
+                        </select>
                       </div>
 
                       <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          onClick={() => setPharmacistShowLetter(!pharmacistShowLetter)}
-                          style={{
-                            backgroundColor: '#0b3558',
-                            color: '#ffffff',
-                            border: 'none',
-                            borderRadius: '8px',
-                            padding: '0.46rem 0.9rem',
-                            fontSize: '0.79rem',
-                            fontWeight: '800',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {pharmacistShowLetter ? '▲ Hide Original Requirement Letter' : '👁 View Original Requirement Letter'}
-                        </button>
                         <button
                           type="button"
                           onClick={() =>
