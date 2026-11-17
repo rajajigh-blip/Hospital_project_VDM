@@ -441,11 +441,11 @@ export default function DietDashboard() {
               <ChevronRight size={18} color="#93c5fd" style={{ flexShrink: 0 }} />
             </button>
 
-            {/* Navigation 2: Manual Diet Entry (1 / 7 – 7 / 7) */}
+            {/* Navigation 2: Manual Diet Entry – 7 Questions (Single Page) */}
             <button
               type="button"
               onClick={openFullScreenManualDietWizard}
-              title="Open Manual Diet Entry 7-Step Full-Screen Sequential Workflow"
+              title="Open Manual Diet Entry – Daily Diet Entry 7 Questions (Single Page)"
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -467,7 +467,7 @@ export default function DietDashboard() {
               <span style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
                 <FileText size={18} color="#1e3a8a" style={{ flexShrink: 0 }} />
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  Manual Diet Entry (1 / 7 – 7 / 7)
+                  Manual Diet Entry – 7 Questions (Single Page)
                 </span>
               </span>
               <ChevronRight size={18} color="#1e3a8a" style={{ flexShrink: 0 }} />

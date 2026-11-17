@@ -150,10 +150,14 @@ const getStoredDirectTotals = (dateStr) => {
         const p = Math.max(0, parseInt(parsed.totalPatients, 10) || 0);
         const eg = Math.max(0, parseInt(parsed.totalEgg, 10) || 0);
         const sf = Math.max(0, parseInt(parsed.totalSelfFood, 10) || 0);
+        const adm = parsed.totalAdmitted !== undefined
+          ? Math.max(0, parseInt(parsed.totalAdmitted, 10) || 0)
+          : (p + sf);
         if (p === 454 && sf === 155 && eg === 127 && !parsed.isManualEntry) {
-          return { totalPatients: 0, totalEgg: 0, totalSelfFood: 0 };
+          return { totalAdmitted: 0, totalPatients: 0, totalEgg: 0, totalSelfFood: 0 };
         }
         return {
+          totalAdmitted: adm,
           totalPatients: p,
           totalEgg: eg,
           totalSelfFood: sf
@@ -161,15 +165,22 @@ const getStoredDirectTotals = (dateStr) => {
       }
     }
   } catch (e) {}
-  return { totalPatients: 0, totalEgg: 0, totalSelfFood: 0 };
+  return { totalAdmitted: 0, totalPatients: 0, totalEgg: 0, totalSelfFood: 0 };
 };
 
 const saveStoredDirectTotals = (dateStr, totalsObj, isManualEntry = true) => {
   try {
+    const p = Math.max(0, parseInt(totalsObj?.totalPatients, 10) || 0);
+    const eg = Math.max(0, parseInt(totalsObj?.totalEgg, 10) || 0);
+    const sf = Math.max(0, parseInt(totalsObj?.totalSelfFood, 10) || 0);
+    const adm = totalsObj?.totalAdmitted !== undefined
+      ? Math.max(0, parseInt(totalsObj.totalAdmitted, 10) || 0)
+      : (p + sf);
     const clean = {
-      totalPatients: Math.max(0, parseInt(totalsObj?.totalPatients, 10) || 0),
-      totalEgg: Math.max(0, parseInt(totalsObj?.totalEgg, 10) || 0),
-      totalSelfFood: Math.max(0, parseInt(totalsObj?.totalSelfFood, 10) || 0),
+      totalAdmitted: adm,
+      totalPatients: p,
+      totalEgg: eg,
+      totalSelfFood: sf,
       isManualEntry: !!isManualEntry
     };
     localStorage.setItem(`gh_diet_direct_totals_${dateStr}`, JSON.stringify(clean));
@@ -336,8 +347,95 @@ const saveStoredUnlockAuditLogs = (dateStr, logs) => {
   } catch (e) {}
 };
 
+const getStoredSummaryRemarks = (dateStr) => {
+  try {
+    return localStorage.getItem(`gh_diet_summary_remarks_${dateStr}`) || '';
+  } catch (e) {
+    return '';
+  }
+};
+
+const saveStoredSummaryRemarks = (dateStr, remarks) => {
+  try {
+    localStorage.setItem(`gh_diet_summary_remarks_${dateStr}`, String(remarks || '').slice(0, 250));
+  } catch (e) {}
+};
+
+const getStoredQ7Actions = (dateStr) => {
+  try {
+    const raw = localStorage.getItem(`gh_diet_q7_actions_${dateStr}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return {
+          genDailyReport: parsed.genDailyReport !== undefined ? !!parsed.genDailyReport : true,
+          genContractorReport: parsed.genContractorReport !== undefined ? !!parsed.genContractorReport : true
+        };
+      }
+    }
+  } catch (e) {}
+  return { genDailyReport: true, genContractorReport: true };
+};
+
+const saveStoredQ7Actions = (dateStr, actionsObj) => {
+  try {
+    localStorage.setItem(`gh_diet_q7_actions_${dateStr}`, JSON.stringify({
+      genDailyReport: !!actionsObj?.genDailyReport,
+      genContractorReport: !!actionsObj?.genContractorReport
+    }));
+  } catch (e) {}
+};
+
+const addDaysToIsoDate = (isoDateStr, daysToAdd) => {
+  try {
+    const [y, m, d] = String(isoDateStr || '').split('-').map(Number);
+    if (!y || !m || !d) return isoDateStr;
+    const dt = new Date(y, m - 1, d);
+    dt.setDate(dt.getDate() + daysToAdd);
+    const yyyy = dt.getFullYear();
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    const dd = String(dt.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  } catch (e) {
+    return isoDateStr;
+  }
+};
+
+const getDateWiseEntryStatus = (dateIso, currentSelectedIso) => {
+  const locked = getStoredManualDietLock(dateIso);
+  if (locked) return 'Locked';
+  const savedSteps = getStoredSavedWorkflowSteps(dateIso);
+  const dt = getStoredDirectTotals(dateIso);
+  const hasDraft = Boolean(
+    localStorage.getItem(`gh_diet_entry_status_${dateIso}`) === 'DRAFT' ||
+    savedSteps?.[1] || savedSteps?.[3] ||
+    (dt && (dt.totalPatients > 0 || dt.totalEgg > 0 || dt.totalSelfFood > 0))
+  );
+  if (hasDraft) return 'Draft / Saved';
+  if (dateIso === currentSelectedIso) return 'New Entry';
+  return dateIso > currentSelectedIso ? 'Pending' : 'New Entry';
+};
+
 const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePatient, hideWizardShell = false, onReturnToMainMenu = null }) => {
   const datePickerRef = useRef(null);
+  // Keyboard Entry Refs for Single Page 7 Questions (Q1 -> Q2 -> Q3 -> Q4 -> Q5 -> Q6 -> Q7 -> SAVE ALL -> SAVE & LOCK ALL)
+  const q1DateTextRef = useRef(null);
+  const q2PatientWiseRadioRef = useRef(null);
+  const q2WardWiseRadioRef = useRef(null);
+  const q3TotalPatientsRef = useRef(null);
+  const q3DietPatientsRef = useRef(null);
+  const q3EggCountRef = useRef(null);
+  const q3SelfFoodCountRef = useRef(null);
+  const q4VegetableSelectRef = useRef(null);
+  const q5ChilliYesRadioRef = useRef(null);
+  const q5ChilliNoRadioRef = useRef(null);
+  const q5ChilliSetSelectRef = useRef(null);
+  const q6SummaryInputRef = useRef(null);
+  const q7DailyReportCheckRef = useRef(null);
+  const q7ContractorReportCheckRef = useRef(null);
+  const saveAllDraftBtnRef = useRef(null);
+  const saveAndLockAllBtnRef = useRef(null);
+
   const [selectedDate, setSelectedDate] = useState(() => {
     return localStorage.getItem('gh_diet_selected_date') || (() => {
       const today = new Date();
@@ -347,6 +445,18 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       return `${yyyy}-${mm}-${dd}`;
     })();
   });
+
+  // View Mode: 'SINGLE_PAGE' (Computer Friendly 7 Questions on Single Page) | 'SLIDES_7' (Mobile 7-Slide Mode)
+  const [entryViewMode, setEntryViewMode] = useState('SINGLE_PAGE');
+  const [q1TypedDateText, setQ1TypedDateText] = useState(() => {
+    const initIso = localStorage.getItem('gh_diet_selected_date') || '';
+    const [y, m, d] = initIso.split('-');
+    return d && m && y ? `${d}/${m}/${y}` : '';
+  });
+  const [dietSummaryRemarks, setDietSummaryRemarks] = useState(() => getStoredSummaryRemarks(selectedDate));
+  const [q7Actions, setQ7Actions] = useState(() => getStoredQ7Actions(selectedDate));
+  const [showWardBreakdownInline, setShowWardBreakdownInline] = useState(false);
+  const [lastLockedDateInfo, setLastLockedDateInfo] = useState(null);
 
   const [isDietLocked, setIsDietLocked] = useState(() => getStoredManualDietLock(selectedDate));
   const [activeWorkflowStep, setActiveWorkflowStep] = useState(1);
@@ -375,6 +485,11 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     if (isDietLocked) return;
     setCalculationMethod(method);
     saveStoredCalculationMethod(selectedDate, method);
+    if (method === 'WARD_MANUAL') {
+      setShowWardBreakdownInline(true);
+    } else {
+      setShowWardBreakdownInline(false);
+    }
   };
 
   const handleDirectTotalChange = (field, rawVal) => {
@@ -382,10 +497,27 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     const cleanVal = rawVal === '' ? '' : Math.max(0, parseInt(rawVal, 10) || 0);
     setDirectTotals(prev => {
       const next = { ...prev, [field]: cleanVal };
+      if (field === 'totalAdmitted') {
+        const selfNum = Math.max(0, parseInt(prev?.totalSelfFood, 10) || 0);
+        const currentDiet = Math.max(0, parseInt(prev?.totalPatients, 10) || 0);
+        const prevAdmitted = prev?.totalAdmitted !== undefined ? Math.max(0, parseInt(prev.totalAdmitted, 10) || 0) : (currentDiet + selfNum);
+        // Keep Diet Patients synced when user enters Total Patients
+        if (cleanVal !== '' && (currentDiet === 0 || currentDiet === Math.max(0, prevAdmitted - selfNum))) {
+          next.totalPatients = Math.max(0, cleanVal - selfNum);
+        }
+      } else if (field === 'totalPatients') {
+        const selfNum = Math.max(0, parseInt(prev?.totalSelfFood, 10) || 0);
+        const dietNum = cleanVal === '' ? 0 : cleanVal;
+        next.totalAdmitted = dietNum + selfNum;
+      } else if (field === 'totalSelfFood') {
+        const dietNum = Math.max(0, parseInt(prev?.totalPatients, 10) || 0);
+        const selfNum = cleanVal === '' ? 0 : cleanVal;
+        next.totalAdmitted = dietNum + selfNum;
+      }
       saveStoredDirectTotals(selectedDate, next);
       return next;
     });
-    if (field === 'totalPatients') {
+    if (field === 'totalPatients' || field === 'totalAdmitted') {
       setPoriyalSelection(prev => {
         const nextSel = { ...(prev || {}), customQty: null };
         saveStoredPoriyalSelection(selectedDate, nextSel);
@@ -620,6 +752,10 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
       const localEmailChoice = getStoredEmailChoice(selectedDate);
       const localAuditLogs = getStoredUnlockAuditLogs(selectedDate);
       if (isMounted) {
+        const [yy, mm, dd] = String(selectedDate || '').split('-');
+        setQ1TypedDateText(dd && mm && yy ? `${dd}/${mm}/${yy}` : selectedDate);
+        setDietSummaryRemarks(getStoredSummaryRemarks(selectedDate));
+        setQ7Actions(getStoredQ7Actions(selectedDate));
         const initRows = localData
           ? localData.map(r => ({ ...r, isLocked: localDietLock }))
           : DEFAULT_MANUAL_DIET_ROWS.map(r => ({ ...r, dietCount: 0, selfFoodCount: 0, eggCount: 0, isLocked: localDietLock }));
@@ -645,14 +781,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           const data = await res.json();
           if (data && data.found === false && isMounted) {
             if (!localSavedSteps[3]) {
-              setDirectTotals({ totalPatients: 0, totalEgg: 0, totalSelfFood: 0 });
+              setDirectTotals({ totalAdmitted: 0, totalPatients: 0, totalEgg: 0, totalSelfFood: 0 });
             }
           } else if (data && data.dataJson && isMounted) {
             try {
               const parsedBackend = JSON.parse(data.dataJson);
               if (parsedBackend && (parsedBackend.isDeleted === true || parsedBackend.isCleared === true)) {
-                setDirectTotals({ totalPatients: 0, totalEgg: 0, totalSelfFood: 0 });
-                saveStoredDirectTotals(selectedDate, { totalPatients: 0, totalEgg: 0, totalSelfFood: 0 }, false);
+                setDirectTotals({ totalAdmitted: 0, totalPatients: 0, totalEgg: 0, totalSelfFood: 0 });
+                saveStoredDirectTotals(selectedDate, { totalAdmitted: 0, totalPatients: 0, totalEgg: 0, totalSelfFood: 0 }, false);
                 setChilliSetCount(0);
                 saveStoredChilliGrindingSets(selectedDate, 0);
                 setIsDietLocked(false);
@@ -664,10 +800,14 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
               } else if (Array.isArray(parsedBackend) && parsedBackend.length > 0) {
                 setCalculationMethod('DIRECT_TOTAL');
                 saveStoredCalculationMethod(selectedDate, 'DIRECT_TOTAL');
+                const pVal = Math.max(0, parseInt(data.totalDiet, 10) || 0);
+                const eVal = Math.max(0, parseInt(data.totalEgg, 10) || 0);
+                const sVal = Math.max(0, parseInt(data.totalSelfFood, 10) || 0);
                 const dt = {
-                  totalPatients: Math.max(0, parseInt(data.totalDiet, 10) || 0),
-                  totalEgg: Math.max(0, parseInt(data.totalEgg, 10) || 0),
-                  totalSelfFood: Math.max(0, parseInt(data.totalSelfFood, 10) || 0)
+                  totalAdmitted: pVal + sVal,
+                  totalPatients: pVal,
+                  totalEgg: eVal,
+                  totalSelfFood: sVal
                 };
                 setDirectTotals(dt);
                 saveStoredDirectTotals(selectedDate, dt, true);
@@ -675,8 +815,9 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 const backendLocked = parsedBackend.isLocked !== undefined ? !!parsedBackend.isLocked : localDietLock;
                 setIsDietLocked(backendLocked);
                 saveStoredManualDietLock(selectedDate, backendLocked);
-                setCalculationMethod('DIRECT_TOTAL');
-                saveStoredCalculationMethod(selectedDate, 'DIRECT_TOTAL');
+                const backendMethod = parsedBackend.calculationMethod === 'WARD_MANUAL' ? 'WARD_MANUAL' : 'DIRECT_TOTAL';
+                setCalculationMethod(backendMethod);
+                saveStoredCalculationMethod(selectedDate, backendMethod);
 
                 const dtPatients = parsedBackend.directTotals?.totalPatients !== undefined
                   ? Math.max(0, parseInt(parsedBackend.directTotals.totalPatients, 10) || 0)
@@ -687,14 +828,30 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 const dtSelf = parsedBackend.directTotals?.totalSelfFood !== undefined
                   ? Math.max(0, parseInt(parsedBackend.directTotals.totalSelfFood, 10) || 0)
                   : Math.max(0, parseInt(data.totalSelfFood, 10) || 0);
+                const dtAdmitted = parsedBackend.directTotals?.totalAdmitted !== undefined
+                  ? Math.max(0, parseInt(parsedBackend.directTotals.totalAdmitted, 10) || 0)
+                  : (dtPatients + dtSelf);
 
                 const dt = {
+                  totalAdmitted: dtAdmitted,
                   totalPatients: dtPatients,
                   totalEgg: dtEgg,
                   totalSelfFood: dtSelf
                 };
                 setDirectTotals(dt);
                 saveStoredDirectTotals(selectedDate, dt, true);
+
+                if (typeof parsedBackend.summaryRemarks === 'string') {
+                  setDietSummaryRemarks(parsedBackend.summaryRemarks);
+                  saveStoredSummaryRemarks(selectedDate, parsedBackend.summaryRemarks);
+                }
+                if (parsedBackend.q7Actions && typeof parsedBackend.q7Actions === 'object') {
+                  setQ7Actions({
+                    genDailyReport: parsedBackend.q7Actions.genDailyReport !== undefined ? !!parsedBackend.q7Actions.genDailyReport : true,
+                    genContractorReport: parsedBackend.q7Actions.genContractorReport !== undefined ? !!parsedBackend.q7Actions.genContractorReport : true
+                  });
+                  saveStoredQ7Actions(selectedDate, parsedBackend.q7Actions);
+                }
 
                 if (Array.isArray(parsedBackend.excludedItemIds)) {
                   setExcludedItemIds(parsedBackend.excludedItemIds);
@@ -818,11 +975,15 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
   const directTotalDiet = Math.max(0, parseInt(directTotals?.totalPatients, 10) || 0);
   const directTotalEgg = Math.max(0, parseInt(directTotals?.totalEgg, 10) || 0);
   const directTotalSelfFood = Math.max(0, parseInt(directTotals?.totalSelfFood, 10) || 0);
+  const directTotalAdmitted = directTotals?.totalAdmitted !== undefined && directTotals?.totalAdmitted !== ''
+    ? Math.max(0, parseInt(directTotals.totalAdmitted, 10) || 0)
+    : (directTotalDiet + directTotalSelfFood);
 
-  // Strictly use Direct Manual Total Entry values (defaults to 0)
-  const manualTotalDiet = directTotalDiet;
-  const manualTotalSelfFood = directTotalSelfFood;
-  const manualTotalEgg = directTotalEgg;
+  // Support both Patient-wise (DIRECT_TOTAL) and Ward-wise (WARD_MANUAL) calculation modes
+  const manualTotalDiet = calculationMethod === 'WARD_MANUAL' ? wardManualTotalDiet : directTotalDiet;
+  const manualTotalSelfFood = calculationMethod === 'WARD_MANUAL' ? wardManualTotalSelfFood : directTotalSelfFood;
+  const manualTotalEgg = calculationMethod === 'WARD_MANUAL' ? wardManualTotalEgg : directTotalEgg;
+  const manualTotalAdmitted = calculationMethod === 'WARD_MANUAL' ? (wardManualTotalDiet + wardManualTotalSelfFood) : directTotalAdmitted;
 
   // Directly feed manual totals into food supply calculations
   const totalDietPatientsCount = manualTotalDiet;
@@ -903,10 +1064,10 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
 
   const calculatedItems = [...baseCalculatedItems, ...chilliCalculatedItems, poriyalCalculatedItem];
 
-  // Unified Full-Workflow Database Persistence Helper (Steps 1/7 through 7/7)
+  // Unified Full-Workflow Database Persistence Helper (Steps 1/7 through 7/7 & Single-Page 7 Questions)
   const persistFullWorkflowStateToDatabase = async (overrides = {}) => {
     const targetDate = overrides.date || selectedDate;
-    const calcMethodToSave = 'DIRECT_TOTAL';
+    const calcMethodToSave = overrides.calculationMethod || (calculationMethod === 'WARD_MANUAL' ? 'WARD_MANUAL' : 'DIRECT_TOTAL');
     const directTotalsToSave = overrides.directTotals || directTotals;
     const excludedToSave = overrides.excludedItemIds || excludedItemIds;
     const lockedToSave = overrides.isLocked !== undefined ? !!overrides.isLocked : isDietLocked;
@@ -918,18 +1079,25 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     const emailChoiceToSave = overrides.sendEmailChoice || sendEmailChoice;
     const emailStatusesToSave = overrides.reportEmailStatuses || reportEmailStatuses;
     const auditLogsToSave = overrides.unlockAuditLogs || unlockAuditLogs;
+    const summaryRemarksToSave = overrides.summaryRemarks !== undefined ? String(overrides.summaryRemarks || '').slice(0, 250) : dietSummaryRemarks;
+    const q7ActionsToSave = overrides.q7Actions || q7Actions;
+    const rowsToSave = overrides.rows !== undefined ? overrides.rows : (calcMethodToSave === 'WARD_MANUAL' ? manualRows : []);
 
     const effTotalDiet = overrides.totalDiet !== undefined
       ? Math.max(0, parseInt(overrides.totalDiet, 10) || 0)
-      : Math.max(0, parseInt(directTotalsToSave?.totalPatients, 10) || 0);
+      : (calcMethodToSave === 'WARD_MANUAL' ? wardManualTotalDiet : Math.max(0, parseInt(directTotalsToSave?.totalPatients, 10) || 0));
     const effTotalEgg = overrides.totalEgg !== undefined
       ? Math.max(0, parseInt(overrides.totalEgg, 10) || 0)
-      : Math.max(0, parseInt(directTotalsToSave?.totalEgg, 10) || 0);
+      : (calcMethodToSave === 'WARD_MANUAL' ? wardManualTotalEgg : Math.max(0, parseInt(directTotalsToSave?.totalEgg, 10) || 0));
     const effTotalSelf = overrides.totalSelfFood !== undefined
       ? Math.max(0, parseInt(overrides.totalSelfFood, 10) || 0)
-      : Math.max(0, parseInt(directTotalsToSave?.totalSelfFood, 10) || 0);
+      : (calcMethodToSave === 'WARD_MANUAL' ? wardManualTotalSelfFood : Math.max(0, parseInt(directTotalsToSave?.totalSelfFood, 10) || 0));
+    const effTotalAdmitted = overrides.totalAdmitted !== undefined
+      ? Math.max(0, parseInt(overrides.totalAdmitted, 10) || 0)
+      : (directTotalsToSave?.totalAdmitted !== undefined ? Math.max(0, parseInt(directTotalsToSave.totalAdmitted, 10) || 0) : (effTotalDiet + effTotalSelf));
 
     const normalizedDirectTotals = {
+      totalAdmitted: effTotalAdmitted,
       totalPatients: effTotalDiet,
       totalEgg: effTotalEgg,
       totalSelfFood: effTotalSelf,
@@ -948,6 +1116,11 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     saveStoredSavedWorkflowSteps(targetDate, stepsToSave);
     saveStoredEmailChoice(targetDate, emailChoiceToSave);
     saveStoredUnlockAuditLogs(targetDate, auditLogsToSave);
+    saveStoredSummaryRemarks(targetDate, summaryRemarksToSave);
+    saveStoredQ7Actions(targetDate, q7ActionsToSave);
+    try {
+      localStorage.setItem(`gh_diet_entry_status_${targetDate}`, lockedToSave ? 'LOCKED' : 'DRAFT');
+    } catch (e) {}
 
     try {
       const rawDeleted = localStorage.getItem('gh_deleted_diet_dates_v1');
@@ -975,8 +1148,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
           updatedAt: false
         },
         batchNo: 'BTH/2026/00125',
-        rows: [],
-        calculationMethod: 'DIRECT_TOTAL',
+        rows: rowsToSave,
+        calculationMethod: calcMethodToSave,
         directTotals: normalizedDirectTotals,
         excludedItemIds: excludedToSave,
         isLocked: lockedToSave,
@@ -988,6 +1161,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
         sendEmailChoice: emailChoiceToSave,
         reportEmailStatuses: emailStatusesToSave,
         unlockAuditLogs: auditLogsToSave,
+        summaryRemarks: summaryRemarksToSave,
+        q7Actions: q7ActionsToSave,
         calculatedItems: calculatedItems.map(it => ({
           itemId: it.itemId,
           itemName: it.itemName,
@@ -1043,6 +1218,164 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
     return persistFullWorkflowStateToDatabase({
       ...extraOverrides
     });
+  };
+
+  // =========================================================================
+  // SINGLE PAGE 7-QUESTIONS BUTTON 1: SAVE ALL (Save as Draft — Editable)
+  // =========================================================================
+  const handleSaveAllSinglePageDraft = async () => {
+    if (isSaving) return;
+    if (isDietLocked) {
+      setOtpUnlockTarget('ALL');
+      setShowUnlockOtpModal(true);
+      return;
+    }
+
+    const displayDateDmy = (selectedDate || '').split('-').reverse().join('/');
+    const effDiet = Math.max(0, parseInt(manualTotalDiet, 10) || 0);
+    const effEgg = Math.max(0, parseInt(manualTotalEgg, 10) || 0);
+    const effSelf = Math.max(0, parseInt(manualTotalSelfFood, 10) || 0);
+    const effAdmitted = Math.max(0, parseInt(manualTotalAdmitted, 10) || (effDiet + effSelf));
+
+    setIsSaving(true);
+    try {
+      const draftSteps = { 1: true, 2: true, 3: true, 4: true, 5: true, 6: false, 7: false };
+      setSavedWorkflowSteps(draftSteps);
+      const normalizedDirectTotals = {
+        totalAdmitted: effAdmitted,
+        totalPatients: effDiet,
+        totalEgg: effEgg,
+        totalSelfFood: effSelf,
+        isManualEntry: true
+      };
+      setDirectTotals(normalizedDirectTotals);
+
+      await persistFullWorkflowStateToDatabase({
+        date: selectedDate,
+        calculationMethod: calculationMethod === 'WARD_MANUAL' ? 'WARD_MANUAL' : 'DIRECT_TOTAL',
+        directTotals: normalizedDirectTotals,
+        totalAdmitted: effAdmitted,
+        totalDiet: effDiet,
+        totalEgg: effEgg,
+        totalSelfFood: effSelf,
+        isLocked: false,
+        isPoriyalLocked: false,
+        isChilliLocked: false,
+        savedWorkflowSteps: draftSteps,
+        summaryRemarks: dietSummaryRemarks,
+        q7Actions
+      });
+
+      setSaveSuccessMsg(
+        `✅ SAVE ALL (Draft Saved): All 7 Questions saved for ${displayDateDmy} [Total: ${effAdmitted} | Diet: ${effDiet} | Egg: ${effEgg} | Self Food: ${effSelf}]. You can continue editing.`
+      );
+      setTimeout(() => setSaveSuccessMsg(''), 4500);
+    } catch (err) {
+      console.error('Error in SAVE ALL (Draft):', err);
+      setSaveSuccessMsg(`✅ Saved locally as Draft for ${displayDateDmy} [Diet: ${effDiet} | Egg: ${effEgg} | Self Food: ${effSelf}].`);
+      setTimeout(() => setSaveSuccessMsg(''), 4500);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // =========================================================================
+  // SINGLE PAGE 7-QUESTIONS BUTTON 2: SAVE & LOCK ALL (Final Save & Lock -> Auto Next Date)
+  // =========================================================================
+  const handleSaveAndLockAllSinglePage = async () => {
+    if (isSaving) return;
+    if (isDietLocked) {
+      setOtpUnlockTarget('ALL');
+      setShowUnlockOtpModal(true);
+      return;
+    }
+
+    const lockedDateIso = selectedDate;
+    const displayDateDmy = (lockedDateIso || '').split('-').reverse().join('/');
+    const effDiet = Math.max(0, parseInt(manualTotalDiet, 10) || 0);
+    const effEgg = Math.max(0, parseInt(manualTotalEgg, 10) || 0);
+    const effSelf = Math.max(0, parseInt(manualTotalSelfFood, 10) || 0);
+    const effAdmitted = Math.max(0, parseInt(manualTotalAdmitted, 10) || (effDiet + effSelf));
+
+    const nextDateIso = addDaysToIsoDate(lockedDateIso, 1);
+    const nextDateDmy = (nextDateIso || '').split('-').reverse().join('/');
+
+    setIsSaving(true);
+    try {
+      const allStepsLocked = { 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true };
+      const normalizedDirectTotals = {
+        totalAdmitted: effAdmitted,
+        totalPatients: effDiet,
+        totalEgg: effEgg,
+        totalSelfFood: effSelf,
+        isManualEntry: true
+      };
+
+      setDirectTotals(normalizedDirectTotals);
+      setSavedWorkflowSteps(allStepsLocked);
+      setIsDietLocked(true);
+      setIsPoriyalLocked(true);
+      setIsChilliLocked(true);
+
+      await persistFullWorkflowStateToDatabase({
+        date: lockedDateIso,
+        calculationMethod: calculationMethod === 'WARD_MANUAL' ? 'WARD_MANUAL' : 'DIRECT_TOTAL',
+        directTotals: normalizedDirectTotals,
+        totalAdmitted: effAdmitted,
+        totalDiet: effDiet,
+        totalEgg: effEgg,
+        totalSelfFood: effSelf,
+        isLocked: true,
+        isPoriyalLocked: true,
+        isChilliLocked: true,
+        savedWorkflowSteps: allStepsLocked,
+        summaryRemarks: dietSummaryRemarks,
+        q7Actions
+      });
+
+      setLastLockedDateInfo({
+        isoDate: lockedDateIso,
+        displayDate: displayDateDmy,
+        totalAdmitted: effAdmitted,
+        totalDiet: effDiet,
+        totalEgg: effEgg,
+        totalSelfFood: effSelf,
+        nextDateIso,
+        nextDateDmy
+      });
+
+      // Automatically advance to the Next Diet Date Entry (Requirement 4 & 5)
+      setSelectedDate(nextDateIso);
+      setSaveSuccessMsg(
+        `✅ SAVE & LOCK ALL Completed for ${displayDateDmy} (Diet: ${effDiet} | Egg: ${effEgg} | Self: ${effSelf})! Automatically opened Next Date Entry: ${nextDateDmy}.`
+      );
+      setTimeout(() => {
+        setSaveSuccessMsg('');
+        try {
+          q3TotalPatientsRef.current?.focus();
+          q3TotalPatientsRef.current?.select?.();
+        } catch (e) {}
+      }, 3500);
+    } catch (err) {
+      console.error('Error in SAVE & LOCK ALL:', err);
+      setLastLockedDateInfo({
+        isoDate: lockedDateIso,
+        displayDate: displayDateDmy,
+        totalAdmitted: effAdmitted,
+        totalDiet: effDiet,
+        totalEgg: effEgg,
+        totalSelfFood: effSelf,
+        nextDateIso,
+        nextDateDmy
+      });
+      setSelectedDate(nextDateIso);
+      setSaveSuccessMsg(
+        `✅ ${displayDateDmy} Saved & Locked! Automatically opened Next Date Entry: ${nextDateDmy}.`
+      );
+      setTimeout(() => setSaveSuccessMsg(''), 4500);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleSaveAndLockStep5 = async () => {
@@ -3556,80 +3889,123 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             `}</style>
 
             {/* =====================================================================
-                TOP WORKFLOW HEADER BANNER (MATCHING MOBILE & DESKTOP SCREENSHOT)
+                TOP WORKFLOW HEADER BANNER (MATCHING SINGLE-PAGE 7 QUESTIONS & MOBILE)
             ===================================================================== */}
             <div
               style={{
-                background: 'linear-gradient(90deg, #0a2a66 0%, #0f3b8c 50%, #0a2a66 100%)',
+                background: 'linear-gradient(90deg, #082052 0%, #164e9f 50%, #0a2a66 100%)',
                 color: '#ffffff',
-                padding: '0.55rem 0.9rem',
+                padding: '0.55rem 0.95rem',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 flexWrap: 'wrap',
                 gap: '0.5rem',
-                borderBottom: '2px solid #38bdf8'
+                borderBottom: '2.5px solid #38bdf8'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
                 <div
                   style={{
-                    width: '30px',
-                    height: '30px',
+                    width: '44px',
+                    height: '44px',
                     borderRadius: '50%',
-                    backgroundColor: '#2563eb',
-                    border: '1.5px solid #93c5fd',
+                    background: 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)',
+                    border: '2.5px solid #93c5fd',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontSize: '0.95rem',
-                    flexShrink: 0
+                    fontSize: '1.35rem',
+                    flexShrink: 0,
+                    boxShadow: '0 3px 8px rgba(0,0,0,0.3)'
                   }}
                 >
                   🍽️
                 </div>
-                <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#ffffff', letterSpacing: '0.2px' }}>
-                  Hospital Diet Module – Manual Diet Entry Workflow
+                <div style={{ lineHeight: 1.2 }}>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#ffffff', letterSpacing: '0.2px' }}>
+                    Hospital Diet Module – Manual Diet Entry
+                  </div>
+                  <div style={{ fontSize: '0.92rem', fontWeight: 900, color: '#fde047', letterSpacing: '0.2px', marginTop: '2px' }}>
+                    {entryViewMode === 'SINGLE_PAGE'
+                      ? 'Daily Diet Entry – 7 Questions (Single Page)'
+                      : 'Daily Diet Entry – 7 Slides (Mobile Mode)'}
+                  </div>
                 </div>
               </div>
 
-              <div className="diet-workflow-header-badges" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <div
-                  style={{
-                    backgroundColor: '#f8fafc',
-                    color: '#0f172a',
-                    padding: '0.28rem 0.7rem',
-                    borderRadius: '7px',
-                    fontWeight: 900,
-                    fontSize: '0.8rem',
-                    border: '1.5px solid #94a3b8'
-                  }}
-                >
-                  Batch No : <span style={{ color: '#0f3b8c' }}>{singleBatchNo}</span>
+              <div className="diet-workflow-header-badges" style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                {/* Mode Toggle: Computer Single Page (7 Questions) vs Mobile 7-Slides */}
+                <div style={{ display: 'inline-flex', backgroundColor: '#07193f', padding: '3px', borderRadius: '999px', border: '1.5px solid #60a5fa' }}>
+                  <button
+                    type="button"
+                    onClick={() => setEntryViewMode('SINGLE_PAGE')}
+                    title="Computer Friendly Single Page – 7 Questions & Answers"
+                    style={{
+                      padding: '0.26rem 0.7rem',
+                      borderRadius: '999px',
+                      border: 'none',
+                      backgroundColor: entryViewMode === 'SINGLE_PAGE' ? '#facc15' : 'transparent',
+                      color: entryViewMode === 'SINGLE_PAGE' ? '#0f172a' : '#bae6fd',
+                      fontWeight: 900,
+                      fontSize: '0.76rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    🖥️ Computer (Single Page)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEntryViewMode('SLIDES_7')}
+                    title="Mobile 7-Slides Mode (1/7 to 7/7)"
+                    style={{
+                      padding: '0.26rem 0.7rem',
+                      borderRadius: '999px',
+                      border: 'none',
+                      backgroundColor: entryViewMode === 'SLIDES_7' ? '#facc15' : 'transparent',
+                      color: entryViewMode === 'SLIDES_7' ? '#0f172a' : '#bae6fd',
+                      fontWeight: 900,
+                      fontSize: '0.76rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    📱 Mobile (7 Slides)
+                  </button>
                 </div>
+
+                {/* Official Hospital Badge matching reference mockup */}
                 <div
                   style={{
-                    backgroundColor: '#0c4a6e',
-                    border: '1.5px solid #7dd3fc',
-                    color: '#ffffff',
+                    backgroundColor: '#072156',
+                    border: '2px solid #93c5fd',
+                    borderRadius: '12px',
                     padding: '0.28rem 0.75rem',
-                    borderRadius: '8px',
-                    fontWeight: 900,
-                    fontSize: '0.82rem',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '0.35rem'
+                    gap: '0.5rem',
+                    boxShadow: '0 2px 8px rgba(0,0,0,0.25)'
                   }}
                 >
-                  <span>📅</span>
-                  <span>Date : {displayDateSlash}</span>
+                  <span style={{ fontSize: '1.35rem', lineHeight: 1 }}>🏥</span>
+                  <div style={{ textAlign: 'center', lineHeight: 1.15 }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 900, color: '#ffffff', letterSpacing: '0.3px' }}>
+                      GOVERNMENT HOSPITAL
+                    </div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#fde047', letterSpacing: '0.4px' }}>
+                      VIRUDHACHALAM
+                    </div>
+                    <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#bae6fd' }}>
+                      Cuddalore District
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
 
             {/* =====================================================================
-                7-STEP PROGRESS STEPPER BAR (TOUCH BUTTON -> AUTOMATIC FULL SCREEN OPEN)
+                7-STEP PROGRESS STEPPER BAR (ONLY SHOWN IN MOBILE 7-SLIDES MODE)
             ===================================================================== */}
+            {entryViewMode === 'SLIDES_7' && (
             <div
               style={{
                 backgroundColor: '#f8fafc',
@@ -3704,6 +4080,7 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                 );
               })}
             </div>
+            )}
 
             {/* Global Save / Action Notification Banner — Centered in Screen & Inline as requested */}
             {saveSuccessMsg && (
@@ -3820,8 +4197,1359 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
             {/* =====================================================================
                 SINGLE ACTIVE FULL-SCREEN WIDTH WINDOW
             ===================================================================== */}
-            <div className="diet-workflow-inner-pad" style={{ padding: '0.75rem 0.9rem', width: '100%', boxSizing: 'border-box' }}>
+            <div className="diet-workflow-inner-pad" style={{ padding: entryViewMode === 'SINGLE_PAGE' ? '0.5rem 0.65rem' : '0.75rem 0.9rem', width: '100%', boxSizing: 'border-box' }}>
 
+              {/* =====================================================================
+                  COMPUTER MODE: SINGLE PAGE – 7 QUESTIONS & ANSWERS (NO SEPARATE SLIDES)
+              ===================================================================== */}
+              {entryViewMode === 'SINGLE_PAGE' && (() => {
+                // Build 3-day Date-wise Daily Entry sequence (Yesterday, Selected Date, Tomorrow) per Section 5
+                const dateWiseEntries = [
+                  addDaysToIsoDate(selectedDate, -1),
+                  selectedDate,
+                  addDaysToIsoDate(selectedDate, 1)
+                ].map((iso, idx) => {
+                  const [y, m, d] = String(iso || '').split('-');
+                  const dmy = d && m && y ? `${d}/${m}/${y}` : iso;
+                  const statusLabel = getDateWiseEntryStatus(iso, selectedDate);
+                  return {
+                    entryNo: idx + 1,
+                    iso,
+                    dmy,
+                    status: statusLabel,
+                    isCurrent: iso === selectedDate
+                  };
+                });
+
+                const currentEntryStatus = getDateWiseEntryStatus(selectedDate, selectedDate);
+                const isPatientWiseMode = calculationMethod !== 'WARD_MANUAL';
+
+                const applyQ1TypedDateAndMoveNext = (moveFocusToQ2 = false) => {
+                  const val = (q1TypedDateText || '').trim();
+                  const m = val.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+                  if (m) {
+                    const dStr = String(m[1]).padStart(2, '0');
+                    const mStr = String(m[2]).padStart(2, '0');
+                    const yStr = m[3];
+                    const iso = `${yStr}-${mStr}-${dStr}`;
+                    if (!isNaN(new Date(iso).getTime())) {
+                      if (iso !== selectedDate) {
+                        setSelectedDate(iso);
+                      }
+                    } else {
+                      alert('Please enter a valid Diet Date in DD/MM/YYYY format.');
+                      return;
+                    }
+                  }
+                  if (moveFocusToQ2) {
+                    if (isPatientWiseMode) {
+                      q2PatientWiseRadioRef.current?.focus();
+                    } else {
+                      q2WardWiseRadioRef.current?.focus();
+                    }
+                  }
+                };
+
+                const rowCardStyle = {
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.55rem',
+                  padding: '0.42rem 0.7rem',
+                  borderRadius: '10px',
+                  border: '1.5px solid #cbd5e1',
+                  background: 'linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%)',
+                  boxShadow: '0 2px 5px rgba(15, 23, 42, 0.05)'
+                };
+
+                const qBadgeStyle = (bgGrad, borderCol) => ({
+                  minWidth: '44px',
+                  height: '32px',
+                  padding: '0 0.55rem',
+                  borderRadius: '8px',
+                  background: bgGrad,
+                  border: `1.5px solid ${borderCol}`,
+                  color: '#ffffff',
+                  fontWeight: 900,
+                  fontSize: '0.96rem',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: '0 2px 4px rgba(0,0,0,0.18)',
+                  flexShrink: 0
+                });
+
+                const qLabelStyle = {
+                  width: '165px',
+                  minWidth: '145px',
+                  fontWeight: 900,
+                  fontSize: '0.98rem',
+                  color: '#0f172a',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexShrink: 0
+                };
+
+                return (
+                  <div
+                    style={{
+                      backgroundColor: '#f8fafc',
+                      border: '2px solid #93c5fd',
+                      borderRadius: '14px',
+                      padding: '0.55rem 0.7rem',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.42rem',
+                      boxShadow: '0 6px 20px rgba(15, 59, 140, 0.1)'
+                    }}
+                  >
+                    {/* Compact Date-wise Daily Entry System Strip + Lock / Auto-Advance Status */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '0.45rem',
+                        padding: '0.32rem 0.65rem',
+                        borderRadius: '9px',
+                        backgroundColor: '#eff6ff',
+                        border: '1.5px solid #bfdbfe'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '0.78rem', fontWeight: 900, color: '#1e3a8a', textTransform: 'uppercase' }}>
+                          📅 Date-wise Daily Entry:
+                        </span>
+                        {dateWiseEntries.map((de) => {
+                          const isLockedPill = de.status === 'Locked';
+                          const isDraftPill = de.status === 'Draft / Saved';
+                          return (
+                            <button
+                              key={de.iso}
+                              type="button"
+                              onClick={() => setSelectedDate(de.iso)}
+                              title={`Switch to Entry #${de.entryNo}: ${de.dmy} (${de.status})`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                padding: '0.2rem 0.6rem',
+                                borderRadius: '999px',
+                                border: de.isCurrent ? '2px solid #1d4ed8' : '1.5px solid #cbd5e1',
+                                backgroundColor: de.isCurrent ? '#dbeafe' : '#ffffff',
+                                color: '#0f172a',
+                                fontWeight: 800,
+                                fontSize: '0.76rem',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              <span style={{ color: '#475569', fontWeight: 900 }}>#{de.entryNo}</span>
+                              <span style={{ fontWeight: 900, color: de.isCurrent ? '#1e3a8a' : '#0f172a' }}>{de.dmy}</span>
+                              <span
+                                style={{
+                                  padding: '1px 6px',
+                                  borderRadius: '999px',
+                                  fontSize: '0.7rem',
+                                  fontWeight: 900,
+                                  backgroundColor: isLockedPill ? '#dcfce7' : (isDraftPill ? '#fef3c7' : (de.status === 'New Entry' ? '#dbeafe' : '#f1f5f9')),
+                                  color: isLockedPill ? '#166534' : (isDraftPill ? '#92400e' : (de.status === 'New Entry' ? '#1d4ed8' : '#475569')),
+                                  border: `1px solid ${isLockedPill ? '#86efac' : (isDraftPill ? '#fde68a' : '#cbd5e1')}`
+                                }}
+                              >
+                                {isLockedPill ? '🔒 Locked' : (isDraftPill ? '📝 Draft' : (de.status === 'New Entry' ? '🆕 New Entry' : '⏳ Pending'))}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '0.76rem', fontWeight: 900, color: '#334155', backgroundColor: '#ffffff', padding: '0.2rem 0.55rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}>
+                          Batch: <strong style={{ color: '#0f3b8c' }}>{singleBatchNo}</strong>
+                        </span>
+
+                        {lastLockedDateInfo && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDate(lastLockedDateInfo.isoDate)}
+                            title={`Reopen locked record ${lastLockedDateInfo.displayDate} to view/print reports`}
+                            style={{
+                              padding: '0.2rem 0.6rem',
+                              borderRadius: '6px',
+                              border: '1.5px solid #16a34a',
+                              backgroundColor: '#f0fdf4',
+                              color: '#166534',
+                              fontWeight: 900,
+                              fontSize: '0.75rem',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            ✅ Locked {lastLockedDateInfo.displayDate} (View Reports)
+                          </button>
+                        )}
+
+                        {isDietLocked && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOtpUnlockTarget('ALL');
+                              setShowUnlockOtpModal(true);
+                            }}
+                            title="Unlock this locked date via Authorised Officer OTP (rajaji.gh@gmail.com)"
+                            style={{
+                              padding: '0.24rem 0.7rem',
+                              borderRadius: '7px',
+                              border: '1.5px solid #ea580c',
+                              backgroundColor: '#fff7ed',
+                              color: '#9a3412',
+                              fontWeight: 900,
+                              fontSize: '0.76rem',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            🔓 Authorised OTP Unlock
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* =================================================================
+                        QUESTION 1: DIET DATE *
+                    ================================================================= */}
+                    <div style={rowCardStyle}>
+                      <span style={qBadgeStyle('linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)', '#1e40af')}>Q1</span>
+                      <div style={qLabelStyle}>
+                        <span>Diet Date <span style={{ color: '#dc2626' }}>*</span></span>
+                        <span>:</span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap', flex: 1 }}>
+                        <div
+                          style={{
+                            position: 'relative',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            backgroundColor: '#ffffff',
+                            border: '2px solid #64748b',
+                            borderRadius: '8px',
+                            padding: '0.22rem 0.55rem',
+                            minWidth: '210px'
+                          }}
+                        >
+                          <input
+                            ref={q1DateTextRef}
+                            type="text"
+                            value={q1TypedDateText}
+                            placeholder="DD/MM/YYYY"
+                            onChange={(e) => setQ1TypedDateText(e.target.value)}
+                            onBlur={() => applyQ1TypedDateAndMoveNext(false)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                applyQ1TypedDateAndMoveNext(true);
+                              }
+                            }}
+                            style={{
+                              border: 'none',
+                              outline: 'none',
+                              fontSize: '0.98rem',
+                              fontWeight: 900,
+                              color: '#0f172a',
+                              width: '145px',
+                              backgroundColor: 'transparent',
+                              letterSpacing: '0.5px'
+                            }}
+                          />
+                          <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }} title="Pick date from calendar">
+                            <span style={{ fontSize: '1.15rem' }}>📅</span>
+                            <input
+                              type="date"
+                              value={selectedDate}
+                              onClick={(e) => {
+                                try { e.currentTarget.showPicker?.(); } catch (err) {}
+                              }}
+                              onChange={(e) => {
+                                if (e.target.value) {
+                                  setSelectedDate(e.target.value);
+                                  setTimeout(() => {
+                                    if (isPatientWiseMode) {
+                                      q2PatientWiseRadioRef.current?.focus();
+                                    } else {
+                                      q2WardWiseRadioRef.current?.focus();
+                                    }
+                                  }, 40);
+                                }
+                              }}
+                              style={{
+                                position: 'absolute',
+                                inset: 0,
+                                width: '100%',
+                                height: '100%',
+                                opacity: 0,
+                                cursor: 'pointer'
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        <span
+                          style={{
+                            backgroundColor: '#fef9c3',
+                            border: '1.5px solid #fde047',
+                            color: '#0f172a',
+                            padding: '0.26rem 0.85rem',
+                            borderRadius: '8px',
+                            fontWeight: 800,
+                            fontStyle: 'italic',
+                            fontSize: '0.88rem'
+                          }}
+                        >
+                          (One Date = One Diet Entry)
+                        </span>
+
+                        <span
+                          style={{
+                            padding: '0.24rem 0.75rem',
+                            borderRadius: '999px',
+                            fontWeight: 900,
+                            fontSize: '0.8rem',
+                            backgroundColor: isDietLocked ? '#fee2e2' : (currentEntryStatus === 'Draft / Saved' ? '#dcfce7' : '#dbeafe'),
+                            color: isDietLocked ? '#991b1b' : (currentEntryStatus === 'Draft / Saved' ? '#166534' : '#1e40af'),
+                            border: `1.5px solid ${isDietLocked ? '#f87171' : (currentEntryStatus === 'Draft / Saved' ? '#86efac' : '#93c5fd')}`
+                          }}
+                        >
+                          Status: {isDietLocked ? '🔒 Locked' : currentEntryStatus}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* =================================================================
+                        QUESTION 2: CALCULATION MODE *
+                    ================================================================= */}
+                    <div style={rowCardStyle}>
+                      <span style={qBadgeStyle('linear-gradient(180deg, #7c3aed 0%, #5b21b6 100%)', '#4c1d95')}>Q2</span>
+                      <div style={qLabelStyle}>
+                        <span>Calculation Mode <span style={{ color: '#dc2626' }}>*</span></span>
+                        <span>:</span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', flex: 1 }}>
+                        <label
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.45rem',
+                            padding: '0.32rem 0.95rem',
+                            borderRadius: '8px',
+                            border: isPatientWiseMode ? '2px solid #16a34a' : '1.5px solid #cbd5e1',
+                            backgroundColor: isPatientWiseMode ? '#dcfce7' : '#ffffff',
+                            color: '#0f172a',
+                            fontWeight: 900,
+                            fontSize: '0.92rem',
+                            cursor: isDietLocked ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          <input
+                            ref={q2PatientWiseRadioRef}
+                            type="radio"
+                            name="single_page_q2_calc_mode"
+                            checked={isPatientWiseMode}
+                            disabled={isDietLocked}
+                            onChange={() => handleSelectCalculationMethod('DIRECT_TOTAL')}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                q3TotalPatientsRef.current?.focus();
+                                q3TotalPatientsRef.current?.select?.();
+                              } else if (e.key === 'ArrowRight') {
+                                e.preventDefault();
+                                handleSelectCalculationMethod('WARD_MANUAL');
+                                q2WardWiseRadioRef.current?.focus();
+                              }
+                            }}
+                            style={{ width: '18px', height: '18px', accentColor: '#16a34a', cursor: isDietLocked ? 'not-allowed' : 'pointer' }}
+                          />
+                          <span>Patient-wise Calculation</span>
+                        </label>
+
+                        <label
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.45rem',
+                            padding: '0.32rem 0.95rem',
+                            borderRadius: '8px',
+                            border: !isPatientWiseMode ? '2px solid #2563eb' : '1.5px solid #cbd5e1',
+                            backgroundColor: !isPatientWiseMode ? '#dbeafe' : '#ffffff',
+                            color: '#0f172a',
+                            fontWeight: 900,
+                            fontSize: '0.92rem',
+                            cursor: isDietLocked ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          <input
+                            ref={q2WardWiseRadioRef}
+                            type="radio"
+                            name="single_page_q2_calc_mode"
+                            checked={!isPatientWiseMode}
+                            disabled={isDietLocked}
+                            onChange={() => handleSelectCalculationMethod('WARD_MANUAL')}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                q3TotalPatientsRef.current?.focus();
+                                q3TotalPatientsRef.current?.select?.();
+                              } else if (e.key === 'ArrowLeft') {
+                                e.preventDefault();
+                                handleSelectCalculationMethod('DIRECT_TOTAL');
+                                q2PatientWiseRadioRef.current?.focus();
+                              }
+                            }}
+                            style={{ width: '18px', height: '18px', accentColor: '#2563eb', cursor: isDietLocked ? 'not-allowed' : 'pointer' }}
+                          />
+                          <span>Ward-wise Calculation</span>
+                        </label>
+
+                        {!isPatientWiseMode && (
+                          <button
+                            type="button"
+                            onClick={() => setShowWardBreakdownInline(prev => !prev)}
+                            style={{
+                              padding: '0.28rem 0.75rem',
+                              borderRadius: '7px',
+                              border: '1.5px solid #2563eb',
+                              backgroundColor: '#eff6ff',
+                              color: '#1d4ed8',
+                              fontWeight: 900,
+                              fontSize: '0.8rem',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {showWardBreakdownInline ? '▲ Hide 14 Wards Table' : `🏥 Edit 14 Wards (${wardManualTotalDiet} Diet)`}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Collapsible Ward-wise Table if Ward-wise Calculation is selected */}
+                    {!isPatientWiseMode && showWardBreakdownInline && (
+                      <div
+                        style={{
+                          backgroundColor: '#ffffff',
+                          border: '2px solid #3b82f6',
+                          borderRadius: '10px',
+                          padding: '0.5rem 0.65rem',
+                          maxHeight: '210px',
+                          overflowY: 'auto'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                          <span style={{ fontWeight: 900, fontSize: '0.82rem', color: '#1e3a8a' }}>
+                            🏥 Ward-wise Patient Entry (14 Hospital Wards) — Totals automatically feed Q3:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowWardBreakdownInline(false)}
+                            style={{ border: '1px solid #cbd5e1', borderRadius: '6px', padding: '2px 8px', fontSize: '0.75rem', fontWeight: 800, cursor: 'pointer' }}
+                          >
+                            Done ✓
+                          </button>
+                        </div>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                          <thead>
+                            <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff' }}>
+                              <th style={{ padding: '4px 6px', textAlign: 'left' }}>Ward Name</th>
+                              <th style={{ padding: '4px 6px', textAlign: 'center', width: '90px' }}>Diet</th>
+                              <th style={{ padding: '4px 6px', textAlign: 'center', width: '90px' }}>Egg</th>
+                              <th style={{ padding: '4px 6px', textAlign: 'center', width: '90px' }}>Self Food</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {manualRows.map((wRow, wIdx) => (
+                              <tr key={wRow.id || wIdx} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                                <td style={{ padding: '3px 6px', fontWeight: 800, color: '#0f172a' }}>{wRow.wardName}</td>
+                                <td style={{ padding: '3px 6px', textAlign: 'center' }}>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    disabled={isDietLocked}
+                                    value={wRow.dietCount === '' ? '' : wRow.dietCount}
+                                    onChange={(e) => handleCellChange(wIdx, 'dietCount', e.target.value)}
+                                    style={{ width: '68px', textAlign: 'center', fontWeight: 800, border: '1px solid #93c5fd', borderRadius: '4px', padding: '2px' }}
+                                  />
+                                </td>
+                                <td style={{ padding: '3px 6px', textAlign: 'center' }}>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    disabled={isDietLocked}
+                                    value={wRow.eggCount === '' ? '' : wRow.eggCount}
+                                    onChange={(e) => handleCellChange(wIdx, 'eggCount', e.target.value)}
+                                    style={{ width: '68px', textAlign: 'center', fontWeight: 800, border: '1px solid #fcd34d', borderRadius: '4px', padding: '2px' }}
+                                  />
+                                </td>
+                                <td style={{ padding: '3px 6px', textAlign: 'center' }}>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    disabled={isDietLocked}
+                                    value={wRow.selfFoodCount === '' ? '' : wRow.selfFoodCount}
+                                    onChange={(e) => handleCellChange(wIdx, 'selfFoodCount', e.target.value)}
+                                    style={{ width: '68px', textAlign: 'center', fontWeight: 800, border: '1px solid #cbd5e1', borderRadius: '4px', padding: '2px' }}
+                                  />
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {/* =================================================================
+                        QUESTION 3: PATIENT COUNT *
+                        (Total Patients | Diet Patients | Egg Count | Self Food Count)
+                    ================================================================= */}
+                    <div style={rowCardStyle}>
+                      <span style={qBadgeStyle('linear-gradient(180deg, #16a34a 0%, #15803d 100%)', '#166534')}>Q3</span>
+                      <div style={qLabelStyle}>
+                        <span>Patient Count <span style={{ color: '#dc2626' }}>*</span></span>
+                        <span>:</span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', flex: 1 }}>
+                        {/* Box 1: Total Patients */}
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: '125px' }}>
+                          <label style={{ fontSize: '0.78rem', fontWeight: 900, color: '#0f172a', marginBottom: '2px' }}>
+                            Total Patients
+                          </label>
+                          <input
+                            ref={q3TotalPatientsRef}
+                            type="number"
+                            min="0"
+                            step="1"
+                            disabled={isDietLocked || !isPatientWiseMode}
+                            value={isPatientWiseMode ? (directTotals.totalAdmitted !== undefined ? directTotals.totalAdmitted : manualTotalAdmitted) : manualTotalAdmitted}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) => handleDirectTotalChange('totalAdmitted', e.target.value)}
+                            onBlur={() => {
+                              if (directTotals.totalAdmitted === '') handleDirectTotalChange('totalAdmitted', 0);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                q3DietPatientsRef.current?.focus();
+                                q3DietPatientsRef.current?.select?.();
+                              }
+                            }}
+                            style={{
+                              width: '120px',
+                              padding: '0.28rem 0.45rem',
+                              textAlign: 'center',
+                              fontWeight: 900,
+                              fontSize: '1.08rem',
+                              color: '#0f172a',
+                              backgroundColor: isDietLocked ? '#f1f5f9' : '#ffffff',
+                              border: '2px solid #94a3b8',
+                              borderRadius: '8px'
+                            }}
+                          />
+                        </div>
+
+                        {/* Box 2: Diet Patients */}
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: '125px' }}>
+                          <label style={{ fontSize: '0.78rem', fontWeight: 900, color: '#0f172a', marginBottom: '2px' }}>
+                            Diet Patients
+                          </label>
+                          <input
+                            ref={q3DietPatientsRef}
+                            type="number"
+                            min="0"
+                            step="1"
+                            disabled={isDietLocked || !isPatientWiseMode}
+                            value={isPatientWiseMode ? (directTotals.totalPatients === '' ? '' : directTotals.totalPatients) : manualTotalDiet}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) => handleDirectTotalChange('totalPatients', e.target.value)}
+                            onBlur={() => {
+                              if (directTotals.totalPatients === '') handleDirectTotalChange('totalPatients', 0);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                q3EggCountRef.current?.focus();
+                                q3EggCountRef.current?.select?.();
+                              }
+                            }}
+                            style={{
+                              width: '120px',
+                              padding: '0.28rem 0.45rem',
+                              textAlign: 'center',
+                              fontWeight: 900,
+                              fontSize: '1.08rem',
+                              color: '#1e40af',
+                              backgroundColor: isDietLocked ? '#f1f5f9' : '#ffffff',
+                              border: '2px solid #64748b',
+                              borderRadius: '8px'
+                            }}
+                          />
+                        </div>
+
+                        {/* Box 3: Egg Count */}
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: '125px' }}>
+                          <label style={{ fontSize: '0.78rem', fontWeight: 900, color: '#0f172a', marginBottom: '2px' }}>
+                            Egg Count
+                          </label>
+                          <input
+                            ref={q3EggCountRef}
+                            type="number"
+                            min="0"
+                            step="1"
+                            disabled={isDietLocked || !isPatientWiseMode}
+                            value={isPatientWiseMode ? (directTotals.totalEgg === '' ? '' : directTotals.totalEgg) : manualTotalEgg}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) => handleDirectTotalChange('totalEgg', e.target.value)}
+                            onBlur={() => {
+                              if (directTotals.totalEgg === '') handleDirectTotalChange('totalEgg', 0);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                q3SelfFoodCountRef.current?.focus();
+                                q3SelfFoodCountRef.current?.select?.();
+                              }
+                            }}
+                            style={{
+                              width: '120px',
+                              padding: '0.28rem 0.45rem',
+                              textAlign: 'center',
+                              fontWeight: 900,
+                              fontSize: '1.08rem',
+                              color: '#92400e',
+                              backgroundColor: isDietLocked ? '#f1f5f9' : '#ffffff',
+                              border: '2px solid #64748b',
+                              borderRadius: '8px'
+                            }}
+                          />
+                        </div>
+
+                        {/* Box 4: Self Food Count */}
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: '125px' }}>
+                          <label style={{ fontSize: '0.78rem', fontWeight: 900, color: '#0f172a', marginBottom: '2px' }}>
+                            Self Food Count
+                          </label>
+                          <input
+                            ref={q3SelfFoodCountRef}
+                            type="number"
+                            min="0"
+                            step="1"
+                            disabled={isDietLocked || !isPatientWiseMode}
+                            value={isPatientWiseMode ? (directTotals.totalSelfFood === '' ? '' : directTotals.totalSelfFood) : manualTotalSelfFood}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) => handleDirectTotalChange('totalSelfFood', e.target.value)}
+                            onBlur={() => {
+                              if (directTotals.totalSelfFood === '') handleDirectTotalChange('totalSelfFood', 0);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                q4VegetableSelectRef.current?.focus();
+                              }
+                            }}
+                            style={{
+                              width: '120px',
+                              padding: '0.28rem 0.45rem',
+                              textAlign: 'center',
+                              fontWeight: 900,
+                              fontSize: '1.08rem',
+                              color: '#334155',
+                              backgroundColor: isDietLocked ? '#f1f5f9' : '#ffffff',
+                              border: '2px solid #64748b',
+                              borderRadius: '8px'
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* =================================================================
+                        QUESTION 4: VEGETABLE ITEMS *
+                    ================================================================= */}
+                    <div style={rowCardStyle}>
+                      <span style={qBadgeStyle('linear-gradient(180deg, #d97706 0%, #b45309 100%)', '#92400e')}>Q4</span>
+                      <div style={qLabelStyle}>
+                        <span>Vegetable Items <span style={{ color: '#dc2626' }}>*</span></span>
+                        <span>:</span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', flex: 1 }}>
+                        <select
+                          ref={q4VegetableSelectRef}
+                          disabled={isDietLocked}
+                          value={selectedVegId}
+                          onChange={(e) => {
+                            const picked = uniqueDatabaseVegetables.find(v => v.id === e.target.value);
+                            if (picked) {
+                              const updatedSel = {
+                                ...poriyalSelection,
+                                vegId: picked.id,
+                                id: picked.id,
+                                vegName: picked.name,
+                                name: picked.name,
+                                vegNameEn: picked.nameEn,
+                                nameEn: picked.nameEn,
+                                rate: selectedVegRate,
+                                contractorCode: selectedVegContractorCode,
+                                contractorName: selectedVegContractorName
+                              };
+                              setPoriyalSelection(updatedSel);
+                              saveStoredPoriyalSelection(selectedDate, updatedSel);
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              if (chilliSetCount > 0) {
+                                q5ChilliYesRadioRef.current?.focus();
+                              } else {
+                                q5ChilliNoRadioRef.current?.focus();
+                              }
+                            }
+                          }}
+                          style={{
+                            flex: 1,
+                            minWidth: '250px',
+                            padding: '0.38rem 0.75rem',
+                            fontSize: '0.96rem',
+                            fontWeight: 900,
+                            color: '#0f172a',
+                            backgroundColor: isDietLocked ? '#f1f5f9' : '#ffffff',
+                            border: '2px solid #64748b',
+                            borderRadius: '8px',
+                            cursor: isDietLocked ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          <option value="" disabled>-- Select / Enter Vegetable Items --</option>
+                          {uniqueDatabaseVegetables.map((veg) => (
+                            <option key={veg.id} value={veg.id}>
+                              {veg.name} ({veg.nameEn || 'Poriyal'}) — C{selectedVegContractorCode}: {selectedVegContractorName}
+                            </option>
+                          ))}
+                        </select>
+
+                        {/* Compact Contractor + Rate + Calculated Kg Pill */}
+                        <select
+                          disabled={isDietLocked}
+                          value={selectedVegContractorCode}
+                          onChange={(e) => {
+                            const nextCode = Number(e.target.value) === 1 ? 1 : 2;
+                            const nextName = nextCode === 1 ? 'Srinivasan B' : 'Jamunali JM';
+                            const updatedSel = {
+                              ...poriyalSelection,
+                              vegId: selectedVegObj.id,
+                              id: selectedVegObj.id,
+                              vegName: selectedVegTamilName,
+                              name: selectedVegTamilName,
+                              vegNameEn: selectedVegObj.nameEn,
+                              nameEn: selectedVegObj.nameEn,
+                              rate: selectedVegRate,
+                              contractorCode: nextCode,
+                              contractorName: nextName
+                            };
+                            setPoriyalSelection(updatedSel);
+                            saveStoredPoriyalSelection(selectedDate, updatedSel);
+                          }}
+                          title="Vegetable Contractor"
+                          style={{
+                            padding: '0.35rem 0.55rem',
+                            borderRadius: '8px',
+                            border: '1.5px solid #3b82f6',
+                            backgroundColor: '#eff6ff',
+                            color: '#1e3a8a',
+                            fontWeight: 900,
+                            fontSize: '0.82rem',
+                            cursor: isDietLocked ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          <option value={1}>C1 – Srinivasan B</option>
+                          <option value={2}>C2 – Jamunali JM</option>
+                        </select>
+
+                        <span
+                          style={{
+                            padding: '0.32rem 0.65rem',
+                            borderRadius: '8px',
+                            backgroundColor: '#f0fdf4',
+                            border: '1.5px solid #22c55e',
+                            color: '#14532d',
+                            fontWeight: 900,
+                            fontSize: '0.84rem',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          {poriyalSupply.totalQtyFormatted} Kg (₹{selectedVegRate}/Kg)
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => setShowItemExclusionModal(true)}
+                          title="Review / Exclude Daily Food Items"
+                          style={{
+                            padding: '0.32rem 0.65rem',
+                            borderRadius: '8px',
+                            border: '1.5px solid #94a3b8',
+                            backgroundColor: '#ffffff',
+                            color: '#334155',
+                            fontWeight: 800,
+                            fontSize: '0.78rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          ⚙️ Items ({calculatedItems.length})
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* =================================================================
+                        QUESTION 5: CHILLI GRINDING *
+                    ================================================================= */}
+                    <div style={rowCardStyle}>
+                      <span style={qBadgeStyle('linear-gradient(180deg, #db2777 0%, #9d174d 100%)', '#831843')}>Q5</span>
+                      <div style={qLabelStyle}>
+                        <span>Chilli Grinding <span style={{ color: '#dc2626' }}>*</span></span>
+                        <span>:</span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', flex: 1 }}>
+                        <label
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.45rem',
+                            padding: '0.32rem 0.95rem',
+                            borderRadius: '8px',
+                            border: chilliSetCount > 0 ? '2px solid #16a34a' : '1.5px solid #f9a8d4',
+                            backgroundColor: chilliSetCount > 0 ? '#fdf2f8' : '#ffffff',
+                            color: '#0f172a',
+                            fontWeight: 900,
+                            fontSize: '0.92rem',
+                            cursor: isDietLocked ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          <input
+                            ref={q5ChilliYesRadioRef}
+                            type="radio"
+                            name="single_page_q5_chilli"
+                            checked={chilliSetCount > 0}
+                            disabled={isDietLocked}
+                            onChange={() => {
+                              const nextSets = chilliSetCount > 0 ? chilliSetCount : 1;
+                              handleUpdateChilliSetCount(nextSets);
+                              const nextKg = Number((nextSets * 22.063).toFixed(3));
+                              setChilliKgInput(nextKg);
+                              saveStoredChilliKg(selectedDate, nextKg);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                if (chilliSetCount > 0 && q5ChilliSetSelectRef.current) {
+                                  q5ChilliSetSelectRef.current.focus();
+                                } else {
+                                  q6SummaryInputRef.current?.focus();
+                                }
+                              } else if (e.key === 'ArrowRight') {
+                                e.preventDefault();
+                                handleUpdateChilliSetCount(0);
+                                setChilliKgInput(0);
+                                saveStoredChilliKg(selectedDate, 0);
+                                q5ChilliNoRadioRef.current?.focus();
+                              }
+                            }}
+                            style={{ width: '18px', height: '18px', accentColor: '#16a34a', cursor: isDietLocked ? 'not-allowed' : 'pointer' }}
+                          />
+                          <span>Yes (Grinding Required)</span>
+                        </label>
+
+                        <label
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.45rem',
+                            padding: '0.32rem 0.95rem',
+                            borderRadius: '8px',
+                            border: chilliSetCount === 0 ? '2px solid #64748b' : '1.5px solid #f9a8d4',
+                            backgroundColor: chilliSetCount === 0 ? '#fdf2f8' : '#ffffff',
+                            color: '#0f172a',
+                            fontWeight: 900,
+                            fontSize: '0.92rem',
+                            cursor: isDietLocked ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          <input
+                            ref={q5ChilliNoRadioRef}
+                            type="radio"
+                            name="single_page_q5_chilli"
+                            checked={chilliSetCount === 0}
+                            disabled={isDietLocked}
+                            onChange={() => {
+                              handleUpdateChilliSetCount(0);
+                              setChilliKgInput(0);
+                              saveStoredChilliKg(selectedDate, 0);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                q6SummaryInputRef.current?.focus();
+                              } else if (e.key === 'ArrowLeft') {
+                                e.preventDefault();
+                                const nextSets = 1;
+                                handleUpdateChilliSetCount(nextSets);
+                                const nextKg = Number((nextSets * 22.063).toFixed(3));
+                                setChilliKgInput(nextKg);
+                                saveStoredChilliKg(selectedDate, nextKg);
+                                q5ChilliYesRadioRef.current?.focus();
+                              }
+                            }}
+                            style={{ width: '18px', height: '18px', accentColor: '#475569', cursor: isDietLocked ? 'not-allowed' : 'pointer' }}
+                          />
+                          <span>No (Not Required)</span>
+                        </label>
+
+                        {chilliSetCount > 0 && (
+                          <>
+                            <select
+                              ref={q5ChilliSetSelectRef}
+                              disabled={isDietLocked}
+                              value={chilliSetCount}
+                              onChange={(e) => {
+                                const setsVal = Math.max(1, parseInt(e.target.value, 10) || 1);
+                                handleUpdateChilliSetCount(setsVal);
+                                const totalKgVal = Number((setsVal * 22.063).toFixed(3));
+                                setChilliKgInput(totalKgVal);
+                                saveStoredChilliKg(selectedDate, totalKgVal);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  q6SummaryInputRef.current?.focus();
+                                }
+                              }}
+                              style={{
+                                padding: '0.32rem 0.65rem',
+                                borderRadius: '8px',
+                                border: '2px solid #db2777',
+                                backgroundColor: '#ffffff',
+                                color: '#831843',
+                                fontWeight: 900,
+                                fontSize: '0.88rem',
+                                cursor: isDietLocked ? 'not-allowed' : 'pointer'
+                              }}
+                            >
+                              {[1, 2, 3, 4, 5].map(s => (
+                                <option key={s} value={s}>
+                                  {s} {s === 1 ? 'Set' : 'Sets'} ({(s * 22.063).toFixed(3)} Kg)
+                                </option>
+                              ))}
+                            </select>
+
+                            <button
+                              type="button"
+                              onClick={() => setShowChilliBreakdownModal(true)}
+                              style={{
+                                padding: '0.28rem 0.65rem',
+                                borderRadius: '7px',
+                                border: '1.5px solid #ea580c',
+                                backgroundColor: '#fff7ed',
+                                color: '#9a3412',
+                                fontWeight: 800,
+                                fontSize: '0.78rem',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              🌶️ 6 Items
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* =================================================================
+                        QUESTION 6: SUMMARY *
+                    ================================================================= */}
+                    <div style={rowCardStyle}>
+                      <span style={qBadgeStyle('linear-gradient(180deg, #0d9488 0%, #0f766e 100%)', '#115e59')}>Q6</span>
+                      <div style={qLabelStyle}>
+                        <span>Summary <span style={{ color: '#dc2626' }}>*</span></span>
+                        <span>:</span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', flex: 1 }}>
+                        <div
+                          style={{
+                            flex: 1,
+                            minWidth: '260px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            backgroundColor: isDietLocked ? '#f1f5f9' : '#ffffff',
+                            border: '2px solid #64748b',
+                            borderRadius: '8px',
+                            padding: '0.28rem 0.65rem'
+                          }}
+                        >
+                          <input
+                            ref={q6SummaryInputRef}
+                            type="text"
+                            maxLength={250}
+                            disabled={isDietLocked}
+                            placeholder="Enter Diet Summary / Remarks..."
+                            value={dietSummaryRemarks}
+                            onChange={(e) => {
+                              const v = e.target.value.slice(0, 250);
+                              setDietSummaryRemarks(v);
+                              saveStoredSummaryRemarks(selectedDate, v);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                q7DailyReportCheckRef.current?.focus();
+                              }
+                            }}
+                            style={{
+                              flex: 1,
+                              border: 'none',
+                              outline: 'none',
+                              fontSize: '0.94rem',
+                              fontWeight: 700,
+                              color: '#0f172a',
+                              backgroundColor: 'transparent'
+                            }}
+                          />
+                          <span style={{ fontSize: '0.74rem', fontWeight: 700, fontStyle: 'italic', color: '#475569', whiteSpace: 'nowrap', marginLeft: '0.5rem' }}>
+                            (Max. 250 Characters)
+                          </span>
+                        </div>
+
+                        <span
+                          style={{
+                            padding: '0.28rem 0.65rem',
+                            borderRadius: '8px',
+                            backgroundColor: '#f0fdfa',
+                            border: '1.5px solid #5eead4',
+                            color: '#115e59',
+                            fontWeight: 900,
+                            fontSize: '0.78rem',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          C1: {c1ActiveItemsCount} Items | C2: {c2ActiveItemsCount} Items
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* =================================================================
+                        QUESTION 7: FINAL ACTION *
+                    ================================================================= */}
+                    <div style={rowCardStyle}>
+                      <span style={qBadgeStyle('linear-gradient(180deg, #1d4ed8 0%, #1e3a8a 100%)', '#172554')}>Q7</span>
+                      <div style={qLabelStyle}>
+                        <span>Final Action <span style={{ color: '#dc2626' }}>*</span></span>
+                        <span>:</span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap', flex: 1 }}>
+                        <label
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.45rem',
+                            padding: '0.32rem 0.85rem',
+                            borderRadius: '8px',
+                            border: q7Actions.genDailyReport ? '2px solid #2563eb' : '1.5px solid #93c5fd',
+                            backgroundColor: q7Actions.genDailyReport ? '#dbeafe' : '#ffffff',
+                            color: '#0f172a',
+                            fontWeight: 900,
+                            fontSize: '0.9rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <input
+                            ref={q7DailyReportCheckRef}
+                            type="checkbox"
+                            checked={!!q7Actions.genDailyReport}
+                            onChange={(e) => {
+                              const next = { ...q7Actions, genDailyReport: e.target.checked };
+                              setQ7Actions(next);
+                              saveStoredQ7Actions(selectedDate, next);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                q7ContractorReportCheckRef.current?.focus();
+                              }
+                            }}
+                            style={{ width: '18px', height: '18px', accentColor: '#1d4ed8', cursor: 'pointer' }}
+                          />
+                          <span>Generate Daily Diet Report</span>
+                        </label>
+
+                        <label
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.45rem',
+                            padding: '0.32rem 0.85rem',
+                            borderRadius: '8px',
+                            border: q7Actions.genContractorReport ? '2px solid #2563eb' : '1.5px solid #93c5fd',
+                            backgroundColor: q7Actions.genContractorReport ? '#dbeafe' : '#ffffff',
+                            color: '#0f172a',
+                            fontWeight: 900,
+                            fontSize: '0.9rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <input
+                            ref={q7ContractorReportCheckRef}
+                            type="checkbox"
+                            checked={!!q7Actions.genContractorReport}
+                            onChange={(e) => {
+                              const next = { ...q7Actions, genContractorReport: e.target.checked };
+                              setQ7Actions(next);
+                              saveStoredQ7Actions(selectedDate, next);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                saveAllDraftBtnRef.current?.focus();
+                              }
+                            }}
+                            style={{ width: '18px', height: '18px', accentColor: '#1d4ed8', cursor: 'pointer' }}
+                          />
+                          <span>Generate Contractor-wise Requirement</span>
+                        </label>
+
+                        {/* Quick Report / PDF / Email Buttons */}
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.38rem', flexWrap: 'wrap', marginLeft: 'auto' }}>
+                          <button
+                            type="button"
+                            onClick={handleDownloadDietPdf}
+                            title="Download Daily Diet Report PDF"
+                            style={{
+                              padding: '0.28rem 0.65rem',
+                              borderRadius: '7px',
+                              border: '1.5px solid #dc2626',
+                              backgroundColor: '#fef2f2',
+                              color: '#b91c1c',
+                              fontWeight: 900,
+                              fontSize: '0.78rem',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            📕 Daily PDF
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handlePrintContractor('BOTH')}
+                            title="Open Contractor-wise Requirement Report (2-in-1 / C1 / C2 / All)"
+                            style={{
+                              padding: '0.28rem 0.65rem',
+                              borderRadius: '7px',
+                              border: '1.5px solid #1d4ed8',
+                              backgroundColor: '#eff6ff',
+                              color: '#1e40af',
+                              fontWeight: 900,
+                              fontSize: '0.78rem',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            📑 Contractor Report
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleExportExcel}
+                            title="Download Contractor-wise Excel (.xlsx)"
+                            style={{
+                              padding: '0.28rem 0.65rem',
+                              borderRadius: '7px',
+                              border: '1.5px solid #15803d',
+                              backgroundColor: '#f0fdf4',
+                              color: '#166534',
+                              fontWeight: 900,
+                              fontSize: '0.78rem',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            📊 Excel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSendContractorEmails('BOTH')}
+                            title="Send Diet Requirement Email to Contractors"
+                            style={{
+                              padding: '0.28rem 0.65rem',
+                              borderRadius: '7px',
+                              border: '1.5px solid #7c3aed',
+                              backgroundColor: '#f5f3ff',
+                              color: '#5b21b6',
+                              fontWeight: 900,
+                              fontSize: '0.78rem',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            ✉️ Email
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* =================================================================
+                        BOTTOM BAR: KEYBOARD ENTRY INFO + SAVE ALL + SAVE & LOCK ALL
+                    ================================================================= */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '0.75rem',
+                        marginTop: '0.2rem',
+                        paddingTop: '0.35rem',
+                        borderTop: '1.5px solid #cbd5e1'
+                      }}
+                    >
+                      {/* Keyboard Entry Info Box matching screenshot */}
+                      <div
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.65rem',
+                          padding: '0.45rem 0.95rem',
+                          borderRadius: '12px',
+                          backgroundColor: '#eff6ff',
+                          border: '1.5px solid #93c5fd',
+                          boxShadow: '0 2px 5px rgba(37, 99, 235, 0.08)'
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: '32px',
+                            height: '32px',
+                            borderRadius: '50%',
+                            backgroundColor: '#1d4ed8',
+                            color: '#ffffff',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontWeight: 900,
+                            fontStyle: 'italic',
+                            fontFamily: 'serif',
+                            fontSize: '1.15rem',
+                            flexShrink: 0
+                          }}
+                        >
+                          i
+                        </span>
+                        <div style={{ lineHeight: 1.25 }}>
+                          <div style={{ fontSize: '0.88rem', fontWeight: 900, color: '#1e3a8a' }}>
+                            Keyboard Entry :
+                          </div>
+                          <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#0f172a' }}>
+                            Enter – அடுத்த கேள்விக்கு செல்லும்
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Two Primary Action Buttons: BUTTON 1 (SAVE ALL) | BUTTON 2 (SAVE & LOCK ALL) */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap', flex: 1, justifyContent: 'flex-end' }}>
+                        {/* BUTTON 1: SAVE ALL (Save as Draft) */}
+                        <button
+                          ref={saveAllDraftBtnRef}
+                          type="button"
+                          disabled={isSaving}
+                          onClick={handleSaveAllSinglePageDraft}
+                          onKeyDown={(e) => {
+                            if (e.key === 'ArrowRight') {
+                              e.preventDefault();
+                              saveAndLockAllBtnRef.current?.focus();
+                            }
+                          }}
+                          title="Save all 7 questions as Draft (Allows further editing)"
+                          style={{
+                            minWidth: '240px',
+                            padding: '0.52rem 1.35rem',
+                            borderRadius: '14px',
+                            border: '2.5px solid #86efac',
+                            background: 'linear-gradient(180deg, #16a34a 0%, #15803d 55%, #14532d 100%)',
+                            color: '#ffffff',
+                            cursor: isSaving ? 'wait' : 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '0.75rem',
+                            boxShadow: '0 5px 14px rgba(21, 128, 61, 0.35)'
+                          }}
+                        >
+                          <span style={{ fontSize: '1.75rem', lineHeight: 1 }}>💾</span>
+                          <div style={{ textAlign: 'center', lineHeight: 1.15 }}>
+                            <div style={{ fontSize: '1.15rem', fontWeight: 900, letterSpacing: '0.4px' }}>
+                              SAVE ALL
+                            </div>
+                            <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#dcfce7' }}>
+                              (Save as Draft)
+                            </div>
+                          </div>
+                        </button>
+
+                        <div style={{ width: '2.5px', height: '42px', backgroundColor: '#1e3a8a', borderRadius: '2px' }} />
+
+                        {/* BUTTON 2: SAVE & LOCK ALL (Final Save & Lock -> Auto Next Date) */}
+                        <button
+                          ref={saveAndLockAllBtnRef}
+                          type="button"
+                          disabled={isSaving}
+                          onClick={handleSaveAndLockAllSinglePage}
+                          onKeyDown={(e) => {
+                            if (e.key === 'ArrowLeft') {
+                              e.preventDefault();
+                              saveAllDraftBtnRef.current?.focus();
+                            }
+                          }}
+                          title="Final Save & Lock all 7 questions and automatically advance to Next Diet Date Entry"
+                          style={{
+                            minWidth: '260px',
+                            padding: '0.52rem 1.45rem',
+                            borderRadius: '14px',
+                            border: '2.5px solid #d8b4fe',
+                            background: 'linear-gradient(180deg, #7e22ce 0%, #6b21a8 55%, #4c1d95 100%)',
+                            color: '#ffffff',
+                            cursor: isSaving ? 'wait' : 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '0.75rem',
+                            boxShadow: '0 5px 14px rgba(107, 33, 168, 0.38)'
+                          }}
+                        >
+                          <span style={{ fontSize: '1.75rem', lineHeight: 1 }}>🔒</span>
+                          <div style={{ textAlign: 'center', lineHeight: 1.15 }}>
+                            <div style={{ fontSize: '1.15rem', fontWeight: 900, letterSpacing: '0.4px' }}>
+                              SAVE &amp; LOCK ALL
+                            </div>
+                            <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#fde047' }}>
+                              (Final Save &amp; Lock)
+                            </div>
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* =====================================================================
+                  MOBILE MODE (7 SEPARATE SLIDES 1/7 TO 7/7)
+              ===================================================================== */}
+              {entryViewMode === 'SLIDES_7' && (
+              <>
               {/* =====================================================================
                   WINDOW 1 / 7: DATA INITIATION (SELECT DIET DATE & DUPLICATE CHECK)
               ===================================================================== */}
@@ -5847,6 +7575,8 @@ const DietListSection = ({ activePatients, isPatientInActiveList, isTrueActivePa
                     </button>
                   </div>
                 </div>
+              )}
+              </>
               )}
 
             </div>
