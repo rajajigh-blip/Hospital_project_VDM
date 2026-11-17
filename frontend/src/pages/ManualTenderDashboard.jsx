@@ -24,6 +24,7 @@ import {
   RotateCcw,
   Search,
   AlertCircle,
+  Edit3,
 } from 'lucide-react';
 import {
   fetchMasterCompanies,
@@ -62,6 +63,8 @@ import {
   getSavedQuotationCompaniesForRef,
   fetchQuotationCompaniesFromSql,
   syncQuotationCompaniesToSql,
+  syncEtenderRequirementToSql,
+  syncWmoRequisitionToSql,
   isReferenceRejectedOrDeleted,
   rejectOrDeleteQuotationReferenceInSql,
 } from '../utils/tenderAuditAndDateService';
@@ -241,18 +244,23 @@ export default function ManualTenderDashboard({
 
   useEffect(() => {
     let isMounted = true;
-    fetchApprovedRateMasterFromSql().then((rows) => {
-      if (isMounted && Array.isArray(rows) && rows.length > 0) {
-        setSqlApprovedRates(rows);
-      }
-    });
-    fetchTaFilesFromSql().then((rows) => {
-      if (isMounted && Array.isArray(rows) && rows.length > 0) {
-        setSqlTaFiles(rows);
-      }
-    });
+    const refreshSqlTaAndApprovedData = () => {
+      fetchApprovedRateMasterFromSql().then((rows) => {
+        if (isMounted && Array.isArray(rows) && rows.length > 0) {
+          setSqlApprovedRates(rows);
+        }
+      });
+      fetchTaFilesFromSql().then((rows) => {
+        if (isMounted && Array.isArray(rows)) {
+          setSqlTaFiles(rows);
+        }
+      });
+    };
+    refreshSqlTaAndApprovedData();
+    const pollInterval = setInterval(refreshSqlTaAndApprovedData, 3500);
     return () => {
       isMounted = false;
+      clearInterval(pollInterval);
     };
   }, [liveStorageTick]);
 
@@ -609,12 +617,21 @@ export default function ManualTenderDashboard({
       if (!normRef || seenRefNos.has(normRef)) return;
       seenRefNos.add(normRef);
       const approvedRows = approvedItemsByRef.get(normRef) || [];
+      let parsedTaItems = [];
+      if (Array.isArray(taRow?.items) && taRow.items.length > 0) {
+        parsedTaItems = taRow.items;
+      } else if (typeof taRow?.items_json === 'string' && taRow.items_json.trim()) {
+        try {
+          const arr = JSON.parse(taRow.items_json);
+          if (Array.isArray(arr)) parsedTaItems = arr;
+        } catch {}
+      }
       map.set(cleanRef, {
         id: cleanRef,
         referenceNo: cleanRef,
         wardName: taRow?.ward_name || taRow?.wardName || 'Male Ward – 1 (M1)',
         category: 'MEDICINES',
-        items: buildItemsFromApprovedRows(approvedRows),
+        items: parsedTaItems.length > 0 ? parsedTaItems : buildItemsFromApprovedRows(approvedRows),
         isApproved: approvedRows.length > 0 || String(taRow?.workflow_status || '').includes('APPROVED') || String(taRow?.workflow_status || '').includes('SAVED') || String(taRow?.workflow_status || '').includes('LOCKED'),
         approvedItemsCount: approvedRows.length,
         isSaved: true,
@@ -800,26 +817,95 @@ export default function ManualTenderDashboard({
       } catch {}
       return null;
     })();
+    const sqlTaRow =
+      (sqlTaFiles || []).find(
+        (r) =>
+          r &&
+          cleanRef &&
+          normalizeRefKey(r.reference_no || r.referenceNo) === normalizeRefKey(cleanRef)
+      ) || null;
+    const sqlTaItems = (() => {
+      if (!sqlTaRow) return [];
+      if (Array.isArray(sqlTaRow.items) && sqlTaRow.items.length > 0) return sqlTaRow.items;
+      if (typeof sqlTaRow.items_json === 'string' && sqlTaRow.items_json.trim()) {
+        try {
+          const parsed = JSON.parse(sqlTaRow.items_json);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {}
+      }
+      return [];
+    })();
+    const sqlTaCompanies = (() => {
+      if (!sqlTaRow) return [];
+      if (Array.isArray(sqlTaRow.companies) && sqlTaRow.companies.length > 0) return sqlTaRow.companies;
+      if (typeof sqlTaRow.companies_json === 'string' && sqlTaRow.companies_json.trim()) {
+        try {
+          const parsed = JSON.parse(sqlTaRow.companies_json);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {}
+      }
+      return [];
+    })();
+    const isSqlNewer = Boolean(
+      sqlTaRow?.updated_at &&
+        (!saved?.updatedAt ||
+          new Date(sqlTaRow.updated_at).getTime() > new Date(saved.updatedAt).getTime())
+    );
+
     const rawSourceItems =
       Array.isArray(activeSourceTender.items) && activeSourceTender.items.length > 0
         ? activeSourceTender.items
-        : Array.isArray(saved?.items)
+        : Array.isArray(saved?.items) && saved.items.length > 0
           ? saved.items
-          : [];
+          : sqlTaItems;
     const sourceItems = rawSourceItems.filter((it) => !it.removedByPharmacist);
 
     const mergedItems = sourceItems.map((srcIt, idx) => {
       const savedIt = saved?.items?.find(
         (s) => s.id === srcIt.id || String(s.itemName).toLowerCase() === String(srcIt.itemName).toLowerCase()
       );
+      const sqlIt = sqlTaItems.find(
+        (s) => s.id === srcIt.id || String(s.itemName).toLowerCase() === String(srcIt.itemName).toLowerCase()
+      );
+      const primaryIt = isSqlNewer ? sqlIt || savedIt : savedIt || sqlIt;
+      const secondaryIt = isSqlNewer ? savedIt : sqlIt;
+
+      const resolvedUnit =
+        primaryIt?.unit !== undefined
+          ? primaryIt.unit
+          : secondaryIt?.unit !== undefined
+            ? secondaryIt.unit
+            : srcIt.unit || 'No';
+
+      const resolvedReqQty =
+        primaryIt?.requiredQty !== undefined
+          ? primaryIt.requiredQty
+          : secondaryIt?.requiredQty !== undefined
+            ? secondaryIt.requiredQty
+            : srcIt.requiredQty ?? 1;
+
+      const resolvedTnmsc =
+        primaryIt?.tnmscRate !== undefined
+          ? primaryIt.tnmscRate
+          : secondaryIt?.tnmscRate !== undefined
+            ? secondaryIt.tnmscRate
+            : srcIt.tnmscRate ?? 0;
+
+      const resolvedOldRate =
+        primaryIt?.oldRate !== undefined
+          ? primaryIt.oldRate
+          : secondaryIt?.oldRate !== undefined
+            ? secondaryIt.oldRate
+            : srcIt.oldRate ?? srcIt.marketRate ?? 0;
+
       return {
-        id: srcIt.id || `m-row-${idx + 1}`,
+        id: srcIt.id || primaryIt?.id || `m-row-${idx + 1}`,
         slNo: idx + 1,
-        itemName: srcIt.itemName || `Item ${idx + 1}`,
-        unit: srcIt.unit || 'Nos',
-        requiredQty: Number(srcIt.requiredQty ?? 1),
-        tnmscRate: Number(savedIt?.tnmscRate ?? srcIt.tnmscRate ?? 0),
-        oldRate: Number(savedIt?.oldRate ?? srcIt.oldRate ?? srcIt.marketRate ?? 0),
+        itemName: srcIt.itemName || primaryIt?.itemName || `Item ${idx + 1}`,
+        unit: resolvedUnit,
+        requiredQty: resolvedReqQty,
+        tnmscRate: resolvedTnmsc,
+        oldRate: resolvedOldRate,
       };
     });
 
@@ -827,17 +913,22 @@ export default function ManualTenderDashboard({
     const resolvedFy =
       saved?.financialYear ||
       sqlDateRow?.financialYear ||
+      sqlTaRow?.financial_year ||
       deriveFinancialYearFromRefOrDate(resolvedRefNo, saved?.quotationDate || sqlDateRow?.quotationCallDate || '01-11-2026');
     const resolvedPeriod = normalizeQuotationPeriodValue(
-      saved?.quotationPeriod || sqlDateRow?.quotationPeriod || 'Q1 – April to June'
+      saved?.quotationPeriod || sqlDateRow?.quotationPeriod || sqlTaRow?.quotation_period || 'Q1 – April to June'
     );
     const autoRange = computeFinancialYearPeriodDates(resolvedFy, resolvedPeriod);
-    const resolvedCompDate = saved?.comparativeDate || sqlDateRow?.comparativeStatementDate || '11-11-2026';
+    const resolvedCompDate = saved?.comparativeDate || sqlDateRow?.comparativeStatementDate || sqlTaRow?.comparative_statement_date || '11-11-2026';
 
     const rawSavedCompanies =
-      Array.isArray(saved?.companies) && saved.companies.length > 0
+      !isSqlNewer && Array.isArray(saved?.companies) && saved.companies.length > 0
         ? saved.companies
-        : getSavedQuotationCompaniesForRef(resolvedRefNo);
+        : sqlTaCompanies.length > 0
+          ? sqlTaCompanies
+          : Array.isArray(saved?.companies) && saved.companies.length > 0
+            ? saved.companies
+            : getSavedQuotationCompaniesForRef(resolvedRefNo);
 
     const normalizedCompanies = rawSavedCompanies.map((c, idx) => {
       const compId = c.companyId || c.id || `COMP-${String(idx + 1).padStart(3, '0')}`;
@@ -860,8 +951,51 @@ export default function ManualTenderDashboard({
       };
     });
 
-    // If this Reference No. already has approved rate records in master database, reconstruct ratesMap if saved.ratesMap is empty
+    // Reconstruct ratesMap from local saved state, PostgreSQL sqlTaItems (companyRates), or Approved Rate Master
     const resolvedRatesMap = (() => {
+      if (
+        !isSqlNewer &&
+        saved?.ratesMap &&
+        typeof saved.ratesMap === 'object' &&
+        Object.keys(saved.ratesMap).length > 0
+      ) {
+        return saved.ratesMap;
+      }
+      if (sqlTaItems.length > 0) {
+        const fromSqlTa = {};
+        sqlTaItems.forEach((sqlIt) => {
+          const matchItem = mergedItems.find(
+            (mi) =>
+              mi.id === sqlIt.id ||
+              String(mi.itemName || '').trim().toLowerCase() === String(sqlIt.itemName || '').trim().toLowerCase()
+          );
+          if (!matchItem) return;
+          if (sqlIt.companyRates && typeof sqlIt.companyRates === 'object') {
+            Object.entries(sqlIt.companyRates).forEach(([compId, rateVal]) => {
+              if (rateVal !== undefined && rateVal !== '') {
+                if (!fromSqlTa[compId]) fromSqlTa[compId] = {};
+                fromSqlTa[compId][matchItem.id] = String(rateVal);
+              }
+            });
+          } else if (sqlIt.lowestRate !== null && sqlIt.lowestRate !== undefined && Number(sqlIt.lowestRate) > 0) {
+            const matchComp =
+              normalizedCompanies.find(
+                (nc) =>
+                  nc.id === sqlIt.selectedCompanyId ||
+                  String(nc.name || '').trim().toLowerCase() === String(sqlIt.selectedCompanyName || '').trim().toLowerCase()
+              ) || normalizedCompanies[0];
+            const compId = matchComp?.id || 'COMP-001';
+            if (!fromSqlTa[compId]) fromSqlTa[compId] = {};
+            fromSqlTa[compId][matchItem.id] = String(sqlIt.lowestRate);
+          }
+        });
+        if (Object.keys(fromSqlTa).length > 0) {
+          return {
+            ...(saved?.ratesMap || {}),
+            ...fromSqlTa,
+          };
+        }
+      }
       if (saved?.ratesMap && typeof saved.ratesMap === 'object' && Object.keys(saved.ratesMap).length > 0) {
         return saved.ratesMap;
       }
@@ -892,11 +1026,11 @@ export default function ManualTenderDashboard({
         ? Boolean(saved.isComparativeHidden)
         : Boolean(saved?.isDateHidden);
 
+    const resolvedIsLocked = Boolean(saved?.isLocked || sqlTaRow?.lock_status);
     const resolvedTopHalfLocked = Boolean(
+      resolvedIsLocked ||
       saved?.isTopHalfLocked ||
-      saved?.isDateLocked ||
-      saved?.isLocked ||
-      (saved?.dateSaveStatus === 'Saved' && Boolean(saved?.topHalfSavedSig))
+      saved?.isDateLocked
     );
 
     return {
@@ -907,35 +1041,36 @@ export default function ManualTenderDashboard({
       primaryNo: saved?.primaryNo || resolvedRefNo,
       financialYear: resolvedFy,
       quotationPeriod: resolvedPeriod,
-      periodFromDate: saved?.periodFromDate || sqlDateRow?.periodFromDate || autoRange.fromDate,
-      periodToDate: saved?.periodToDate || sqlDateRow?.periodToDate || autoRange.toDate,
+      periodFromDate: saved?.periodFromDate || sqlDateRow?.periodFromDate || sqlTaRow?.period_from_date || autoRange.fromDate,
+      periodToDate: saved?.periodToDate || sqlDateRow?.periodToDate || sqlTaRow?.period_to_date || autoRange.toDate,
       wardName:
         saved?.wardName ||
         sqlDateRow?.wardName ||
+        sqlTaRow?.ward_name ||
         activeSourceTender.fullWardName ||
         activeSourceTender.wardName ||
         'Female Ward - 1',
-      quotationDate: saved?.quotationDate || sqlDateRow?.quotationCallDate || '01-11-2026',
-      lastDateForReceipt: saved?.lastDateForReceipt || sqlDateRow?.lastDateForReceipt || '10-11-2026',
+      quotationDate: saved?.quotationDate || sqlDateRow?.quotationCallDate || sqlTaRow?.quotation_call_date || '01-11-2026',
+      lastDateForReceipt: saved?.lastDateForReceipt || sqlDateRow?.lastDateForReceipt || sqlTaRow?.last_date_for_receipt || '10-11-2026',
       comparativeDate: resolvedCompDate,
-      tenderOpenDate: saved?.tenderOpenDate || sqlDateRow?.tenderOpenDate || resolvedCompDate,
+      tenderOpenDate: saved?.tenderOpenDate || sqlDateRow?.tenderOpenDate || sqlTaRow?.tender_open_date || resolvedCompDate,
       supplyOrderNo: saved?.supplyOrderNo || deriveSupplyOrderRefNo(resolvedRefNo),
       supplyOrderDate: saved?.supplyOrderDate || '12-11-2026',
       signatoryDesignation: saved?.signatoryDesignation || 'CCSMO', // 'CCSMO' | 'WMO'
       companies: normalizedCompanies,
       // ratesMap: { [companyId]: { [itemId]: numberOrString } }
       ratesMap: resolvedRatesMap,
-      isLocked: Boolean(saved?.isLocked),
+      isLocked: resolvedIsLocked,
       isDateLocked: resolvedTopHalfLocked,
       isTopHalfLocked: resolvedTopHalfLocked,
       isDateHidden: isSectionHidden,
       isComparativeHidden: isSectionHidden,
-      dateSaveStatus: saved?.dateSaveStatus || sqlDateRow?.saveStatus || 'Draft',
+      dateSaveStatus: saved?.dateSaveStatus || sqlDateRow?.saveStatus || (sqlTaRow ? 'Saved' : 'Draft'),
       dateSavedBy: saved?.dateSavedBy || 'Tender Assistant',
       dateSavedAt: saved?.dateSavedAt || '',
       dateRemarks: saved?.dateRemarks || '',
       topHalfSavedSig: saved?.topHalfSavedSig || '',
-      bottomSaveStatus: saved?.bottomSaveStatus || 'Draft',
+      bottomSaveStatus: saved?.bottomSaveStatus || (sqlTaRow ? 'Saved' : 'Draft'),
       bottomSavedAt: saved?.bottomSavedAt || '',
       bottomHalfSavedSig: saved?.bottomHalfSavedSig || '',
       isFinalApproved: Boolean(saved?.isFinalApproved),
@@ -943,7 +1078,7 @@ export default function ManualTenderDashboard({
       unlockHistory: Array.isArray(saved?.unlockHistory) ? saved.unlockHistory : [],
       items: mergedItems,
     };
-  }, [activeSourceTender, manualTendersMap, selectedRefId, syncedApprovedState]);
+  }, [activeSourceTender, manualTendersMap, selectedRefId, syncedApprovedState, sqlTaFiles]);
 
   const updateCurrentManualRecord = (updater) => {
     if (selectedRefId === CLEARED_REF_ID) return;
@@ -1573,14 +1708,86 @@ export default function ManualTenderDashboard({
     showToast(`✓ "${companyName}" நீக்கப்பட்டது.`);
   };
 
+  const [isEditingComparativeColumns, setIsEditingComparativeColumns] = useState(true);
+
+  const handleComparativeItemFieldChange = (itemId, field, rawValue) => {
+    if (currentManualRecord.isLocked) {
+      showToast('🔒 Comparative Statement is Locked (Read-Only)! Use Authorised Unlock to edit.');
+      return;
+    }
+    updateCurrentManualRecord((rec) => {
+      const baseItems =
+        Array.isArray(rec.items) && rec.items.length > 0
+          ? rec.items
+          : currentManualRecord.items || [];
+      const nextItems = baseItems.map((it) => {
+        if (it.id !== itemId) return it;
+        return {
+          ...it,
+          [field]: rawValue,
+        };
+      });
+      return { items: nextItems };
+    });
+  };
+
+  const handleToggleComparativeEditMode = () => {
+    if (selectedRefId === CLEARED_REF_ID || currentManualRecord.isClearedState) {
+      showToast('⚠️ முதலில் Reference No. தேர்வு செய்யவும்.');
+      return;
+    }
+    if (currentManualRecord.isLocked) {
+      showToast('🔒 Comparative Statement is Locked (Read-Only)! Click "Locked (Unlock)" to unlock before editing.');
+      return;
+    }
+    setIsEditingComparativeColumns(true);
+    if (currentManualRecord.isDateLocked || currentManualRecord.isTopHalfLocked) {
+      updateCurrentManualRecord({
+        isDateLocked: false,
+        isTopHalfLocked: false,
+      });
+    }
+    showToast(
+      '✏️ Edit Option Active: Unit, Required Qty., TNMSC Rate (₹), Old Rate (₹) & Company Quoted Rate (₹) columns are now editable. Click Save to store permanently in SQL Database!'
+    );
+  };
+
   const handleRateChange = (companyId, itemId, value) => {
     if (currentManualRecord.isLocked) return;
     updateCurrentManualRecord((rec) => {
-      const prevCompRates = rec.ratesMap?.[companyId] || {};
+      const existingComps =
+        Array.isArray(rec.companies) && rec.companies.length > 0
+          ? rec.companies
+          : Array.isArray(currentManualRecord.companies) && currentManualRecord.companies.length > 0
+            ? currentManualRecord.companies
+            : [];
+      const refVal = rec.referenceNo || currentManualRecord.referenceNo;
+      const resolvedComps =
+        existingComps.length > 0
+          ? existingComps
+          : [
+              {
+                id: companyId || 'COMP-001',
+                companyId: companyId || 'COMP-001',
+                referenceNo: refVal,
+                uniqueNo: refVal,
+                permanentNo: refVal,
+                primaryNo: refVal,
+                label: 'Company 1',
+                name: 'Company 1',
+                shortHeaderName: 'Company 1',
+                address:
+                  'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.',
+                email: 'company@gmail.com',
+              },
+            ];
+      const targetCompId = companyId || resolvedComps[0].id;
+      const prevCompRates = rec.ratesMap?.[targetCompId] || {};
       return {
+        companies: resolvedComps,
         ratesMap: {
           ...(rec.ratesMap || {}),
-          [companyId]: {
+          [targetCompId]: {
             ...prevCompRates,
             [itemId]: value,
           },
@@ -1763,14 +1970,143 @@ export default function ManualTenderDashboard({
     if (isBottomHalfModifiedAfterSave) setBottomHalfSaveBannerMsg('');
   }, [isBottomHalfModifiedAfterSave]);
 
+  const syncComparativeItemsToParentAndCentralSql = (
+    targetRefNo,
+    rowsToSync,
+    companiesToSync,
+    isLockedFlag,
+    workflowStatusStr,
+    actionStr,
+    remarksStr
+  ) => {
+    const cleanRef = extractCleanRefNo(targetRefNo || currentManualRecord.referenceNo);
+    const itemsList = Array.isArray(rowsToSync) ? rowsToSync : computedRows;
+    const compsList = Array.isArray(companiesToSync)
+      ? companiesToSync
+      : currentManualRecord.companies || [];
+
+    // 1. Update local `ghvdm_etender_files` so WMO / CP / TA parent state stays in sync
+    try {
+      const rawFiles = localStorage.getItem('ghvdm_etender_files');
+      if (rawFiles) {
+        const parsedFiles = JSON.parse(rawFiles);
+        if (Array.isArray(parsedFiles)) {
+          const updatedFiles = parsedFiles.map((tf) => {
+            const tfRef = extractCleanRefNo(tf?.originalRefNo || tf?.tenderFileNo || tf?.id);
+            if (!tfRef || normalizeRefKey(tfRef) !== normalizeRefKey(cleanRef)) return tf;
+            const updatedTfItems = (Array.isArray(tf.items) ? tf.items : []).map((origIt, idx) => {
+              const match = itemsList.find(
+                (r) =>
+                  r.id === origIt.id ||
+                  String(r.itemName || '').trim().toLowerCase() ===
+                    String(origIt.itemName || '').trim().toLowerCase()
+              ) || itemsList[idx];
+              if (!match) return origIt;
+              return {
+                ...origIt,
+                unit: match.unit ?? origIt.unit ?? 'No',
+                requiredQty: Number(match.requiredQty ?? origIt.requiredQty ?? 1),
+                tnmscRate: Number(match.tnmscRate ?? origIt.tnmscRate ?? 0),
+                oldRate: Number(match.oldRate ?? origIt.oldRate ?? 0),
+                marketRate: Number(match.oldRate ?? origIt.marketRate ?? 0),
+                lowestQuotedRate: match.lowestRate ?? origIt.lowestQuotedRate ?? null,
+                selectedCompanyName: match.selectedCompanyName ?? origIt.selectedCompanyName ?? '',
+              };
+            });
+            return {
+              ...tf,
+              items: updatedTfItems,
+              updatedAt: new Date().toISOString(),
+            };
+          });
+          localStorage.setItem('ghvdm_etender_files', JSON.stringify(updatedFiles));
+        }
+      }
+    } catch {}
+
+    // 2. Sync to PostgreSQL `tender_assistant_comparative_files`
+    syncTaFileToSql({
+      referenceNo: cleanRef,
+      wardName: currentManualRecord.wardName,
+      financialYear: currentManualRecord.financialYear,
+      quotationPeriod: currentManualRecord.quotationPeriod,
+      periodFromDate: currentManualRecord.periodFromDate,
+      periodToDate: currentManualRecord.periodToDate,
+      quotationCallDate: currentManualRecord.quotationDate,
+      lastDateForReceipt: currentManualRecord.lastDateForReceipt,
+      comparativeStatementDate: currentManualRecord.comparativeDate,
+      tenderOpenDate: currentManualRecord.tenderOpenDate,
+      companies: compsList,
+      items: itemsList,
+      lockStatus: Boolean(isLockedFlag),
+      hiddenStatus: Boolean(currentManualRecord.isDateHidden),
+      workflowStatus: workflowStatusStr || 'SAVED_COMPARATIVE_STATEMENT',
+      savedBy: 'Tender Assistant',
+      action: actionStr || 'Saved Comparative Statement (Items, Unit, Qty, TNMSC, Old Rate & Company Quoted Rates)',
+      remarks:
+        remarksStr ||
+        `Items: ${itemsList.length} | L1 Total: ₹${totalLowestQuotedAmount.toFixed(2)} | Recommended: ${recommendedCompanyLabel}`,
+    });
+
+    // 3. Also sync edited item columns (Unit, Required Qty, TNMSC Rate, Old Rate) to `etender_requirements` and `ward_medical_officer_requisitions`
+    syncEtenderRequirementToSql({
+      id: activeSourceTender?.id || cleanRef,
+      originalRefNo: cleanRef,
+      tenderFileNo: cleanRef,
+      wardId: activeSourceTender?.wardId || 'M1',
+      wardName: currentManualRecord.wardName,
+      fullWardName: currentManualRecord.wardName,
+      category: activeSourceTender?.category || 'MEDICINES',
+      requirementDate: activeSourceTender?.requirementDate || currentManualRecord.quotationDate,
+      wmoSubmitted: true,
+      cpVerified: true,
+      cpForwarded: true,
+      taSaved: true,
+      items: itemsList.map((r, idx) => ({
+        id: r.id || `item-${idx + 1}`,
+        slNo: idx + 1,
+        itemName: r.itemName,
+        unit: r.unit || 'No',
+        requiredQty: Number(r.requiredQty || 0),
+        tnmscRate: Number(r.tnmscRate || 0),
+        oldRate: Number(r.oldRate || 0),
+        marketRate: Number(r.oldRate || 0),
+        lowestQuotedRate: r.lowestRate ?? null,
+        selectedCompanyName: r.selectedCompanyName || '',
+      })),
+    });
+
+    syncWmoRequisitionToSql({
+      referenceNo: cleanRef,
+      wardId: activeSourceTender?.wardId || 'M1',
+      wardName: currentManualRecord.wardName,
+      category: activeSourceTender?.category || 'MEDICINES',
+      requisitionDate: activeSourceTender?.requirementDate || currentManualRecord.quotationDate,
+      workflowStatus: isLockedFlag ? 'TA_LOCKED' : 'FORWARDED_TO_TA',
+      savedBy: 'Tender Assistant',
+      action: actionStr || 'Updated Item Columns & Company Quoted Rates in Comparative Statement',
+      remarks: remarksStr || `Updated Comparative Statement for ${cleanRef}`,
+      items: itemsList.map((r, idx) => ({
+        id: r.id || `item-${idx + 1}`,
+        slNo: idx + 1,
+        itemName: r.itemName,
+        unit: r.unit || 'No',
+        requiredQty: Number(r.requiredQty || 0),
+        tnmscRate: Number(r.tnmscRate || 0),
+        oldRate: Number(r.oldRate || 0),
+        marketRate: Number(r.oldRate || 0),
+      })),
+    });
+  };
+
   const handleSaveQuotationDatesToSql = async () => {
     if (selectedRefId === CLEARED_REF_ID || currentManualRecord.isClearedState) {
       showToast('⚠️ முதலில் Reference No. தேர்வு செய்யவும்.');
       return;
     }
-    if (isTopHalfRedRoundLocked || isSavingTopHalf) {
+    if (currentManualRecord.isLocked || isSavingTopHalf) {
       showToast(
-        '🔒 Saved & Locked! To Be Red Round பகுதி ஏற்கனவே SQL Database-ல் Save செய்யப்பட்டு Lock செய்யப்பட்டுள்ளது. மீண்டும் Edit செய்ய அனுமதியில்லை.'
+        '🔒 Comparative Statement is Locked (Read-Only)! Click "Locked (Unlock)" to unlock before editing.'
       );
       return;
     }
@@ -1860,8 +2196,9 @@ export default function ManualTenderDashboard({
       periodToDate: toDate,
       companies: finalCompanies,
     });
+    const nextBottomSig = computeBottomHalfSig(currentManualRecord);
+    const hasValidL1Rates = computedRows.some((r) => r.lowestRate !== null && r.lowestRate > 0);
 
-    // Immediately Save, Dim & Lock ALL "To Be Red Round" Input Fields
     setIsSavingTopHalf(true);
     const nowTimeStr = new Date().toLocaleString('en-IN');
     updateCurrentManualRecord({
@@ -1878,16 +2215,32 @@ export default function ManualTenderDashboard({
       dateSavedBy: 'Tender Assistant',
       dateSavedAt: nowTimeStr,
       topHalfSavedSig: nextTopSig,
-      isDateLocked: true,
-      isTopHalfLocked: true,
+      bottomSaveStatus: 'Saved',
+      bottomSavedAt: nowTimeStr,
+      bottomHalfSavedSig: nextBottomSig,
+      isFinalApproved: hasValidL1Rates || Boolean(currentManualRecord.isFinalApproved),
     });
 
-    const msgText = `✓ Saved & Locked! To Be Red Round பகுதி (Ref/Unique/Permanent/Primary No.: ${resolvedRefNo} | ${period} | ${finalCompanies.length} Companies) SQL Database-ல் சேமிக்கப்பட்டு அனைத்து Input Fields-ம் Dim & Lock செய்யப்பட்டது!`;
+    if (hasValidL1Rates) {
+      syncValidComputedRowsToApprovedMaster(resolvedRefNo);
+    }
+
+    syncComparativeItemsToParentAndCentralSql(
+      resolvedRefNo,
+      computedRows,
+      finalCompanies,
+      Boolean(currentManualRecord.isLocked),
+      'SAVED_COMPARATIVE_STATEMENT',
+      'Saved Comparative Statement (Unit, Qty, TNMSC Rate, Old Rate, Company Quoted Rates & Dates)',
+      `Saved Comparative Statement for ${resolvedRefNo} | Items: ${computedRows.length} | L1 Total: ₹${totalLowestQuotedAmount.toFixed(2)} | Recommended: ${recommendedCompanyLabel}`
+    );
+
+    const msgText = `✓ Saved Permanently in SQL Database! (${resolvedRefNo} | ${period} | Items: ${computedRows.length} | L1 Total: ₹${totalLowestQuotedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}). Edit permissions remain active until Lock.`;
     setTopHalfSaveBannerMsg(msgText);
+    setBottomHalfSaveBannerMsg(msgText);
     showToast(msgText);
 
     try {
-      // Save ONLY Top-Half ("To Be Red Round") records: Quotation Date Settings + Added Company List with Lock=true
       const savedRow = await saveQuotationDateSettingToSql({
         referenceNo: resolvedRefNo,
         uniqueNo: resolvedRefNo,
@@ -1904,11 +2257,12 @@ export default function ManualTenderDashboard({
         comparativeStatementDate: currentManualRecord.comparativeDate,
         tenderOpenDate: currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate,
         saveStatus: 'Saved',
-        lockStatus: true,
+        lockStatus: Boolean(currentManualRecord.isLocked),
         hiddenStatus: Boolean(currentManualRecord.isDateHidden),
         savedBy: 'Tender Assistant',
         userRole: 'Tender Assistant',
-        remarks: `Saved & Locked To Be Red Round (Unique/Permanent/Primary/Ref No.: ${resolvedRefNo} | ${fy} – ${period} | ${finalCompanies.length} Companies)`,
+        remarks: `Saved Comparative Statement & Dates (Ref No.: ${resolvedRefNo} | ${fy} – ${period} | ${finalCompanies.length} Companies)`,
+        authorisedOverride: true,
       });
 
       if (finalCompanies.length > 0) {
@@ -1919,8 +2273,8 @@ export default function ManualTenderDashboard({
           financialYear: fy,
           quotationPeriod: period,
           savedBy: 'Tender Assistant',
-          action: 'Saved & Locked – To Be Red Round (Company List & Dates)',
-          remarks: `Saved & Locked ${finalCompanies.length} company record(s) & quotation dates linked with Reference/Unique/Permanent/Primary No.: ${resolvedRefNo}`,
+          action: 'Saved Comparative Statement (Company List & Dates)',
+          remarks: `Saved ${finalCompanies.length} company record(s) & quotation dates linked with Reference No.: ${resolvedRefNo}`,
         });
       }
 
@@ -1929,8 +2283,7 @@ export default function ManualTenderDashboard({
         dateSavedAt: savedRow?.savedDateTime || nowTimeStr,
         dateRemarks: savedRow?.remarks || '',
         topHalfSavedSig: nextTopSig,
-        isDateLocked: true,
-        isTopHalfLocked: true,
+        bottomHalfSavedSig: nextBottomSig,
       });
       setQuotationDateSettingsList(loadLocalQuotationDateSettings());
       setQuotationDateBackupsList(loadLocalQuotationDateBackups());
@@ -1945,15 +2298,28 @@ export default function ManualTenderDashboard({
       showToast('⚠️ முதலில் Reference No. தேர்வு செய்யவும்.');
       return;
     }
-    if (currentManualRecord.isDateLocked) {
+    if (currentManualRecord.isLocked || currentManualRecord.isDateLocked) {
       // Trigger Authorised Unlock
       handleAuthorisedUnlock();
       return;
     }
-    // First ensure current settings are saved to SQL before locking
+    // First ensure current settings & edited Comparative Statement items/rates are saved to SQL before locking
     const fy = currentManualRecord.financialYear || '2026-2027';
     const period = currentManualRecord.quotationPeriod || 'Q1 – April to June';
     const range = computeFinancialYearPeriodDates(fy, period);
+    const hasValidL1Rates = computedRows.some((r) => r.lowestRate !== null && r.lowestRate > 0);
+    if (hasValidL1Rates) {
+      syncValidComputedRowsToApprovedMaster(currentManualRecord.referenceNo);
+    }
+    syncComparativeItemsToParentAndCentralSql(
+      currentManualRecord.referenceNo,
+      computedRows,
+      currentManualRecord.companies,
+      true,
+      'LOCKED_COMPARATIVE_STATEMENT',
+      'Locked Comparative Statement (Read-Only)',
+      `Locked Comparative Statement for ${currentManualRecord.referenceNo} | L1 Total: ₹${totalLowestQuotedAmount.toFixed(2)} | Recommended: ${recommendedCompanyLabel}`
+    );
     await saveQuotationDateSettingToSql({
       referenceNo: currentManualRecord.referenceNo,
       wardId: 'M1',
@@ -1971,7 +2337,7 @@ export default function ManualTenderDashboard({
       hiddenStatus: Boolean(currentManualRecord.isDateHidden),
       savedBy: 'Tender Assistant',
       userRole: 'Tender Assistant',
-      remarks: 'Locked Quotation Date Fields & Quotation Period',
+      remarks: 'Locked Quotation Date Fields & Comparative Statement (Read-Only)',
       authorisedOverride: true,
     });
     await updateQuotationDateLockInSql({
@@ -1980,17 +2346,19 @@ export default function ManualTenderDashboard({
       lockStatus: true,
       savedBy: 'Tender Assistant',
       userRole: 'Tender Assistant',
-      remarks: 'Locked Quotation Date Fields & Quotation Period',
+      remarks: 'Locked Quotation Date Fields & Comparative Statement (Read-Only)',
     });
     updateCurrentManualRecord({
+      isLocked: true,
       isDateLocked: true,
       isTopHalfLocked: true,
       dateSaveStatus: 'Saved',
+      bottomSaveStatus: 'Saved',
     });
     setQuotationDateSettingsList(loadLocalQuotationDateSettings());
     setQuotationDateBackupsList(loadLocalQuotationDateBackups());
     showToast(
-      `🔒 All Quotation Date Fields & Quotation Period Locked for ${currentManualRecord.referenceNo}! Only authorised users can unlock and edit.`
+      `🔒 Comparative Statement Locked for ${currentManualRecord.referenceNo}! All columns are now Read-Only. Only authorised users can unlock and edit.`
     );
   };
 
@@ -2407,27 +2775,16 @@ export default function ManualTenderDashboard({
       syncValidComputedRowsToApprovedMaster(currentManualRecord.referenceNo);
     }
 
-    // Persist ONLY the Bottom Half Comparative Statement items, rates, L1 & remarks to SQL (`tender_assistant_comparative_files`)
-    syncTaFileToSql({
-      referenceNo: currentManualRecord.referenceNo,
-      wardName: currentManualRecord.wardName,
-      financialYear: currentManualRecord.financialYear,
-      quotationPeriod: currentManualRecord.quotationPeriod,
-      periodFromDate: currentManualRecord.periodFromDate,
-      periodToDate: currentManualRecord.periodToDate,
-      quotationCallDate: currentManualRecord.quotationDate,
-      lastDateForReceipt: currentManualRecord.lastDateForReceipt,
-      comparativeStatementDate: currentManualRecord.comparativeDate,
-      tenderOpenDate: currentManualRecord.tenderOpenDate,
-      companies: currentManualRecord.companies,
-      items: computedRows,
-      lockStatus: Boolean(currentManualRecord.isLocked),
-      hiddenStatus: Boolean(currentManualRecord.isDateHidden),
-      workflowStatus: 'SAVED_BOTTOM_SECTION',
-      savedBy: 'Tender Assistant',
-      action: 'Second Save – Bottom Section (Comparative Statement Rates & L1)',
-      remarks: `Second Save (Bottom Section) – Items: ${computedRows.length} | L1 Total: ₹${totalLowestQuotedAmount.toFixed(2)} | Recommended: ${recommendedCompanyLabel}`,
-    });
+    // Persist Comparative Statement items (Unit, Qty, TNMSC Rate, Old Rate), rates, L1 & remarks to central SQL
+    syncComparativeItemsToParentAndCentralSql(
+      currentManualRecord.referenceNo,
+      computedRows,
+      currentManualRecord.companies,
+      Boolean(currentManualRecord.isLocked),
+      'SAVED_BOTTOM_SECTION',
+      'Second Save – Bottom Section (Comparative Statement Rates & L1)',
+      `Second Save (Bottom Section) – Items: ${computedRows.length} | L1 Total: ₹${totalLowestQuotedAmount.toFixed(2)} | Recommended: ${recommendedCompanyLabel}`
+    );
 
     recordTenderAuditEvent({
       referenceNo: currentManualRecord.referenceNo,
@@ -3369,19 +3726,20 @@ export default function ManualTenderDashboard({
               >
                 {(() => {
                   const isFirstSaveDisabled =
-                    isTopHalfRedRoundLocked ||
+                    Boolean(currentManualRecord.isLocked) ||
                     currentManualRecord.isClearedState ||
-                    isSavingTopHalf ||
-                    isTopHalfAlreadySaved;
+                    isSavingTopHalf;
+                  const isEverythingSavedUnchanged =
+                    isTopHalfAlreadySaved && isBottomHalfAlreadySaved && !isTopHalfModifiedAfterSave && !isBottomHalfModifiedAfterSave;
                   return (
                     <button
                       type="button"
                       disabled={isFirstSaveDisabled}
                       onClick={handleSaveQuotationDatesToSql}
                       title={
-                        isTopHalfRedRoundLocked
-                          ? 'To Be Red Round is Saved & Locked in SQL Database (Editing Disabled)'
-                          : 'Save & Lock To Be Red Round (Reference/Unique/Permanent/Primary No., Period, Dates & Company List) to SQL Database'
+                        currentManualRecord.isLocked
+                          ? 'Comparative Statement is Locked in SQL Database (Read-Only)'
+                          : 'Save Unit, Required Qty., TNMSC Rate (₹), Old Rate (₹), Company Quoted Rates (₹), Dates & Company List permanently in SQL Database'
                       }
                       style={{
                         backgroundColor: isFirstSaveDisabled ? '#94a3b8' : '#16a34a',
@@ -3403,7 +3761,7 @@ export default function ManualTenderDashboard({
                       <Save size={14} />{' '}
                       {isSavingTopHalf
                         ? 'Saving...'
-                        : isTopHalfRedRoundLocked || isTopHalfAlreadySaved
+                        : isEverythingSavedUnchanged
                         ? '✓ Saved'
                         : 'Save'}
                     </button>
@@ -3415,9 +3773,9 @@ export default function ManualTenderDashboard({
                   disabled={currentManualRecord.isClearedState}
                   onClick={handleLockQuotationDates}
                   style={{
-                    backgroundColor: isTopHalfRedRoundLocked ? '#dc2626' : '#052e5c',
+                    backgroundColor: currentManualRecord.isLocked ? '#dc2626' : '#052e5c',
                     color: '#ffffff',
-                    border: isTopHalfRedRoundLocked ? '2px solid #991b1b' : '2px solid #04244b',
+                    border: currentManualRecord.isLocked ? '2px solid #991b1b' : '2px solid #04244b',
                     borderRadius: '6px',
                     padding: '5px 16px',
                     fontWeight: '900',
@@ -3429,7 +3787,7 @@ export default function ManualTenderDashboard({
                     boxShadow: '0 2px 5px rgba(5, 46, 92, 0.25)',
                   }}
                 >
-                  {isTopHalfRedRoundLocked ? (
+                  {currentManualRecord.isLocked ? (
                     <>
                       <Lock size={14} /> Locked (Unlock)
                     </>
@@ -3440,7 +3798,7 @@ export default function ManualTenderDashboard({
                   )}
                 </button>
 
-                {(isTopHalfAlreadySaved || isTopHalfRedRoundLocked) && (
+                {(isTopHalfAlreadySaved || currentManualRecord.isLocked) && (
                   <span
                     style={{
                       fontSize: '0.74rem',
@@ -3452,11 +3810,11 @@ export default function ManualTenderDashboard({
                       borderRadius: '999px',
                     }}
                   >
-                    ✓ SQL Saved {isTopHalfRedRoundLocked ? '• 🔒 Locked' : ''}
+                    ✓ SQL Saved {currentManualRecord.isLocked ? '• 🔒 Locked (Read-Only)' : ''}
                   </span>
                 )}
 
-                {!isTopHalfRedRoundLocked && isTopHalfModifiedAfterSave && (
+                {!currentManualRecord.isLocked && (isTopHalfModifiedAfterSave || isBottomHalfModifiedAfterSave) && (
                   <span
                     style={{
                       fontSize: '0.72rem',
@@ -3468,7 +3826,7 @@ export default function ManualTenderDashboard({
                       borderRadius: '999px',
                     }}
                   >
-                    ✏️ Modified – Save Enabled
+                    ✏️ Modified – Click Save
                   </span>
                 )}
 
@@ -3551,6 +3909,50 @@ export default function ManualTenderDashboard({
                 >
                   {currentManualRecord.isComparativeHidden ? <Eye size={14} /> : <EyeOff size={14} />}
                   <span>Show / Hide Comparative Statement</span>
+                </button>
+
+                {/* ✏️ Edit Button – Enables editing of Unit, Required Qty., TNMSC Rate (₹), Old Rate (₹) & Company Quoted Rate (₹) before Lock */}
+                <button
+                  type="button"
+                  disabled={currentManualRecord.isClearedState || Boolean(currentManualRecord.isLocked)}
+                  onClick={handleToggleComparativeEditMode}
+                  title={
+                    currentManualRecord.isLocked
+                      ? 'Comparative Statement is Locked (Read-Only). Unlock first to edit.'
+                      : 'Edit Unit, Required Qty., TNMSC Rate (₹), Old Rate (₹) & Company Quoted Rate (₹)'
+                  }
+                  style={{
+                    backgroundColor:
+                      currentManualRecord.isClearedState || currentManualRecord.isLocked
+                        ? '#cbd5e1'
+                        : '#ffffff',
+                    color:
+                      currentManualRecord.isClearedState || currentManualRecord.isLocked
+                        ? '#64748b'
+                        : '#b91c1c',
+                    border:
+                      currentManualRecord.isClearedState || currentManualRecord.isLocked
+                        ? '2px solid #94a3b8'
+                        : '2px solid #dc2626',
+                    borderRadius: '6px',
+                    padding: '5px 16px',
+                    fontWeight: '900',
+                    fontSize: '0.84rem',
+                    cursor:
+                      currentManualRecord.isClearedState || currentManualRecord.isLocked
+                        ? 'not-allowed'
+                        : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    boxShadow:
+                      currentManualRecord.isClearedState || currentManualRecord.isLocked
+                        ? 'none'
+                        : '0 2px 5px rgba(220, 38, 38, 0.2)',
+                  }}
+                >
+                  <Edit3 size={14} />
+                  <span>Edit</span>
                 </button>
               </div>
 
@@ -3840,7 +4242,7 @@ export default function ManualTenderDashboard({
                   padding: '8px 6px',
                   border: '1px solid #475569',
                   textAlign: 'center',
-                  width: '65px',
+                  width: '82px',
                   fontWeight: '900',
                 }}
               >
@@ -3854,7 +4256,7 @@ export default function ManualTenderDashboard({
                   padding: '8px 6px',
                   border: '1px solid #475569',
                   textAlign: 'center',
-                  width: '78px',
+                  width: '92px',
                   fontWeight: '900',
                 }}
               >
@@ -3870,7 +4272,7 @@ export default function ManualTenderDashboard({
                   padding: '8px 8px',
                   border: '1px solid #475569',
                   textAlign: 'center',
-                  width: '88px',
+                  width: '106px',
                   fontWeight: '900',
                 }}
               >
@@ -3886,7 +4288,7 @@ export default function ManualTenderDashboard({
                   padding: '8px 8px',
                   border: '1px solid #475569',
                   textAlign: 'center',
-                  width: '88px',
+                  width: '106px',
                   fontWeight: '900',
                 }}
               >
@@ -3952,9 +4354,15 @@ export default function ManualTenderDashboard({
                     textAlign: 'center',
                     fontSize: '0.78rem',
                     fontWeight: '800',
+                    minWidth: '130px',
                   }}
                 >
-                  Add Company Above (Company 1, Company 2...)
+                  <div style={{ fontSize: '0.68rem', color: '#bae6fd', fontWeight: '700' }}>
+                    Company 1 (Quoted Rate ₹)
+                  </div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: '900', marginTop: '1px' }}>
+                    Add Company Above (Company 1, Company 2...)
+                  </div>
                 </th>
               ) : (
                 (currentManualRecord.companies || []).map((comp, cIdx) => (
@@ -3966,7 +4374,7 @@ export default function ManualTenderDashboard({
                       padding: '6px 8px',
                       border: '1px solid #475569',
                       textAlign: 'center',
-                      minWidth: '105px',
+                      minWidth: '120px',
                       fontWeight: '800',
                     }}
                   >
@@ -3988,7 +4396,7 @@ export default function ManualTenderDashboard({
                       >
                         {String(comp.name || '').slice(0, 10)}
                       </span>
-                      {!refProp && !isTopHalfRedRoundLocked && (
+                      {!refProp && !currentManualRecord.isLocked && (
                         <button
                           type="button"
                           onClick={() => handleRemoveCompany(comp.id, comp.name)}
@@ -4036,148 +4444,233 @@ export default function ManualTenderDashboard({
                 </td>
               </tr>
             ) : (
-              computedRows.map((row, idx) => (
-              <tr
-                key={row.id}
-                style={{
-                  backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
-                }}
-              >
-                {/* Read-Only Item Columns */}
-                <td
-                  style={{
-                    padding: '7px 6px',
-                    border: '1px solid #64748b',
-                    textAlign: 'center',
-                    fontWeight: '800',
-                  }}
-                >
-                  {idx + 1}
-                </td>
-                <td
-                  style={{
-                    padding: '7px 10px',
-                    border: '1px solid #64748b',
-                    fontWeight: '900',
-                    color: '#0f172a',
-                  }}
-                >
-                  {row.itemName}
-                </td>
-                <td
-                  style={{
-                    padding: '7px 6px',
-                    border: '1px solid #64748b',
-                    textAlign: 'center',
-                    fontWeight: '700',
-                  }}
-                >
-                  {row.unit}
-                </td>
-                <td
-                  style={{
-                    padding: '7px 6px',
-                    border: '1px solid #64748b',
-                    textAlign: 'center',
-                    fontWeight: '900',
-                  }}
-                >
-                  {row.requiredQty}
-                </td>
-                <td
-                  style={{
-                    padding: '7px 8px',
-                    border: '1px solid #64748b',
-                    textAlign: 'right',
-                    fontWeight: '700',
-                    backgroundColor: '#faf5ff',
-                  }}
-                >
-                  {Number(row.tnmscRate) > 0 ? Number(row.tnmscRate).toFixed(2) : '—'}
-                </td>
-                <td
-                  style={{
-                    padding: '7px 8px',
-                    border: '1px solid #64748b',
-                    textAlign: 'right',
-                    fontWeight: '700',
-                    backgroundColor: '#fff7ed',
-                  }}
-                >
-                  {Number(row.oldRate) > 0
-                    ? Number(row.oldRate).toLocaleString('en-IN', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })
-                    : '0'}
-                </td>
-
-                {/* Dynamic Company Rate Columns */}
-                {(currentManualRecord.companies || []).length === 0 ? (
-                  <td
+              computedRows.map((row, idx) => {
+                const isRowLockedOrPrint = Boolean(
+                  refProp || currentManualRecord.isLocked || !isEditingComparativeColumns
+                );
+                return (
+                  <tr
+                    key={row.id}
                     style={{
-                      padding: '7px 8px',
-                      border: '1px solid #64748b',
-                      textAlign: 'center',
-                      color: '#94a3b8',
-                      fontSize: '0.78rem',
-                      fontWeight: '700',
+                      backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
                     }}
                   >
-                    —
-                  </td>
-                ) : (
-                  (currentManualRecord.companies || []).map((comp) => {
-                    const val = row.companyRates[comp.id];
-                    const numVal = val !== '' && val !== undefined ? Number(val) : NaN;
-                    const isL1Cell =
-                      !isNaN(numVal) &&
-                      numVal > 0 &&
-                      row.lowestRate !== null &&
-                      numVal === row.lowestRate;
+                    {/* Sl. No. & Item Name */}
+                    <td
+                      style={{
+                        padding: '7px 6px',
+                        border: '1px solid #64748b',
+                        textAlign: 'center',
+                        fontWeight: '800',
+                      }}
+                    >
+                      {idx + 1}
+                    </td>
+                    <td
+                      style={{
+                        padding: '7px 10px',
+                        border: '1px solid #64748b',
+                        fontWeight: '900',
+                        color: '#0f172a',
+                      }}
+                    >
+                      {row.itemName}
+                    </td>
 
-                    return (
+                    {/* 1. Editable Unit Column */}
+                    <td
+                      style={{
+                        padding: '5px 5px',
+                        border: '1px solid #64748b',
+                        textAlign: 'center',
+                        fontWeight: '700',
+                      }}
+                    >
+                      {isRowLockedOrPrint ? (
+                        <span>{row.unit || 'No'}</span>
+                      ) : (
+                        <input
+                          type="text"
+                          list="comparative-unit-options"
+                          value={row.unit ?? 'No'}
+                          onChange={(e) =>
+                            handleComparativeItemFieldChange(row.id, 'unit', e.target.value)
+                          }
+                          placeholder="No"
+                          style={{
+                            width: '100%',
+                            padding: '5px 4px',
+                            borderRadius: '4px',
+                            border: '1px solid #94a3b8',
+                            backgroundColor: '#ffffff',
+                            fontWeight: '800',
+                            color: '#0f172a',
+                            textAlign: 'center',
+                            fontSize: '0.82rem',
+                            boxSizing: 'border-box',
+                          }}
+                        />
+                      )}
+                    </td>
+
+                    {/* 2. Editable Required Qty. Column */}
+                    <td
+                      style={{
+                        padding: '5px 5px',
+                        border: '1px solid #64748b',
+                        textAlign: 'center',
+                        fontWeight: '900',
+                      }}
+                    >
+                      {isRowLockedOrPrint ? (
+                        <span>{row.requiredQty}</span>
+                      ) : (
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={row.requiredQty ?? ''}
+                          onChange={(e) =>
+                            handleComparativeItemFieldChange(row.id, 'requiredQty', e.target.value)
+                          }
+                          placeholder="1"
+                          style={{
+                            width: '100%',
+                            padding: '5px 5px',
+                            borderRadius: '4px',
+                            border: '1px solid #94a3b8',
+                            backgroundColor: '#ffffff',
+                            fontWeight: '900',
+                            color: '#0f172a',
+                            textAlign: 'center',
+                            fontSize: '0.84rem',
+                            boxSizing: 'border-box',
+                          }}
+                        />
+                      )}
+                    </td>
+
+                    {/* 3. Editable TNMSC Rate (₹) Column */}
+                    <td
+                      style={{
+                        padding: '5px 6px',
+                        border: '1px solid #64748b',
+                        textAlign: 'right',
+                        fontWeight: '700',
+                        backgroundColor: '#faf5ff',
+                      }}
+                    >
+                      {isRowLockedOrPrint ? (
+                        <span>
+                          {Number(row.tnmscRate) > 0 ? Number(row.tnmscRate).toFixed(2) : '—'}
+                        </span>
+                      ) : (
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder="0.00"
+                          value={
+                            row.tnmscRate === 0 || row.tnmscRate === '0'
+                              ? ''
+                              : (row.tnmscRate ?? '')
+                          }
+                          onChange={(e) =>
+                            handleComparativeItemFieldChange(row.id, 'tnmscRate', e.target.value)
+                          }
+                          style={{
+                            width: '100%',
+                            padding: '5px 6px',
+                            borderRadius: '4px',
+                            border: '1px solid #a855f7',
+                            backgroundColor: '#ffffff',
+                            fontWeight: '800',
+                            color: '#0f172a',
+                            textAlign: 'right',
+                            fontSize: '0.84rem',
+                            boxSizing: 'border-box',
+                          }}
+                        />
+                      )}
+                    </td>
+
+                    {/* 4. Editable Old Rate (₹) Column */}
+                    <td
+                      style={{
+                        padding: '5px 6px',
+                        border: '1px solid #64748b',
+                        textAlign: 'right',
+                        fontWeight: '700',
+                        backgroundColor: '#fff7ed',
+                      }}
+                    >
+                      {isRowLockedOrPrint ? (
+                        <span>
+                          {Number(row.oldRate) > 0
+                            ? Number(row.oldRate).toLocaleString('en-IN', {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })
+                            : '0'}
+                        </span>
+                      ) : (
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder="0.00"
+                          value={
+                            row.oldRate === 0 || row.oldRate === '0'
+                              ? ''
+                              : (row.oldRate ?? '')
+                          }
+                          onChange={(e) =>
+                            handleComparativeItemFieldChange(row.id, 'oldRate', e.target.value)
+                          }
+                          style={{
+                            width: '100%',
+                            padding: '5px 6px',
+                            borderRadius: '4px',
+                            border: '1px solid #d97706',
+                            backgroundColor: '#ffffff',
+                            fontWeight: '800',
+                            color: '#0f172a',
+                            textAlign: 'right',
+                            fontSize: '0.84rem',
+                            boxSizing: 'border-box',
+                          }}
+                        />
+                      )}
+                    </td>
+
+                    {/* Dynamic Company Rate Columns */}
+                    {(currentManualRecord.companies || []).length === 0 ? (
                       <td
-                        key={comp.id}
                         style={{
                           padding: '5px 6px',
                           border: '1px solid #64748b',
                           textAlign: 'right',
-                          backgroundColor: isL1Cell ? '#bbf7d0' : '#ffffff',
-                          fontWeight: isL1Cell ? '900' : '700',
+                          backgroundColor: '#ffffff',
+                          fontWeight: '700',
                         }}
                       >
                         {refProp || currentManualRecord.isLocked ? (
-                          <span
-                            style={{
-                              display: 'block',
-                              padding: '2px 4px',
-                              fontWeight: isL1Cell ? '900' : '700',
-                              color: isL1Cell ? '#064e3b' : '#0f172a',
-                            }}
-                          >
-                            {!isNaN(numVal) && numVal > 0
-                              ? numVal.toLocaleString('en-IN', {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                })
-                              : '—'}
-                          </span>
+                          <span style={{ color: '#94a3b8' }}>—</span>
                         ) : (
                           <input
                             type="number"
                             step="0.01"
                             min="0"
                             placeholder="0.00"
-                            value={val}
-                            onChange={(e) => handleRateChange(comp.id, row.id, e.target.value)}
+                            value={currentManualRecord.ratesMap?.['COMP-001']?.[row.id] ?? ''}
+                            onChange={(e) => handleRateChange('COMP-001', row.id, e.target.value)}
                             style={{
                               width: '100%',
                               padding: '5px 6px',
                               borderRadius: '4px',
-                              border: isL1Cell ? '2px solid #16a34a' : '1px solid #94a3b8',
-                              backgroundColor: isL1Cell ? '#dcfce7' : '#ffffff',
-                              fontWeight: isL1Cell ? '900' : '700',
+                              border: '1px solid #94a3b8',
+                              backgroundColor: '#ffffff',
+                              fontWeight: '700',
                               color: '#0f172a',
                               textAlign: 'right',
                               fontSize: '0.84rem',
@@ -4186,9 +4679,69 @@ export default function ManualTenderDashboard({
                           />
                         )}
                       </td>
-                    );
-                  })
-                )}
+                    ) : (
+                      (currentManualRecord.companies || []).map((comp) => {
+                        const val = row.companyRates[comp.id];
+                        const numVal = val !== '' && val !== undefined ? Number(val) : NaN;
+                        const isL1Cell =
+                          !isNaN(numVal) &&
+                          numVal > 0 &&
+                          row.lowestRate !== null &&
+                          numVal === row.lowestRate;
+
+                        return (
+                          <td
+                            key={comp.id}
+                            style={{
+                              padding: '5px 6px',
+                              border: '1px solid #64748b',
+                              textAlign: 'right',
+                              backgroundColor: isL1Cell ? '#bbf7d0' : '#ffffff',
+                              fontWeight: isL1Cell ? '900' : '700',
+                            }}
+                          >
+                            {refProp || currentManualRecord.isLocked ? (
+                              <span
+                                style={{
+                                  display: 'block',
+                                  padding: '2px 4px',
+                                  fontWeight: isL1Cell ? '900' : '700',
+                                  color: isL1Cell ? '#064e3b' : '#0f172a',
+                                }}
+                              >
+                                {!isNaN(numVal) && numVal > 0
+                                  ? numVal.toLocaleString('en-IN', {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2,
+                                    })
+                                  : '—'}
+                              </span>
+                            ) : (
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                placeholder="0.00"
+                                value={val}
+                                onChange={(e) => handleRateChange(comp.id, row.id, e.target.value)}
+                                style={{
+                                  width: '100%',
+                                  padding: '5px 6px',
+                                  borderRadius: '4px',
+                                  border: isL1Cell ? '2px solid #16a34a' : '1px solid #94a3b8',
+                                  backgroundColor: isL1Cell ? '#dcfce7' : '#ffffff',
+                                  fontWeight: isL1Cell ? '900' : '700',
+                                  color: '#0f172a',
+                                  textAlign: 'right',
+                                  fontSize: '0.84rem',
+                                  boxSizing: 'border-box',
+                                }}
+                              />
+                            )}
+                          </td>
+                        );
+                      })
+                    )}
 
                 {/* Lowest Rate (Green) */}
                 <td
@@ -4223,10 +4776,27 @@ export default function ManualTenderDashboard({
                   {row.selectedCompanyName}
                 </td>
               </tr>
-            ))
+                );
+              })
             )}
           </tbody>
         </table>
+        <datalist id="comparative-unit-options">
+          <option value="No" />
+          <option value="Nos" />
+          <option value="Box" />
+          <option value="Set" />
+          <option value="Kg" />
+          <option value="Lr" />
+          <option value="Length" />
+          <option value="Bottle" />
+          <option value="Pack" />
+          <option value="Roll" />
+          <option value="Pair" />
+          <option value="Tube" />
+          <option value="Vial" />
+          <option value="Strip" />
+        </datalist>
 
         {/* Total Lowest Quoted Amount & Recommended Company Bar (Yellow Highlights) */}
         <div

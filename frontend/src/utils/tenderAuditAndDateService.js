@@ -819,14 +819,63 @@ export async function fetchWmoRequisitionsFromSql(referenceNo = '') {
   return [];
 }
 
-export function syncCpVerificationToSql(payload) {
+export async function fetchEtenderRequirementsFromSql(role = 'ALL') {
   try {
-    fetchTenderApi(`/api/tenders/workflow/cp-verification`, {
+    const qs = role ? `?role=${encodeURIComponent(role)}` : '';
+    const resp = await fetchTenderApi(`/api/tenders/etender/requirements${qs}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (Array.isArray(data)) return data;
+    }
+  } catch {}
+  return [];
+}
+
+export async function syncEtenderRequirementToSql(payload) {
+  try {
+    const resp = await fetchTenderApi(`/api/tenders/etender/requirements`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-    }).catch(() => {});
+    });
+    if (resp.ok) {
+      return await resp.json();
+    }
   } catch {}
+  return null;
+}
+
+export async function transitionEtenderWorkflowInSql(requirementId, payload) {
+  try {
+    const resp = await fetchTenderApi(
+      `/api/tenders/etender/requirements/${encodeURIComponent(requirementId)}/workflow-transition`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }
+    );
+    if (resp.ok) {
+      return await resp.json();
+    }
+  } catch {}
+  return null;
+}
+
+export async function syncCpVerificationToSql(payload) {
+  try {
+    const resp = await fetchTenderApi(`/api/tenders/workflow/cp-verification`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (resp.ok) {
+      return await resp.json();
+    }
+  } catch {}
+  return null;
 }
 
 export function syncTaFileToSql(payload) {

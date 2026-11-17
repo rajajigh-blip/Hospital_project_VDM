@@ -55,6 +55,9 @@ import {
   recordTenderAuditEvent,
   syncWmoRequisitionToSql,
   fetchWmoRequisitionsFromSql,
+  fetchEtenderRequirementsFromSql,
+  syncEtenderRequirementToSql,
+  transitionEtenderWorkflowInSql,
   formatNowDdMmYyyyTime,
   syncCpVerificationToSql,
   syncTaFileToSql,
@@ -1191,171 +1194,219 @@ export default function ETenderSystemPage() {
       }
     } catch {}
 
-    // 2. Sync Requirements from Backend SQL Database (https://api.ghvdm.org/api/tenders/etender/requirements?role=ALL)
-    fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements?role=ALL`)
-      .then((res) => (res.ok ? res.json() : []))
-      .then((remoteList) => {
-        if (!Array.isArray(remoteList)) return;
-        setTenders((prevTenders) => {
-          const byKey = new Map();
-          const makeRefKey = (tObj) =>
-            String(tObj?.id || tObj?.requirementId || tObj?.originalRefNo || tObj?.originalRequirementRefNo || tObj?.tenderFileNo || '').trim();
-          prevTenders.forEach((t) => {
-            if (t && !isReferenceRejectedOrDeleted(t.id, t.originalRefNo || t.tenderFileNo || t.quotationRefNo)) {
-              byKey.set(makeRefKey(t), t);
-            } else if (t) {
-              byKey.set(makeRefKey(t), { ...t, isDeleted: true });
-            }
-          });
-          let changed = false;
-          remoteList.forEach((r) => {
-            if (!r) return;
-            const reqId = r.requirementId || r.id;
-            const refNo = r.originalRequirementRefNo || r.originalRefNo || reqId;
-            if (!reqId && !refNo) return;
-            if (isReferenceRejectedOrDeleted(reqId, refNo)) return;
-            let parsedDocSnapshot = null;
-            try {
-              if (r.attachedDocumentsJson) {
-                const docData = JSON.parse(r.attachedDocumentsJson);
-                if (docData && typeof docData === 'object' && !Array.isArray(docData) && docData.id) {
-                  parsedDocSnapshot = docData;
-                }
-              }
-            } catch {}
-            let parsedItems = Array.isArray(r.items) ? r.items : [];
-            if (parsedItems.length === 0 && r.itemDetailsJson) {
-              try {
-                const p = JSON.parse(r.itemDetailsJson);
-                if (Array.isArray(p)) parsedItems = p;
-              } catch {}
-            }
-            const existing =
-              byKey.get(String(reqId)) ||
-              Array.from(byKey.values()).find(
-                (t) =>
-                  t &&
-                  (t.id === reqId ||
-                    t.originalRefNo === refNo ||
-                    t.tenderFileNo === refNo)
-              );
-            const isInd = Boolean(parsedDocSnapshot?.isIndentRequisition || /INDENT/i.test(String(refNo || '')));
-            const reconstructed = {
-              ...(parsedDocSnapshot || {}),
-              ...(existing || {}),
-              id: existing?.id || reqId || `tnd-${Date.now()}`,
-              tenderFileNo: existing?.tenderFileNo || refNo,
-              originalRefNo: existing?.originalRefNo || refNo,
-              quotationRefNo: !isInd ? (existing?.quotationRefNo || refNo) : existing?.quotationRefNo,
-              indentRefNo: isInd ? (existing?.indentRefNo || refNo) : existing?.indentRefNo,
-              isIndentRequisition: isInd,
-              wardName: existing?.wardName || r.wardName || 'Male Ward – 1',
-              fullWardName: existing?.fullWardName || r.wardName || 'Male Ward – 1',
-              doctorName: existing?.doctorName || r.doctorName || 'Dr. R. Karthikeyan, MBBS, MD',
-              category: existing?.category || r.category || 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
-              status: existing?.status || r.workflowStatus || (r.chiefPharmacistForwarded ? 'QUOTATION_CALL' : 'PENDING_PHARMACIST'),
-              workflowStatus: existing?.workflowStatus || r.workflowStatus || (r.chiefPharmacistForwarded ? 'ASSISTANT_PENDING' : 'PHARMACIST_PENDING'),
-              forwardedToPharmacist: true,
-              chiefPharmacistForwarded: Boolean(existing?.chiefPharmacistForwarded || r.chiefPharmacistForwarded),
-              pharmacistNote: existing?.pharmacistNote || r.pharmacistRecommendation || '',
-              remarks: existing?.remarks || r.pharmacistRecommendation || '',
-              quarterPeriod: existing?.quarterPeriod || r.quarterPeriod || '',
-              tenderPeriodFrom: existing?.tenderPeriodFrom || r.tenderPeriodFrom || '25/10/2026',
-              tenderPeriodTo: existing?.tenderPeriodTo || r.tenderPeriodTo || '01/11/2026',
-              tenderOpeningDate: existing?.tenderOpeningDate || r.tenderOpeningDate || '26/10/2026',
-              tenderOpeningStatus: existing?.tenderOpeningStatus || r.tenderOpeningStatus || 'Not Opened',
-              taForwardedToSuperintendent: Boolean(existing?.taForwardedToSuperintendent || r.taForwardedToSuperintendent),
-              supForwardedToJAO: Boolean(existing?.supForwardedToJAO || r.supForwardedToJAO),
-              jaoApproved: Boolean(existing?.jaoApproved || r.jaoApproved),
-              items:
-                existing?.items && existing.items.length > 0
-                  ? existing.items
-                  : parsedItems.length > 0
-                  ? parsedItems
-                  : parsedDocSnapshot?.items || [],
-              quotations: existing?.quotations || parsedDocSnapshot?.quotations || [],
-              quotationsByQuarter: existing?.quotationsByQuarter || r.quotationsByQuarter || parsedDocSnapshot?.quotationsByQuarter || {},
-              companyDispatches: existing?.companyDispatches || parsedDocSnapshot?.companyDispatches || {},
-            };
-            const existingHasNoItems = !existing || !Array.isArray(existing.items) || existing.items.length === 0;
-            const serverHasItems = Array.isArray(reconstructed.items) && reconstructed.items.length > 0;
-            if (!existing || (existingHasNoItems && serverHasItems)) {
-              byKey.set(makeRefKey(reconstructed), reconstructed);
-              changed = true;
-            }
-          });
-          const mergedList = Array.from(byKey.values());
-          return changed ? mergedList : prevTenders;
-        });
-      })
-      .catch(() => {});
+    // 2. Central PostgreSQL Real-Time Synchronisation (Single Source of Truth across ALL computers & dashboards)
+    const syncAllRequirementsFromCentralSql = async () => {
+      try {
+        const [remoteList, wmoSqlList] = await Promise.all([
+          fetchEtenderRequirementsFromSql('ALL'),
+          fetchWmoRequisitionsFromSql(),
+        ]);
 
-    // 2b. Also restore any saved or auto-drafted WMO Quotation Requisitions from dedicated SQL table `ward_medical_officer_requisitions`
-    fetchWmoRequisitionsFromSql()
-      .then((wmoSqlList) => {
-        if (!Array.isArray(wmoSqlList) || wmoSqlList.length === 0) return;
+        const hasRemoteArray = Array.isArray(remoteList);
+        const hasWmoArray = Array.isArray(wmoSqlList);
+        if (!hasRemoteArray && !hasWmoArray) return;
+
         setTenders((prevTenders) => {
+          const normRef = (val) =>
+            String(val || '')
+              .split(/\s+Dated:/i)[0]
+              .trim()
+              .toLowerCase();
+
           const byRef = new Map();
+          const prevByRef = new Map();
           prevTenders.forEach((t) => {
             if (!t) return;
-            const cleanRef = String(t.originalRefNo || t.tenderFileNo || t.quotationRefNo || t.id || '')
-              .split(/\s+Dated:/i)[0]
-              .trim();
-            if (cleanRef) byRef.set(cleanRef, t);
+            const cleanRef = normRef(t.originalRefNo || t.tenderFileNo || t.quotationRefNo || t.id);
+            if (cleanRef) prevByRef.set(cleanRef, t);
           });
-          let addedOrUpdated = false;
-          const nextList = [...prevTenders];
-          wmoSqlList.forEach((wRow) => {
-            if (!wRow || !wRow.referenceNo) return;
-            const rowStatusUpper = String(wRow.status || wRow.workflowStatus || '').toUpperCase();
-            if (rowStatusUpper === 'CANCELLED' || rowStatusUpper === 'REJECTED_DELETED') return;
-            if (isReferenceRejectedOrDeleted(wRow.referenceNo, wRow.referenceNo)) return;
-            const cleanRef = String(wRow.referenceNo).split(/\s+Dated:/i)[0].trim();
-            const isTempRef = /^TEMP-/i.test(cleanRef);
-            const isDraftRow = rowStatusUpper === 'DRAFT' || isTempRef;
-            const parsedItems = Array.isArray(wRow.items) ? wRow.items : [];
-            if (parsedItems.length === 0 && !isDraftRow) return;
-            let fullSnap = null;
-            if (wRow.fullPayloadJson) {
-              try {
-                fullSnap = JSON.parse(wRow.fullPayloadJson);
-              } catch {}
+
+          // Keep only unsaved local Temporary Drafts (Temp-XXXX) that haven't been committed yet
+          prevTenders.forEach((t) => {
+            if (!t) return;
+            const refStr = String(t.originalRefNo || t.tenderFileNo || t.quotationRefNo || t.id || '').trim();
+            const cleanRef = normRef(refStr);
+            if (!cleanRef || isReferenceRejectedOrDeleted(t.id, refStr)) return;
+            if (t.isTemporaryRef || t.isDraft || /^temp-/i.test(cleanRef)) {
+              byRef.set(cleanRef, t);
             }
-            const existing = byRef.get(cleanRef);
-            if (!existing) {
+          });
+
+          // 1. Merge `etender_requirements` rows from central PostgreSQL
+          if (hasRemoteArray) {
+            remoteList.forEach((r) => {
+              if (!r) return;
+              const reqId = r.requirementId || r.id;
+              const refNo = r.originalRequirementRefNo || r.originalRefNo || reqId;
+              const cleanRef = normRef(refNo || reqId);
+              if (!cleanRef || isReferenceRejectedOrDeleted(reqId, refNo)) return;
+              const wfUpper = String(r.workflowStatus || '').toUpperCase();
+              if (wfUpper === 'CANCELLED' || wfUpper === 'REJECTED_DELETED') return;
+
+              let parsedDocSnapshot = null;
+              try {
+                if (r.attachedDocumentsJson) {
+                  const docData = JSON.parse(r.attachedDocumentsJson);
+                  if (docData && typeof docData === 'object' && !Array.isArray(docData)) {
+                    parsedDocSnapshot = docData;
+                  }
+                }
+              } catch {}
+
+              let parsedItems = Array.isArray(r.items) ? r.items : [];
+              if (parsedItems.length === 0 && r.itemDetailsJson) {
+                try {
+                  const p = JSON.parse(r.itemDetailsJson);
+                  if (Array.isArray(p)) parsedItems = p;
+                } catch {}
+              }
+
+              const existingLocal = prevByRef.get(cleanRef);
+              const isInd = Boolean(parsedDocSnapshot?.isIndentRequisition || /INDENT/i.test(String(refNo || '')));
+              const isCpForwarded = Boolean(
+                r.chiefPharmacistForwarded ||
+                  parsedDocSnapshot?.chiefPharmacistForwarded ||
+                  ['ASSISTANT_PENDING', 'QUOTATION_CALL', 'SUPERINTENDENT_PENDING', 'JAO_PENDING', 'APPROVED'].includes(wfUpper)
+              );
+
+              const serverUpdatedAtMs = r.updatedAt ? new Date(r.updatedAt).getTime() : 0;
+              const resolvedItems =
+                parsedItems.length > 0
+                  ? parsedItems
+                  : Array.isArray(parsedDocSnapshot?.items) && parsedDocSnapshot.items.length > 0
+                  ? parsedDocSnapshot.items
+                  : existingLocal?.items || [];
+
+              const reconstructed = {
+                ...(existingLocal || {}),
+                ...(parsedDocSnapshot || {}),
+                id: reqId || parsedDocSnapshot?.id || existingLocal?.id || `tnd-${Date.now()}`,
+                tenderFileNo: refNo || existingLocal?.tenderFileNo,
+                originalRefNo: refNo || existingLocal?.originalRefNo,
+                quotationRefNo: !isInd ? (refNo || existingLocal?.quotationRefNo) : existingLocal?.quotationRefNo,
+                indentRefNo: isInd ? (refNo || existingLocal?.indentRefNo) : existingLocal?.indentRefNo,
+                isIndentRequisition: isInd,
+                wardName: r.wardName || parsedDocSnapshot?.wardName || existingLocal?.wardName || 'Male Ward – 1',
+                fullWardName: r.wardName || parsedDocSnapshot?.fullWardName || existingLocal?.fullWardName || 'Male Ward – 1',
+                doctorName: r.doctorName || parsedDocSnapshot?.doctorName || existingLocal?.doctorName || 'Ward Medical Officer',
+                category: r.category || parsedDocSnapshot?.category || existingLocal?.category || 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
+                status: isCpForwarded
+                  ? 'QUOTATION_CALL'
+                  : r.workflowStatus || parsedDocSnapshot?.status || existingLocal?.status || 'PENDING_PHARMACIST',
+                workflowStatus: isCpForwarded
+                  ? 'ASSISTANT_PENDING'
+                  : r.workflowStatus || parsedDocSnapshot?.workflowStatus || existingLocal?.workflowStatus || 'PHARMACIST_PENDING',
+                forwardedToPharmacist: true,
+                chiefPharmacistForwarded: isCpForwarded,
+                pharmacistNote:
+                  r.pharmacistRecommendation ||
+                  parsedDocSnapshot?.pharmacistNote ||
+                  existingLocal?.pharmacistNote ||
+                  '',
+                remarks:
+                  r.pharmacistRecommendation ||
+                  parsedDocSnapshot?.remarks ||
+                  existingLocal?.remarks ||
+                  '',
+                quarterPeriod: r.quarterPeriod || parsedDocSnapshot?.quarterPeriod || existingLocal?.quarterPeriod || '',
+                tenderPeriodFrom: r.tenderPeriodFrom || parsedDocSnapshot?.tenderPeriodFrom || existingLocal?.tenderPeriodFrom || '25/10/2026',
+                tenderPeriodTo: r.tenderPeriodTo || parsedDocSnapshot?.tenderPeriodTo || existingLocal?.tenderPeriodTo || '01/11/2026',
+                tenderOpeningDate: r.tenderOpeningDate || parsedDocSnapshot?.tenderOpeningDate || existingLocal?.tenderOpeningDate || '26/10/2026',
+                tenderOpeningStatus: r.tenderOpeningStatus || parsedDocSnapshot?.tenderOpeningStatus || existingLocal?.tenderOpeningStatus || 'Not Opened',
+                taForwardedToSuperintendent: Boolean(r.taForwardedToSuperintendent || parsedDocSnapshot?.taForwardedToSuperintendent),
+                supForwardedToJAO: Boolean(r.supForwardedToJao || r.supForwardedToJAO || parsedDocSnapshot?.supForwardedToJAO),
+                jaoApproved: Boolean(r.jaoApproved || parsedDocSnapshot?.jaoApproved),
+                items: resolvedItems,
+                quotations: parsedDocSnapshot?.quotations || existingLocal?.quotations || [],
+                quotationsByQuarter:
+                  r.quotationsByQuarter ||
+                  parsedDocSnapshot?.quotationsByQuarter ||
+                  existingLocal?.quotationsByQuarter ||
+                  {},
+                companyDispatches:
+                  parsedDocSnapshot?.companyDispatches || existingLocal?.companyDispatches || {},
+                updatedAtMs: serverUpdatedAtMs,
+              };
+
+              byRef.set(cleanRef, reconstructed);
+            });
+          }
+
+          // 2. Merge `ward_medical_officer_requisitions` rows from central PostgreSQL
+          if (hasWmoArray) {
+            wmoSqlList.forEach((wRow) => {
+              if (!wRow || !wRow.referenceNo) return;
+              const rowStatusUpper = String(wRow.status || wRow.workflowStatus || '').toUpperCase();
+              if (rowStatusUpper === 'CANCELLED' || rowStatusUpper === 'REJECTED_DELETED') return;
+              if (isReferenceRejectedOrDeleted(wRow.referenceNo, wRow.referenceNo)) return;
+              const cleanRefStr = String(wRow.referenceNo).split(/\s+Dated:/i)[0].trim();
+              const cleanRef = normRef(cleanRefStr);
+              const isTempRef = /^TEMP-/i.test(cleanRefStr);
+              const isDraftRow = rowStatusUpper === 'DRAFT' || isTempRef;
+              const parsedItems = Array.isArray(wRow.items) ? wRow.items : [];
+              if (parsedItems.length === 0 && !isDraftRow) return;
+
+              let fullSnap = null;
+              if (wRow.fullPayloadJson) {
+                try {
+                  fullSnap = JSON.parse(wRow.fullPayloadJson);
+                } catch {}
+              }
+
+              const existingInMap = byRef.get(cleanRef);
+              const prevLocal = prevByRef.get(cleanRef);
+              const wmoUpdatedAtMs = wRow.updatedAt ? new Date(wRow.updatedAt).getTime() : 0;
+
+              const isCpForwardedRow =
+                Boolean(existingInMap?.chiefPharmacistForwarded) ||
+                Boolean(fullSnap?.chiefPharmacistForwarded) ||
+                ['ASSISTANT_PENDING', 'QUOTATION_CALL', 'SUPERINTENDENT_PENDING', 'JAO_PENDING', 'APPROVED'].includes(rowStatusUpper);
+              const isForwarded = Boolean(wRow.forwardedToPharmacist || isCpForwardedRow || existingInMap?.forwardedToPharmacist);
+              const isRowLocked = Boolean(!isDraftRow && (wRow.isLocked || rowStatusUpper === 'LOCKED' || isForwarded));
+
               const wardCode = extractWardCode(wRow.wardName || 'Male Ward – 1 (M1)');
               const fullWard = resolveFullWardName(wRow.wardName, wardCode);
               const dateDash = wRow.requirementDate || getBritishDateNow();
               const fullRefLine = String(wRow.referenceNo).includes('Dated:')
                 ? wRow.referenceNo
-                : `${cleanRef} Dated:${dateDash}`;
-              const isCpForwardedRow =
-                Boolean(fullSnap?.chiefPharmacistForwarded) ||
-                ['ASSISTANT_PENDING', 'QUOTATION_CALL', 'SUPERINTENDENT_PENDING', 'JAO_PENDING', 'APPROVED'].includes(rowStatusUpper);
-              const isForwarded = Boolean(wRow.forwardedToPharmacist || isCpForwardedRow);
-              const isRowLocked = Boolean(!isDraftRow && (wRow.isLocked || rowStatusUpper === 'LOCKED' || isForwarded));
-              const restoredTender = {
+                : `${cleanRefStr} Dated:${dateDash}`;
+
+              // Prefer whichever source (`etender_requirements` vs `ward_medical_officer_requisitions`) has the newer timestamp or verified rates
+              const useWmoItems =
+                !existingInMap ||
+                !Array.isArray(existingInMap.items) ||
+                existingInMap.items.length === 0 ||
+                (wmoUpdatedAtMs > (existingInMap.updatedAtMs || 0) && parsedItems.length > 0);
+
+              const mergedRecord = {
+                ...(prevLocal || {}),
                 ...(fullSnap && typeof fullSnap === 'object' ? fullSnap : {}),
-                id: fullSnap?.id || `tnd-sql-${wRow.id || Date.now()}`,
+                ...(existingInMap || {}),
+                id:
+                  existingInMap?.id ||
+                  fullSnap?.id ||
+                  prevLocal?.id ||
+                  `tnd-sql-${wRow.id || cleanRefStr}`,
                 refCode:
-                  cleanRef.match(/R\.No:(\d+)/i)?.[1] ||
-                  cleanRef.match(/Temp-0*(\d+)/i)?.[1]?.padStart(3, '0') ||
+                  cleanRefStr.match(/R\.No:(\d+)/i)?.[1] ||
+                  cleanRefStr.match(/Temp-0*(\d+)/i)?.[1]?.padStart(3, '0') ||
+                  existingInMap?.refCode ||
                   '001',
-                isIndentRequisition: /INDENT/i.test(cleanRef),
+                isIndentRequisition: Boolean(existingInMap?.isIndentRequisition || /INDENT/i.test(cleanRefStr)),
                 isTemporaryRef: isTempRef,
                 isDraft: isDraftRow,
-                quotationRefNo: fullRefLine,
-                tenderFileNo: fullRefLine,
-                originalRefNo: fullRefLine,
-                title: `${fullWard} (${wardCode}) – ${wRow.category || 'Medicine Procurement'}`,
+                quotationRefNo: existingInMap?.quotationRefNo || fullRefLine,
+                tenderFileNo: existingInMap?.tenderFileNo || fullRefLine,
+                originalRefNo: existingInMap?.originalRefNo || fullRefLine,
+                title: `${fullWard} (${wardCode}) – ${wRow.category || existingInMap?.category || 'Medicine Procurement'}`,
                 wardCode,
                 fullWardName: fullWard,
                 wardName: fullWard,
-                doctorName: wRow.doctorName || 'Ward Medical Officer',
+                doctorName: wRow.doctorName || existingInMap?.doctorName || 'Ward Medical Officer',
                 requirementDate: String(dateDash).replace(/-/g, '/'),
-                uploadedFileName: wRow.uploadedFileName || '',
-                uploadedFileData: wRow.uploadedFileData || '',
-                category: wRow.category || 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
+                uploadedFileName: wRow.uploadedFileName || existingInMap?.uploadedFileName || '',
+                uploadedFileData: wRow.uploadedFileData || existingInMap?.uploadedFileData || '',
+                category: wRow.category || existingInMap?.category || 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
                 status: isCpForwardedRow
                   ? 'QUOTATION_CALL'
                   : isForwarded
@@ -1378,44 +1429,61 @@ export default function ETenderSystemPage() {
                 chiefPharmacistForwarded: isCpForwardedRow,
                 isLocked: isRowLocked,
                 isWmoLocked: isRowLocked,
-                items: parsedItems,
-                quotations: fullSnap?.quotations || [],
-                quotationsByQuarter: fullSnap?.quotationsByQuarter || {},
-                companyDispatches: fullSnap?.companyDispatches || {},
+                items: useWmoItems ? parsedItems : existingInMap.items,
+                quotations: existingInMap?.quotations || fullSnap?.quotations || prevLocal?.quotations || [],
+                quotationsByQuarter:
+                  existingInMap?.quotationsByQuarter ||
+                  fullSnap?.quotationsByQuarter ||
+                  prevLocal?.quotationsByQuarter ||
+                  {},
+                companyDispatches:
+                  existingInMap?.companyDispatches ||
+                  fullSnap?.companyDispatches ||
+                  prevLocal?.companyDispatches ||
+                  {},
+                updatedAtMs: Math.max(wmoUpdatedAtMs, existingInMap?.updatedAtMs || 0),
               };
-              nextList.unshift(restoredTender);
-              byRef.set(cleanRef, restoredTender);
-              addedOrUpdated = true;
-            } else {
-              const isCpForwardedRow =
-                Boolean(existing.chiefPharmacistForwarded) ||
-                Boolean(fullSnap?.chiefPharmacistForwarded) ||
-                ['ASSISTANT_PENDING', 'QUOTATION_CALL', 'SUPERINTENDENT_PENDING', 'JAO_PENDING', 'APPROVED'].includes(rowStatusUpper);
-              const needsItemRestore = (!existing.items || existing.items.length === 0) && parsedItems.length > 0;
-              const needsCpForwardSync = isCpForwardedRow && !existing.chiefPharmacistForwarded;
-              if (needsItemRestore || needsCpForwardSync) {
-                const idx = nextList.findIndex((x) => x && x.id === existing.id);
-                if (idx >= 0) {
-                  nextList[idx] = {
-                    ...existing,
-                    items: needsItemRestore ? parsedItems : existing.items,
-                    category: existing.category || wRow.category,
-                    doctorName: existing.doctorName || wRow.doctorName,
-                    uploadedFileName: existing.uploadedFileName || wRow.uploadedFileName || '',
-                    uploadedFileData: existing.uploadedFileData || wRow.uploadedFileData || '',
-                    chiefPharmacistForwarded: isCpForwardedRow,
-                    status: isCpForwardedRow ? 'QUOTATION_CALL' : existing.status,
-                    workflowStatus: isCpForwardedRow ? 'ASSISTANT_PENDING' : existing.workflowStatus,
-                  };
-                  addedOrUpdated = true;
-                }
-              }
-            }
-          });
-          return addedOrUpdated ? nextList : prevTenders;
+
+              byRef.set(cleanRef, mergedRecord);
+            });
+          }
+
+          const nextList = Array.from(byRef.values());
+          const prevSig = JSON.stringify(
+            prevTenders.map((t) => ({
+              id: t?.id,
+              ref: t?.originalRefNo,
+              st: t?.status,
+              wf: t?.workflowStatus,
+              cpFwd: t?.chiefPharmacistForwarded,
+              note: t?.pharmacistNote,
+              items: t?.items,
+            }))
+          );
+          const nextSig = JSON.stringify(
+            nextList.map((t) => ({
+              id: t?.id,
+              ref: t?.originalRefNo,
+              st: t?.status,
+              wf: t?.workflowStatus,
+              cpFwd: t?.chiefPharmacistForwarded,
+              note: t?.pharmacistNote,
+              items: t?.items,
+            }))
+          );
+          return prevSig === nextSig ? prevTenders : nextList;
         });
-      })
-      .catch(() => {});
+      } catch {}
+    };
+
+    syncAllRequirementsFromCentralSql();
+    const realtimeSqlPollInterval = setInterval(() => {
+      syncAllRequirementsFromCentralSql();
+    }, 3500);
+    const handleWindowFocusSqlSync = () => {
+      syncAllRequirementsFromCentralSql();
+    };
+    window.addEventListener('focus', handleWindowFocusSqlSync);
 
     const handleRejectedDeletedReference = (ev) => {
       const detail = ev?.detail || {};
@@ -1445,6 +1513,8 @@ export default function ETenderSystemPage() {
     window.addEventListener('ghvdm-reference-rejected-deleted', handleRejectedDeletedReference);
 
     return () => {
+      clearInterval(realtimeSqlPollInterval);
+      window.removeEventListener('focus', handleWindowFocusSqlSync);
       window.removeEventListener('storage', handleStorageSync);
       window.removeEventListener('message', handleBridgeMessage);
       window.removeEventListener('ghvdm-reference-rejected-deleted', handleRejectedDeletedReference);
@@ -9310,21 +9380,17 @@ export default function ETenderSystemPage() {
         status: 'LOCKED',
         createdBy: enrichedTenderObj.doctorName,
       }),
-      fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          requirementId: savedId,
-          originalRequirementRefNo: enrichedTenderObj.originalRefNo,
-          wardCode: enrichedTenderObj.wardCode,
-          fullWardName: enrichedTenderObj.fullWardName,
-          wardName: enrichedTenderObj.wardName,
-          doctorName: enrichedTenderObj.doctorName,
-          category: enrichedTenderObj.category,
-          items: enrichedTenderObj.items,
-          documents: { ...enrichedTenderObj, id: savedId },
-          chiefPharmacistForwarded: false,
-        }),
+      syncEtenderRequirementToSql({
+        requirementId: savedId,
+        originalRequirementRefNo: enrichedTenderObj.originalRefNo,
+        wardCode: enrichedTenderObj.wardCode,
+        fullWardName: enrichedTenderObj.fullWardName,
+        wardName: enrichedTenderObj.wardName,
+        doctorName: enrichedTenderObj.doctorName,
+        category: enrichedTenderObj.category,
+        items: enrichedTenderObj.items,
+        documents: { ...enrichedTenderObj, id: savedId },
+        chiefPharmacistForwarded: false,
       }),
       syncWmoRequisitionToSql({
         referenceNo: formattedRef,
@@ -9550,22 +9616,18 @@ export default function ETenderSystemPage() {
     const builtForwardPdf = buildQuotationLetterHtmlAndMeta({ ...enrichedForwardObj, id: finalForwardId });
     saveWmoCompletedPdfLetterToDb(builtForwardPdf, true);
 
-    fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        requirementId: finalForwardId,
-        originalRequirementRefNo: enrichedForwardObj.originalRefNo,
-        wardCode: enrichedForwardObj.wardCode,
-        fullWardName: enrichedForwardObj.fullWardName,
-        wardName: enrichedForwardObj.wardName,
-        doctorName: enrichedForwardObj.doctorName,
-        category: enrichedForwardObj.category,
-        items: enrichedForwardObj.items,
-        documents: { ...enrichedForwardObj, id: finalForwardId },
-        chiefPharmacistForwarded: false,
-      }),
-    }).catch(() => {});
+    syncEtenderRequirementToSql({
+      requirementId: finalForwardId,
+      originalRequirementRefNo: enrichedForwardObj.originalRefNo,
+      wardCode: enrichedForwardObj.wardCode,
+      fullWardName: enrichedForwardObj.fullWardName,
+      wardName: enrichedForwardObj.wardName,
+      doctorName: enrichedForwardObj.doctorName,
+      category: enrichedForwardObj.category,
+      items: enrichedForwardObj.items,
+      documents: { ...enrichedForwardObj, id: finalForwardId },
+      chiefPharmacistForwarded: false,
+    });
     setEmailLogs((prev) => [
       {
         id: `e-${Date.now()}`,
@@ -9846,30 +9908,26 @@ export default function ETenderSystemPage() {
       })
     );
 
-    fetch(`/api/tenders/etender/requirements/${encodeURIComponent(tenderId)}/workflow-transition`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        originalRequirementRefNo: targetTender.originalRefNo || targetTender.tenderFileNo,
-        wardName: targetTender.wardName,
-        doctorName: targetTender.doctorName,
-        category: targetTender.category,
-        targetStage: nextStatus === 'PO_GENERATED' ? 'APPROVED' : nextStatus,
-        actor: forwardingUser,
-        remarks: roleNote,
-        items: targetTender.items,
-        approvedDate: getBritishDateNow(),
-        approvedBy: loginEmail || 'JAO (GH Virudhachalam)',
-        approvedRates: (targetTender.items || []).map((it) => ({
-          itemId: it.id,
-          batchNo: it.batchNo,
-          itemName: it.itemName,
-          lowestCompany: it.lowestCompany || it.approvedCompany || null,
-          lowestRate: it.lowestRate ?? it.approvedRate ?? null,
-          approvedRate: it.approvedRate ?? it.lowestRate ?? null,
-        })),
-      }),
-    }).catch(() => {});
+    transitionEtenderWorkflowInSql(tenderId, {
+      originalRequirementRefNo: targetTender.originalRefNo || targetTender.tenderFileNo,
+      wardName: targetTender.wardName,
+      doctorName: targetTender.doctorName,
+      category: targetTender.category,
+      targetStage: nextStatus === 'PO_GENERATED' ? 'APPROVED' : nextStatus,
+      actor: forwardingUser,
+      remarks: roleNote,
+      items: targetTender.items,
+      approvedDate: getBritishDateNow(),
+      approvedBy: loginEmail || 'JAO (GH Virudhachalam)',
+      approvedRates: (targetTender.items || []).map((it) => ({
+        itemId: it.id,
+        batchNo: it.batchNo,
+        itemName: it.itemName,
+        lowestCompany: it.lowestCompany || it.approvedCompany || null,
+        lowestRate: it.lowestRate ?? it.approvedRate ?? null,
+        approvedRate: it.approvedRate ?? it.lowestRate ?? null,
+      })),
+    });
 
     if (nextStatus === 'QUOTATION_CALL' || nextStatus === 'ASSISTANT_PENDING') {
       const updatedDocSnapshot = {
@@ -9881,20 +9939,17 @@ export default function ETenderSystemPage() {
         pharmacistNote: roleNote || targetTender.pharmacistNote || '',
         remarks: roleNote || targetTender.remarks || '',
       };
-      fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          requirementId: targetTender.id,
-          originalRequirementRefNo: targetTender.originalRefNo || targetTender.tenderFileNo,
-          wardName: targetTender.wardName,
-          doctorName: targetTender.doctorName,
-          category: targetTender.category,
-          items: targetTender.items,
-          documents: updatedDocSnapshot,
-          chiefPharmacistForwarded: true,
-        }),
-      }).catch(() => {});
+      syncEtenderRequirementToSql({
+        requirementId: targetTender.id,
+        originalRequirementRefNo: targetTender.originalRefNo || targetTender.tenderFileNo,
+        wardName: targetTender.wardName,
+        doctorName: targetTender.doctorName,
+        category: targetTender.category,
+        items: targetTender.items,
+        documents: updatedDocSnapshot,
+        chiefPharmacistForwarded: true,
+        pharmacistNote: roleNote || targetTender.pharmacistNote || '',
+      });
       syncWmoRequisitionToSql({
         referenceNo: targetTender.originalRefNo || targetTender.tenderFileNo,
         requirementType: targetTender.isIndentRequisition ? 'Indent Preparation' : 'Quotation',
@@ -9907,6 +9962,7 @@ export default function ETenderSystemPage() {
         isLocked: true,
         status: 'ASSISTANT_PENDING',
         forwardedToPharmacist: true,
+        fullPayload: updatedDocSnapshot,
         skipAudit: true,
       });
       syncCpVerificationToSql({
@@ -25790,7 +25846,7 @@ export default function ETenderSystemPage() {
                 selectedPharmacistItems.length > 0 &&
                 selectedPharmacistItems.every((it) => Boolean(it.cpRowLocked));
 
-              const syncUpdatedRequirementLetterForCp = (nextItems, syncBackend = false) => {
+              const syncUpdatedRequirementLetterForCp = async (nextItems, syncBackend = false) => {
                 const updatedTenderSnapshot = {
                   ...activeTender,
                   items: nextItems,
@@ -25805,21 +25861,18 @@ export default function ETenderSystemPage() {
                   }
                 } catch {}
                 if (syncBackend && !activeTender.isPlaceholderTender) {
-                  fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      requirementId: activeTender.id,
-                      originalRequirementRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
-                      wardName: activeTender.wardName,
-                      doctorName: activeTender.doctorName,
-                      category: activeTender.category,
-                      items: nextItems,
-                      documents: updatedTenderSnapshot,
-                      chiefPharmacistForwarded: Boolean(activeTender.chiefPharmacistForwarded),
-                    }),
-                  }).catch(() => {});
-                  syncWmoRequisitionToSql({
+                  const savedServerRow = await syncEtenderRequirementToSql({
+                    requirementId: activeTender.id,
+                    originalRequirementRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
+                    wardName: activeTender.wardName,
+                    doctorName: activeTender.doctorName,
+                    category: activeTender.category,
+                    items: nextItems,
+                    documents: updatedTenderSnapshot,
+                    chiefPharmacistForwarded: Boolean(activeTender.chiefPharmacistForwarded),
+                    pharmacistNote: activeTender.pharmacistNote || activeTender.remarks || '',
+                  });
+                  await syncWmoRequisitionToSql({
                     referenceNo: activeTender.originalRefNo || activeTender.tenderFileNo,
                     requirementType: isIndentRecord ? 'Indent Preparation' : 'Quotation',
                     wardName: activeTender.wardName,
@@ -25831,8 +25884,15 @@ export default function ETenderSystemPage() {
                     isLocked: true,
                     status: activeTender.status || 'PENDING_PHARMACIST',
                     forwardedToPharmacist: true,
+                    fullPayload: updatedTenderSnapshot,
                     skipAudit: true,
                   });
+                  if (savedServerRow && Array.isArray(savedServerRow.items) && savedServerRow.items.length > 0) {
+                    updateActiveTender({
+                      items: savedServerRow.items,
+                      pharmacistNote: savedServerRow.pharmacistRecommendation || activeTender.pharmacistNote || '',
+                    });
+                  }
                 }
               };
 
@@ -27013,21 +27073,17 @@ export default function ETenderSystemPage() {
                                       remarks: note,
                                     });
                                     syncUpdatedRequirementLetterForCp(updatedItems, true);
-                                    fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
-                                      method: 'POST',
-                                      headers: { 'Content-Type': 'application/json' },
-                                      body: JSON.stringify({
-                                        requirementId: activeTender.id,
-                                        originalRequirementRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
-                                        wardName: activeTender.wardName,
-                                        doctorName: activeTender.doctorName,
-                                        category: activeTender.category,
-                                        items: updatedItems,
-                                        documents: { ...activeTender, items: updatedItems, pharmacistNote: note, remarks: note },
-                                        chiefPharmacistForwarded: Boolean(activeTender.chiefPharmacistForwarded),
-                                      }),
-                                    }).catch(() => {});
-                                    showToast(`🔒 Saved & Locked for ${refNumberDisplay}`);
+                                    syncCpVerificationToSql({
+                                      referenceNo: activeTender.originalRefNo || activeTender.tenderFileNo,
+                                      wardName: activeTender.wardName,
+                                      verifiedBy: loginEmail || 'Chief Pharmacist',
+                                      items: updatedItems,
+                                      recommendation: note,
+                                      verificationStatus: 'SAVED_AND_LOCKED_BY_CP',
+                                      forwardedToAssistant: false,
+                                      action: 'Save & Lock (Chief Pharmacist Verification)',
+                                    });
+                                    showToast(`🔒 Saved & Locked in Central PostgreSQL Database for ${refNumberDisplay}`);
                                   }}
                                   style={{
                                     backgroundColor: isCpSaveLockDone ? '#94a3b8' : '#15803d',
@@ -27125,7 +27181,7 @@ export default function ETenderSystemPage() {
                                 <button
                                   type="button"
                                   disabled={isCpSaveDone}
-                                  onClick={() => {
+                                  onClick={async () => {
                                     const note =
                                       activeTender.pharmacistNote ||
                                       activeTender.remarks ||
@@ -27134,21 +27190,18 @@ export default function ETenderSystemPage() {
                                         : 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது.');
                                     updateActiveTender({ pharmacistNote: note, remarks: note });
                                     setCpBottomSaveCompletedId(activeTender.id);
-                                    fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
-                                      method: 'POST',
-                                      headers: { 'Content-Type': 'application/json' },
-                                      body: JSON.stringify({
-                                        requirementId: activeTender.id,
-                                        originalRequirementRefNo: activeTender.originalRefNo || activeTender.tenderFileNo,
-                                        wardName: activeTender.wardName,
-                                        doctorName: activeTender.doctorName,
-                                        category: activeTender.category,
-                                        items: activeTender.items,
-                                        documents: { ...activeTender, pharmacistNote: note, remarks: note },
-                                        chiefPharmacistForwarded: Boolean(activeTender.chiefPharmacistForwarded),
-                                      }),
-                                    }).catch(() => {});
-                                    showToast(`✓ Chief Pharmacist verification note & rates saved for ${refNumberDisplay}`);
+                                    await syncUpdatedRequirementLetterForCp(activeTender.items || [], true);
+                                    await syncCpVerificationToSql({
+                                      referenceNo: activeTender.originalRefNo || activeTender.tenderFileNo,
+                                      wardName: activeTender.wardName,
+                                      verifiedBy: loginEmail || 'Chief Pharmacist',
+                                      items: activeTender.items || [],
+                                      recommendation: note,
+                                      verificationStatus: 'SAVED_BY_CP',
+                                      forwardedToAssistant: false,
+                                      action: 'Save (Chief Pharmacist Verification)',
+                                    });
+                                    showToast(`✓ Chief Pharmacist verification note & rates saved in Central PostgreSQL Database for ${refNumberDisplay}`);
                                   }}
                                   style={{
                                     backgroundColor: isCpSaveDone ? '#94a3b8' : '#1d4ed8',

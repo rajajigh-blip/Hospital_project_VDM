@@ -1079,124 +1079,153 @@ export default async function handler(req, res) {
       }
 
       if (req.method === 'POST') {
-        const reqId = String(body.requirementId || `tnd-${Date.now()}`).trim();
-        const origRef = String(body.originalRequirementRefNo || reqId).trim();
-        const existingQ = await db.query(
-          `SELECT * FROM etender_requirements WHERE requirement_id = $1 OR original_requirement_ref_no = $2 LIMIT 1`,
-          [reqId, origRef]
-        );
-        const existing = existingQ.rows[0] || null;
+        const client = await db.connect();
+        try {
+          await client.query('BEGIN');
 
-        const wardName = String(body.wardName || existing?.ward_name || 'General Ward').trim();
-        const doctorName = String(body.doctorName || existing?.doctor_name || 'Duty Medical Officer').trim();
-        const category = String(body.category || existing?.category || 'Medicine Procurement').trim();
-        const incomingItemsStr =
-          typeof body.items === 'string' ? body.items : JSON.stringify(body.items || []);
-        const itemDetailsJson =
-          incomingItemsStr && incomingItemsStr !== '[]' && incomingItemsStr !== 'null'
-            ? incomingItemsStr
-            : existing?.item_details_json || '[]';
-
-        const incomingDocsStr =
-          typeof body.documents === 'string' ? body.documents : JSON.stringify(body.documents || {});
-        const attachedDocumentsJson =
-          incomingDocsStr && incomingDocsStr !== '{}' && incomingDocsStr !== 'null'
-            ? incomingDocsStr
-            : existing?.attached_documents_json || '{}';
-
-        const docsObj = safeJsonParse(attachedDocumentsJson, {});
-        const cpForwarded =
-          body.chiefPharmacistForwarded !== undefined
-            ? Boolean(body.chiefPharmacistForwarded)
-            : Boolean(existing?.chief_pharmacist_forwarded);
-        const workflowStatus =
-          docsObj?.workflowStatus ||
-          (cpForwarded ? 'ASSISTANT_PENDING' : existing?.workflow_status || 'WARD_PENDING');
-        const isLocked = Boolean(docsObj?.isLocked || docsObj?.isWmoLocked || existing?.is_locked);
-
-        let saved;
-        if (existing) {
-          const updQ = await db.query(
-            `UPDATE etender_requirements
-             SET original_requirement_ref_no = $2,
-                 ward_name = $3,
-                 doctor_name = $4,
-                 category = $5,
-                 item_details_json = $6,
-                 attached_documents_json = $7,
-                 chief_pharmacist_forwarded = $8,
-                 workflow_status = $9,
-                 is_locked = $10,
-                 updated_at = NOW()
-             WHERE id = $1
-             RETURNING *`,
-            [
-              existing.id,
-              origRef,
-              wardName,
-              doctorName,
-              category,
-              itemDetailsJson,
-              attachedDocumentsJson,
-              cpForwarded,
-              workflowStatus,
-              isLocked,
-            ]
+          const reqId = String(body.requirementId || `tnd-${Date.now()}`).trim();
+          const origRef = String(body.originalRequirementRefNo || reqId).trim();
+          const existingQ = await client.query(
+            `SELECT * FROM etender_requirements
+             WHERE requirement_id = $1
+                OR original_requirement_ref_no = $2
+                OR LOWER(SPLIT_PART(original_requirement_ref_no, ' Dated:', 1)) = LOWER(SPLIT_PART($2, ' Dated:', 1))
+             FOR UPDATE
+             LIMIT 1`,
+            [reqId, origRef]
           );
-          saved = updQ.rows[0];
-        } else {
-          const insQ = await db.query(
-            `INSERT INTO etender_requirements
-              (requirement_id, original_requirement_ref_no, ward_name, doctor_name, category,
-               item_details_json, attached_documents_json, chief_pharmacist_forwarded, workflow_status, is_locked, created_at, updated_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW(),NOW())
-             RETURNING *`,
-            [
-              reqId,
-              origRef,
-              wardName,
-              doctorName,
-              category,
-              itemDetailsJson,
-              attachedDocumentsJson,
-              cpForwarded,
-              workflowStatus,
-              isLocked,
-            ]
-          );
-          saved = insQ.rows[0];
-        }
+          const existing = existingQ.rows[0] || null;
 
-        const parsedReqSer = await registerReferenceInGlobalRegistry(db, {
-          referenceNo: origRef,
-          recordId: reqId,
-          wardCode: body.wardCode || wardName,
-          moduleType: /\/indent\//i.test(origRef) ? 'INDENT' : 'QUOTATION',
-          status: workflowStatus,
-          allocatedBy: doctorName,
-        });
-        if (parsedReqSer > 0) {
+          const wardName = String(body.wardName || existing?.ward_name || 'General Ward').trim();
+          const doctorName = String(body.doctorName || existing?.doctor_name || 'Duty Medical Officer').trim();
+          const category = String(body.category || existing?.category || 'Medicine Procurement').trim();
+          const incomingItemsStr =
+            typeof body.items === 'string' ? body.items : JSON.stringify(body.items || []);
+          const itemDetailsJson =
+            incomingItemsStr && incomingItemsStr !== '[]' && incomingItemsStr !== 'null'
+              ? incomingItemsStr
+              : existing?.item_details_json || '[]';
+
+          const incomingDocsStr =
+            typeof body.documents === 'string' ? body.documents : JSON.stringify(body.documents || {});
+          const attachedDocumentsJson =
+            incomingDocsStr && incomingDocsStr !== '{}' && incomingDocsStr !== 'null'
+              ? incomingDocsStr
+              : existing?.attached_documents_json || '{}';
+
+          const docsObj = safeJsonParse(attachedDocumentsJson, {});
+          const cpForwarded =
+            body.chiefPharmacistForwarded !== undefined
+              ? Boolean(body.chiefPharmacistForwarded)
+              : Boolean(existing?.chief_pharmacist_forwarded);
+          const workflowStatus =
+            docsObj?.workflowStatus ||
+            (cpForwarded ? 'ASSISTANT_PENDING' : existing?.workflow_status || 'WARD_PENDING');
+          const isLocked = Boolean(docsObj?.isLocked || docsObj?.isWmoLocked || existing?.is_locked);
+          const pharmacistNote =
+            body.pharmacistNote ??
+            body.remarks ??
+            docsObj?.pharmacistNote ??
+            docsObj?.remarks ??
+            existing?.pharmacist_recommendation ??
+            null;
+
+          let saved;
+          if (existing) {
+            const updQ = await client.query(
+              `UPDATE etender_requirements
+               SET original_requirement_ref_no = $2,
+                   ward_name = $3,
+                   doctor_name = $4,
+                   category = $5,
+                   item_details_json = $6,
+                   attached_documents_json = $7,
+                   chief_pharmacist_forwarded = $8,
+                   workflow_status = $9,
+                   is_locked = $10,
+                   pharmacist_recommendation = COALESCE($11, pharmacist_recommendation),
+                   updated_at = NOW()
+               WHERE id = $1
+               RETURNING *`,
+              [
+                existing.id,
+                origRef,
+                wardName,
+                doctorName,
+                category,
+                itemDetailsJson,
+                attachedDocumentsJson,
+                cpForwarded,
+                workflowStatus,
+                isLocked,
+                pharmacistNote,
+              ]
+            );
+            saved = updQ.rows[0];
+          } else {
+            const insQ = await client.query(
+              `INSERT INTO etender_requirements
+                (requirement_id, original_requirement_ref_no, ward_name, doctor_name, category,
+                 item_details_json, attached_documents_json, chief_pharmacist_forwarded, workflow_status, is_locked, pharmacist_recommendation, created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW(),NOW())
+               RETURNING *`,
+              [
+                reqId,
+                origRef,
+                wardName,
+                doctorName,
+                category,
+                itemDetailsJson,
+                attachedDocumentsJson,
+                cpForwarded,
+                workflowStatus,
+                isLocked,
+                pharmacistNote,
+              ]
+            );
+            saved = insQ.rows[0];
+          }
+
+          const parsedReqSer = await registerReferenceInGlobalRegistry(client, {
+            referenceNo: origRef,
+            recordId: reqId,
+            wardCode: body.wardCode || wardName,
+            moduleType: /\/indent\//i.test(origRef) ? 'INDENT' : 'QUOTATION',
+            status: workflowStatus,
+            allocatedBy: doctorName,
+          });
+          if (parsedReqSer > 0) {
+            await safeExec(
+              client,
+              `UPDATE etender_requirements SET global_serial = $2 WHERE id = $1 AND global_serial IS NULL`,
+              [saved.id, parsedReqSer]
+            );
+          }
+
+          // Always synchronize items_json, full_payload_json, and workflow_status in ward_medical_officer_requisitions so both tables stay 100% consistent across all computers
           await safeExec(
-            db,
-            `UPDATE etender_requirements SET global_serial = $2 WHERE id = $1 AND global_serial IS NULL`,
-            [saved.id, parsedReqSer]
-          );
-        }
-
-        if (cpForwarded) {
-          await safeExec(
-            db,
+            client,
             `UPDATE ward_medical_officer_requisitions
-             SET workflow_status = $2,
+             SET workflow_status = CASE WHEN $2 = TRUE THEN $3 ELSE workflow_status END,
                  forwarded_to_pharmacist = TRUE,
-                 items_json = COALESCE($3, items_json),
+                 items_json = COALESCE($4, items_json),
+                 full_payload_json = COALESCE($5, full_payload_json),
+                 remarks = COALESCE($6, remarks),
                  updated_at = NOW()
              WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER(SPLIT_PART($1, ' Dated:', 1))`,
-            [origRef, workflowStatus, itemDetailsJson]
+            [origRef, cpForwarded, workflowStatus, itemDetailsJson, attachedDocumentsJson, pharmacistNote]
           );
-        }
 
-        return res.status(200).json(formatRequirementRow(saved));
+          await client.query('COMMIT');
+          return res.status(200).json(formatRequirementRow(saved));
+        } catch (txErr) {
+          try {
+            await client.query('ROLLBACK');
+          } catch {}
+          throw txErr;
+        } finally {
+          client.release();
+        }
       }
     }
 
@@ -1251,38 +1280,44 @@ export default async function handler(req, res) {
     // 6. Chief Pharmacist Verification
     if (route === 'cp-verification' && req.method === 'POST') {
       const refNo = String(body.referenceNo || 'N/A').trim();
-      if (body.forwardedToAssistant || body.verificationStatus === 'VERIFIED_AND_FORWARDED') {
-        await safeExec(
-          db,
-          `UPDATE ward_medical_officer_requisitions
-           SET workflow_status = 'ASSISTANT_PENDING',
-               forwarded_to_pharmacist = TRUE,
-               updated_at = NOW()
-           WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER(SPLIT_PART($1, ' Dated:', 1))`,
-          [refNo]
-        );
-        await safeExec(
-          db,
-          `UPDATE etender_requirements
-           SET workflow_status = 'ASSISTANT_PENDING',
-               chief_pharmacist_forwarded = TRUE,
-               pharmacist_recommendation = COALESCE($2, pharmacist_recommendation),
-               updated_at = NOW()
-           WHERE LOWER(SPLIT_PART(original_requirement_ref_no, ' Dated:', 1)) = LOWER(SPLIT_PART($1, ' Dated:', 1))`,
-          [refNo, body.recommendation || null]
-        );
-      }
+      const incomingItemsJson =
+        Array.isArray(body.items) && body.items.length > 0 ? JSON.stringify(body.items) : null;
+      const isForwarding = Boolean(body.forwardedToAssistant || body.verificationStatus === 'VERIFIED_AND_FORWARDED');
+      const nextWfStatus = isForwarding ? 'ASSISTANT_PENDING' : 'PHARMACIST_PENDING';
+
+      await safeExec(
+        db,
+        `UPDATE ward_medical_officer_requisitions
+         SET workflow_status = CASE WHEN $2 = TRUE THEN 'ASSISTANT_PENDING' ELSE workflow_status END,
+             forwarded_to_pharmacist = TRUE,
+             items_json = COALESCE($3, items_json),
+             remarks = COALESCE($4, remarks),
+             updated_at = NOW()
+         WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER(SPLIT_PART($1, ' Dated:', 1))`,
+        [refNo, isForwarding, incomingItemsJson, body.recommendation || null]
+      );
+      await safeExec(
+        db,
+        `UPDATE etender_requirements
+         SET workflow_status = CASE WHEN $2 = TRUE THEN 'ASSISTANT_PENDING' ELSE workflow_status END,
+             chief_pharmacist_forwarded = CASE WHEN $2 = TRUE THEN TRUE ELSE chief_pharmacist_forwarded END,
+             item_details_json = COALESCE($3, item_details_json),
+             pharmacist_recommendation = COALESCE($4, pharmacist_recommendation),
+             updated_at = NOW()
+         WHERE LOWER(SPLIT_PART(original_requirement_ref_no, ' Dated:', 1)) = LOWER(SPLIT_PART($1, ' Dated:', 1))`,
+        [refNo, isForwarding, incomingItemsJson, body.recommendation || null]
+      );
       await appendAuditRecord(db, {
         referenceNo: refNo,
         userName: body.verifiedBy || 'Chief Pharmacist',
         userRole: 'Chief Pharmacist',
         actionType: body.action || 'Approval / Rejection / Return',
         previousData: 'Status: PENDING_PHARMACIST',
-        updatedData: `Status: ${body.verificationStatus || 'VERIFIED_AND_FORWARDED'}`,
+        updatedData: `Status: ${body.verificationStatus || nextWfStatus}`,
         remarks: body.recommendation || 'Verified by Chief Pharmacist',
-        status: body.verificationStatus || 'VERIFIED_AND_FORWARDED',
+        status: body.verificationStatus || nextWfStatus,
       });
-      return res.status(200).json({ success: true, referenceNo: refNo });
+      return res.status(200).json({ success: true, referenceNo: refNo, workflowStatus: nextWfStatus });
     }
 
     // Helper: Upsert items into approved_rate_master while preserving 4-digit permanent drug_code per item_name
