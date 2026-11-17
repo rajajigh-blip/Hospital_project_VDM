@@ -748,13 +748,28 @@ export default async function handler(req, res) {
           await client.query('BEGIN');
 
           let refNo = rawRefNo;
+          const cleanLookupPrefix = String(refNo).split(/\s+Dated:/i)[0].trim();
           const lookupRef = previousTempRefNo || refNo;
           const existingQ = await client.query(
-            `SELECT * FROM ward_medical_officer_requisitions WHERE reference_no = $1 OR reference_no = $2 ORDER BY is_locked DESC, updated_at DESC LIMIT 1`,
-            [refNo, lookupRef]
+            `SELECT * FROM ward_medical_officer_requisitions
+             WHERE reference_no = $1 OR reference_no = $2 OR LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($3)
+             ORDER BY is_locked DESC, updated_at DESC LIMIT 1`,
+            [refNo, lookupRef, cleanLookupPrefix]
           );
           const existing = existingQ.rows[0] || null;
           const prevStatus = existing ? existing.workflow_status || existing.status : 'None';
+
+          // Mandatory Rule: ONE REFERENCE NUMBER = ONE QUOTATION = ONE-TIME FORWARD ONLY.
+          // Block any subsequent forward or modification attempt on an already-forwarded quotation.
+          if (existing && existing.forwarded_to_pharmacist) {
+            await client.query('COMMIT');
+            return res.status(409).json({
+              alreadyForwarded: true,
+              error: 'ALREADY FORWARDED',
+              message: 'ALREADY FORWARDED',
+              referenceNo: existing.reference_no,
+            });
+          }
 
           const reqType = String(body.requirementType || existing?.requirement_type || 'Quotation').trim();
           const wardName = String(body.wardName || existing?.ward_name || 'General Ward').trim();
@@ -764,7 +779,9 @@ export default async function handler(req, res) {
           const incomingItemsJson =
             typeof body.items === 'string' ? body.items : JSON.stringify(body.items || []);
           const itemsJson =
-            incomingItemsJson && incomingItemsJson !== '[]' && incomingItemsJson !== 'null'
+            existing?.is_locked && existing?.items_json && existing.items_json !== '[]'
+              ? existing.items_json
+              : incomingItemsJson && incomingItemsJson !== '[]' && incomingItemsJson !== 'null'
               ? incomingItemsJson
               : existing?.items_json || '[]';
           const uploadedFileName =
@@ -777,9 +794,9 @@ export default async function handler(req, res) {
               : existing?.requirement_date || formatNowIstDdMmYyyyTime().slice(0, 10);
           const status = String(body.status || body.workflowStatus || existing?.workflow_status || 'SAVED').trim();
           const statusUpper = status.toUpperCase();
-          const isDraftStatus = statusUpper === 'DRAFT';
-          const isLocked =
-            body.isLocked !== undefined ? Boolean(body.isLocked) : !isDraftStatus;
+          const isDraftStatus = statusUpper === 'DRAFT' && !existing?.is_locked;
+          // Once Save & Lock is completed, permanently lock the reference number and details (never allow unlocking)
+          const isLocked = Boolean(existing?.is_locked || (body.isLocked !== undefined ? Boolean(body.isLocked) : !isDraftStatus));
           const forwarded = Boolean(body.forwardedToPharmacist || existing?.forwarded_to_pharmacist);
           const forwardedAt = forwarded
             ? existing?.forwarded_at || formatNowIstDdMmYyyyTime()
@@ -788,86 +805,91 @@ export default async function handler(req, res) {
           let allocatedSerial = existing?.global_serial ? Number(existing.global_serial) : 0;
 
           // SQL Transaction & Unique Constraint Protection:
-          // Allocate Permanent Reference Number ONLY on Save & Lock / Save & Forward (NEVER on Quotation Open or Save Draft)
+          // For Quotation: Preserve the user's manually entered Quotation Reference Number (do NOT overwrite with auto-generated number).
+          // For Indent: Allocate Permanent Reference Number on Save & Lock / Forward.
           if (!isDraftStatus && (isLocked || forwarded || statusUpper === 'LOCKED' || statusUpper === 'FORWARDED_TO_PHARMACIST' || statusUpper === 'SAVED')) {
             await client.query('LOCK TABLE etender_global_serial_registry IN EXCLUSIVE MODE');
 
             const cleanExistingRef = existing?.reference_no ? String(existing.reference_no).split(/\s+Dated:/i)[0].trim() : '';
             const cleanIncomingRef = String(refNo).split(/\s+Dated:/i)[0].trim();
-            const isExistingPermanent = cleanExistingRef.startsWith('R.No:') && !/^TEMP-/i.test(cleanExistingRef);
-            const isIncomingPermanent = cleanIncomingRef.startsWith('R.No:') && !/^TEMP-/i.test(cleanIncomingRef);
+            const moduleType = /indent/i.test(reqType) || /\/indent\//i.test(refNo) ? 'INDENT' : 'QUOTATION';
 
-            if (isExistingPermanent && existing?.is_locked) {
-              // Reuse already locked permanent Reference Number — prevent duplicate generation on Save & Forward after Save & Lock
-              refNo = existing.reference_no;
-              allocatedSerial = Number(existing.global_serial) || extractGlobalSerialFromRef(cleanExistingRef);
-            } else {
-              const moduleType = /indent/i.test(reqType) || /\/indent\//i.test(refNo) ? 'INDENT' : 'QUOTATION';
-              const year = new Date().getFullYear();
-              const state = await computeDatabaseMaxGlobalSerial(client);
-              const reqSerial = isIncomingPermanent ? extractGlobalSerialFromRef(cleanIncomingRef) : 0;
-
-              // Check if this cleanIncomingRef is already registered for the same record
-              let existingRegRow = null;
-              if (isIncomingPermanent) {
-                const regCheck = await client.query(
-                  `SELECT * FROM etender_global_serial_registry WHERE LOWER(reference_no) = LOWER($1) LIMIT 1`,
-                  [cleanIncomingRef]
-                );
-                existingRegRow = regCheck.rows[0] || null;
-              }
-
-              if (existingRegRow && existing && String(existing.reference_no).startsWith(cleanIncomingRef)) {
-                allocatedSerial = Number(existingRegRow.global_serial);
-              } else if (reqSerial > 0 && !state.usedSerials.includes(reqSerial) && reqSerial >= state.maxSerial) {
-                allocatedSerial = reqSerial;
-                await client.query(`SELECT setval('etender_global_serial_seq', $1, true)`, [allocatedSerial]);
-              } else {
-                const seqRes = await client.query(`SELECT nextval('etender_global_serial_seq') AS next_val`);
-                const candidate = Number(seqRes.rows[0]?.next_val || 1);
-                allocatedSerial = Math.max(candidate, state.maxSerial + 1);
-                if (allocatedSerial > candidate) {
-                  await client.query(`SELECT setval('etender_global_serial_seq', $1, true)`, [allocatedSerial]);
-                }
-              }
-
-              const paddedSerial = String(allocatedSerial).padStart(3, '0');
-              const typeSegment = moduleType === 'QUOTATION' ? 'Quotation' : 'Indent';
-              const cleanPermanentRef = `R.No:${paddedSerial}/${typeSegment}/${wardCode}/${year}`;
+            if (moduleType === 'QUOTATION') {
+              // Manual Reference Number System for Quotation: keep exact manual reference number
+              const effectiveCleanRef = existing?.is_locked && cleanExistingRef ? cleanExistingRef : cleanIncomingRef;
               const datePart = String(requirementDate || '').replace(/\//g, '-');
-              refNo = datePart ? `${cleanPermanentRef} Dated:${datePart}` : cleanPermanentRef;
+              refNo = existing?.is_locked && existing?.reference_no
+                ? existing.reference_no
+                : datePart && !/\bDated:/i.test(refNo)
+                ? `${effectiveCleanRef} Dated:${datePart}`
+                : refNo;
+              allocatedSerial = Number(existing?.global_serial) || extractGlobalSerialFromRef(effectiveCleanRef) || 0;
+            } else {
+              const isExistingPermanent = cleanExistingRef.startsWith('R.No:') && !/^TEMP-/i.test(cleanExistingRef);
+              const isIncomingPermanent = cleanIncomingRef.startsWith('R.No:') && !/^TEMP-/i.test(cleanIncomingRef);
 
-              await client.query(
-                `INSERT INTO etender_global_serial_registry
-                  (global_serial, reference_no, module_type, ward_code, year, record_id, status, allocated_by, created_at, updated_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
-                 ON CONFLICT (global_serial) DO UPDATE SET
-                   status = EXCLUDED.status,
-                   updated_at = NOW()`,
-                [
-                  allocatedSerial,
-                  cleanPermanentRef,
-                  moduleType,
-                  wardCode,
-                  year,
-                  body.recordId ? String(body.recordId) : existing ? String(existing.id) : null,
-                  forwarded ? 'FORWARDED_TO_PHARMACIST' : 'LOCKED',
-                  doctorName,
-                ]
-              );
+              if (isExistingPermanent && existing?.is_locked) {
+                refNo = existing.reference_no;
+                allocatedSerial = Number(existing.global_serial) || extractGlobalSerialFromRef(cleanExistingRef);
+              } else {
+                const year = new Date().getFullYear();
+                const state = await computeDatabaseMaxGlobalSerial(client);
+                const reqSerial = isIncomingPermanent ? extractGlobalSerialFromRef(cleanIncomingRef) : 0;
+
+                let existingRegRow = null;
+                if (isIncomingPermanent) {
+                  const regCheck = await client.query(
+                    `SELECT * FROM etender_global_serial_registry WHERE LOWER(reference_no) = LOWER($1) LIMIT 1`,
+                    [cleanIncomingRef]
+                  );
+                  existingRegRow = regCheck.rows[0] || null;
+                }
+
+                if (existingRegRow && existing && String(existing.reference_no).startsWith(cleanIncomingRef)) {
+                  allocatedSerial = Number(existingRegRow.global_serial);
+                } else if (reqSerial > 0 && !state.usedSerials.includes(reqSerial) && reqSerial >= state.maxSerial) {
+                  allocatedSerial = reqSerial;
+                  await client.query(`SELECT setval('etender_global_serial_seq', $1, true)`, [allocatedSerial]);
+                } else {
+                  const seqRes = await client.query(`SELECT nextval('etender_global_serial_seq') AS next_val`);
+                  const candidate = Number(seqRes.rows[0]?.next_val || 1);
+                  allocatedSerial = Math.max(candidate, state.maxSerial + 1);
+                  if (allocatedSerial > candidate) {
+                    await client.query(`SELECT setval('etender_global_serial_seq', $1, true)`, [allocatedSerial]);
+                  }
+                }
+
+                const paddedSerial = String(allocatedSerial).padStart(3, '0');
+                const cleanPermanentRef = `R.No:${paddedSerial}/Indent/${wardCode}/${year}`;
+                const datePart = String(requirementDate || '').replace(/\//g, '-');
+                refNo = datePart ? `${cleanPermanentRef} Dated:${datePart}` : cleanPermanentRef;
+
+                await client.query(
+                  `INSERT INTO etender_global_serial_registry
+                    (global_serial, reference_no, module_type, ward_code, year, record_id, status, allocated_by, created_at, updated_at)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
+                   ON CONFLICT (global_serial) DO UPDATE SET
+                     status = EXCLUDED.status,
+                     updated_at = NOW()`,
+                  [
+                    allocatedSerial,
+                    cleanPermanentRef,
+                    moduleType,
+                    wardCode,
+                    year,
+                    body.recordId ? String(body.recordId) : existing ? String(existing.id) : null,
+                    forwarded ? 'FORWARDED_TO_PHARMACIST' : 'LOCKED',
+                    doctorName,
+                  ]
+                );
+              }
             }
 
             // If upgrading from a Temporary Draft Reference Number (e.g. Temp-0001), remove any separate Temp row
-            if (previousTempRefNo && previousTempRefNo !== refNo) {
+            if (previousTempRefNo && previousTempRefNo !== refNo && /^TEMP-/i.test(previousTempRefNo)) {
               await client.query(
-                `DELETE FROM ward_medical_officer_requisitions WHERE reference_no = $1 AND reference_no <> $2`,
+                `DELETE FROM ward_medical_officer_requisitions WHERE reference_no = $1 AND reference_no <> $2 AND is_locked = FALSE`,
                 [previousTempRefNo, refNo]
-              );
-            }
-            if (existing && existing.reference_no !== refNo && /^TEMP-/i.test(existing.reference_no)) {
-              await client.query(
-                `DELETE FROM ward_medical_officer_requisitions WHERE id = $1`,
-                [existing.id]
               );
             }
           }

@@ -1027,8 +1027,12 @@ export default function ETenderSystemPage() {
       const raw = localStorage.getItem('ghvdm_wmo_locked_quotation_ref_v1');
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      // Only restore an in-progress Temporary / Draft reference on mount; if previous session left a Locked/Forwarded ref, start ready for a New Entry
-      if (parsed && (parsed.isTemporary || /^Temp-/i.test(String(parsed.refNo || '')))) {
+      // Eliminate automatic temporary numbers (Temp-XXXX); only restore a valid manual Draft reference on mount
+      if (parsed && (/^Temp-/i.test(String(parsed.refNo || '')) || parsed.isTemporary)) {
+        localStorage.removeItem('ghvdm_wmo_locked_quotation_ref_v1');
+        return null;
+      }
+      if (parsed && parsed.entryStatus === 'DRAFT' && parsed.refNo) {
         return parsed;
       }
       return null;
@@ -1669,15 +1673,18 @@ export default function ETenderSystemPage() {
     } catch {}
   }, [wmoWardName]);
 
-  // Requirement #2: Ward Medical Officer Name Text Box எப்போதும் காலியாக (Empty) இருக்க வேண்டும். Default Name தானாகக் காட்டப்படக்கூடாது.
+  // Medical Officer Details: Manual entry of both Ward Medical Officer's Name & Designation in the same field, saved permanently in DB
   const [wmoDoctorName, setWmoDoctorName] = useState(() => {
     try {
-      const existing = localStorage.getItem('ghvdm_wmo_doctor_name');
+      const existing = localStorage.getItem('ghvdm_wmo_doctor_name') || '';
       if (existing === 'Dr. R. Karthikeyan, MBBS, MD' || existing === 'Duty Medical Officer') {
         localStorage.removeItem('ghvdm_wmo_doctor_name');
+        return '';
       }
-    } catch {}
-    return '';
+      return existing;
+    } catch {
+      return '';
+    }
   });
   const [wmoSavedDoctorName, setWmoSavedDoctorName] = useState(() => {
     try {
@@ -2311,8 +2318,145 @@ export default function ETenderSystemPage() {
     return obj;
   };
 
-  // Reference Number List Box Selection & Cancelled Quotations Counter State
+  // Reference Number List Box Selection, Search, Alerts & Forwarded Registry State
   const [wmoSelectedExistingRefId, setWmoSelectedExistingRefId] = useState('');
+  const [wmoSearchRefInput, setWmoSearchRefInput] = useState('');
+  const [wmoAlreadyForwardedAlert, setWmoAlreadyForwardedAlert] = useState(null);
+  const [wmoDuplicateRefAlert, setWmoDuplicateRefAlert] = useState(null);
+  const [wmoForwardedRefsRegistry, setWmoForwardedRefsRegistry] = useState(() => {
+    try {
+      const raw = localStorage.getItem('ghvdm_wmo_forwarded_refs_registry_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return {};
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('ghvdm_wmo_forwarded_refs_registry_v1', JSON.stringify(wmoForwardedRefsRegistry));
+    } catch {}
+  }, [wmoForwardedRefsRegistry]);
+
+  const recordQuotationRefForwarded = (rawRefStr, wardNameStr = '', forwardedAtStr = '') => {
+    const cleanRef = String(rawRefStr || '').split(/\s+Dated:/i)[0].trim();
+    const normKey = cleanRef.toLowerCase();
+    if (!normKey) return;
+    setWmoForwardedRefsRegistry((prev) => {
+      const next = {
+        ...(prev || {}),
+        [normKey]: {
+          refNo: cleanRef,
+          wardName: wardNameStr || prev?.[normKey]?.wardName || '',
+          forwardedAt: forwardedAtStr || prev?.[normKey]?.forwardedAt || formatNowDdMmYyyyTime(),
+        },
+      };
+      try {
+        localStorage.setItem('ghvdm_wmo_forwarded_refs_registry_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  // Check if a Quotation Reference Number is Empty, Duplicate, Locked, or Already Forwarded
+  const checkQuotationRefStatus = (rawRefStr, excludeRecordId = null, customList = tenders) => {
+    const cleanRef = String(rawRefStr || '').split(/\s+Dated:/i)[0].trim();
+    const normKey = cleanRef.toLowerCase();
+    if (!normKey || /^temp-/i.test(normKey)) {
+      return { isEmpty: true, isDuplicate: false, isForwarded: false, isLocked: false, matchedRecord: null, cleanRef: '' };
+    }
+    const allQuotes = (customList || []).filter(
+      (t) => t && !t.isDeleted && !t.isIndentRequisition && !/\/indent\//i.test(String(t.originalRefNo || t.tenderFileNo || ''))
+    );
+    const matched = allQuotes.find((t) => {
+      const tClean = String(t.originalRefNo || t.tenderFileNo || t.quotationRefNo || '')
+        .split(/\s+Dated:/i)[0]
+        .trim()
+        .toLowerCase();
+      return tClean === normKey;
+    });
+    const inForwardedRegistry = Boolean(wmoForwardedRefsRegistry && wmoForwardedRefsRegistry[normKey]);
+    const stUpper = String(matched?.status || '').toUpperCase();
+    const wfUpper = String(matched?.workflowStatus || '').toUpperCase();
+    const isMatchedForwarded = Boolean(
+      inForwardedRegistry ||
+        (matched &&
+          (matched.forwardedToPharmacist ||
+            getCentralWorkflowStage(matched) >= 2 ||
+            stUpper === 'PENDING_PHARMACIST' ||
+            stUpper === 'FORWARDED_TO_PHARMACIST' ||
+            wfUpper === 'PHARMACIST_PENDING' ||
+            wfUpper === 'FORWARDED_TO_PHARMACIST'))
+    );
+    if (isMatchedForwarded) {
+      return {
+        isEmpty: false,
+        isDuplicate: Boolean(matched && (!excludeRecordId || matched.id !== excludeRecordId)),
+        isForwarded: true,
+        isLocked: true,
+        matchedRecord: matched || wmoForwardedRefsRegistry[normKey] || null,
+        cleanRef,
+      };
+    }
+    if (matched) {
+      const isDifferentRecord = !excludeRecordId || matched.id !== excludeRecordId;
+      const isMatchedLocked = Boolean(
+        matched.isLocked ||
+          matched.isWmoLocked ||
+          stUpper === 'LOCKED' ||
+          wfUpper === 'LOCKED'
+      );
+      return {
+        isEmpty: false,
+        isDuplicate: isDifferentRecord,
+        isForwarded: false,
+        isLocked: isMatchedLocked,
+        matchedRecord: matched,
+        cleanRef,
+      };
+    }
+    return { isEmpty: false, isDuplicate: false, isForwarded: false, isLocked: false, matchedRecord: null, cleanRef };
+  };
+
+  // Manual Quotation Reference Number Input Handler
+  const handleManualQuotationRefChange = (rawVal) => {
+    if (wmoFormLocked) return;
+    const val = String(rawVal || '');
+    const cleanTyped = val.split(/\s+Dated:/i)[0].trim();
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const dateStr = wmoLockedQuotationRef?.dateStr || `${dd}-${mm}-${yyyy}`;
+    const rawWard = wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)';
+    const wardCode = extractWardCode(rawWard);
+    const fullWardName = resolveFullWardName(rawWard, wardCode);
+    const extractedSeq = cleanTyped.match(/(\d+)/)?.[1]?.padStart(3, '0') || '001';
+    const fullLine = cleanTyped ? `${cleanTyped} Dated:${dateStr}` : '';
+    const nextObj = {
+      ...(wmoLockedQuotationRef || {}),
+      seqNum: extractedSeq,
+      wardCode,
+      fullWardName,
+      year: yyyy,
+      dateStr,
+      refNo: val,
+      fullLine,
+      isTemporary: false,
+      isManual: true,
+      entryStatus: wmoLockedQuotationRef?.entryStatus === 'DRAFT' ? 'DRAFT' : 'NEW_ENTRY',
+    };
+    setWmoLockedQuotationRef(nextObj);
+    setGeneratedSeqNo(extractedSeq);
+    setGeneratedAutoNo(fullLine);
+    setWmoAlreadyForwardedAlert(null);
+    setWmoDuplicateRefAlert(null);
+    try {
+      localStorage.setItem('ghvdm_wmo_locked_quotation_ref_v1', JSON.stringify(nextObj));
+    } catch {}
+  };
+
   const [wmoCancelledCount, setWmoCancelledCount] = useState(() => {
     try {
       return parseInt(localStorage.getItem('ghvdm_wmo_cancelled_count_v1') || '0', 10) || 0;
@@ -2326,9 +2470,8 @@ export default function ETenderSystemPage() {
     } catch {}
   }, [wmoCancelledCount]);
 
-  // Allocate a Temporary Quotation Reference Number (Temp-0001, Temp-0002...) when opening Quotation Entry or starting a New Entry
-  // Rule: Quotation Entry Open -> Do NOT permanently allocate a serial number!
-  const allocateTempQuotationRef = (wardStr, list = tenders, explicitTempNum = null) => {
+  // Initialize a Blank Manual Quotation Reference Object when starting a New Quotation Entry (NO automatic number generation!)
+  const allocateTempQuotationRef = (wardStr, _list = tenders, _explicitTempNum = null) => {
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
@@ -2337,56 +2480,44 @@ export default function ETenderSystemPage() {
     const rawWard = wardStr || wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)';
     const wardCode = extractWardCode(rawWard);
     const fullWardName = resolveFullWardName(rawWard, wardCode);
-
-    let maxTemp = 0;
-    (list || []).forEach((t) => {
-      if (!t || t.isDeleted) return;
-      const rStr = String(t.originalRefNo || t.tenderFileNo || t.quotationRefNo || '');
-      const m = rStr.match(/Temp-0*(\d+)/i);
-      if (m && m[1]) {
-        const n = parseInt(m[1], 10);
-        if (!Number.isNaN(n) && n > maxTemp) maxTemp = n;
-      }
-    });
-    const chosenTempNum = explicitTempNum ? Number(explicitTempNum) : maxTemp + 1;
-    const tempRef = `Temp-${String(chosenTempNum).padStart(4, '0')}`;
-    const seqNum = String(chosenTempNum).padStart(3, '0');
-    const fullLine = `${tempRef} Dated:${dateStr}`;
+    const seqNum = '001';
     const obj = {
       seqNum,
       wardCode,
       fullWardName,
       year: yyyy,
       dateStr,
-      refNo: tempRef,
-      fullLine,
-      isTemporary: true,
+      refNo: '',
+      fullLine: '',
+      isTemporary: false,
+      isManual: true,
       entryStatus: 'NEW_ENTRY',
     };
     setWmoLockedQuotationRef(obj);
     setGeneratedSeqNo(seqNum);
-    setGeneratedAutoNo(fullLine);
+    setGeneratedAutoNo('');
     try {
       localStorage.setItem('ghvdm_wmo_locked_quotation_ref_v1', JSON.stringify(obj));
     } catch {}
     return obj;
   };
 
-  // Allocate a New Locked Quotation Reference Number using the single Global Serial Number Generator (ONLY on Save & Lock / Save & Forward)
-  const allocateLockedQuotationRef = (wardStr, list = tenders, explicitSeqNum = null, entryStatus = 'LOCKED') => {
+  // Preserve the Manually Entered Quotation Reference Number on Save & Lock / Save & Forward (NEVER overwrite with auto-generated number!)
+  const allocateLockedQuotationRef = (wardStr, _list = tenders, explicitSeqNum = null, entryStatus = 'LOCKED', manualRefOverride = null) => {
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yyyy = now.getFullYear();
-    const dateStr = `${dd}-${mm}-${yyyy}`;
+    const dateStr = wmoLockedQuotationRef?.dateStr || `${dd}-${mm}-${yyyy}`;
     const rawWard = wardStr || wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)';
     const wardCode = extractWardCode(rawWard);
     const fullWardName = resolveFullWardName(rawWard, wardCode);
+    const manualRef = String(manualRefOverride ?? wmoLockedQuotationRef?.refNo ?? '').split(/\s+Dated:/i)[0].trim();
     const seqNum = explicitSeqNum
       ? String(explicitSeqNum).padStart(3, '0')
-      : getNextGlobalSerialNumber(list);
-    const refNo = `R.No:${seqNum}/Quotation/${wardCode}/${yyyy}`;
-    const fullLine = `${refNo} Dated:${dateStr}`;
+      : manualRef.match(/(\d+)/)?.[1]?.padStart(3, '0') || wmoLockedQuotationRef?.seqNum || '001';
+    const refNo = manualRef;
+    const fullLine = refNo ? `${refNo} Dated:${dateStr}` : '';
     const obj = {
       seqNum,
       wardCode,
@@ -2396,6 +2527,7 @@ export default function ETenderSystemPage() {
       refNo,
       fullLine,
       isTemporary: false,
+      isManual: true,
       entryStatus,
     };
     setWmoLockedQuotationRef(obj);
@@ -2407,7 +2539,7 @@ export default function ETenderSystemPage() {
     return obj;
   };
 
-  // Update ONLY the Ward Code in the current Reference Number when switching wards (NEVER regenerates or increments the Global Serial Number)
+  // Update ONLY the Ward Code in the current Reference Number when switching wards (preserves Manual Quotation Reference Number)
   const updateLockedRefWardOnly = (rawWard) => {
     const wardCode = extractWardCode(rawWard || 'Male Ward – 1 (M1)');
     const fullWardName = resolveFullWardName(rawWard, wardCode);
@@ -2431,45 +2563,23 @@ export default function ETenderSystemPage() {
 
     if (!wmoFormLocked) {
       setWmoLockedQuotationRef((prev) => {
-        if (!prev || prev.isTemporary || /^Temp-/i.test(String(prev.refNo || ''))) {
-          const tempRef = prev?.refNo && /^Temp-/i.test(prev.refNo) ? prev.refNo : 'Temp-0001';
-          const seqNum = prev?.seqNum || '001';
-          const dateStr = prev?.dateStr || defaultDate;
-          const year = prev?.year || yyyy;
-          const fullLine = `${tempRef} Dated:${dateStr}`;
-          const nextObj = {
-            ...prev,
-            seqNum,
-            wardCode,
-            fullWardName,
-            year,
-            dateStr,
-            refNo: tempRef,
-            fullLine,
-            isTemporary: true,
-            entryStatus: prev?.entryStatus || 'NEW_ENTRY',
-          };
-          try {
-            localStorage.setItem('ghvdm_wmo_locked_quotation_ref_v1', JSON.stringify(nextObj));
-          } catch {}
-          setGeneratedSeqNo(seqNum);
-          setGeneratedAutoNo(fullLine);
-          return nextObj;
-        }
-        const seqNum = prev?.seqNum || getNextGlobalSerialNumber(tenders);
+        const cleanManualRef = prev?.refNo && !/^Temp-/i.test(String(prev.refNo)) ? String(prev.refNo).split(/\s+Dated:/i)[0].trim() : '';
+        const seqNum = cleanManualRef.match(/(\d+)/)?.[1]?.padStart(3, '0') || prev?.seqNum || '001';
         const dateStr = prev?.dateStr || defaultDate;
         const year = prev?.year || yyyy;
-        const refNo = `R.No:${seqNum}/Quotation/${wardCode}/${year}`;
-        const fullLine = `${refNo} Dated:${dateStr}`;
+        const fullLine = cleanManualRef ? `${cleanManualRef} Dated:${dateStr}` : '';
         const nextObj = {
-          ...prev,
+          ...(prev || {}),
           seqNum,
           wardCode,
           fullWardName,
           year,
           dateStr,
-          refNo,
+          refNo: cleanManualRef ? prev.refNo : '',
           fullLine,
+          isTemporary: false,
+          isManual: true,
+          entryStatus: prev?.entryStatus || 'NEW_ENTRY',
         };
         try {
           localStorage.setItem('ghvdm_wmo_locked_quotation_ref_v1', JSON.stringify(nextObj));
@@ -2508,13 +2618,9 @@ export default function ETenderSystemPage() {
       }
     }
 
-    // 2. Quotation Entry Open Rule: Do NOT allocate a permanent R.No on Open! Keep Temporary Reference (Temp-XXXX) until Save & Lock / Save & Forward
+    // 2. Manual Quotation Reference Number Rule: Never auto-generate Temp-XXXX or automatic R.No; preserve manual entry
     if (!wmoLastSavedId && !wmoFormLocked) {
-      if (
-        !wmoLockedQuotationRef ||
-        !wmoLockedQuotationRef.isTemporary ||
-        !/^Temp-/i.test(String(wmoLockedQuotationRef.refNo || ''))
-      ) {
+      if (!wmoLockedQuotationRef || /^Temp-/i.test(String(wmoLockedQuotationRef.refNo || ''))) {
         allocateTempQuotationRef(wmoWardName || activeRawWard, tenders);
       } else if (wmoLockedQuotationRef.wardCode !== extractWardCode(wmoWardName || activeRawWard)) {
         updateLockedRefWardOnly(wmoWardName || activeRawWard);
@@ -2547,11 +2653,21 @@ export default function ETenderSystemPage() {
   const [wmoTitleActionMode, setWmoTitleActionMode] = useState(null); // 'ADD' | 'EDIT' | null
   const [wmoTitleInputText, setWmoTitleInputText] = useState('');
 
-  // Load Custom Wards ("Other") & Custom Category Titles from SQL Database on mount
+  // Load Custom Wards ("Other"), Custom Category Titles & Medical Officer Name/Designation from SQL Database on mount
   useEffect(() => {
     fetchWmoMetadataFromSql()
       .then((meta) => {
         if (!meta) return;
+        if (meta.wmoDoctorNameAndDesignation && typeof meta.wmoDoctorNameAndDesignation === 'string') {
+          const cleanSavedMo = meta.wmoDoctorNameAndDesignation.trim();
+          if (cleanSavedMo && cleanSavedMo !== 'Dr. R. Karthikeyan, MBBS, MD' && cleanSavedMo !== 'Duty Medical Officer') {
+            setWmoSavedDoctorName((prev) => prev || cleanSavedMo);
+            setWmoDoctorName((prev) => prev || cleanSavedMo);
+            try {
+              localStorage.setItem('ghvdm_wmo_doctor_name', cleanSavedMo);
+            } catch {}
+          }
+        }
         if (Array.isArray(meta.customWards) && meta.customWards.length > 0) {
           setWmoCustomWards((prev) => {
             const merged = [...prev];
@@ -3252,11 +3368,11 @@ export default function ETenderSystemPage() {
     };
   };
 
-  // Persist updated Medical Officer Name to Database (SQL + localStorage + all active Ward MO records + Audit History)
+  // Persist updated Medical Officer Name & Designation to Database (SQL + localStorage + all active Ward MO records + Audit History)
   const handleUpdateWmoDoctorName = (newNameStr = wmoDoctorName) => {
     const cleanName = String(newNameStr || '').trim();
     if (!cleanName) {
-      alert('தயவுசெய்து மருத்துவ அலுவலர் பெயரை உள்ளிடவும் (Please enter the Ward Medical Officer Name to update).');
+      alert('தயவுசெய்து மருத்துவ அலுவலர் பெயர் மற்றும் பதவியை உள்ளிடவும் (Please enter the Ward Medical Officer Name & Designation to save).');
       return;
     }
     const prevDoctorName = wmoSavedDoctorName || '';
@@ -3268,14 +3384,14 @@ export default function ETenderSystemPage() {
     const currentQuoteRef =
       wmoLockedQuotationRef?.fullLine ||
       wmoLockedQuotationRef?.refNo ||
-      getFormattedRefLine(generatedSeqNo, wmoWardName);
+      'WMO-PROFILE';
     setTenders((prev) => {
       const next = prev.map((t) => {
         if (!t) return t;
         const refStr = String(t.originalRefNo || t.tenderFileNo || '');
         if (
           (wmoLastSavedId && t.id === wmoLastSavedId) ||
-          (currentQuoteRef && refStr.includes(String(currentQuoteRef).split(/\s+Dated:/i)[0].trim()))
+          (currentQuoteRef && currentQuoteRef !== 'WMO-PROFILE' && refStr.includes(String(currentQuoteRef).split(/\s+Dated:/i)[0].trim()))
         ) {
           return { ...t, doctorName: cleanName };
         }
@@ -3293,7 +3409,7 @@ export default function ETenderSystemPage() {
       localStorage.setItem('ghvdm_wmo_last_saved_dt_v1', savedNow);
     } catch {}
 
-    // Persist Medical Officer Name to SQL Database
+    // Persist Medical Officer Name & Designation permanently to SQL Database
     fetch(`${ETENDER_API_BASE}/api/tenders/workflow/wmo-doctor-name`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -3308,19 +3424,33 @@ export default function ETenderSystemPage() {
       }),
     }).catch(() => {});
 
+    saveWmoMetadataToSql({
+      metaKey: 'wmoDoctorNameAndDesignation',
+      metaValue: cleanName,
+      referenceNo: currentQuoteRef,
+      userName: cleanName,
+      userRole: 'Ward Medical Officer',
+      actionType: 'Ward Medical Officer Name & Designation Update',
+      previousData: prevDoctorName ? `MO: ${prevDoctorName}` : '—',
+      updatedData: `MO Name & Designation: ${cleanName} (Ward: ${resolveFullWardName(wmoWardName)})`,
+      status: 'Saved in SQL',
+      remarks: `Saved Ward Medical Officer Name & Designation permanently: ${cleanName}`,
+      skipAudit: true,
+    }).catch(() => {});
+
     // Record Mandatory Audit Entry in `tender_audit_history`
     recordTenderAuditEvent({
       referenceNo: currentQuoteRef,
       userName: cleanName,
       userRole: 'Ward Medical Officer',
-      action: 'Ward Medical Officer Name Update',
+      action: 'Ward Medical Officer Name & Designation Update',
       previousData: prevDoctorName ? `MO: ${prevDoctorName}` : '—',
       updatedData: `MO: ${cleanName} (Ward: ${resolveFullWardName(wmoWardName)})`,
       status: 'Updated',
-      remarks: `Updated Ward Medical Officer Name to ${cleanName}`,
+      remarks: `Saved Ward Medical Officer Name & Designation to ${cleanName}`,
     });
 
-    showToast(`✓ Medical Officer Name updated in SQL Database & Quotation Letter: ${cleanName}`);
+    showToast(`✓ Ward Medical Officer Name & Designation saved permanently in Database: ${cleanName}`);
   };
 
   // Helper to normalize a Reference Number key (strips "Dated: ...")
@@ -3330,6 +3460,8 @@ export default function ETenderSystemPage() {
       .trim();
 
   // Build Official Quotation Letter HTML + Metadata from a tender/record object or current form state
+  // Requirement 7: Remove unnecessary hospital headings in English and Tamil and the Medicine Procurement Letter title.
+  // Retain only the From and To addresses in the downloaded quotation letter.
   const buildQuotationLetterHtmlAndMeta = (customTender = null) => {
     const isCustom = customTender && typeof customTender === 'object' && Array.isArray(customTender.items);
     const effectiveLiveCat = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
@@ -3340,7 +3472,6 @@ export default function ETenderSystemPage() {
       ? (customTender.fullWardName || customTender.wardName || customTender.wardCode || wmoWardName)
       : (wmoWardName || indentSelectedWard);
     const wardLine = resolveFullWardName(rawWard);
-    const wardShort = extractWardCode(rawWard);
     const doctorLine =
       (isCustom && customTender.doctorName && customTender.doctorName !== 'Dr. R. Karthikeyan, MBBS, MD'
         ? customTender.doctorName.trim()
@@ -3348,21 +3479,21 @@ export default function ETenderSystemPage() {
       wmoDoctorName.trim() ||
       wmoSavedDoctorName.trim() ||
       '________________________';
+    const hasDesignationInDoctorLine =
+      /medical officer|surgeon|மருத்துவ அலுவலர்|cmo|rmo|dmo|doctor/i.test(doctorLine) ||
+      doctorLine.includes('–') ||
+      doctorLine.includes('-');
 
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yyyy = now.getFullYear();
-    const seqRaw = isCustom
-      ? (customTender.refCode || wmoLockedQuotationRef?.seqNum || generatedSeqNo || getNextWardSerialNumber(wardShort, tenders))
-      : (wmoLockedQuotationRef?.seqNum || generatedSeqNo || getNextWardSerialNumber(wardShort, tenders));
-    const paddedSeq = String(seqRaw || '001').padStart(3, '0');
     const quotationRefHeader =
       (isCustom && (customTender.originalRefNo || customTender.tenderFileNo)
-        ? String(customTender.originalRefNo || customTender.tenderFileNo).split(/\s+Dated:/i)[0]
+        ? String(customTender.originalRefNo || customTender.tenderFileNo).split(/\s+Dated:/i)[0].trim()
         : '') ||
-      wmoLockedQuotationRef?.refNo ||
-      `R.No:${paddedSeq}/Quotation/${wardShort}/${yyyy}`;
+      String(wmoLockedQuotationRef?.refNo || '').split(/\s+Dated:/i)[0].trim() ||
+      '________________________';
     const rawDateStr = isCustom
       ? (customTender.requisitionDate ||
           /\bDated:\s*([0-9/-]+)/i.exec(String(customTender.originalRefNo || customTender.tenderFileNo || ''))?.[1] ||
@@ -3378,7 +3509,7 @@ export default function ETenderSystemPage() {
 <html lang="ta">
 <head>
   <meta charset="UTF-8" />
-  <title>${letter.badgeTitle} - ${quotationRefHeader}</title>
+  <title>Quotation Letter - ${quotationRefHeader}</title>
   <style>
     @page { size: A4; margin: 12mm; }
     body {
@@ -3398,45 +3529,6 @@ export default function ETenderSystemPage() {
       padding: 22px 28px 28px 28px;
       box-sizing: border-box;
       position: relative;
-    }
-    .hosp-header {
-      text-align: center;
-      border-bottom: 1.5px solid #cbd5e1;
-      padding-bottom: 10px;
-      margin-bottom: 12px;
-    }
-    .hosp-title-ta {
-      font-weight: 900;
-      font-size: 19px;
-      color: #0c4a6e;
-      line-height: 1.35;
-    }
-    .hosp-title-en {
-      font-weight: 800;
-      font-size: 14.5px;
-      color: #1e3a8a;
-      letter-spacing: 0.4px;
-      margin-top: 2px;
-    }
-    .hosp-title-dist {
-      font-weight: 700;
-      font-size: 13px;
-      color: #334155;
-      margin-top: 2px;
-    }
-    .top-badge {
-      display: block;
-      width: fit-content;
-      margin: 0 auto 14px auto;
-      padding: 5px 28px;
-      border-radius: 8px;
-      background: ${letter.badgeBg};
-      color: ${letter.badgeColor};
-      border: 1px solid #f9a8d4;
-      font-weight: 800;
-      font-size: 16.5px;
-      text-align: center;
-      white-space: nowrap;
     }
     .addr-grid {
       display: flex;
@@ -3553,22 +3645,11 @@ export default function ETenderSystemPage() {
     <button class="btn btn-print" onclick="window.print()">Print / Save as PDF</button>
   </div>
   <div class="page-box" id="quotationPageBox">
-    <div class="hosp-header">
-      <div class="hosp-title-ta">அரசு மருத்துவமனை, விருத்தாசலம்</div>
-      <div class="hosp-title-en">GOVERNMENT HOSPITAL, VIRUDHACHALAM</div>
-      <div class="hosp-title-dist">கடலூர் மாவட்டம் | Cuddalore District</div>
-    </div>
-
-    <div class="top-badge">${letter.badgeTitle}</div>
-    <div style="text-align: center; font-size: 13px; font-weight: 800; color: #1e3a8a; margin-top: -8px; margin-bottom: 12px;">
-      Category / Requirement Title: <span style="color: #9d174d;">${targetCategory}</span>
-    </div>
-
     <div class="addr-grid">
       <div class="addr-box">
         <div class="addr-heading">அனுப்புநர் (From)</div>
         <div><strong>${doctorLine}</strong></div>
-        <div>Ward Medical Officer,</div>
+        ${hasDesignationInDoctorLine ? '' : '<div>Ward Medical Officer,</div>'}
         <div>வார்டு பெயர் (Ward Name): <strong>${wardLine}</strong></div>
         <div>அரசு மருத்துவமனை, விருத்தாசலம்.</div>
       </div>
@@ -3632,7 +3713,7 @@ export default function ETenderSystemPage() {
       <div class="sign-block">
         <div>இப்படிக்கு,</div>
         <div style="margin-top: 22px;"><strong>${doctorLine}</strong></div>
-        <div style="margin-top: 3px;">Ward Medical Officer</div>
+        ${hasDesignationInDoctorLine ? '' : '<div style="margin-top: 3px;">Ward Medical Officer</div>'}
         <div style="margin-top: 2px;">(${wardLine})</div>
       </div>
     </div>
@@ -4014,7 +4095,9 @@ export default function ETenderSystemPage() {
         const built = isInd
           ? buildIndentLetterHtmlAndMeta(tItem.items, tItem)
           : buildQuotationLetterHtmlAndMeta(tItem);
-        if (built && built.pdfHtml && (!next[cleanRef] || !next[cleanRef].pdfHtml)) {
+        const existingPdfHtml = next[cleanRef]?.pdfHtml || '';
+        const hasLegacyQuotationHeadings = !isInd && /class="hosp-header"|class="top-badge"/i.test(existingPdfHtml);
+        if (built && built.pdfHtml && (!next[cleanRef] || !existingPdfHtml || hasLegacyQuotationHeadings)) {
           const rec = {
             ...built,
             referenceNo: cleanRef,
@@ -4092,7 +4175,13 @@ export default function ETenderSystemPage() {
         Object.values(wmoPdfLettersMap).find(
           (l) => l && normalizeWmoRefKey(l.referenceNo).toLowerCase().includes(cleanQ.toLowerCase())
         );
-      if (exact && exact.pdfHtml) return exact;
+      if (
+        exact &&
+        exact.pdfHtml &&
+        !/class="hosp-header"|class="top-badge"/i.test(exact.pdfHtml)
+      ) {
+        return exact;
+      }
       const matchingTender = (tenders || []).find((t) => {
         if (!t || t.isDeleted) return false;
         const r = normalizeWmoRefKey(t.originalRefNo || t.tenderFileNo || t.indentRefNo || t.quotationRefNo || '');
@@ -8159,8 +8248,12 @@ export default function ETenderSystemPage() {
       (wmoLockedQuotationRef && wmoLockedQuotationRef.refNo
         ? wmoLockedQuotationRef
         : allocateTempQuotationRef(rawWard, tenders));
-    const seqNum = lockedQuote.seqNum || '001';
-    const formattedRef = lockedQuote.fullLine || getFormattedRefLine(seqNum, wardCode);
+    const cleanManualRef = String(lockedQuote.refNo || '').split(/\s+Dated:/i)[0].trim();
+    const seqNum = cleanManualRef.match(/(\d+)/)?.[1]?.padStart(3, '0') || lockedQuote.seqNum || '001';
+    const datePart = lockedQuote.dateStr || getBritishDateNow();
+    const formattedRef =
+      lockedQuote.fullLine ||
+      (cleanManualRef ? `${cleanManualRef} Dated:${datePart}` : '');
     const effectiveCategory = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
     const autoTitle = fullWardName
       ? `${fullWardName} (${wardCode}) – ${effectiveCategory}`
@@ -8283,8 +8376,11 @@ export default function ETenderSystemPage() {
   const handleNewWmoEntry = () => {
     setWmoFormLocked(false);
     setWmoForwardedCardOpen(false);
+    setWmoAlreadyForwardedAlert(null);
+    setWmoDuplicateRefAlert(null);
     setWmoLastSavedId(null);
     setWmoSelectedExistingRefId('');
+    setWmoSearchRefInput('');
     setWmoSavedSnapshotSig(null);
     setWmoSqlSaveInProgress(false);
     setGeneratedAutoNo('');
@@ -8297,11 +8393,9 @@ export default function ETenderSystemPage() {
     }
     setWmoIsOtherWard(false);
     setWmoOtherWardInput('');
-    // Requirement #2: Ward Medical Officer Name Text Box எப்போதும் காலியாக (Empty) தொடங்கும்
-    setWmoDoctorName('');
-    // SQL Sequence Rule: Quotation Entry Open -> Do NOT permanently allocate a serial number! Use Temporary Ref (Temp-XXXX)
+    // Initialize Blank Manual Quotation Reference Object (No automatic number generation)
     const nextQuoteRefObj = allocateTempQuotationRef(wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)', tenders);
-    const nextSeq = nextQuoteRefObj.seqNum;
+    const nextSeq = nextQuoteRefObj.seqNum || '001';
     const freshRows = [
       {
         batchNo: `B-${nextSeq}-01`,
@@ -8320,88 +8414,32 @@ export default function ETenderSystemPage() {
       },
     ];
     setWmoRows(freshRows);
+    try {
+      localStorage.setItem('ghvdm_wmo_draft_rows_v1', JSON.stringify(freshRows));
+    } catch {}
     const nowTs = formatNowDdMmYyyyTime();
     setWmoDraftSaveState('SAVED');
     setWmoLastSavedDateTime(nowTs);
-    showToast(`✓ New Quotation Entry opened (${nextQuoteRefObj.refNo} – Temporary)`);
+    showToast('✓ New Quotation Entry opened. Please manually enter the official Quotation Reference Number.');
   };
 
-  // Click "Auto No" -> Generate Temporary Quotation Reference Number (Temp-XXXX) & make New Entry / Save Draft ready
+  // Requirement 1: Automatic number generation and Auto No button are completely removed.
   const handleGenerateTempAutoNoForQuotation = () => {
-    setWmoFormLocked(false);
-    setWmoForwardedCardOpen(false);
-    setWmoLastSavedId(null);
-    setWmoSelectedExistingRefId('');
-    setWmoSavedSnapshotSig(null);
-    setWmoSqlSaveInProgress(false);
-    setWmoDuplicateItemWarning(null);
-    const nextQuoteRefObj = allocateTempQuotationRef(wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)', tenders);
-    const nextSeq = nextQuoteRefObj.seqNum;
-    setWmoRows((prevRows) => {
-      const validExisting = Array.isArray(prevRows) && prevRows.length > 0 ? prevRows : null;
-      if (validExisting) {
-        return validExisting.map((r, idx) => ({
-          ...r,
-          batchNo: `B-${nextSeq}-${String(idx + 1).padStart(2, '0')}`,
-        }));
-      }
-      return [
-        {
-          batchNo: `B-${nextSeq}-01`,
-          itemId: '',
-          itemName: '',
-          categoryTitle: wmoCategory || DEFAULT_WMO_CATEGORY_OPTIONS[0],
-          itemQty: 1,
-          unit: 'Box',
-          unitSelection: 'Box',
-          customUnit: '',
-          availableStock: 0,
-          requiredQty: 1,
-          priceRate: 0,
-          tnmscRate: 0,
-          marketRate: 0,
-        },
-      ];
-    });
-    const nowTs = formatNowDdMmYyyyTime();
-    setWmoDraftSaveState('IDLE');
-    setWmoLastSavedDateTime(nowTs);
-    showToast(`⚡ Auto Temporary Number Generated: ${nextQuoteRefObj.refNo} (Temporary) — Ready for New Entry & Save Draft!`);
+    handleNewWmoEntry();
   };
 
-  // Click "Unlock" -> Unlock current Quotation Entry so rows and Save Draft / Save & Lock are active and editable
+  // Requirement 4: Permanent Save & Lock – Once Save & Lock is completed, editing or unlocking must not be permitted from this page.
   const handleUnlockWmoQuotationEntry = () => {
     if (wmoLockedQuotationRef?.entryStatus === 'FORWARDED') {
-      showToast('ℹ️ This Quotation is already Forwarded. Click "New Entry" or "Auto No" to start a new entry.');
+      setWmoAlreadyForwardedAlert({
+        refNo: wmoLockedQuotationRef?.refNo || 'Quotation',
+        message: 'ALREADY FORWARDED',
+      });
+      alert('ALREADY FORWARDED');
       return;
     }
-    setWmoFormLocked(false);
-    setWmoSavedSnapshotSig(null);
-    setWmoSqlSaveInProgress(false);
-    setWmoLockedQuotationRef((prev) => {
-      if (!prev) {
-        return allocateTempQuotationRef(wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)', tenders);
-      }
-      const isTemp = Boolean(prev.isTemporary || /^Temp-/i.test(String(prev.refNo || '')));
-      const nextObj = {
-        ...prev,
-        entryStatus: isTemp ? 'NEW_ENTRY' : 'DRAFT',
-      };
-      try {
-        localStorage.setItem('ghvdm_wmo_locked_quotation_ref_v1', JSON.stringify(nextObj));
-      } catch {}
-      return nextObj;
-    });
-    if (wmoLastSavedId) {
-      setTenders((prev) =>
-        prev.map((t) =>
-          t.id === wmoLastSavedId
-            ? { ...t, isLocked: false, isWmoLocked: false, status: 'DRAFT', workflowStatus: 'DRAFT' }
-            : t
-        )
-      );
-    }
-    showToast('🔓 Quotation Unlocked! You can now edit items, Save Draft, Save & Lock, or Save & Forward.');
+    alert('🔒 Permanently Locked: Once Save & Lock is completed, editing or unlocking is not permitted from this page.');
+    showToast('🔒 Permanently Locked: Editing or unlocking is not permitted.');
   };
 
   // Excel Bulk Upload Method – Download Excel Template (.xlsx) with Native Column D & Column F Dropdown Lists (500 Rows)
@@ -8964,15 +9002,54 @@ export default function ETenderSystemPage() {
           /^Temp-/i.test(refOnly)
       );
       const stageRank = getCentralWorkflowStage(tItem);
-      const isForwardedState = Boolean(tItem.forwardedToPharmacist || stageRank >= 2);
-      const lockedState = isTempDraft ? false : Boolean(isForwardedState || tItem.isWmoLocked || tItem.isLocked || String(tItem.status || '').toUpperCase() === 'LOCKED');
+      const refStatusCheck = checkQuotationRefStatus(refOnly);
+      const isForwardedState = Boolean(tItem.forwardedToPharmacist || stageRank >= 2 || refStatusCheck.isForwarded);
+      const lockedState = isTempDraft
+        ? false
+        : Boolean(
+            isForwardedState ||
+              tItem.isWmoLocked ||
+              tItem.isLocked ||
+              String(tItem.status || '').toUpperCase() === 'LOCKED' ||
+              String(tItem.workflowStatus || '').toUpperCase() === 'LOCKED'
+          );
 
+      // Requirement 2 & 3: Prevent users from reopening or editing forwarded quotations; display ALREADY FORWARDED alert
       if (isForwardedState) {
-        // Forwarded Quotations must NOT show item rows on this page; show centered Forwarded Successfully box instead
         setWmoRows([]);
-        setWmoForwardedCardOpen(true);
-      } else if (Array.isArray(tItem.items) && tItem.items.length > 0) {
+        setWmoUploadedFile(null);
+        setWmoExcelUploadStatus(null);
         setWmoForwardedCardOpen(false);
+        setWmoFormLocked(true);
+        const fwdRefObj = {
+          seqNum: String(tItem.refCode || '001').padStart(3, '0'),
+          wardCode: tItem.wardCode || extractWardCode(matchingWardOption),
+          wardName: fullW,
+          dateStr: datePart,
+          year: new Date().getFullYear(),
+          refNo: refOnly,
+          fullLine: refText,
+          isTemporary: false,
+          isManual: true,
+          entryStatus: 'FORWARDED',
+          forwardedAt: tItem.wmoForwardedAtHrs || formatForwardedAtHrs(tItem.wmoLockedAt || ''),
+        };
+        setWmoLockedQuotationRef(fwdRefObj);
+        setWmoAlreadyForwardedAlert({
+          refNo: refOnly,
+          wardName: fullW,
+          forwardedAt: fwdRefObj.forwardedAt,
+          message: 'ALREADY FORWARDED',
+        });
+        alert('ALREADY FORWARDED');
+        showToast('ALREADY FORWARDED');
+        return;
+      }
+
+      setWmoAlreadyForwardedAlert(null);
+      setWmoDuplicateRefAlert(null);
+      setWmoForwardedCardOpen(false);
+      if (Array.isArray(tItem.items) && tItem.items.length > 0) {
         setWmoRows(
           tItem.items.map((it, idx) => {
             const unitStr = String(it.unit || 'Box').trim();
@@ -9003,16 +9080,17 @@ export default function ETenderSystemPage() {
         });
       }
       const loadedRefObj = {
-        seqNum: String(tItem.refCode || '001').padStart(isTempDraft ? 4 : 3, '0'),
+        seqNum: String(tItem.refCode || '001').padStart(3, '0'),
         wardCode: tItem.wardCode || extractWardCode(matchingWardOption),
         wardName: fullW,
         dateStr: datePart,
         year: new Date().getFullYear(),
         refNo: refOnly,
         fullLine: refText,
-        isTemporary: isTempDraft,
-        entryStatus: isTempDraft ? 'DRAFT' : isForwardedState ? 'FORWARDED' : 'LOCKED',
-        forwardedAt: tItem.wmoForwardedAtHrs || formatForwardedAtHrs(tItem.wmoLockedAt || ''),
+        isTemporary: false,
+        isManual: true,
+        entryStatus: isTempDraft ? 'DRAFT' : 'LOCKED',
+        forwardedAt: '',
       };
       setWmoLockedQuotationRef(loadedRefObj);
       try {
@@ -9089,8 +9167,8 @@ export default function ETenderSystemPage() {
       return;
     }
     if ((wmoSubTab !== 'NEW_REQ' && wmoActiveWindow !== 'QUOTATION_ENTRY') || wmoFormLocked) return;
-    // Rule 4: Quotation Entry Open -> Do NOT allocate a permanent number or auto-create SQL rows until Save Draft / Save & Lock / Save & Forward
-    if (wmoLockedQuotationRef?.isTemporary && wmoLockedQuotationRef?.entryStatus === 'NEW_ENTRY') {
+    // Do NOT auto-create SQL rows until the user explicitly saves a Draft / Save & Lock / Save & Forward with a manual Reference Number
+    if (!wmoLockedQuotationRef?.refNo || wmoLockedQuotationRef?.entryStatus === 'NEW_ENTRY') {
       try {
         localStorage.setItem('ghvdm_wmo_draft_rows_v1', JSON.stringify(wmoRows));
       } catch {}
@@ -9101,18 +9179,16 @@ export default function ETenderSystemPage() {
       const effectiveCat = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
       const wardCode = extractWardCode(wmoWardName);
       const fullWardName = resolveFullWardName(wmoWardName, wardCode);
-      const lockedRef =
-        wmoLockedQuotationRef && wmoLockedQuotationRef.refNo
-          ? wmoLockedQuotationRef
-          : allocateTempQuotationRef(wmoWardName || 'Male Ward – 1 (M1)', tenders);
-      const formattedRef = lockedRef.fullLine || `${lockedRef.refNo} Dated: ${lockedRef.dateStr || getBritishDateNow()}`;
+      const lockedRef = wmoLockedQuotationRef;
+      if (!lockedRef || !lockedRef.refNo) return;
+      const formattedRef = lockedRef.fullLine || `${lockedRef.refNo} Dated:${lockedRef.dateStr || getBritishDateNow()}`;
 
       // Update already-saved DRAFT in SQL (`ward_medical_officer_requisitions`)
       syncWmoRequisitionToSql({
         referenceNo: formattedRef,
         requirementType: 'Quotation',
         wardName: fullWardName || wmoWardName,
-        doctorName: wmoDoctorName.trim() || 'Duty Medical Officer',
+        doctorName: wmoDoctorName.trim() || wmoSavedDoctorName.trim() || 'Ward Medical Officer',
         category: effectiveCat,
         items: (wmoRows || []).map((r, idx) => {
           const rPrice = Number(r.priceRate ?? r.oldRate ?? r.marketRate ?? 0) || 0;
@@ -9150,12 +9226,14 @@ export default function ETenderSystemPage() {
   useEffect(() => {
     const flushDraftBeforeLeave = () => {
       try {
-        localStorage.setItem('ghvdm_wmo_draft_rows_v1', JSON.stringify(wmoRows));
+        if (wmoLockedQuotationRef?.entryStatus !== 'FORWARDED') {
+          localStorage.setItem('ghvdm_wmo_draft_rows_v1', JSON.stringify(wmoRows));
+        }
         localStorage.setItem('ghvdm_wmo_selected_ward_v1', wmoWardName || '');
         localStorage.setItem('ghvdm_wmo_doctor_name', wmoDoctorName || '');
         const lockedRef = wmoLockedQuotationRef;
-        if (lockedRef && lockedRef.refNo && lockedRef.entryStatus !== 'NEW_ENTRY') {
-          const formattedRef = lockedRef.fullLine || `${lockedRef.refNo} Dated: ${lockedRef.dateStr || getBritishDateNow()}`;
+        if (lockedRef && lockedRef.refNo && lockedRef.entryStatus === 'DRAFT' && !wmoFormLocked) {
+          const formattedRef = lockedRef.fullLine || `${lockedRef.refNo} Dated:${lockedRef.dateStr || getBritishDateNow()}`;
           fetch('/api/tenders/workflow/wmo-requisition', {
             method: 'POST',
             keepalive: true,
@@ -9164,14 +9242,14 @@ export default function ETenderSystemPage() {
               referenceNo: formattedRef,
               requirementType: 'Quotation',
               wardName: resolveFullWardName(wmoWardName),
-              doctorName: wmoDoctorName.trim() || 'Duty Medical Officer',
+              doctorName: wmoDoctorName.trim() || wmoSavedDoctorName.trim() || 'Ward Medical Officer',
               category: resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory),
               items: wmoRows || [],
               uploadedFileName: wmoUploadedFile?.name || '',
               uploadedFileData: wmoUploadedFile?.dataUrl || '',
               requirementDate: lockedRef.dateStr || getBritishDateNow(),
-              isLocked: wmoFormLocked,
-              status: wmoFormLocked ? 'LOCKED' : 'DRAFT',
+              isLocked: false,
+              status: 'DRAFT',
               skipAudit: true,
             }),
           }).catch(() => {});
@@ -9195,10 +9273,41 @@ export default function ETenderSystemPage() {
   // 1. 💾 Save Draft (Quotation விவரங்களை Draft ஆக சேமிக்க வேண்டும்)
   const handleSaveQuotationDraft = (e) => {
     if (e && e.preventDefault) e.preventDefault();
-    if (wmoFormLocked && !wmoLockedQuotationRef?.isTemporary) {
-      showToast('🔒 This Quotation is already Locked with a Permanent Reference Number. Cannot revert to Draft.');
+    if (wmoLockedQuotationRef?.entryStatus === 'FORWARDED') {
+      setWmoAlreadyForwardedAlert({
+        refNo: wmoLockedQuotationRef?.refNo || 'Quotation',
+        message: 'ALREADY FORWARDED',
+      });
+      alert('ALREADY FORWARDED');
       return;
     }
+    if (wmoFormLocked || wmoLockedQuotationRef?.entryStatus === 'LOCKED') {
+      alert('🔒 Permanently Locked: Once Save & Lock is completed, editing or unlocking is not permitted from this page.');
+      return;
+    }
+
+    const cleanManualRef = String(wmoLockedQuotationRef?.refNo || '').split(/\s+Dated:/i)[0].trim();
+    if (!cleanManualRef || /^Temp-/i.test(cleanManualRef)) {
+      alert('Please manually enter the official Quotation Reference Number before saving.');
+      return;
+    }
+
+    const refCheck = checkQuotationRefStatus(cleanManualRef, wmoLastSavedId);
+    if (refCheck.isForwarded) {
+      setWmoAlreadyForwardedAlert({ refNo: cleanManualRef, message: 'ALREADY FORWARDED' });
+      alert('ALREADY FORWARDED');
+      return;
+    }
+    if (refCheck.isDuplicate) {
+      setWmoDuplicateRefAlert({
+        refNo: cleanManualRef,
+        message: `Duplicate Quotation Reference Number (${cleanManualRef})! Duplicate reference numbers are not allowed.`,
+      });
+      alert(`Duplicate Quotation Reference Number! "${cleanManualRef}" already exists. Duplicate reference numbers are not allowed.`);
+      return;
+    }
+    setWmoAlreadyForwardedAlert(null);
+    setWmoDuplicateRefAlert(null);
 
     let effectiveWardVal = wmoWardName;
     if (wmoIsOtherWard) {
@@ -9217,10 +9326,20 @@ export default function ETenderSystemPage() {
       } catch {}
     }
 
-    const currentRefObj =
-      wmoLockedQuotationRef && wmoLockedQuotationRef.refNo
-        ? { ...wmoLockedQuotationRef, isTemporary: true, entryStatus: 'DRAFT' }
-        : { ...allocateTempQuotationRef(effectiveWardVal, tenders), isTemporary: true, entryStatus: 'DRAFT' };
+    const dateStr = wmoLockedQuotationRef?.dateStr || getBritishDateNow();
+    const extractedSeq = cleanManualRef.match(/(\d+)/)?.[1]?.padStart(3, '0') || '001';
+    const currentRefObj = {
+      ...(wmoLockedQuotationRef || {}),
+      seqNum: extractedSeq,
+      wardCode: extractWardCode(effectiveWardVal),
+      fullWardName: resolveFullWardName(effectiveWardVal),
+      dateStr,
+      refNo: cleanManualRef,
+      fullLine: `${cleanManualRef} Dated:${dateStr}`,
+      isTemporary: false,
+      isManual: true,
+      entryStatus: 'DRAFT',
+    };
 
     setWmoLockedQuotationRef(currentRefObj);
     try {
@@ -9233,13 +9352,14 @@ export default function ETenderSystemPage() {
     const draftId =
       wmoLastSavedId && String(wmoLastSavedId).startsWith('tnd-draft-')
         ? wmoLastSavedId
-        : `tnd-draft-${currentRefObj.refNo}-${wardCode}`;
+        : `tnd-draft-${cleanManualRef.replace(/[^a-zA-Z0-9_-]/g, '_')}-${wardCode}`;
 
     const draftTenderObj = {
       ...tenderObj,
       id: draftId,
       originalRefNo: formattedRef,
       tenderFileNo: formattedRef,
+      quotationRefNo: formattedRef,
       wardCode,
       fullWardName,
       wardName: fullWardName,
@@ -9250,7 +9370,7 @@ export default function ETenderSystemPage() {
       isLocked: false,
       isWmoLocked: false,
       isDraft: true,
-      isTemporaryRef: true,
+      isTemporaryRef: false,
       status: 'DRAFT',
       workflowStatus: 'DRAFT',
     };
@@ -9260,8 +9380,7 @@ export default function ETenderSystemPage() {
         (t) =>
           t.id === draftId ||
           (wmoLastSavedId && t.id === wmoLastSavedId) ||
-          String(t.originalRefNo || t.tenderFileNo || '').trim() === String(formattedRef).trim() ||
-          String(t.originalRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim() === String(currentRefObj.refNo).trim()
+          String(t.originalRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase() === cleanManualRef.toLowerCase()
       );
       if (existingIdx !== -1) {
         const copy = [...prev];
@@ -9307,15 +9426,29 @@ export default function ETenderSystemPage() {
       forwardedToPharmacist: false,
       action: 'Save Draft',
       actionType: 'Save Draft',
-      remarks: `Saved Quotation as Draft under temporary number ${currentRefObj.refNo}`,
+      remarks: `Saved Quotation as Draft under manual reference number ${cleanManualRef}`,
     });
 
-    showToast(`💾 Draft Saved Successfully (${currentRefObj.refNo})! You can select it from the Reference Number List Box to edit later.`);
+    showToast(`💾 Draft Saved Successfully (${cleanManualRef})!`);
   };
 
-  // 2. 🔒 Save & Lock (Reference Number-ஐ நிரந்தரமாகச் சேமித்து Lock செய்ய வேண்டும்)
+  // 2. 🔒 Save & Lock (Once Save & Lock is completed, permanently lock the reference number and all associated details)
   const handleSaveAndLockQuotation = (e) => {
     if (e && e.preventDefault) e.preventDefault();
+
+    if (wmoLockedQuotationRef?.entryStatus === 'FORWARDED') {
+      setWmoAlreadyForwardedAlert({
+        refNo: wmoLockedQuotationRef?.refNo || 'Quotation',
+        message: 'ALREADY FORWARDED',
+      });
+      alert('ALREADY FORWARDED');
+      return;
+    }
+
+    if (wmoFormLocked || wmoLockedQuotationRef?.entryStatus === 'LOCKED') {
+      alert('🔒 Permanently Locked: Once Save & Lock is completed, editing or unlocking is not permitted from this page.');
+      return;
+    }
 
     // Mandatory Quarterly Preparation Work Period Validation (IST)
     const prepCheck = validateQuarterlyPreparationPeriod();
@@ -9325,6 +9458,30 @@ export default function ETenderSystemPage() {
       return;
     }
     setWmoPrepPeriodWarning(null);
+
+    // Requirement 1: Validate Manual Quotation Reference Number & Prevent Duplicates
+    const cleanManualRef = String(wmoLockedQuotationRef?.refNo || '').split(/\s+Dated:/i)[0].trim();
+    if (!cleanManualRef || /^Temp-/i.test(cleanManualRef)) {
+      alert('Please manually enter the official Quotation Reference Number before Save & Lock.');
+      return;
+    }
+
+    const refCheck = checkQuotationRefStatus(cleanManualRef, wmoLastSavedId);
+    if (refCheck.isForwarded) {
+      setWmoAlreadyForwardedAlert({ refNo: cleanManualRef, message: 'ALREADY FORWARDED' });
+      alert('ALREADY FORWARDED');
+      return;
+    }
+    if (refCheck.isDuplicate) {
+      setWmoDuplicateRefAlert({
+        refNo: cleanManualRef,
+        message: `Duplicate Quotation Reference Number (${cleanManualRef})! Duplicate reference numbers are not allowed.`,
+      });
+      alert(`Duplicate Quotation Reference Number! "${cleanManualRef}" already exists. Duplicate reference numbers are not allowed.`);
+      return;
+    }
+    setWmoAlreadyForwardedAlert(null);
+    setWmoDuplicateRefAlert(null);
 
     const hasExcelUploadedRows = (wmoRows || []).some((r) => r && r.isExcelUploaded);
 
@@ -9347,7 +9504,7 @@ export default function ETenderSystemPage() {
     }
     const rawEffectiveDoctor = wmoDoctorName.trim() || wmoSavedDoctorName.trim();
     if (!rawEffectiveDoctor && !hasExcelUploadedRows) {
-      alert('தயவுசெய்து மருத்துவ அலுவலர் பெயரை உள்ளிடவும் (Please enter the Ward Medical Officer Name before Save & Lock).');
+      alert('தயவுசெய்து மருத்துவ அலுவலர் பெயர் மற்றும் பதவியை உள்ளிடவும் (Please enter the Ward Medical Officer Name & Designation before Save & Lock).');
       return;
     }
     const effectiveDoctor = rawEffectiveDoctor || 'Ward Medical Officer';
@@ -9392,36 +9549,23 @@ export default function ETenderSystemPage() {
       }
     }
 
-    if (wmoFormLocked && !wmoLockedQuotationRef?.isTemporary && /^R\.No:/i.test(String(wmoLockedQuotationRef?.refNo || ''))) {
-      showToast(`🔒 Quotation is already Locked with Permanent Reference Number: ${wmoLockedQuotationRef.fullLine}`);
-      return;
-    }
     if (wmoSqlSaveInProgress) {
       showToast('⏳ Save & Lock in progress...');
       return;
     }
 
-    const previousTempFullLine =
-      wmoLockedQuotationRef?.isTemporary || /^Temp-/i.test(String(wmoLockedQuotationRef?.refNo || ''))
-        ? wmoLockedQuotationRef.fullLine || wmoLockedQuotationRef.refNo
-        : null;
-    const previousTempRefOnly = previousTempFullLine ? String(previousTempFullLine).split(/\s+Dated:/i)[0].trim() : null;
-
-    // Allocate Permanent Reference Number (only if currently Temporary)
-    const permanentRefObj =
-      !wmoLockedQuotationRef?.isTemporary && /^R\.No:/i.test(String(wmoLockedQuotationRef?.refNo || ''))
-        ? { ...wmoLockedQuotationRef, isTemporary: false, entryStatus: 'LOCKED' }
-        : { ...allocateLockedQuotationRef(effectiveWardVal, tenders), isTemporary: false, entryStatus: 'LOCKED' };
+    // Preserve Manual Quotation Reference Number & Permanently Lock
+    const permanentRefObj = allocateLockedQuotationRef(effectiveWardVal, tenders, null, 'LOCKED', cleanManualRef);
 
     setWmoLockedQuotationRef(permanentRefObj);
     try {
       localStorage.setItem('ghvdm_wmo_locked_quotation_ref_v1', JSON.stringify(permanentRefObj));
     } catch {}
 
-    // Update row batch numbers to match permanent sequence number
+    // Update row batch numbers to match sequence number if not custom
     const updatedRowsWithPermBatch = (wmoRows || []).map((r, idx) => ({
       ...r,
-      batchNo: `B-${permanentRefObj.seqNum}-${String(idx + 1).padStart(2, '0')}`,
+      batchNo: r.batchNo || `B-${permanentRefObj.seqNum}-${String(idx + 1).padStart(2, '0')}`,
     }));
     setWmoRows(updatedRowsWithPermBatch);
 
@@ -9439,10 +9583,14 @@ export default function ETenderSystemPage() {
     setWmoSqlSaveInProgress(true);
 
     const { seqNum, formattedRef, tenderObj } = buildNewWmoTender(false, permanentRefObj);
-    const permanentId = `tnd-${seqNum}-${extractWardCode(effectiveWardVal)}`;
+    const safeRefSlug = cleanManualRef.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const permanentId = `tnd-${safeRefSlug}-${extractWardCode(effectiveWardVal)}`;
     const enrichedTenderObj = {
       ...tenderObj,
       id: permanentId,
+      originalRefNo: formattedRef,
+      tenderFileNo: formattedRef,
+      quotationRefNo: formattedRef,
       wardCode: extractWardCode(effectiveWardVal),
       fullWardName: resolveFullWardName(effectiveWardVal),
       wardName: resolveFullWardName(effectiveWardVal),
@@ -9458,33 +9606,21 @@ export default function ETenderSystemPage() {
       workflowStatus: 'LOCKED',
       wmoLockedAt: getBritishDateTimeNow(),
     };
-    try {
-      localStorage.setItem('ghvdm_etender_quotation_serial_v1', String(parseInt(seqNum, 10) || 1));
-      localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
-      recordPermanentAllocatedSerial(formattedRef, {
-        wardCode: enrichedTenderObj.wardCode,
-        entryType: 'Quotation',
-        recordId: permanentId,
-      });
-    } catch {}
     setGeneratedSeqNo(seqNum);
     setGeneratedAutoNo(formattedRef);
     setWmoFormLocked(true);
 
-    // Replace any previous temporary draft entry in `tenders` with the locked permanent entry (never duplicate!)
+    // Replace any previous draft entry for this record in `tenders` with the locked permanent entry (never duplicate!)
     let savedId = permanentId;
     setTenders((prev) => {
       const filtered = prev.filter((t) => {
-        if (!previousTempRefOnly) return true;
-        const tRefOnly = String(t.originalRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim();
-        if (tRefOnly === previousTempRefOnly && t.id !== permanentId) return false;
         if (wmoLastSavedId && t.id === wmoLastSavedId && String(t.id).startsWith('tnd-draft-')) return false;
         return true;
       });
       const existingIdx = filtered.findIndex(
         (t) =>
           t.id === permanentId ||
-          String(t.originalRefNo || t.tenderFileNo || '').trim() === String(formattedRef).trim()
+          String(t.originalRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase() === cleanManualRef.toLowerCase()
       );
       if (existingIdx !== -1) {
         savedId = filtered[existingIdx].id;
@@ -9506,17 +9642,6 @@ export default function ETenderSystemPage() {
     saveWmoCompletedPdfLetterToDb(builtSavedPdf, true);
 
     Promise.allSettled([
-      allocateGlobalSerialInSql({
-        entryType: 'Quotation',
-        wardCode: enrichedTenderObj.wardCode,
-        wardName: enrichedTenderObj.wardName,
-        year: new Date().getFullYear(),
-        recordId: savedId,
-        requestedSerial: parseInt(seqNum, 10) || 1,
-        referenceNo: String(formattedRef).split(/\s+Dated:/i)[0].trim(),
-        status: 'LOCKED',
-        createdBy: enrichedTenderObj.doctorName,
-      }),
       syncEtenderRequirementToSql({
         requirementId: savedId,
         originalRequirementRefNo: enrichedTenderObj.originalRefNo,
@@ -9531,7 +9656,6 @@ export default function ETenderSystemPage() {
       }),
       syncWmoRequisitionToSql({
         referenceNo: formattedRef,
-        previousTempRefNo: previousTempFullLine,
         requirementType: 'Quotation',
         wardName: enrichedTenderObj.wardName,
         doctorName: enrichedTenderObj.doctorName,
@@ -9543,20 +9667,62 @@ export default function ETenderSystemPage() {
         isLocked: true,
         status: 'LOCKED',
         forwardedToPharmacist: false,
-        action: 'Save & Lock (Permanent Ref. No.)',
+        action: 'Save & Lock (Permanent Lock)',
         actionType: 'Save & Lock',
-        remarks: `Generated Permanent Reference Number & Locked Quotation in SQL Database under ${formattedRef}`,
+        remarks: `Permanently Saved & Locked Quotation in SQL Database under manual Reference Number ${formattedRef}`,
       }),
     ]).finally(() => {
       setWmoSqlSaveInProgress(false);
     });
-    showToast(`🔒 Quotation Saved & Locked! Permanent Reference Number: ${formattedRef}`);
+    showToast(`🔒 Quotation Permanently Saved & Locked! Reference Number: ${cleanManualRef}`);
   };
 
   const handleCreateRequirement = handleSaveAndLockQuotation;
 
-  // 3. ➡️ Save & Forward (Chief Pharmacist-க்கு Forward செய்ய வேண்டும்; Locked Ref.No இருந்தால் Duplicate ஆகாமல் அதையே பயன்படுத்த வேண்டும்)
+  // 3. ➡️ Save & Forward (Mandatory Rule: ONE REFERENCE NUMBER = ONE QUOTATION = ONE-TIME FORWARD ONLY)
   const handleForwardWmoToPharmacist = (targetId = null) => {
+    const cleanManualRef = String(wmoLockedQuotationRef?.refNo || '').split(/\s+Dated:/i)[0].trim();
+
+    // Essential System Rule: Second Forward Attempt -> No forwarding action. Display only: ALREADY FORWARDED
+    const existingRecord = tenders.find(
+      (t) =>
+        (targetId && t.id === targetId) ||
+        (wmoLastSavedId && t.id === wmoLastSavedId) ||
+        (cleanManualRef &&
+          String(t.originalRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase() === cleanManualRef.toLowerCase())
+    );
+    const refStatusNow = cleanManualRef ? checkQuotationRefStatus(cleanManualRef, wmoLastSavedId) : null;
+    if (
+      wmoLockedQuotationRef?.entryStatus === 'FORWARDED' ||
+      (existingRecord && existingRecord.forwardedToPharmacist) ||
+      (refStatusNow && refStatusNow.isForwarded)
+    ) {
+      setWmoAlreadyForwardedAlert({
+        refNo: cleanManualRef || existingRecord?.originalRefNo || 'Quotation',
+        message: 'ALREADY FORWARDED',
+      });
+      alert('ALREADY FORWARDED');
+      showToast('ALREADY FORWARDED');
+      return;
+    }
+
+    // Requirement 5: Allow forwarding only after entering / selecting a valid Quotation Reference Number
+    if (!cleanManualRef || /^Temp-/i.test(cleanManualRef)) {
+      alert('Please enter or select a valid Quotation Reference Number before forwarding.');
+      return;
+    }
+
+    if (refStatusNow && refStatusNow.isDuplicate) {
+      setWmoDuplicateRefAlert({
+        refNo: cleanManualRef,
+        message: `Duplicate Quotation Reference Number (${cleanManualRef})! Duplicate reference numbers are not allowed.`,
+      });
+      alert(`Duplicate Quotation Reference Number! "${cleanManualRef}" already exists. Duplicate reference numbers are not allowed.`);
+      return;
+    }
+    setWmoAlreadyForwardedAlert(null);
+    setWmoDuplicateRefAlert(null);
+
     // Mandatory Quarterly Preparation Work Period Validation (IST)
     const prepCheck = validateQuarterlyPreparationPeriod();
     if (!prepCheck.isAllowed) {
@@ -9566,9 +9732,15 @@ export default function ETenderSystemPage() {
     }
     setWmoPrepPeriodWarning(null);
 
-    const hasExcelUploadedRows = (wmoRows || []).some((r) => r && r.isExcelUploaded);
+    const sourceRows =
+      Array.isArray(wmoRows) && wmoRows.some((r) => r && (r.isExcelUploaded || (r.itemName && String(r.itemName).trim() !== '')))
+        ? wmoRows
+        : Array.isArray(existingRecord?.items) && existingRecord.items.length > 0
+        ? existingRecord.items
+        : [];
+    const hasExcelUploadedRows = sourceRows.some((r) => r && r.isExcelUploaded);
 
-    let effectiveWardVal = wmoWardName;
+    let effectiveWardVal = wmoWardName || existingRecord?.wardName || '';
     if (wmoIsOtherWard) {
       const savedOtherWard = handleSaveOtherWardName(wmoOtherWardInput, true);
       if (!savedOtherWard) {
@@ -9578,16 +9750,16 @@ export default function ETenderSystemPage() {
       effectiveWardVal = savedOtherWard;
     }
 
-    const rawEffectiveDoctor = wmoDoctorName.trim() || wmoSavedDoctorName.trim();
+    const rawEffectiveDoctor = wmoDoctorName.trim() || wmoSavedDoctorName.trim() || existingRecord?.doctorName || '';
     if (!hasExcelUploadedRows && (!String(effectiveWardVal || '').trim() || !rawEffectiveDoctor)) {
-      alert('Please select Ward Name and enter Ward Medical Officer Name before forwarding to the Chief Pharmacist.');
+      alert('Please select Ward Name and enter Ward Medical Officer Name & Designation before forwarding to the Chief Pharmacist.');
       return;
     }
     if (!String(effectiveWardVal || '').trim()) {
       effectiveWardVal = 'Male Ward – 1 (M1)';
     }
     const effectiveDoctor = rawEffectiveDoctor || 'Ward Medical Officer';
-    if (!String(wmoCategory || '').trim() && !hasExcelUploadedRows) {
+    if (!String(wmoCategory || existingRecord?.category || '').trim() && !hasExcelUploadedRows) {
       alert('தயவுசெய்து Category / Requirement Title-ஐத் தேர்வு செய்யவும் (Category / Requirement Title is mandatory before Forward).');
       return;
     }
@@ -9602,14 +9774,14 @@ export default function ETenderSystemPage() {
       } catch {}
     }
 
-    const validRows = (wmoRows || []).filter((r) => r && (r.isExcelUploaded || (r.itemName && r.itemName.trim() !== '')));
+    const validRows = sourceRows.filter((r) => r && (r.isExcelUploaded || (r.itemName && String(r.itemName).trim() !== '')));
     if (validRows.length === 0) {
       alert('Please enter at least 1 Item Name and Required Quantity before forwarding.');
       return;
     }
     for (const r of validRows) {
       if (r.isExcelUploaded) continue;
-      if (!String(r.categoryTitle || wmoCategory || '').trim()) {
+      if (!String(r.categoryTitle || wmoCategory || existingRecord?.category || '').trim()) {
         alert(`தயவுசெய்து "${r.itemName}" பொருளுக்கான Category / Requirement Title-ஐத் தேர்வு செய்யவும்.`);
         return;
       }
@@ -9627,47 +9799,18 @@ export default function ETenderSystemPage() {
       }
     }
 
-    // Prevent duplicate forwarding if already forwarded
-    const existingRecord = tenders.find(
-      (t) =>
-        (targetId && t.id === targetId) ||
-        (wmoLastSavedId && t.id === wmoLastSavedId) ||
-        (wmoLockedQuotationRef?.fullLine &&
-          String(t.originalRefNo || t.tenderFileNo || '').trim() === String(wmoLockedQuotationRef.fullLine).trim())
-    );
-    if (existingRecord && existingRecord.forwardedToPharmacist) {
-      showToast(`🔒 Quotation ${existingRecord.tenderFileNo} has already been Forwarded to Chief Pharmacist! Duplicate Forward prevented.`);
-      return;
-    }
-
-    const previousTempFullLine =
-      wmoLockedQuotationRef?.isTemporary || /^Temp-/i.test(String(wmoLockedQuotationRef?.refNo || ''))
-        ? wmoLockedQuotationRef.fullLine || wmoLockedQuotationRef.refNo
-        : null;
-    const previousTempRefOnly = previousTempFullLine ? String(previousTempFullLine).split(/\s+Dated:/i)[0].trim() : null;
-
-    // Reuse existing Permanent Reference Number if already Locked; otherwise generate Permanent Reference Number now
     const forwardedAtHrs = formatForwardedAtHrs();
     const resolvedWardCodeForFwd = extractWardCode(effectiveWardVal);
     const resolvedFullWardForFwd = resolveFullWardName(effectiveWardVal);
-    const permanentRefObj =
-      !wmoLockedQuotationRef?.isTemporary && /^R\.No:/i.test(String(wmoLockedQuotationRef?.refNo || ''))
-        ? {
-            ...wmoLockedQuotationRef,
-            isTemporary: false,
-            entryStatus: 'FORWARDED',
-            forwardedAt: forwardedAtHrs,
-            wardCode: resolvedWardCodeForFwd,
-            wardName: resolvedFullWardForFwd,
-          }
-        : {
-            ...allocateLockedQuotationRef(effectiveWardVal, tenders),
-            isTemporary: false,
-            entryStatus: 'FORWARDED',
-            forwardedAt: forwardedAtHrs,
-            wardCode: resolvedWardCodeForFwd,
-            wardName: resolvedFullWardForFwd,
-          };
+    const permanentRefObj = {
+      ...allocateLockedQuotationRef(effectiveWardVal, tenders, null, 'FORWARDED', cleanManualRef),
+      isTemporary: false,
+      isManual: true,
+      entryStatus: 'FORWARDED',
+      forwardedAt: forwardedAtHrs,
+      wardCode: resolvedWardCodeForFwd,
+      wardName: resolvedFullWardForFwd,
+    };
 
     setWmoLockedQuotationRef(permanentRefObj);
     try {
@@ -9675,16 +9818,27 @@ export default function ETenderSystemPage() {
     } catch {}
 
     const { seqNum, formattedRef, autoTitle, now, tenderObj } = buildNewWmoTender(true, permanentRefObj);
-    const permanentId = `tnd-${seqNum}-${resolvedWardCodeForFwd}`;
+    const safeRefSlug = cleanManualRef.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const permanentId = existingRecord?.id && !String(existingRecord.id).startsWith('tnd-draft-')
+      ? existingRecord.id
+      : `tnd-${safeRefSlug}-${resolvedWardCodeForFwd}`;
+    const finalItemsToPersist =
+      Array.isArray(tenderObj.items) && tenderObj.items.length > 0
+        ? tenderObj.items
+        : validRows;
     const enrichedForwardObj = {
       ...tenderObj,
       id: permanentId,
+      originalRefNo: formattedRef,
+      tenderFileNo: formattedRef,
+      quotationRefNo: formattedRef,
       wardCode: resolvedWardCodeForFwd,
       fullWardName: resolvedFullWardForFwd,
       wardName: resolvedFullWardForFwd,
       doctorName: effectiveDoctor,
-      uploadedFileName: wmoUploadedFile?.name || '',
-      uploadedFileData: wmoUploadedFile?.dataUrl || '',
+      uploadedFileName: wmoUploadedFile?.name || existingRecord?.uploadedFileName || '',
+      uploadedFileData: wmoUploadedFile?.dataUrl || existingRecord?.uploadedFileData || '',
+      items: finalItemsToPersist,
       status: 'PENDING_PHARMACIST',
       workflowStatus: 'PHARMACIST_PENDING',
       forwardedToPharmacist: true,
@@ -9698,45 +9852,31 @@ export default function ETenderSystemPage() {
       dateRequestWMO: new Date().toISOString(),
     };
 
-    // Completely remove item data from the WMO Quotation Entry table once Forwarded and show the centered Forwarded Successfully box
+    // Permanently record this Reference Number as Forwarded (One-Time Forward Only)
+    recordQuotationRefForwarded(cleanManualRef, resolvedFullWardForFwd, forwardedAtHrs);
+
+    // Requirement 2: Once a quotation is forwarded to the Pharmacist, remove all associated items and entries from the active Quotation Entry Page.
+    // Retain the records permanently in the database.
     setWmoRows([]);
+    setWmoUploadedFile(null);
+    setWmoExcelUploadStatus(null);
+    setWmoSelectedExistingRefId('');
     setWmoForwardedCardOpen(true);
     try {
-      localStorage.setItem('ghvdm_etender_quotation_serial_v1', String(parseInt(seqNum, 10) || 1));
-      localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
-      recordPermanentAllocatedSerial(formattedRef, {
-        wardCode: enrichedForwardObj.wardCode,
-        entryType: 'Quotation',
-        recordId: permanentId,
-      });
+      localStorage.setItem('ghvdm_wmo_draft_rows_v1', '[]');
     } catch {}
-    allocateGlobalSerialInSql({
-      entryType: 'Quotation',
-      wardCode: enrichedForwardObj.wardCode,
-      wardName: enrichedForwardObj.wardName,
-      year: new Date().getFullYear(),
-      recordId: permanentId,
-      requestedSerial: parseInt(seqNum, 10) || 1,
-      referenceNo: String(formattedRef).split(/\s+Dated:/i)[0].trim(),
-      status: 'FORWARDED_TO_PHARMACIST',
-      createdBy: enrichedForwardObj.doctorName,
-    }).catch(() => {});
 
     let finalForwardId = permanentId;
     setTenders((prev) => {
-      // Remove any temporary draft row that is being promoted to a permanent reference number
       const filtered = prev.filter((t) => {
-        if (!previousTempRefOnly) return true;
-        const tRefOnly = String(t.originalRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim();
-        if (tRefOnly === previousTempRefOnly && t.id !== permanentId) return false;
-        if (wmoLastSavedId && t.id === wmoLastSavedId && String(t.id).startsWith('tnd-draft-')) return false;
+        if (wmoLastSavedId && t.id === wmoLastSavedId && String(t.id).startsWith('tnd-draft-') && t.id !== permanentId) return false;
         return true;
       });
       const existingIdx = filtered.findIndex(
         (t) =>
           t.id === permanentId ||
           (targetId && t.id === targetId && !String(t.id).startsWith('tnd-draft-')) ||
-          String(t.originalRefNo || t.tenderFileNo || '').trim() === String(formattedRef).trim()
+          String(t.originalRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase() === cleanManualRef.toLowerCase()
       );
       if (existingIdx !== -1) {
         finalForwardId = filtered[existingIdx].id;
@@ -9746,7 +9886,6 @@ export default function ETenderSystemPage() {
     });
 
     setWmoLastSavedId(finalForwardId);
-    setWmoSelectedExistingRefId(finalForwardId);
     setSelectedTenderId(finalForwardId);
     setWmoFormLocked(true);
 
@@ -9772,7 +9911,7 @@ export default function ETenderSystemPage() {
         event: 'WMO_FORWARD_TO_PHARMACIST',
         to: 'ghvdmpharmacist@gmail.com',
         tenderNo: formattedRef,
-        refNo: `R.No. ${seqNum}/Tender/${now.getFullYear()}`,
+        refNo: cleanManualRef,
         subject: `[GHVDM] Requirement Forwarded to Chief Pharmacist – ${formattedRef} (${autoTitle})`,
         status: 'Sent',
       },
@@ -9780,33 +9919,32 @@ export default function ETenderSystemPage() {
     ]);
     syncWmoRequisitionToSql({
       referenceNo: formattedRef,
-      previousTempRefNo: previousTempFullLine,
       requirementType: 'Quotation',
       wardName: enrichedForwardObj.wardName,
       doctorName: enrichedForwardObj.doctorName,
       category: enrichedForwardObj.category,
       items: enrichedForwardObj.items,
-      uploadedFileName: wmoUploadedFile?.name || '',
-      uploadedFileData: wmoUploadedFile?.dataUrl || '',
+      uploadedFileName: enrichedForwardObj.uploadedFileName || '',
+      uploadedFileData: enrichedForwardObj.uploadedFileData || '',
       requirementDate: permanentRefObj.dateStr || getBritishDateNow(),
       isLocked: true,
       status: 'FORWARDED_TO_PHARMACIST',
       forwardedToPharmacist: true,
       action: 'Save & Forward to Chief Pharmacist',
       actionType: 'Save & Forward',
-      remarks: `Saved Permanent Reference Number & Forwarded to Chief Pharmacist (${formattedRef})`,
+      remarks: `Saved & Forwarded Quotation to Chief Pharmacist under manual Reference Number (${formattedRef})`,
     });
     const savedStamp = formatNowDdMmYyyyTime();
     setWmoDraftSaveState('SAVED');
     setWmoLastSavedDateTime(savedStamp);
-    showToast(`➡️ Saved & Forwarded to Chief Pharmacist (${formattedRef})!`);
+    showToast(`➡️ Forwarded to Chief Pharmacist (${cleanManualRef})! Active items cleared from Quotation Entry Page & retained permanently in Database.`);
   };
 
-  // 4. ❌ Cancel (தயாரிக்கப்படும் Quotation-ஐ ரத்து செய்ய வேண்டும்; Uncommitted Temporary Number நீக்கப்பட வேண்டும்)
+  // 4. ❌ Cancel (Discard uncommitted draft entry; never delete locked or forwarded database records)
   const handleCancelWmoQuotationEntry = () => {
     const currentRefObj = wmoLockedQuotationRef;
-    if (wmoFormLocked && !currentRefObj?.isTemporary && /^R\.No:/i.test(String(currentRefObj?.refNo || ''))) {
-      showToast('🔒 Permanently Locked / Forwarded Quotations cannot be cancelled. Starting a fresh Quotation Entry instead.');
+    if (wmoFormLocked || currentRefObj?.entryStatus === 'LOCKED' || currentRefObj?.entryStatus === 'FORWARDED') {
+      alert('🔒 Permanently Locked / Forwarded Quotations cannot be cancelled or deleted. Starting a fresh Quotation Entry instead.');
       handleNewWmoEntry();
       return;
     }
@@ -9814,21 +9952,17 @@ export default function ETenderSystemPage() {
     const tempFullLine = currentRefObj?.fullLine || currentRefObj?.refNo || '';
     const tempRefOnly = String(tempFullLine).split(/\s+Dated:/i)[0].trim();
 
-    // Remove uncommitted temporary/draft entry from local state
+    // Remove uncommitted draft entry from local state (only if not locked/forwarded)
     const remainingTenders = (tenders || []).filter((t) => {
-      if (wmoLastSavedId && t.id === wmoLastSavedId && (t.isTemporaryRef || t.isDraft || String(t.status || '').toUpperCase() === 'DRAFT')) {
+      if (t.isLocked || t.isWmoLocked || t.forwardedToPharmacist) return true;
+      if (wmoLastSavedId && t.id === wmoLastSavedId && (t.isDraft || String(t.status || '').toUpperCase() === 'DRAFT')) {
         return false;
-      }
-      if (tempRefOnly && /^Temp-/i.test(tempRefOnly)) {
-        const tRefOnly = String(t.originalRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim();
-        if (tRefOnly === tempRefOnly) return false;
       }
       return true;
     });
     setTenders(remainingTenders);
 
-    // Delete any uncommitted draft row in SQL Database
-    if (tempFullLine && (/^Temp-/i.test(tempRefOnly) || currentRefObj?.entryStatus === 'DRAFT')) {
+    if (tempFullLine && currentRefObj?.entryStatus === 'DRAFT') {
       syncWmoRequisitionToSql({
         referenceNo: tempFullLine,
         requirementType: 'Quotation',
@@ -9840,7 +9974,7 @@ export default function ETenderSystemPage() {
         status: 'CANCELLED',
         action: 'CANCEL_DRAFT',
         actionType: 'Cancel Quotation Draft',
-        remarks: `Cancelled uncommitted Quotation entry (${tempRefOnly}) and released temporary reference`,
+        remarks: `Cancelled uncommitted Quotation draft (${tempRefOnly})`,
       });
     }
 
@@ -9852,38 +9986,8 @@ export default function ETenderSystemPage() {
       return next;
     });
 
-    // Reset form to a clean New Entry with Temp-0001 (or next available Temp number)
-    const freshTempRef = allocateTempQuotationRef(wmoWardName || 'Male Ward – 1 (M1)', remainingTenders);
-    setWmoLockedQuotationRef(freshTempRef);
-    setWmoLastSavedId(null);
-    setWmoSelectedExistingRefId('');
-    setWmoFormLocked(false);
-    setWmoSavedSnapshotSig('');
-    setWmoDraftSaveState('IDLE');
-    const cleanRows = [
-      {
-        batchNo: `B-${String(freshTempRef.seqNum || '001').slice(-3)}-01`,
-        itemId: '',
-        itemName: '',
-        categoryTitle: wmoCategory || '4. Pipeline Repair (குழாய் லைன் சரிசெய்தல்)',
-        itemQty: 1,
-        unit: 'Box',
-        unitSelection: 'Box',
-        customUnit: '',
-        availableStock: 0,
-        requiredQty: 1,
-        priceRate: 0,
-        tnmscRate: 0,
-        marketRate: 0,
-      },
-    ];
-    setWmoRows(cleanRows);
-    setWmoUploadedFile(null);
-    try {
-      localStorage.setItem('ghvdm_wmo_locked_quotation_ref_v1', JSON.stringify(freshTempRef));
-      localStorage.setItem('ghvdm_wmo_draft_rows_v1', JSON.stringify(cleanRows));
-    } catch {}
-    showToast(`❌ Quotation Entry Cancelled & Temporary Reference (${tempRefOnly || 'Temp-0001'}) discarded.`);
+    handleNewWmoEntry();
+    showToast(`❌ Unsaved Quotation Draft discarded.`);
   };
 
   // Workflow Status Update Helper (Enforces Centralized Workflow Status, Auto-Lock & Atomic JAO Approval)
@@ -14169,9 +14273,9 @@ export default function ETenderSystemPage() {
                           </div>
                         ) : (
                           (() => {
-                            const refDisplay = wmoLockedQuotationRef?.refNo || 'Temp-0001';
-                            const isTempNow = Boolean(wmoLockedQuotationRef?.isTemporary || /^Temp-/i.test(refDisplay));
-                            const entryStat = wmoLockedQuotationRef?.entryStatus || (isTempNow ? 'NEW_ENTRY' : wmoFormLocked ? 'LOCKED' : 'DRAFT');
+                            const refDisplay = wmoLockedQuotationRef?.refNo || '';
+                            const entryStat = wmoLockedQuotationRef?.entryStatus || (wmoFormLocked ? 'LOCKED' : 'NEW_ENTRY');
+                            const isRefLockedOrForwarded = Boolean(wmoFormLocked || entryStat === 'LOCKED' || entryStat === 'FORWARDED');
                             return (
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                                 {/* New Entry Button */}
@@ -14199,90 +14303,81 @@ export default function ETenderSystemPage() {
                                   <span>New Entry</span>
                                 </button>
 
-                                {/* Auto No (Generate Temporary Number) Button */}
-                                <button
-                                  type="button"
-                                  onClick={handleGenerateTempAutoNoForQuotation}
-                                  title="Click to generate Temporary Reference Number (Temp-XXXX) for New Entry"
-                                  style={{
-                                    backgroundColor: '#16a34a',
-                                    color: '#ffffff',
-                                    border: '2px solid #86efac',
-                                    borderRadius: '10px',
-                                    padding: '0.52rem 1rem',
-                                    fontSize: '0.86rem',
-                                    fontWeight: '900',
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '0.4rem',
-                                    boxShadow: '0 2px 8px rgba(22, 163, 74, 0.35)',
-                                    whiteSpace: 'nowrap',
-                                  }}
-                                >
-                                  <span>⚡</span>
-                                  <span>Auto No</span>
-                                </button>
-
+                                {/* Manual Quotation Reference Number Box (Auto No. button completely removed) */}
                                 <div
                                   style={{
                                     backgroundColor: '#fef9c3',
                                     color: '#0f172a',
                                     padding: '0.5rem 1rem',
                                     borderRadius: '10px',
-                                    fontSize: '0.88rem',
+                                    fontSize: '0.86rem',
                                     fontWeight: '900',
                                     border: '2px solid #eab308',
                                     display: 'flex',
                                     alignItems: 'center',
                                     gap: '0.65rem',
                                     boxShadow: '0 2px 8px rgba(0,0,0,0.18)',
+                                    flexWrap: 'wrap',
                                   }}
                                 >
-                                  <span
-                                    style={{
-                                      width: '26px',
-                                      height: '26px',
-                                      borderRadius: '999px',
-                                      border: '2px solid #92400e',
-                                      color: '#92400e',
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      fontSize: '0.82rem',
-                                      fontWeight: '900',
-                                      flexShrink: 0,
-                                    }}
-                                  >
-                                    i
-                                  </span>
-                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                                    <span>
-                                      Quotation Reference Number :{' '}
-                                      {isTempNow ? (
-                                        <strong style={{ color: '#dc2626', fontSize: '0.94rem' }}>
-                                          {refDisplay} (Temporary)
-                                        </strong>
-                                      ) : (
-                                        <strong style={{ color: entryStat === 'FORWARDED' ? '#1d4ed8' : '#6d28d9', fontSize: '0.92rem' }}>
-                                          {refDisplay} Dated:{(wmoLockedQuotationRef?.dateStr || getBritishDateNow()).replace(/\//g, '-')}
-                                        </strong>
-                                      )}
-                                    </span>
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '320px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                      <span style={{ color: '#0f172a', whiteSpace: 'nowrap' }}>
+                                        Quotation Reference Number * :
+                                      </span>
+                                      <input
+                                        type="text"
+                                        disabled={isRefLockedOrForwarded}
+                                        placeholder="Enter Official Quotation Reference No. (e.g. R.No:001/Quotation/M1/2026)"
+                                        value={refDisplay}
+                                        onChange={(e) => handleManualQuotationRefChange(e.target.value)}
+                                        onBlur={(e) => {
+                                          const typed = String(e.target.value || '').trim();
+                                          if (!typed) return;
+                                          const st = checkQuotationRefStatus(typed, wmoLastSavedId);
+                                          if (st.isForwarded) {
+                                            setWmoAlreadyForwardedAlert({
+                                              refNo: st.cleanRef || typed,
+                                              message: 'ALREADY FORWARDED',
+                                            });
+                                            alert('ALREADY FORWARDED');
+                                          } else if (st.isDuplicate) {
+                                            setWmoDuplicateRefAlert({
+                                              refNo: st.cleanRef || typed,
+                                              message: `Duplicate Quotation Reference Number (${st.cleanRef || typed})! Duplicate reference numbers are not allowed.`,
+                                            });
+                                            alert(`Duplicate Quotation Reference Number! "${st.cleanRef || typed}" already exists. Duplicate reference numbers are not allowed.`);
+                                          }
+                                        }}
+                                        style={{
+                                          flex: '1 1 240px',
+                                          minWidth: '230px',
+                                          padding: '0.38rem 0.65rem',
+                                          borderRadius: '6px',
+                                          border: isRefLockedOrForwarded ? '1.5px solid #64748b' : '2px solid #1d4ed8',
+                                          backgroundColor: isRefLockedOrForwarded ? '#e2e8f0' : '#ffffff',
+                                          color: entryStat === 'FORWARDED' ? '#dc2626' : '#0f172a',
+                                          fontSize: '0.86rem',
+                                          fontWeight: '900',
+                                        }}
+                                      />
+                                      <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#166534', whiteSpace: 'nowrap' }}>
+                                        Dated: {(wmoLockedQuotationRef?.dateStr || getBritishDateNow()).replace(/\//g, '-')}
+                                      </span>
+                                    </div>
                                     <span style={{ fontSize: '0.73rem', fontWeight: '800', color: '#78350f' }}>
-                                      {entryStat === 'NEW_ENTRY' ? (
-                                        'Status : New Entry (Not Yet Saved) – Number will be generated only on Save & Lock / Save & Forward'
+                                      {entryStat === 'FORWARDED' ? (
+                                        <span style={{ color: '#dc2626', fontWeight: '900' }}>
+                                          Status : ALREADY FORWARDED – Permanently Locked &amp; Forwarded to Pharmacist
+                                        </span>
+                                      ) : isRefLockedOrForwarded ? (
+                                        <span style={{ color: '#6d28d9', fontWeight: '900' }}>
+                                          Status : 🔒 Permanently Saved &amp; Locked – Editing or Unlocking Not Permitted
+                                        </span>
                                       ) : entryStat === 'DRAFT' ? (
-                                        'Status : Draft Saved (Editable) – Number will be generated only on Save & Lock / Save & Forward'
-                                      ) : entryStat === 'FORWARDED' ? (
-                                        <>
-                                          Status :{' '}
-                                          <span style={{ color: '#dc2626', fontWeight: '900' }}>
-                                            Already Forwarded – Not Available in This Window
-                                          </span>
-                                        </>
+                                        'Status : Draft Saved (Editable) – Click Save & Lock to Permanently Lock Reference Number'
                                       ) : (
-                                        'Status : Saved & Locked (Permanent Ref. No. Allocated) – Ready to Forward'
+                                        'Status : Manual Entry Mode – Enter Official Quotation Reference Number (Duplicate Numbers Prevented)'
                                       )}
                                     </span>
                                   </div>
@@ -14294,7 +14389,7 @@ export default function ETenderSystemPage() {
                       </div>
                     </div>
 
-                    {/* Requirement #3: Quotation Reference Number Selection (Draft / Pending / Locked) List Box */}
+                    {/* Quotation Reference Number Selection & Search Bar */}
                     {wmoActiveWindow === 'QUOTATION_ENTRY' &&
                       (() => {
                         const allQuotationRecords = allNonDeletedTenders.filter((t) => !isIndentRecord(t));
@@ -14303,18 +14398,109 @@ export default function ETenderSystemPage() {
                           const rOnly = rText.split(/\s+Dated:/i)[0].trim();
                           const st = String(t.status || '').toUpperCase();
                           const wf = String(t.workflowStatus || '').toUpperCase();
+                          const inFwdReg = Boolean(rOnly && wmoForwardedRefsRegistry && wmoForwardedRefsRegistry[rOnly.toLowerCase()]);
+                          if (inFwdReg || t.forwardedToPharmacist || getCentralWorkflowStage(t) >= 2 || st === 'PENDING_PHARMACIST' || st === 'FORWARDED_TO_PHARMACIST' || wf === 'PHARMACIST_PENDING' || wf === 'FORWARDED_TO_PHARMACIST') {
+                            return 'FORWARDED';
+                          }
                           if (t.isTemporaryRef || t.isDraft || st === 'DRAFT' || wf === 'DRAFT' || /^Temp-/i.test(rOnly)) {
                             return 'DRAFT';
-                          }
-                          if (t.forwardedToPharmacist || getCentralWorkflowStage(t) >= 2 || st === 'PENDING_PHARMACIST' || wf === 'PHARMACIST_PENDING') {
-                            return 'FORWARDED';
                           }
                           return 'LOCKED';
                         };
                         const draftList = allQuotationRecords.filter((t) => classifyRecord(t) === 'DRAFT');
                         const lockedList = allQuotationRecords.filter((t) => classifyRecord(t) === 'LOCKED');
                         const forwardedList = allQuotationRecords.filter((t) => classifyRecord(t) === 'FORWARDED');
+                        // Active Quotation Entry dropdown only lists active (Draft & Locked) quotations; forwarded records are removed from active page
                         const orderedQuotationOptions = [...draftList, ...lockedList];
+
+                        const executeQuotationRefSearch = (explicitSearchStr = null) => {
+                          const typedSearch = String(explicitSearchStr !== null ? explicitSearchStr : wmoSearchRefInput || '').trim();
+                          if (typedSearch) {
+                            const refCheck = checkQuotationRefStatus(typedSearch);
+                            if (refCheck.isForwarded) {
+                              setWmoRows([]);
+                              setWmoFormLocked(true);
+                              setWmoForwardedCardOpen(false);
+                              setWmoAlreadyForwardedAlert({
+                                refNo: refCheck.cleanRef || typedSearch,
+                                message: 'ALREADY FORWARDED',
+                              });
+                              alert('ALREADY FORWARDED');
+                              showToast('ALREADY FORWARDED');
+                              return;
+                            }
+                            if (refCheck.matchedRecord) {
+                              setWmoSelectedExistingRefId(refCheck.matchedRecord.id);
+                              handleOpenSavedQuotationInForm(refCheck.matchedRecord);
+                              showToast(`🔍 Loaded Quotation Details: ${refCheck.cleanRef}`);
+                              return;
+                            }
+                            // Also check partial match across allQuotationRecords (including forwarded)
+                            const partialMatch = allQuotationRecords.find((t) =>
+                              String(t.originalRefNo || t.tenderFileNo || '').toLowerCase().includes(typedSearch.toLowerCase())
+                            );
+                            if (partialMatch) {
+                              if (classifyRecord(partialMatch) === 'FORWARDED') {
+                                const cRef = String(partialMatch.originalRefNo || partialMatch.tenderFileNo || '').split(/\s+Dated:/i)[0].trim();
+                                setWmoRows([]);
+                                setWmoFormLocked(true);
+                                setWmoForwardedCardOpen(false);
+                                setWmoAlreadyForwardedAlert({
+                                  refNo: cRef,
+                                  message: 'ALREADY FORWARDED',
+                                });
+                                alert('ALREADY FORWARDED');
+                                showToast('ALREADY FORWARDED');
+                                return;
+                              }
+                              setWmoSelectedExistingRefId(partialMatch.id);
+                              handleOpenSavedQuotationInForm(partialMatch);
+                              showToast(`🔍 Loaded Quotation Details: ${partialMatch.originalRefNo || partialMatch.tenderFileNo}`);
+                              return;
+                            }
+                            alert(`No Quotation found matching Reference Number: "${typedSearch}"`);
+                            return;
+                          }
+
+                          if (wmoSelectedExistingRefId) {
+                            const found = allQuotationRecords.find((t) => t.id === wmoSelectedExistingRefId);
+                            if (found) {
+                              if (classifyRecord(found) === 'FORWARDED') {
+                                const cRef = String(found.originalRefNo || found.tenderFileNo || '').split(/\s+Dated:/i)[0].trim();
+                                setWmoRows([]);
+                                setWmoFormLocked(true);
+                                setWmoAlreadyForwardedAlert({ refNo: cRef, message: 'ALREADY FORWARDED' });
+                                alert('ALREADY FORWARDED');
+                                return;
+                              }
+                              handleOpenSavedQuotationInForm(found);
+                              showToast(`🔍 Loaded Quotation Details: ${found.originalRefNo || found.tenderFileNo}`);
+                              return;
+                            }
+                          }
+
+                          // If current manual ref input has a value, search it
+                          const currentRefStr = String(wmoLockedQuotationRef?.refNo || '').trim();
+                          if (currentRefStr) {
+                            const refCheck = checkQuotationRefStatus(currentRefStr);
+                            if (refCheck.isForwarded) {
+                              setWmoRows([]);
+                              setWmoFormLocked(true);
+                              setWmoAlreadyForwardedAlert({
+                                refNo: refCheck.cleanRef || currentRefStr,
+                                message: 'ALREADY FORWARDED',
+                              });
+                              alert('ALREADY FORWARDED');
+                              return;
+                            }
+                            if (refCheck.matchedRecord) {
+                              handleOpenSavedQuotationInForm(refCheck.matchedRecord);
+                              return;
+                            }
+                          }
+
+                          alert('Please select or type a Quotation Reference Number to search.');
+                        };
 
                         return (
                           <div
@@ -14343,7 +14529,7 @@ export default function ETenderSystemPage() {
                                 }}
                               >
                                 <Search size={15} color="#6d28d9" />
-                                <span>Quotation Reference Number Selection (Draft / Pending / Locked)</span>
+                                <span>Quotation Reference Number Selection &amp; Search (Active Draft / Locked Quotations)</span>
                               </label>
                               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
                                 <select
@@ -14354,18 +14540,25 @@ export default function ETenderSystemPage() {
                                     if (!chosenId) return;
                                     const found = allQuotationRecords.find((t) => t.id === chosenId);
                                     if (found) {
-                                      handleOpenSavedQuotationInForm(found);
                                       const refLabel = String(found.originalRefNo || found.tenderFileNo || '').split(/\s+Dated:/i)[0].trim();
                                       const kind = classifyRecord(found);
+                                      if (kind === 'FORWARDED') {
+                                        setWmoRows([]);
+                                        setWmoFormLocked(true);
+                                        setWmoAlreadyForwardedAlert({ refNo: refLabel, message: 'ALREADY FORWARDED' });
+                                        alert('ALREADY FORWARDED');
+                                        return;
+                                      }
+                                      handleOpenSavedQuotationInForm(found);
                                       showToast(
                                         kind === 'DRAFT'
-                                          ? `✏️ Loaded Draft Quotation (${refLabel}) for editing. You can Save Draft, Save & Lock, or Save & Forward.`
-                                          : `📄 Loaded ${kind === 'FORWARDED' ? 'Forwarded' : 'Locked'} Quotation (${refLabel}).`
+                                          ? `✏️ Loaded Draft Quotation (${refLabel}) for editing.`
+                                          : `🔒 Loaded Permanently Locked Quotation (${refLabel}) – Ready for One-Time Forward.`
                                       );
                                     }
                                   }}
                                   style={{
-                                    flex: '1 1 320px',
+                                    flex: '1 1 260px',
                                     padding: '0.48rem 0.75rem',
                                     borderRadius: '8px',
                                     border: '1.5px solid #94a3b8',
@@ -14376,7 +14569,7 @@ export default function ETenderSystemPage() {
                                     cursor: 'pointer',
                                   }}
                                 >
-                                  <option value="">-- Select Existing Quotation Reference Number --</option>
+                                  <option value="">-- Select Active Quotation Reference Number --</option>
                                   {orderedQuotationOptions.map((qItem) => {
                                     const refText = qItem.originalRefNo || qItem.tenderFileNo || '';
                                     const refOnly = String(refText).split(/\s+Dated:/i)[0].trim();
@@ -14384,9 +14577,7 @@ export default function ETenderSystemPage() {
                                     const statusTag =
                                       kind === 'DRAFT'
                                         ? '📝 [DRAFT - Editable]'
-                                        : kind === 'LOCKED'
-                                        ? '🔒 [LOCKED - Ready to Forward]'
-                                        : '➡️ [FORWARDED - Chief Pharmacist]';
+                                        : '🔒 [LOCKED - Ready to Forward]';
                                     const itemCount = Array.isArray(qItem.items) ? qItem.items.length : 0;
                                     return (
                                       <option key={qItem.id} value={qItem.id}>
@@ -14396,26 +14587,32 @@ export default function ETenderSystemPage() {
                                   })}
                                 </select>
 
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (wmoSelectedExistingRefId) {
-                                      const found = allQuotationRecords.find((t) => t.id === wmoSelectedExistingRefId);
-                                      if (found) {
-                                        handleOpenSavedQuotationInForm(found);
-                                        showToast(`🔍 Loaded Quotation Details: ${found.originalRefNo || found.tenderFileNo}`);
-                                        return;
-                                      }
-                                    }
-                                    if (orderedQuotationOptions.length > 0) {
-                                      const firstItem = orderedQuotationOptions[0];
-                                      setWmoSelectedExistingRefId(firstItem.id);
-                                      handleOpenSavedQuotationInForm(firstItem);
-                                      showToast(`🔍 Loaded most recent Quotation: ${firstItem.originalRefNo || firstItem.tenderFileNo}`);
-                                    } else {
-                                      showToast('ℹ️ No saved Draft / Locked / Forwarded Quotations found yet.');
+                                <input
+                                  type="text"
+                                  placeholder="Type Ref. No. to Search..."
+                                  value={wmoSearchRefInput}
+                                  onChange={(e) => setWmoSearchRefInput(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      executeQuotationRefSearch(e.target.value);
                                     }
                                   }}
+                                  style={{
+                                    flex: '1 1 190px',
+                                    padding: '0.48rem 0.75rem',
+                                    borderRadius: '8px',
+                                    border: '1.5px solid #6366f1',
+                                    backgroundColor: '#ffffff',
+                                    color: '#0f172a',
+                                    fontSize: '0.83rem',
+                                    fontWeight: '800',
+                                  }}
+                                />
+
+                                <button
+                                  type="button"
+                                  onClick={() => executeQuotationRefSearch()}
                                   style={{
                                     backgroundColor: '#15803d',
                                     color: '#ffffff',
@@ -14436,19 +14633,32 @@ export default function ETenderSystemPage() {
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    if (wmoSearchRefInput.trim()) {
+                                      executeQuotationRefSearch(wmoSearchRefInput.trim());
+                                      return;
+                                    }
                                     const targetId = wmoSelectedExistingRefId || wmoLastSavedId;
                                     const found = allQuotationRecords.find((t) => t.id === targetId);
                                     if (!found) {
-                                      showToast('ℹ️ Please select a Quotation Reference Number from the List Box first.');
+                                      alert('Please select or type a Quotation Reference Number first.');
+                                      return;
+                                    }
+                                    const kind = classifyRecord(found);
+                                    if (kind === 'FORWARDED') {
+                                      const cRef = String(found.originalRefNo || found.tenderFileNo || '').split(/\s+Dated:/i)[0].trim();
+                                      setWmoRows([]);
+                                      setWmoFormLocked(true);
+                                      setWmoAlreadyForwardedAlert({ refNo: cRef, message: 'ALREADY FORWARDED' });
+                                      alert('ALREADY FORWARDED');
                                       return;
                                     }
                                     handleOpenSavedQuotationInForm(found);
-                                    const kind = classifyRecord(found);
                                     if (kind === 'DRAFT') {
                                       setWmoFormLocked(false);
                                       showToast(`✏️ Draft Quotation (${found.originalRefNo || found.tenderFileNo}) opened for editing.`);
                                     } else {
-                                      showToast(`👁️ Viewing ${kind} Quotation (${found.originalRefNo || found.tenderFileNo}). Permanent Ref. No. is locked against duplicate creation.`);
+                                      setWmoFormLocked(true);
+                                      alert('🔒 Permanently Locked: Once Save & Lock is completed, editing or unlocking is not permitted from this page.');
                                     }
                                   }}
                                   style={{
@@ -14465,13 +14675,14 @@ export default function ETenderSystemPage() {
                                     gap: '0.35rem',
                                   }}
                                 >
-                                  ✏️ View / Edit
+                                  👁️ View
                                 </button>
 
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setWmoSelectedExistingRefId('');
+                                    setWmoSearchRefInput('');
                                     handleNewWmoEntry();
                                   }}
                                   style={{
@@ -14532,7 +14743,7 @@ export default function ETenderSystemPage() {
                         );
                       })()}
 
-                    {/* Common Ward Name List Box (24 Active Hospital Wards + Other) & Medical Officer Name Update Bar */}
+                    {/* Common Ward Name List Box (24 Active Hospital Wards + Other) & Medical Officer Name & Designation Update Bar */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem', backgroundColor: 'rgba(255,255,255,0.08)', padding: '0.65rem 0.85rem', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.18)' }}>
                       <div>
                         <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', color: '#bae6fd', marginBottom: '3px' }}>
@@ -14600,13 +14811,13 @@ export default function ETenderSystemPage() {
 
                       <div>
                         <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', color: '#bae6fd', marginBottom: '3px' }}>
-                          Ward Medical Officer Name (Type &amp; Update to Save in Database &amp; Letters) *
+                          Ward Medical Officer Name &amp; Designation (Manual Entry – Saved Permanently in Database) *
                         </label>
                         <div style={{ display: 'flex', gap: '6px' }}>
                           <input
                             type="text"
                             disabled={wmoFormLocked}
-                            placeholder="Type Ward Medical Officer Name ..."
+                            placeholder="Type Ward Medical Officer Name & Designation (e.g. Dr. K. Ramesh, MBBS, MD – Ward Medical Officer)..."
                             value={wmoDoctorName}
                             onChange={(e) => setWmoDoctorName(e.target.value)}
                             style={{ flex: 1, padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #93c5fd', fontWeight: '800', fontSize: '0.84rem', color: '#0f172a', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
@@ -14617,7 +14828,7 @@ export default function ETenderSystemPage() {
                             onClick={() => handleUpdateWmoDoctorName(wmoDoctorName)}
                             style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.45rem 0.85rem', fontWeight: '900', fontSize: '0.78rem', cursor: wmoFormLocked ? 'not-allowed' : 'pointer', whiteSpace: 'nowrap' }}
                           >
-                            💾 Update Name
+                            💾 Save Name &amp; Designation
                           </button>
                         </div>
                       </div>
@@ -15467,6 +15678,86 @@ export default function ETenderSystemPage() {
                         )}
                       </div>
                     </div>
+
+                    {/* ALREADY FORWARDED Alert Banner (Mandatory One-Time Forward Rule) */}
+                    {wmoAlreadyForwardedAlert && (
+                      <div
+                        style={{
+                          backgroundColor: '#fef2f2',
+                          border: '3px solid #dc2626',
+                          borderRadius: '12px',
+                          padding: '1.1rem 1.25rem',
+                          marginBottom: '0.9rem',
+                          boxShadow: '0 8px 24px rgba(220, 38, 38, 0.22)',
+                          textAlign: 'center',
+                          position: 'relative',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setWmoAlreadyForwardedAlert(null)}
+                          style={{
+                            position: 'absolute',
+                            top: '10px',
+                            right: '12px',
+                            backgroundColor: '#fee2e2',
+                            color: '#991b1b',
+                            border: '1px solid #fca5a5',
+                            borderRadius: '6px',
+                            padding: '2px 8px',
+                            fontSize: '0.75rem',
+                            fontWeight: '900',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          ✕
+                        </button>
+                        <div style={{ fontSize: '1.45rem', fontWeight: '900', color: '#dc2626', letterSpacing: '0.06em' }}>
+                          ALREADY FORWARDED
+                        </div>
+                        <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#7f1d1d', marginTop: '4px' }}>
+                          Quotation Reference Number <strong>{wmoAlreadyForwardedAlert.refNo}</strong> has already been forwarded to the Pharmacist.
+                          Reopening, editing, or forwarding a second time is not permitted.
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Duplicate Quotation Reference Number Warning Banner */}
+                    {wmoDuplicateRefAlert && (
+                      <div
+                        style={{
+                          backgroundColor: '#fff7ed',
+                          border: '2px solid #ea580c',
+                          borderRadius: '10px',
+                          padding: '0.85rem 1.1rem',
+                          marginBottom: '0.9rem',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '0.75rem',
+                        }}
+                      >
+                        <div style={{ fontSize: '0.88rem', fontWeight: '900', color: '#9a3412' }}>
+                          ⚠️ {wmoDuplicateRefAlert.message}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setWmoDuplicateRefAlert(null)}
+                          style={{
+                            backgroundColor: '#ffedd5',
+                            color: '#9a3412',
+                            border: '1px solid #fdba74',
+                            borderRadius: '6px',
+                            padding: '2px 8px',
+                            fontSize: '0.75rem',
+                            fontWeight: '900',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          ✕ Dismiss
+                        </button>
+                      </div>
+                    )}
 
                     {/* Mandatory Quarterly Duplicate Tender Item Warning Banner / Modal */}
                     {wmoDuplicateItemWarning && (
@@ -16822,61 +17113,33 @@ export default function ETenderSystemPage() {
                         </button>
                       </div>
 
-                      {/* 5 Action Buttons Bar: Back | Save Draft | Save & Lock | Save & Forward | Cancel */}
+                      {/* Action Buttons Bar: Save Draft | Save & Lock | Save & Forward | Cancel (Unlock Removed per Permanent Lock Rule) */}
                       {(() => {
-                        const isTempNow = Boolean(wmoLockedQuotationRef?.isTemporary || /^Temp-/i.test(wmoLockedQuotationRef?.refNo || ''));
-                        const entryStat = wmoLockedQuotationRef?.entryStatus || (isTempNow ? 'NEW_ENTRY' : wmoFormLocked ? 'LOCKED' : 'DRAFT');
+                        const entryStat = wmoLockedQuotationRef?.entryStatus || (wmoFormLocked ? 'LOCKED' : 'NEW_ENTRY');
                         const isAlreadyForwarded = entryStat === 'FORWARDED';
-                        const isAlreadyLockedPerm = !isTempNow && (entryStat === 'LOCKED' || entryStat === 'FORWARDED' || wmoFormLocked);
+                        const isAlreadyLockedPerm = Boolean(entryStat === 'LOCKED' || entryStat === 'FORWARDED' || wmoFormLocked);
                         const isDraftSaveCompleted = isAlreadyLockedPerm || (entryStat === 'DRAFT' && isWmoAlreadySavedInSql);
                         return (
                           <div
                             style={{
                               display: 'grid',
-                              gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))',
+                              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                               gap: '0.75rem',
                               alignItems: 'stretch',
                               paddingTop: '0.25rem',
                             }}
                           >
-                            {/* 1. 🔓 Unlock */}
-                            <button
-                              type="button"
-                              disabled={isAlreadyForwarded}
-                              onClick={handleUnlockWmoQuotationEntry}
-                              title="Unlock Quotation Entry to edit items or Save Draft"
-                              style={{
-                                backgroundColor: isAlreadyForwarded ? '#94a3b8' : '#475569',
-                                color: '#ffffff',
-                                border: 'none',
-                                borderRadius: '10px',
-                                padding: '0.65rem 1.1rem',
-                                fontSize: '0.9rem',
-                                fontWeight: '900',
-                                cursor: isAlreadyForwarded ? 'not-allowed' : 'pointer',
-                                opacity: isAlreadyForwarded ? 0.65 : 1,
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: '0.45rem',
-                                boxShadow: isAlreadyForwarded ? 'none' : '0 3px 8px rgba(71, 85, 105, 0.3)',
-                              }}
-                            >
-                              <Unlock size={16} />
-                              <span>Unlock</span>
-                            </button>
-
-                            {/* 2. 💾 Save Draft (Draft – Continue Later) */}
+                            {/* 1. 💾 Save Draft (Draft – Continue Later) */}
                             <button
                               type="button"
                               disabled={isDraftSaveCompleted}
                               onClick={handleSaveQuotationDraft}
                               title={
                                 isAlreadyLockedPerm
-                                  ? 'Quotation already has a Permanent Locked Reference Number'
+                                  ? 'Quotation is permanently locked and cannot be edited'
                                   : isDraftSaveCompleted
                                   ? 'Draft already saved — modify any item to save again'
-                                  : 'Save Quotation details as Draft (Temp Reference Number) to continue later'
+                                  : 'Save Quotation details as Draft under your Manual Reference Number'
                               }
                               style={{
                                 backgroundColor: isDraftSaveCompleted ? '#94a3b8' : '#1d4ed8',
@@ -16903,14 +17166,14 @@ export default function ETenderSystemPage() {
                               </span>
                             </button>
 
-                            {/* 3. 🔒 Save & Lock (Generate Permanent Ref. No.) */}
+                            {/* 2. 🔒 Save & Lock (Permanently Lock Reference Number & Details) */}
                             <button
                               type="submit"
                               disabled={isAlreadyLockedPerm || wmoSqlSaveInProgress}
                               title={
                                 isAlreadyLockedPerm
-                                  ? `Permanent Reference Number already locked (${wmoLockedQuotationRef?.refNo})`
-                                  : 'Generate Permanent Reference Number and Lock Quotation in SQL Database'
+                                  ? `Permanently Saved & Locked (${wmoLockedQuotationRef?.refNo || 'Locked'}) – Editing or Unlocking Not Permitted`
+                                  : 'Permanently Save & Lock Quotation Reference Number and Details in SQL Database'
                               }
                               style={{
                                 backgroundColor: isAlreadyLockedPerm ? '#94a3b8' : '#6d28d9',
@@ -16930,49 +17193,49 @@ export default function ETenderSystemPage() {
                             >
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.9rem', fontWeight: '900' }}>
                                 <span>🔒</span>
-                                <span>{isAlreadyLockedPerm ? 'Saved & Locked' : 'Save & Lock'}</span>
+                                <span>{isAlreadyLockedPerm ? 'Permanently Locked' : 'Save & Lock'}</span>
                               </div>
                               <span style={{ fontSize: '0.72rem', fontWeight: '700', opacity: 0.92 }}>
-                                {isAlreadyLockedPerm ? `(${wmoLockedQuotationRef?.refNo})` : '(Generate Permanent Ref. No.)'}
+                                {isAlreadyLockedPerm
+                                  ? `(${wmoLockedQuotationRef?.refNo || 'Locked'} – No Edit/Unlock)`
+                                  : '(Permanent Lock – No Unlock)'}
                               </span>
                             </button>
 
-                            {/* 4. ➡️ Save & Forward (Lock & Send to Chief Pharmacist) */}
+                            {/* 3. ➡️ Save & Forward (One-Time Forward to Pharmacist; 2nd attempt shows ALREADY FORWARDED) */}
                             <button
                               type="button"
-                              disabled={isAlreadyForwarded}
                               onClick={() => handleForwardWmoToPharmacist()}
                               title={
                                 isAlreadyForwarded
-                                  ? `Already Forwarded to Chief Pharmacist (${wmoLockedQuotationRef?.refNo})`
-                                  : 'Save Permanent Reference Number, Lock & Forward to Chief Pharmacist'
+                                  ? 'ALREADY FORWARDED – Second forward attempt is blocked'
+                                  : 'One-Time Forward of Quotation Reference Number to Pharmacist'
                               }
                               style={{
-                                backgroundColor: isAlreadyForwarded ? '#869ab0' : '#15803d',
+                                backgroundColor: isAlreadyForwarded ? '#b91c1c' : '#15803d',
                                 color: '#ffffff',
                                 border: 'none',
                                 borderRadius: '10px',
                                 padding: '0.55rem 1rem',
-                                cursor: isAlreadyForwarded ? 'not-allowed' : 'pointer',
-                                opacity: isAlreadyForwarded ? 0.65 : 1,
+                                cursor: 'pointer',
                                 display: 'flex',
                                 flexDirection: 'column',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 gap: '2px',
-                                boxShadow: isAlreadyForwarded ? 'none' : '0 3px 10px rgba(21, 128, 61, 0.32)',
+                                boxShadow: '0 3px 10px rgba(21, 128, 61, 0.32)',
                               }}
                             >
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.9rem', fontWeight: '900' }}>
                                 <span>»</span>
-                                <span>Save &amp; Forward</span>
+                                <span>{isAlreadyForwarded ? 'ALREADY FORWARDED' : 'Save & Forward'}</span>
                               </div>
                               <span style={{ fontSize: '0.72rem', fontWeight: '700', opacity: 0.92 }}>
-                                (Lock &amp; Send to Chief Pharmacist)
+                                {isAlreadyForwarded ? '(One-Time Forward Completed)' : '(One-Time Forward to Pharmacist)'}
                               </span>
                             </button>
 
-                            {/* 5. ❌ Cancel (Discard / Remove Entry) */}
+                            {/* 4. ❌ Cancel (Discard Unsaved Entry) */}
                             <button
                               type="button"
                               disabled={isAlreadyLockedPerm || isAlreadyForwarded}
@@ -16998,7 +17261,7 @@ export default function ETenderSystemPage() {
                                 <span>Cancel</span>
                               </div>
                               <span style={{ fontSize: '0.72rem', fontWeight: '700', opacity: 0.92 }}>
-                                (Discard / Remove Entry)
+                                (Discard Unsaved Draft)
                               </span>
                             </button>
                           </div>
