@@ -2370,6 +2370,120 @@ export default function ETenderSystemPage() {
   const [wmoSearchRefInput, setWmoSearchRefInput] = useState('');
   const [wmoAlreadyForwardedAlert, setWmoAlreadyForwardedAlert] = useState(null);
   const [wmoDuplicateRefAlert, setWmoDuplicateRefAlert] = useState(null);
+
+  // From Address (அனுப்புநர் – 3 Full Editable Lines) & To Address (பெறுநர் – 3 Full Editable Lines)
+  const DEFAULT_WMO_FROM_LINES = {
+    line1: '',
+    line2: '',
+    line3: 'அரசு மருத்துவமனை, விருத்தாசலம்.',
+  };
+  const DEFAULT_WMO_TO_LINES = {
+    line1: 'முதன்மை குடிமை மருத்துவ அலுவலர்,',
+    line2: 'அரசு மருத்துவமனை,',
+    line3: 'விருத்தாசலம், கடலூர் மாவட்டம்.',
+  };
+  const [wmoFromAddressLines, setWmoFromAddressLines] = useState(() => {
+    try {
+      const raw = localStorage.getItem('ghvdm_wmo_from_address_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            line1: typeof parsed.line1 === 'string' ? parsed.line1 : '',
+            line2: typeof parsed.line2 === 'string' ? parsed.line2 : '',
+            line3: typeof parsed.line3 === 'string' && parsed.line3.trim() ? parsed.line3 : 'அரசு மருத்துவமனை, விருத்தாசலம்.',
+          };
+        }
+      }
+    } catch {}
+    return DEFAULT_WMO_FROM_LINES;
+  });
+  const [wmoToAddressLines, setWmoToAddressLines] = useState(() => {
+    try {
+      const raw = localStorage.getItem('ghvdm_wmo_to_address_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            line1: typeof parsed.line1 === 'string' ? parsed.line1 : DEFAULT_WMO_TO_LINES.line1,
+            line2: typeof parsed.line2 === 'string' ? parsed.line2 : DEFAULT_WMO_TO_LINES.line2,
+            line3: typeof parsed.line3 === 'string' ? parsed.line3 : DEFAULT_WMO_TO_LINES.line3,
+          };
+        }
+      }
+    } catch {}
+    return DEFAULT_WMO_TO_LINES;
+  });
+
+  const handleUpdateFromAddressLine = (field, val) => {
+    if (wmoFormLocked) return;
+    setWmoFromAddressLines((prev) => {
+      const next = { ...(prev || DEFAULT_WMO_FROM_LINES), [field]: val };
+      try {
+        localStorage.setItem('ghvdm_wmo_from_address_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleUpdateToAddressLine = (field, val) => {
+    if (wmoFormLocked) return;
+    setWmoToAddressLines((prev) => {
+      const next = { ...(prev || DEFAULT_WMO_TO_LINES), [field]: val };
+      try {
+        localStorage.setItem('ghvdm_wmo_to_address_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  // Reference Number & Date Helpers (Input 1: XXXX only -> R.No: XXXX/2026 | Input 2: Date Picker -> Dated: DD.MM.YYYY)
+  const extractCoreRefXxxx = (rawRefStr) => {
+    const base = String(rawRefStr || '').split(/\s+Dated:/i)[0].trim();
+    if (!base || /^temp-/i.test(base)) return '';
+    return base
+      .replace(/^R\.?\s*No\.?\s*:?\s*/i, '')
+      .replace(/\/20\d{2}\s*$/i, '')
+      .trim();
+  };
+
+  const toDotDateFormat = (rawDateStr) => {
+    const clean = String(rawDateStr || '').trim();
+    const isoMatch = clean.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$/);
+    if (isoMatch) {
+      return `${String(isoMatch[3]).padStart(2, '0')}.${String(isoMatch[2]).padStart(2, '0')}.${isoMatch[1]}`;
+    }
+    const dmyMatch = clean.match(/^(\d{1,2})[-./](\d{1,2})[-./](\d{4})$/);
+    if (dmyMatch) {
+      return `${String(dmyMatch[1]).padStart(2, '0')}.${String(dmyMatch[2]).padStart(2, '0')}.${dmyMatch[3]}`;
+    }
+    const now = new Date();
+    return `${String(now.getDate()).padStart(2, '0')}.${String(now.getMonth() + 1).padStart(2, '0')}.${now.getFullYear()}`;
+  };
+
+  const toIsoDateForPicker = (rawDateStr) => {
+    const dot = toDotDateFormat(rawDateStr);
+    const [dd, mm, yyyy] = dot.split('.');
+    if (yyyy && mm && dd) return `${yyyy}-${mm}-${dd}`;
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  };
+
+  const formatCanonicalQuotationRef = (rawXxxxOrRef, yearVal = null) => {
+    const core = extractCoreRefXxxx(rawXxxxOrRef);
+    if (!core) return '';
+    const yr = yearVal || wmoLockedQuotationRef?.year || new Date().getFullYear();
+    return `R.No: ${core}/${yr}`;
+  };
+
+  const normalizeRefCompareKey = (rawRefStr) => {
+    return String(rawRefStr || '')
+      .split(/\s+Dated:/i)[0]
+      .replace(/\s+/g, '')
+      .trim()
+      .toLowerCase();
+  };
+
   const [wmoForwardedRefsRegistry, setWmoForwardedRefsRegistry] = useState(() => {
     try {
       const raw = localStorage.getItem('ghvdm_wmo_forwarded_refs_registry_v1');
@@ -2389,15 +2503,18 @@ export default function ETenderSystemPage() {
   const recordQuotationRefForwarded = (rawRefStr, wardNameStr = '', forwardedAtStr = '') => {
     const cleanRef = String(rawRefStr || '').split(/\s+Dated:/i)[0].trim();
     const normKey = cleanRef.toLowerCase();
+    const compactKey = normalizeRefCompareKey(cleanRef);
     if (!normKey) return;
     setWmoForwardedRefsRegistry((prev) => {
+      const entry = {
+        refNo: cleanRef,
+        wardName: wardNameStr || prev?.[normKey]?.wardName || '',
+        forwardedAt: forwardedAtStr || prev?.[normKey]?.forwardedAt || formatNowDdMmYyyyTime(),
+      };
       const next = {
         ...(prev || {}),
-        [normKey]: {
-          refNo: cleanRef,
-          wardName: wardNameStr || prev?.[normKey]?.wardName || '',
-          forwardedAt: forwardedAtStr || prev?.[normKey]?.forwardedAt || formatNowDdMmYyyyTime(),
-        },
+        [normKey]: entry,
+        ...(compactKey ? { [compactKey]: entry } : {}),
       };
       try {
         localStorage.setItem('ghvdm_wmo_forwarded_refs_registry_v1', JSON.stringify(next));
@@ -2410,6 +2527,7 @@ export default function ETenderSystemPage() {
   const checkQuotationRefStatus = (rawRefStr, excludeRecordId = null, customList = tenders) => {
     const cleanRef = String(rawRefStr || '').split(/\s+Dated:/i)[0].trim();
     const normKey = cleanRef.toLowerCase();
+    const compactKey = normalizeRefCompareKey(cleanRef);
     if (!normKey || /^temp-/i.test(normKey)) {
       return { isEmpty: true, isDuplicate: false, isForwarded: false, isLocked: false, matchedRecord: null, cleanRef: '' };
     }
@@ -2417,13 +2535,14 @@ export default function ETenderSystemPage() {
       (t) => t && !t.isDeleted && !t.isIndentRequisition && !/\/indent\//i.test(String(t.originalRefNo || t.tenderFileNo || ''))
     );
     const matched = allQuotes.find((t) => {
-      const tClean = String(t.originalRefNo || t.tenderFileNo || t.quotationRefNo || '')
-        .split(/\s+Dated:/i)[0]
-        .trim()
-        .toLowerCase();
-      return tClean === normKey;
+      const tRaw = String(t.originalRefNo || t.tenderFileNo || t.quotationRefNo || '');
+      const tClean = tRaw.split(/\s+Dated:/i)[0].trim().toLowerCase();
+      const tCompact = normalizeRefCompareKey(tRaw);
+      return tClean === normKey || (compactKey && tCompact === compactKey);
     });
-    const inForwardedRegistry = Boolean(wmoForwardedRefsRegistry && wmoForwardedRefsRegistry[normKey]);
+    const inForwardedRegistry = Boolean(
+      wmoForwardedRefsRegistry && (wmoForwardedRefsRegistry[normKey] || (compactKey && wmoForwardedRefsRegistry[compactKey]))
+    );
     const stUpper = String(matched?.status || '').toUpperCase();
     const wfUpper = String(matched?.workflowStatus || '').toUpperCase();
     const isMatchedForwarded = Boolean(
@@ -2442,7 +2561,7 @@ export default function ETenderSystemPage() {
         isDuplicate: Boolean(matched && (!excludeRecordId || matched.id !== excludeRecordId)),
         isForwarded: true,
         isLocked: true,
-        matchedRecord: matched || wmoForwardedRefsRegistry[normKey] || null,
+        matchedRecord: matched || wmoForwardedRefsRegistry[normKey] || wmoForwardedRefsRegistry[compactKey] || null,
         cleanRef,
       };
     }
@@ -2466,29 +2585,27 @@ export default function ETenderSystemPage() {
     return { isEmpty: false, isDuplicate: false, isForwarded: false, isLocked: false, matchedRecord: null, cleanRef };
   };
 
-  // Manual Quotation Reference Number Input Handler
+  // Manual Quotation Reference Number Input Handler (Input 1: XXXX only -> formats R.No: XXXX/2026)
   const handleManualQuotationRefChange = (rawVal) => {
     if (wmoFormLocked) return;
-    const val = String(rawVal || '');
-    const cleanTyped = val.split(/\s+Dated:/i)[0].trim();
-    const now = new Date();
-    const dd = String(now.getDate()).padStart(2, '0');
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const yyyy = now.getFullYear();
-    const dateStr = wmoLockedQuotationRef?.dateStr || `${dd}-${mm}-${yyyy}`;
+    const coreXxxx = extractCoreRefXxxx(rawVal);
+    const dotDate = toDotDateFormat(wmoLockedQuotationRef?.dateStr);
+    const yr = Number(dotDate.split('.')[2]) || new Date().getFullYear();
+    const formattedRefNo = coreXxxx ? `R.No: ${coreXxxx}/${yr}` : '';
     const rawWard = wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)';
     const wardCode = extractWardCode(rawWard);
     const fullWardName = resolveFullWardName(rawWard, wardCode);
-    const extractedSeq = cleanTyped.match(/(\d+)/)?.[1]?.padStart(3, '0') || '001';
-    const fullLine = cleanTyped ? `${cleanTyped} Dated:${dateStr}` : '';
+    const extractedSeq = coreXxxx.match(/(\d+)/)?.[1]?.padStart(3, '0') || '001';
+    const fullLine = formattedRefNo ? `${formattedRefNo} Dated: ${dotDate}` : '';
     const nextObj = {
       ...(wmoLockedQuotationRef || {}),
       seqNum: extractedSeq,
       wardCode,
       fullWardName,
-      year: yyyy,
-      dateStr,
-      refNo: val,
+      year: yr,
+      dateStr: dotDate,
+      refCore: coreXxxx,
+      refNo: formattedRefNo,
       fullLine,
       isTemporary: false,
       isManual: true,
@@ -2499,6 +2616,29 @@ export default function ETenderSystemPage() {
     setGeneratedAutoNo(fullLine);
     setWmoAlreadyForwardedAlert(null);
     setWmoDuplicateRefAlert(null);
+    try {
+      localStorage.setItem('ghvdm_wmo_locked_quotation_ref_v1', JSON.stringify(nextObj));
+    } catch {}
+  };
+
+  // Date Picker Change Handler (Input 2: Date Picker -> Dated: DD.MM.YYYY)
+  const handleQuotationDatePickerChange = (isoDateVal) => {
+    if (wmoFormLocked || !isoDateVal) return;
+    const dotDate = toDotDateFormat(isoDateVal);
+    const yr = Number(dotDate.split('.')[2]) || new Date().getFullYear();
+    const coreXxxx = extractCoreRefXxxx(wmoLockedQuotationRef?.refCore ?? wmoLockedQuotationRef?.refNo ?? '');
+    const formattedRefNo = coreXxxx ? `R.No: ${coreXxxx}/${yr}` : '';
+    const fullLine = formattedRefNo ? `${formattedRefNo} Dated: ${dotDate}` : '';
+    const nextObj = {
+      ...(wmoLockedQuotationRef || {}),
+      year: yr,
+      dateStr: dotDate,
+      refCore: coreXxxx,
+      refNo: formattedRefNo,
+      fullLine,
+    };
+    setWmoLockedQuotationRef(nextObj);
+    setGeneratedAutoNo(fullLine);
     try {
       localStorage.setItem('ghvdm_wmo_locked_quotation_ref_v1', JSON.stringify(nextObj));
     } catch {}
@@ -2523,7 +2663,7 @@ export default function ETenderSystemPage() {
     const dd = String(now.getDate()).padStart(2, '0');
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const yyyy = now.getFullYear();
-    const dateStr = `${dd}-${mm}-${yyyy}`;
+    const dateStr = `${dd}.${mm}.${yyyy}`;
     const rawWard = wardStr || wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)';
     const wardCode = extractWardCode(rawWard);
     const fullWardName = resolveFullWardName(rawWard, wardCode);
@@ -2534,6 +2674,7 @@ export default function ETenderSystemPage() {
       fullWardName,
       year: yyyy,
       dateStr,
+      refCore: '',
       refNo: '',
       fullLine: '',
       isTemporary: false,
@@ -2551,26 +2692,25 @@ export default function ETenderSystemPage() {
 
   // Preserve the Manually Entered Quotation Reference Number on Save & Lock / Save & Forward (NEVER overwrite with auto-generated number!)
   const allocateLockedQuotationRef = (wardStr, _list = tenders, explicitSeqNum = null, entryStatus = 'LOCKED', manualRefOverride = null) => {
-    const now = new Date();
-    const dd = String(now.getDate()).padStart(2, '0');
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const yyyy = now.getFullYear();
-    const dateStr = wmoLockedQuotationRef?.dateStr || `${dd}-${mm}-${yyyy}`;
+    const dateStr = toDotDateFormat(wmoLockedQuotationRef?.dateStr);
+    const yyyy = Number(dateStr.split('.')[2]) || new Date().getFullYear();
     const rawWard = wardStr || wmoWardName || indentSelectedWard || 'Male Ward – 1 (M1)';
     const wardCode = extractWardCode(rawWard);
     const fullWardName = resolveFullWardName(rawWard, wardCode);
-    const manualRef = String(manualRefOverride ?? wmoLockedQuotationRef?.refNo ?? '').split(/\s+Dated:/i)[0].trim();
+    const rawInput = manualRefOverride ?? wmoLockedQuotationRef?.refNo ?? '';
+    const refCore = extractCoreRefXxxx(rawInput);
+    const refNo = refCore ? `R.No: ${refCore}/${yyyy}` : String(rawInput || '').split(/\s+Dated:/i)[0].trim();
     const seqNum = explicitSeqNum
       ? String(explicitSeqNum).padStart(3, '0')
-      : manualRef.match(/(\d+)/)?.[1]?.padStart(3, '0') || wmoLockedQuotationRef?.seqNum || '001';
-    const refNo = manualRef;
-    const fullLine = refNo ? `${refNo} Dated:${dateStr}` : '';
+      : refCore.match(/(\d+)/)?.[1]?.padStart(3, '0') || wmoLockedQuotationRef?.seqNum || '001';
+    const fullLine = refNo ? `${refNo} Dated: ${dateStr}` : '';
     const obj = {
       seqNum,
       wardCode,
       fullWardName,
       year: yyyy,
       dateStr,
+      refCore,
       refNo,
       fullLine,
       isTemporary: false,
@@ -3507,8 +3647,9 @@ export default function ETenderSystemPage() {
       .trim();
 
   // Build Official Quotation Letter HTML + Metadata from a tender/record object or current form state
-  // Requirement 7: Remove unnecessary hospital headings in English and Tamil and the Medicine Procurement Letter title.
-  // Retain only the From and To addresses in the downloaded quotation letter.
+  // Requirements:
+  // 1. From / To 3-line user-editable addresses (remove "(From)", "(To)", "(Chief Civil Surgeon Medical Officer)", and top/bottom "Ward Medical Officer" & Ward lines)
+  // 2. Single-line Reference Number & Date on the right/top: R.No: XXXX/2026      Dated: 17.11.2026 (no wrapping, no separate date line)
   const buildQuotationLetterHtmlAndMeta = (customTender = null) => {
     const isCustom = customTender && typeof customTender === 'object' && Array.isArray(customTender.items);
     const effectiveLiveCat = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
@@ -3519,35 +3660,35 @@ export default function ETenderSystemPage() {
       ? (customTender.fullWardName || customTender.wardName || customTender.wardCode || wmoWardName)
       : (wmoWardName || indentSelectedWard);
     const wardLine = resolveFullWardName(rawWard);
-    const doctorLine =
-      (isCustom && customTender.doctorName && customTender.doctorName !== 'Dr. R. Karthikeyan, MBBS, MD'
-        ? customTender.doctorName.trim()
-        : '') ||
-      wmoDoctorName.trim() ||
-      wmoSavedDoctorName.trim() ||
-      '________________________';
-    const hasDesignationInDoctorLine =
-      /medical officer|surgeon|மருத்துவ அலுவலர்|cmo|rmo|dmo|doctor/i.test(doctorLine) ||
-      doctorLine.includes('–') ||
-      doctorLine.includes('-');
 
-    const now = new Date();
-    const dd = String(now.getDate()).padStart(2, '0');
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const yyyy = now.getFullYear();
-    const quotationRefHeader =
-      (isCustom && (customTender.originalRefNo || customTender.tenderFileNo)
-        ? String(customTender.originalRefNo || customTender.tenderFileNo).split(/\s+Dated:/i)[0].trim()
-        : '') ||
-      String(wmoLockedQuotationRef?.refNo || '').split(/\s+Dated:/i)[0].trim() ||
-      '________________________';
-    const rawDateStr = isCustom
+    // Resolve From Address (3 lines) and To Address (3 lines)
+    const srcFrom = (isCustom && customTender.fromAddressLines) || wmoFromAddressLines || DEFAULT_WMO_FROM_LINES;
+    const srcTo = (isCustom && customTender.toAddressLines) || wmoToAddressLines || DEFAULT_WMO_TO_LINES;
+
+    const fromLine1 = String(srcFrom?.line1 ?? '').trim();
+    const fromLine2 = String(srcFrom?.line2 ?? '').trim();
+    const fromLine3 = String(srcFrom?.line3 ?? 'அரசு மருத்துவமனை, விருத்தாசலம்.').trim() || 'அரசு மருத்துவமனை, விருத்தாசலம்.';
+
+    const toLine1 = String(srcTo?.line1 ?? DEFAULT_WMO_TO_LINES.line1).trim() || DEFAULT_WMO_TO_LINES.line1;
+    const toLine2 = String(srcTo?.line2 ?? DEFAULT_WMO_TO_LINES.line2).trim() || DEFAULT_WMO_TO_LINES.line2;
+    const toLine3 = String(srcTo?.line3 ?? DEFAULT_WMO_TO_LINES.line3).trim() || DEFAULT_WMO_TO_LINES.line3;
+
+    const rawDateCandidate = isCustom
       ? (customTender.requisitionDate ||
-          /\bDated:\s*([0-9/-]+)/i.exec(String(customTender.originalRefNo || customTender.tenderFileNo || ''))?.[1] ||
-          String(customTender.requirementDate || '').replace(/\//g, '-') ||
-          `${dd}-${mm}-${yyyy}`)
-      : (wmoLockedQuotationRef?.dateStr || `${dd}-${mm}-${yyyy}`);
-    const quotationDateHeader = `Dated: ${rawDateStr}`;
+          /\bDated:\s*([0-9./-]+)/i.exec(String(customTender.originalRefNo || customTender.tenderFileNo || ''))?.[1] ||
+          customTender.requirementDate ||
+          wmoLockedQuotationRef?.dateStr)
+      : wmoLockedQuotationRef?.dateStr;
+    const dotDateStr = toDotDateFormat(rawDateCandidate);
+    const yr = Number(dotDateStr.split('.')[2]) || new Date().getFullYear();
+
+    const rawRefCandidate = isCustom
+      ? String(customTender.originalRefNo || customTender.tenderFileNo || '').split(/\s+Dated:/i)[0].trim()
+      : String(wmoLockedQuotationRef?.refNo || '').split(/\s+Dated:/i)[0].trim();
+    const coreXxxx = extractCoreRefXxxx(rawRefCandidate);
+    const quotationRefHeader = coreXxxx ? `R.No: ${coreXxxx}/${yr}` : `R.No: ____/${yr}`;
+    const quotationDateHeader = `Dated: ${dotDateStr}`;
+
     const attachedFileName = isCustom
       ? (customTender.uploadedFileName || '')
       : (wmoUploadedFile?.name || '');
@@ -3598,17 +3739,24 @@ export default function ETenderSystemPage() {
       font-size: 13px;
       margin-bottom: 6px;
     }
-    .ref-row-wrap { margin: 12px auto 14px auto; max-width: 92%; }
+    .ref-row-wrap { margin: 12px auto 14px auto; width: 100%; }
     .ref-line {
-      text-align: center;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 24px;
       font-weight: 900;
       font-size: 15px;
       color: #b91c1c;
       border: 1.5px solid #16a34a;
       background: #f0fdf4;
       border-radius: 8px;
-      padding: 7px 14px;
-      white-space: nowrap;
+      padding: 8px 18px;
+      white-space: nowrap !important;
+      overflow: hidden;
+    }
+    .ref-line span {
+      white-space: nowrap !important;
     }
     .subject {
       display: flex;
@@ -3669,8 +3817,8 @@ export default function ETenderSystemPage() {
     .quotation-table .item-name { white-space: nowrap !important; width: auto; text-align: left; }
     .quotation-table .col-unit { width: 1%; text-align: center; }
     .quotation-table .col-qty { width: 1%; text-align: center; }
-    .sign-row { display: flex; justify-content: flex-end; margin-top: 26px; }
-    .sign-block { text-align: center; font-size: 13.8px; font-weight: 700; padding-bottom: 4px; }
+    .sign-row { display: flex; justify-content: flex-end; margin-top: 32px; }
+    .sign-block { text-align: center; font-size: 14px; font-weight: 800; padding-bottom: 18px; min-width: 160px; }
     .action-bar {
       max-width: 820px;
       margin: 0 auto 14px auto;
@@ -3694,26 +3842,24 @@ export default function ETenderSystemPage() {
   <div class="page-box" id="quotationPageBox">
     <div class="addr-grid">
       <div class="addr-box">
-        <div class="addr-heading">அனுப்புநர் (From)</div>
-        <div><strong>${doctorLine}</strong></div>
-        ${hasDesignationInDoctorLine ? '' : '<div>Ward Medical Officer,</div>'}
-        <div>வார்டு பெயர் (Ward Name): <strong>${wardLine}</strong></div>
-        <div>அரசு மருத்துவமனை, விருத்தாசலம்.</div>
+        <div class="addr-heading">அனுப்புநர்</div>
+        ${fromLine1 ? `<div><strong>${fromLine1}</strong></div>` : '<div style="min-height: 22px; border-bottom: 1px dashed #94a3b8; margin-bottom: 4px;"></div>'}
+        ${fromLine2 ? `<div>${fromLine2}</div>` : '<div style="min-height: 22px; border-bottom: 1px dashed #94a3b8; margin-bottom: 4px;"></div>'}
+        <div>${fromLine3}</div>
       </div>
       <div class="addr-divider"></div>
       <div class="addr-box">
-        <div class="addr-heading">பெறுநர் (To)</div>
-        <div><strong>முதன்மைக் குடிமை மருத்துவ அலுவலர்</strong></div>
-        <div>(Chief Civil Surgeon Medical Officer),</div>
-        <div>அரசு மருத்துவமனை,</div>
-        <div>விருத்தாசலம், கடலூர் மாவட்டம்.</div>
+        <div class="addr-heading">பெறுநர்</div>
+        ${toLine1 ? `<div><strong>${toLine1}</strong></div>` : ''}
+        ${toLine2 ? `<div>${toLine2}</div>` : ''}
+        ${toLine3 ? `<div>${toLine3}</div>` : ''}
       </div>
     </div>
 
     <div class="ref-row-wrap">
       <div class="ref-line">
-        <div>${quotationRefHeader}</div>
-        <div style="color: #166534; font-size: 13.5px; margin-top: 2px;">${quotationDateHeader}</div>
+        <span>${quotationRefHeader}</span>
+        <span>${quotationDateHeader}</span>
       </div>
     </div>
 
@@ -3759,9 +3905,6 @@ export default function ETenderSystemPage() {
     <div class="sign-row">
       <div class="sign-block">
         <div>இப்படிக்கு,</div>
-        <div style="margin-top: 22px;"><strong>${doctorLine}</strong></div>
-        ${hasDesignationInDoctorLine ? '' : '<div style="margin-top: 3px;">Ward Medical Officer</div>'}
-        <div style="margin-top: 2px;">(${wardLine})</div>
       </div>
     </div>
   </div>
@@ -3796,12 +3939,14 @@ export default function ETenderSystemPage() {
 
     return {
       referenceNo: normalizeWmoRefKey(quotationRefHeader),
-      fullReferenceLine: `${quotationRefHeader} ${quotationDateHeader}`,
+      fullReferenceLine: `${quotationRefHeader}      ${quotationDateHeader}`,
       requirementType: 'Quotation Preparation',
-      wardName: wardLine,
-      doctorName: doctorLine,
+      wardName: fromLine2 || wardLine,
+      doctorName: fromLine1 || '',
+      fromAddressLines: { line1: fromLine1, line2: fromLine2, line3: fromLine3 },
+      toAddressLines: { line1: toLine1, line2: toLine2, line3: toLine3 },
       category: targetCategory,
-      letterDate: rawDateStr,
+      letterDate: dotDateStr,
       subject: letter.subject,
       items: Array.isArray(targetRows) ? targetRows : [],
       pdfHtml: htmlContent,
@@ -4143,7 +4288,11 @@ export default function ETenderSystemPage() {
           ? buildIndentLetterHtmlAndMeta(tItem.items, tItem)
           : buildQuotationLetterHtmlAndMeta(tItem);
         const existingPdfHtml = next[cleanRef]?.pdfHtml || '';
-        const hasLegacyQuotationHeadings = !isInd && /class="hosp-header"|class="top-badge"/i.test(existingPdfHtml);
+        const hasLegacyQuotationHeadings =
+          !isInd &&
+          /class="hosp-header"|class="top-badge"|அனுப்புநர் \(From\)|Chief Civil Surgeon Medical Officer|Ward Medical Officer/i.test(
+            existingPdfHtml
+          );
         if (built && built.pdfHtml && (!next[cleanRef] || !existingPdfHtml || hasLegacyQuotationHeadings)) {
           const rec = {
             ...built,
@@ -4225,7 +4374,9 @@ export default function ETenderSystemPage() {
       if (
         exact &&
         exact.pdfHtml &&
-        !/class="hosp-header"|class="top-badge"/i.test(exact.pdfHtml)
+        !/class="hosp-header"|class="top-badge"|அனுப்புநர் \(From\)|Chief Civil Surgeon Medical Officer|Ward Medical Officer/i.test(
+          exact.pdfHtml
+        )
       ) {
         return exact;
       }
@@ -8385,9 +8536,11 @@ export default function ETenderSystemPage() {
         title: autoTitle,
         wardCode,
         fullWardName,
-        wardName: fullWardName,
-        doctorName: wmoDoctorName.trim() || wmoSavedDoctorName.trim() || 'Ward Medical Officer',
-        requirementDate: fmtSlash(now),
+        wardName: (wmoFromAddressLines?.line2 || '').trim() || fullWardName,
+        doctorName: (wmoFromAddressLines?.line1 || '').trim() || wmoDoctorName.trim() || wmoSavedDoctorName.trim() || 'Ward Medical Officer',
+        fromAddressLines: wmoFromAddressLines || DEFAULT_WMO_FROM_LINES,
+        toAddressLines: wmoToAddressLines || DEFAULT_WMO_TO_LINES,
+        requirementDate: toDotDateFormat(lockedQuote.dateStr || fmtSlash(now)),
         uploadedFileName: wmoUploadedFile?.name || '',
         category: effectiveCategory,
         status: forwardImmediately ? 'PENDING_PHARMACIST' : 'WARD_PENDING',
@@ -9133,14 +9286,33 @@ export default function ETenderSystemPage() {
           dataUrl: tItem.uploadedFileData || '',
         });
       }
+      if (tItem.fromAddressLines && typeof tItem.fromAddressLines === 'object') {
+        setWmoFromAddressLines({
+          line1: tItem.fromAddressLines.line1 || '',
+          line2: tItem.fromAddressLines.line2 || '',
+          line3: tItem.fromAddressLines.line3 || 'அரசு மருத்துவமனை, விருத்தாசலம்.',
+        });
+      }
+      if (tItem.toAddressLines && typeof tItem.toAddressLines === 'object') {
+        setWmoToAddressLines({
+          line1: tItem.toAddressLines.line1 || DEFAULT_WMO_TO_LINES.line1,
+          line2: tItem.toAddressLines.line2 || DEFAULT_WMO_TO_LINES.line2,
+          line3: tItem.toAddressLines.line3 || DEFAULT_WMO_TO_LINES.line3,
+        });
+      }
+      const loadedDotDate = toDotDateFormat(datePart);
+      const loadedCoreXxxx = extractCoreRefXxxx(refOnly);
+      const loadedYear = Number(loadedDotDate.split('.')[2]) || new Date().getFullYear();
+      const canonicalLoadedRef = loadedCoreXxxx ? `R.No: ${loadedCoreXxxx}/${loadedYear}` : refOnly;
       const loadedRefObj = {
         seqNum: String(tItem.refCode || '001').padStart(3, '0'),
         wardCode: tItem.wardCode || extractWardCode(matchingWardOption),
         wardName: fullW,
-        dateStr: datePart,
-        year: new Date().getFullYear(),
-        refNo: refOnly,
-        fullLine: refText,
+        dateStr: loadedDotDate,
+        year: loadedYear,
+        refCore: loadedCoreXxxx,
+        refNo: canonicalLoadedRef,
+        fullLine: `${canonicalLoadedRef} Dated: ${loadedDotDate}`,
         isTemporary: false,
         isManual: true,
         entryStatus: isTempDraft ? 'DRAFT' : 'LOCKED',
@@ -9539,29 +9711,16 @@ export default function ETenderSystemPage() {
 
     const hasExcelUploadedRows = (wmoRows || []).some((r) => r && r.isExcelUploaded);
 
-    let effectiveWardVal = wmoWardName;
+    let effectiveWardVal = (wmoFromAddressLines?.line2 || '').trim() || wmoWardName || 'General Ward';
     if (wmoIsOtherWard) {
       const savedOtherWard = handleSaveOtherWardName(wmoOtherWardInput, true);
-      if (!savedOtherWard) {
-        alert('தயவுசெய்து புதிய வார்டு பெயரை உள்ளிடவும் (Please type the new Ward Name in Other Ward Name box).');
-        return;
-      }
-      effectiveWardVal = savedOtherWard;
+      if (savedOtherWard) effectiveWardVal = savedOtherWard;
     }
     if (!String(effectiveWardVal || '').trim()) {
-      if (hasExcelUploadedRows) {
-        effectiveWardVal = 'Male Ward – 1 (M1)';
-      } else {
-        alert('Please select a Ward Name from the Ward Name List Box.');
-        return;
-      }
+      effectiveWardVal = 'General Ward';
     }
-    const rawEffectiveDoctor = wmoDoctorName.trim() || wmoSavedDoctorName.trim();
-    if (!rawEffectiveDoctor && !hasExcelUploadedRows) {
-      alert('தயவுசெய்து மருத்துவ அலுவலர் பெயர் மற்றும் பதவியை உள்ளிடவும் (Please enter the Ward Medical Officer Name & Designation before Save & Lock).');
-      return;
-    }
-    const effectiveDoctor = rawEffectiveDoctor || 'Ward Medical Officer';
+    const rawEffectiveDoctor = (wmoFromAddressLines?.line1 || '').trim() || wmoDoctorName.trim() || wmoSavedDoctorName.trim();
+    const effectiveDoctor = rawEffectiveDoctor || 'அரசு மருத்துவமனை, விருத்தாசலம்';
     if (!String(wmoCategory || '').trim() && !hasExcelUploadedRows) {
       alert('தயவுசெய்து Category / Requirement Title-ஐத் தேர்வு செய்யவும் (Category / Requirement Title is mandatory before Save & Lock).');
       return;
@@ -9794,25 +9953,18 @@ export default function ETenderSystemPage() {
         : [];
     const hasExcelUploadedRows = sourceRows.some((r) => r && r.isExcelUploaded);
 
-    let effectiveWardVal = wmoWardName || existingRecord?.wardName || '';
+    let effectiveWardVal = (wmoFromAddressLines?.line2 || '').trim() || wmoWardName || existingRecord?.wardName || 'General Ward';
     if (wmoIsOtherWard) {
       const savedOtherWard = handleSaveOtherWardName(wmoOtherWardInput, true);
-      if (!savedOtherWard) {
-        alert('தயவுசெய்து புதிய வார்டு பெயரை உள்ளிடவும் (Please type the new Ward Name in Other Ward Name box).');
-        return;
+      if (savedOtherWard) {
+        effectiveWardVal = savedOtherWard;
       }
-      effectiveWardVal = savedOtherWard;
-    }
-
-    const rawEffectiveDoctor = wmoDoctorName.trim() || wmoSavedDoctorName.trim() || existingRecord?.doctorName || '';
-    if (!hasExcelUploadedRows && (!String(effectiveWardVal || '').trim() || !rawEffectiveDoctor)) {
-      alert('Please select Ward Name and enter Ward Medical Officer Name & Designation before forwarding to the Chief Pharmacist.');
-      return;
     }
     if (!String(effectiveWardVal || '').trim()) {
-      effectiveWardVal = 'Male Ward – 1 (M1)';
+      effectiveWardVal = 'General Ward';
     }
-    const effectiveDoctor = rawEffectiveDoctor || 'Ward Medical Officer';
+    const rawEffectiveDoctor = (wmoFromAddressLines?.line1 || '').trim() || wmoDoctorName.trim() || wmoSavedDoctorName.trim() || existingRecord?.doctorName || '';
+    const effectiveDoctor = rawEffectiveDoctor || 'அரசு மருத்துவமனை, விருத்தாசலம்';
     if (!String(wmoCategory || existingRecord?.category || '').trim() && !hasExcelUploadedRows) {
       alert('தயவுசெய்து Category / Requirement Title-ஐத் தேர்வு செய்யவும் (Category / Requirement Title is mandatory before Forward).');
       return;
@@ -14327,7 +14479,15 @@ export default function ETenderSystemPage() {
                           </div>
                         ) : (
                           (() => {
-                            const refDisplay = wmoLockedQuotationRef?.refNo || '';
+                            const rawRefDisplay = wmoLockedQuotationRef?.refNo || '';
+                            const coreXxxxDisplay =
+                              wmoLockedQuotationRef?.refCore !== undefined
+                                ? wmoLockedQuotationRef.refCore
+                                : extractCoreRefXxxx(rawRefDisplay);
+                            const dotDateDisplay = toDotDateFormat(wmoLockedQuotationRef?.dateStr);
+                            const isoPickerVal = toIsoDateForPicker(dotDateDisplay);
+                            const activeYearVal = Number(dotDateDisplay.split('.')[2]) || new Date().getFullYear();
+                            const previewRefPart = coreXxxxDisplay ? `R.No: ${coreXxxxDisplay}/${activeYearVal}` : `R.No: XXXX/${activeYearVal}`;
                             const entryStat = wmoLockedQuotationRef?.entryStatus || (wmoFormLocked ? 'LOCKED' : 'NEW_ENTRY');
                             const isRefLockedOrForwarded = Boolean(wmoFormLocked || entryStat === 'LOCKED' || entryStat === 'FORWARDED');
                             return (
@@ -14357,83 +14517,116 @@ export default function ETenderSystemPage() {
                                   <span>New Entry</span>
                                 </button>
 
-                                {/* Manual Quotation Reference Number Box (Auto No. button completely removed) */}
+                                {/* Reference Number (XXXX only) & Date (Date Picker) – 2 Input Fields Only */}
                                 <div
                                   style={{
                                     backgroundColor: '#fef9c3',
                                     color: '#0f172a',
-                                    padding: '0.5rem 1rem',
+                                    padding: '0.5rem 0.95rem',
                                     borderRadius: '10px',
-                                    fontSize: '0.86rem',
+                                    fontSize: '0.85rem',
                                     fontWeight: '900',
                                     border: '2px solid #eab308',
                                     display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '0.65rem',
+                                    flexDirection: 'column',
+                                    gap: '5px',
                                     boxShadow: '0 2px 8px rgba(0,0,0,0.18)',
-                                    flexWrap: 'wrap',
                                   }}
                                 >
-                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '320px' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                      <span style={{ color: '#0f172a', whiteSpace: 'nowrap' }}>
-                                        Quotation Reference Number * :
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                    {/* Input Field 1: Reference Number (XXXX only) */}
+                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                      <span style={{ color: '#0f172a', whiteSpace: 'nowrap', fontWeight: '900' }}>
+                                        1. R.No:
                                       </span>
                                       <input
                                         type="text"
                                         disabled={isRefLockedOrForwarded}
-                                        placeholder="Enter Official Quotation Reference No. (e.g. R.No:001/Quotation/M1/2026)"
-                                        value={refDisplay}
+                                        placeholder="XXXX"
+                                        value={coreXxxxDisplay}
                                         onChange={(e) => handleManualQuotationRefChange(e.target.value)}
                                         onBlur={(e) => {
-                                          const typed = String(e.target.value || '').trim();
-                                          if (!typed) return;
-                                          const st = checkQuotationRefStatus(typed, wmoLastSavedId);
+                                          const typedCore = extractCoreRefXxxx(e.target.value);
+                                          if (!typedCore) return;
+                                          const fullRefCandidate = `R.No: ${typedCore}/${activeYearVal}`;
+                                          const st = checkQuotationRefStatus(fullRefCandidate, wmoLastSavedId);
                                           if (st.isForwarded) {
                                             setWmoAlreadyForwardedAlert({
-                                              refNo: st.cleanRef || typed,
+                                              refNo: st.cleanRef || fullRefCandidate,
                                               message: 'ALREADY FORWARDED',
                                             });
                                             alert('ALREADY FORWARDED');
                                           } else if (st.isDuplicate) {
                                             setWmoDuplicateRefAlert({
-                                              refNo: st.cleanRef || typed,
-                                              message: `Duplicate Quotation Reference Number (${st.cleanRef || typed})! Duplicate reference numbers are not allowed.`,
+                                              refNo: st.cleanRef || fullRefCandidate,
+                                              message: `Duplicate Quotation Reference Number (${st.cleanRef || fullRefCandidate})! Duplicate reference numbers are not allowed.`,
                                             });
-                                            alert(`Duplicate Quotation Reference Number! "${st.cleanRef || typed}" already exists. Duplicate reference numbers are not allowed.`);
+                                            alert(`Duplicate Quotation Reference Number! "${st.cleanRef || fullRefCandidate}" already exists. Duplicate reference numbers are not allowed.`);
                                           }
                                         }}
                                         style={{
-                                          flex: '1 1 240px',
-                                          minWidth: '230px',
-                                          padding: '0.38rem 0.65rem',
+                                          width: '135px',
+                                          padding: '0.34rem 0.55rem',
                                           borderRadius: '6px',
                                           border: isRefLockedOrForwarded ? '1.5px solid #64748b' : '2px solid #1d4ed8',
                                           backgroundColor: isRefLockedOrForwarded ? '#e2e8f0' : '#ffffff',
                                           color: entryStat === 'FORWARDED' ? '#dc2626' : '#0f172a',
-                                          fontSize: '0.86rem',
+                                          fontSize: '0.88rem',
                                           fontWeight: '900',
+                                          textAlign: 'center',
                                         }}
                                       />
-                                      <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#166534', whiteSpace: 'nowrap' }}>
-                                        Dated: {(wmoLockedQuotationRef?.dateStr || getBritishDateNow()).replace(/\//g, '-')}
+                                      <span style={{ color: '#0f172a', fontWeight: '900', whiteSpace: 'nowrap' }}>
+                                        /{activeYearVal}
                                       </span>
                                     </div>
-                                    <span style={{ fontSize: '0.73rem', fontWeight: '800', color: '#78350f' }}>
-                                      {entryStat === 'FORWARDED' ? (
-                                        <span style={{ color: '#dc2626', fontWeight: '900' }}>
-                                          Status : ALREADY FORWARDED – Permanently Locked &amp; Forwarded to Pharmacist
-                                        </span>
-                                      ) : isRefLockedOrForwarded ? (
-                                        <span style={{ color: '#6d28d9', fontWeight: '900' }}>
-                                          Status : 🔒 Permanently Saved &amp; Locked – Editing or Unlocking Not Permitted
-                                        </span>
-                                      ) : entryStat === 'DRAFT' ? (
-                                        'Status : Draft Saved (Editable) – Click Save & Lock to Permanently Lock Reference Number'
-                                      ) : (
-                                        'Status : Manual Entry Mode – Enter Official Quotation Reference Number (Duplicate Numbers Prevented)'
-                                      )}
-                                    </span>
+
+                                    {/* Input Field 2: Date Picker */}
+                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                      <span style={{ color: '#0f172a', whiteSpace: 'nowrap', fontWeight: '900' }}>
+                                        2. Date:
+                                      </span>
+                                      <input
+                                        type="date"
+                                        disabled={isRefLockedOrForwarded}
+                                        value={isoPickerVal}
+                                        onClick={(e) => {
+                                          try { e.currentTarget.showPicker?.(); } catch {}
+                                        }}
+                                        onChange={(e) => handleQuotationDatePickerChange(e.target.value)}
+                                        style={{
+                                          padding: '0.32rem 0.55rem',
+                                          borderRadius: '6px',
+                                          border: isRefLockedOrForwarded ? '1.5px solid #64748b' : '2px solid #16a34a',
+                                          backgroundColor: isRefLockedOrForwarded ? '#e2e8f0' : '#ffffff',
+                                          color: '#0f172a',
+                                          fontSize: '0.84rem',
+                                          fontWeight: '900',
+                                          cursor: isRefLockedOrForwarded ? 'not-allowed' : 'pointer',
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+
+                                  {/* Single-Line Output Preview (No Wrapping) */}
+                                  <div
+                                    style={{
+                                      backgroundColor: '#ffffff',
+                                      border: '1.5px solid #dc2626',
+                                      borderRadius: '6px',
+                                      padding: '0.25rem 0.7rem',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'space-between',
+                                      gap: '1.5rem',
+                                      whiteSpace: 'nowrap',
+                                      fontSize: '0.84rem',
+                                      fontWeight: '900',
+                                      color: '#b91c1c',
+                                    }}
+                                  >
+                                    <span>{previewRefPart}</span>
+                                    <span>Dated: {dotDateDisplay}</span>
                                   </div>
                                 </div>
                               </div>
@@ -14808,7 +15001,164 @@ export default function ETenderSystemPage() {
                         );
                       })()}
 
-                    {/* Common Ward Name List Box (24 Active Hospital Wards + Other) & Medical Officer Name & Designation Update Bar */}
+                    {/* Quotation Entry: From (அனுப்புநர் – 3 Full Editable Lines) & To (பெறுநர் – 3 Full Editable Lines) */}
+                    {wmoActiveWindow === 'QUOTATION_ENTRY' ? (
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                          gap: '0.9rem',
+                          backgroundColor: '#ffffff',
+                          padding: '0.85rem 1rem',
+                          borderRadius: '10px',
+                          border: '2px solid #93c5fd',
+                          color: '#0f172a',
+                        }}
+                      >
+                        {/* Left Column: From (அனுப்புநர்) – 3 Full Editable Lines */}
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '0.45rem',
+                            backgroundColor: '#f8fafc',
+                            border: '1.5px solid #cbd5e1',
+                            borderRadius: '8px',
+                            padding: '0.65rem 0.85rem',
+                          }}
+                        >
+                          <div style={{ fontSize: '0.92rem', fontWeight: '900', color: '#991b1b', marginBottom: '2px' }}>
+                            அனுப்புநர் / From (முதல் மூன்று வரி உள்ளீடு)
+                          </div>
+                          <input
+                            type="text"
+                            disabled={wmoFormLocked}
+                            placeholder="வரி 1 (Line 1) – பெயர் / பதவி / பிரிவு..."
+                            value={wmoFromAddressLines?.line1 ?? ''}
+                            onChange={(e) => handleUpdateFromAddressLine('line1', e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '0.42rem 0.65rem',
+                              borderRadius: '6px',
+                              border: '1.5px solid #94a3b8',
+                              fontWeight: '800',
+                              fontSize: '0.84rem',
+                              color: '#0f172a',
+                              backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                          <input
+                            type="text"
+                            disabled={wmoFormLocked}
+                            placeholder="வரி 2 (Line 2) – பிரிவு / முகவரி வரி 2..."
+                            value={wmoFromAddressLines?.line2 ?? ''}
+                            onChange={(e) => handleUpdateFromAddressLine('line2', e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '0.42rem 0.65rem',
+                              borderRadius: '6px',
+                              border: '1.5px solid #94a3b8',
+                              fontWeight: '800',
+                              fontSize: '0.84rem',
+                              color: '#0f172a',
+                              backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                          <input
+                            type="text"
+                            disabled={wmoFormLocked}
+                            placeholder="அரசு மருத்துவமனை, விருத்தாசலம்."
+                            value={wmoFromAddressLines?.line3 ?? ''}
+                            onChange={(e) => handleUpdateFromAddressLine('line3', e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '0.42rem 0.65rem',
+                              borderRadius: '6px',
+                              border: '1.5px solid #94a3b8',
+                              fontWeight: '800',
+                              fontSize: '0.84rem',
+                              color: '#0f172a',
+                              backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                        </div>
+
+                        {/* Right Column: To (பெறுநர்) – 3 Full Editable Lines */}
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '0.45rem',
+                            backgroundColor: '#f8fafc',
+                            border: '1.5px solid #cbd5e1',
+                            borderRadius: '8px',
+                            padding: '0.65rem 0.85rem',
+                          }}
+                        >
+                          <div style={{ fontSize: '0.92rem', fontWeight: '900', color: '#991b1b', marginBottom: '2px' }}>
+                            பெறுநர் / To
+                          </div>
+                          <input
+                            type="text"
+                            disabled={wmoFormLocked}
+                            placeholder="முதன்மை குடிமை மருத்துவ அலுவலர்,"
+                            value={wmoToAddressLines?.line1 ?? ''}
+                            onChange={(e) => handleUpdateToAddressLine('line1', e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '0.42rem 0.65rem',
+                              borderRadius: '6px',
+                              border: '1.5px solid #94a3b8',
+                              fontWeight: '800',
+                              fontSize: '0.84rem',
+                              color: '#0f172a',
+                              backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                          <input
+                            type="text"
+                            disabled={wmoFormLocked}
+                            placeholder="அரசு மருத்துவமனை,"
+                            value={wmoToAddressLines?.line2 ?? ''}
+                            onChange={(e) => handleUpdateToAddressLine('line2', e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '0.42rem 0.65rem',
+                              borderRadius: '6px',
+                              border: '1.5px solid #94a3b8',
+                              fontWeight: '800',
+                              fontSize: '0.84rem',
+                              color: '#0f172a',
+                              backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                          <input
+                            type="text"
+                            disabled={wmoFormLocked}
+                            placeholder="விருத்தாசலம், கடலூர் மாவட்டம்."
+                            value={wmoToAddressLines?.line3 ?? ''}
+                            onChange={(e) => handleUpdateToAddressLine('line3', e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '0.42rem 0.65rem',
+                              borderRadius: '6px',
+                              border: '1.5px solid #94a3b8',
+                              fontWeight: '800',
+                              fontSize: '0.84rem',
+                              color: '#0f172a',
+                              backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                    /* Common Ward Name List Box (24 Active Hospital Wards + Other) & Medical Officer Name & Designation Update Bar (For Indent Preparation) */
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem', backgroundColor: 'rgba(255,255,255,0.08)', padding: '0.65rem 0.85rem', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.18)' }}>
                       <div>
                         <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', color: '#bae6fd', marginBottom: '3px' }}>
@@ -14898,6 +15248,7 @@ export default function ETenderSystemPage() {
                         </div>
                       </div>
                     </div>
+                    )}
                   </div>
                   )}
 
