@@ -686,17 +686,22 @@ export default function ETenderSystemPage() {
         });
         return {
           ...t,
-          items: (t.items || []).map((it) => ({
-            ...it,
-            tnmscRate: Number(it.tnmscRate ?? 0),
-            oldRate: Number(it.oldRate ?? it.marketRate ?? 0),
-            marketRate: Number(it.marketRate ?? it.oldRate ?? 0),
-            lowestCompany:
-              it.lowestCompany && /^Company\s+\d+/i.test(String(it.lowestCompany).trim())
-                ? null
-                : it.lowestCompany,
-            approvedRatesByQuarter: it.approvedRatesByQuarter || {},
-          })),
+          items: (t.items || []).map((it) => {
+            const hydratedOldRate = Number(it.oldRate ?? it.priceRate ?? it.marketRate ?? 0);
+            const hydratedPriceRate = Number(it.priceRate ?? it.oldRate ?? it.marketRate ?? 0);
+            return {
+              ...it,
+              priceRate: hydratedPriceRate,
+              tnmscRate: Number(it.tnmscRate ?? 0),
+              oldRate: hydratedOldRate,
+              marketRate: Number(it.marketRate ?? hydratedOldRate),
+              lowestCompany:
+                it.lowestCompany && /^Company\s+\d+/i.test(String(it.lowestCompany).trim())
+                  ? null
+                  : it.lowestCompany,
+              approvedRatesByQuarter: it.approvedRatesByQuarter || {},
+            };
+          }),
           status: migratedStatus,
           chiefPharmacistForwarded: isForwardedByPharmacist,
           forwardedByPharmacistAt: t.forwardedByPharmacistAt || (isForwardedByPharmacist ? '25-10-2026 15:00:00' : null),
@@ -1881,6 +1886,7 @@ export default function ETenderSystemPage() {
         customUnit: '',
         availableStock: 0,
         requiredQty: 1,
+        priceRate: 0,
         tnmscRate: 0,
         marketRate: 0,
       },
@@ -1952,6 +1958,7 @@ export default function ETenderSystemPage() {
         customUnit: String(r?.customUnit || '').trim(),
         availableStock: String(r?.availableStock ?? 0).trim(),
         requiredQty: String(r?.requiredQty ?? 1).trim(),
+        priceRate: String(r?.priceRate ?? 0).trim(),
       })),
     });
 
@@ -8176,31 +8183,38 @@ export default function ETenderSystemPage() {
     // Strictly DO NOT populate Approved Rate, Quarter, or Company Name at this stage.
     const newItems = (wmoRows || [])
       .filter((r) => r && (r.isExcelUploaded || (r.itemName && String(r.itemName).trim() !== '')))
-      .map((r, idx) => ({
-        id: `ti-${Date.now()}-${idx}`,
-        itemId: r.itemName && String(r.itemName).trim() !== '' ? resolveCanonicalItemId(r) : `EXCEL-ITEM-${idx + 1}`,
-        batchNo: String(r.batchNo ?? '').trim() || `B-${seqNum}-${String(idx + 1).padStart(2, '0')}`,
-        itemName: String(r.itemName ?? '').trim(),
-        categoryTitle: String(r.categoryTitle ?? (r.isExcelUploaded ? '' : effectiveCategory)).trim(),
-        itemQty: r.itemQty === '' || r.itemQty === null || r.itemQty === undefined ? (r.isExcelUploaded ? '' : 1) : (Number(r.itemQty) || 0),
-        unit: String(r.unit ?? (r.isExcelUploaded ? '' : 'Box')).trim(),
-        availableStock: r.availableStock === '' || r.availableStock === null || r.availableStock === undefined ? 0 : Number(r.availableStock || 0),
-        requiredQty: r.requiredQty === '' || r.requiredQty === null || r.requiredQty === undefined ? (r.isExcelUploaded ? 0 : 1) : Number(r.requiredQty || 0),
-        isExcelUploaded: Boolean(r.isExcelUploaded),
-        requirementDate: fmtSlash(now),
-        requirementType: 'QUOTATION',
-        workDetails: catKey === 'Medicine Procurement' ? 'Supply as per hospital requirement' : 'Repair / Rectification & Service',
-        quarter: '',
-        approvedCompany: null,
-        lowestCompany: null,
-        approvedRate: null,
-        lowestRate: null,
-        tnmscRate: 0,
-        oldRate: 0,
-        marketRate: 0,
-        approvedRatesByQuarter: {},
-        isTie: false,
-      }));
+      .map((r, idx) => {
+        const parsedPriceRate =
+          r.priceRate !== '' && r.priceRate !== null && r.priceRate !== undefined
+            ? Number(r.priceRate) || 0
+            : Number(r.oldRate ?? r.marketRate ?? 0) || 0;
+        return {
+          id: `ti-${Date.now()}-${idx}`,
+          itemId: r.itemName && String(r.itemName).trim() !== '' ? resolveCanonicalItemId(r) : `EXCEL-ITEM-${idx + 1}`,
+          batchNo: String(r.batchNo ?? '').trim() || `B-${seqNum}-${String(idx + 1).padStart(2, '0')}`,
+          itemName: String(r.itemName ?? '').trim(),
+          categoryTitle: String(r.categoryTitle ?? (r.isExcelUploaded ? '' : effectiveCategory)).trim(),
+          itemQty: r.itemQty === '' || r.itemQty === null || r.itemQty === undefined ? (r.isExcelUploaded ? '' : 1) : (Number(r.itemQty) || 0),
+          unit: String(r.unit ?? (r.isExcelUploaded ? '' : 'Box')).trim(),
+          availableStock: r.availableStock === '' || r.availableStock === null || r.availableStock === undefined ? 0 : Number(r.availableStock || 0),
+          requiredQty: r.requiredQty === '' || r.requiredQty === null || r.requiredQty === undefined ? (r.isExcelUploaded ? 0 : 1) : Number(r.requiredQty || 0),
+          priceRate: parsedPriceRate,
+          isExcelUploaded: Boolean(r.isExcelUploaded),
+          requirementDate: fmtSlash(now),
+          requirementType: 'QUOTATION',
+          workDetails: catKey === 'Medicine Procurement' ? 'Supply as per hospital requirement' : 'Repair / Rectification & Service',
+          quarter: '',
+          approvedCompany: null,
+          lowestCompany: null,
+          approvedRate: null,
+          lowestRate: null,
+          tnmscRate: Number(r.tnmscRate || 0) || 0,
+          oldRate: parsedPriceRate,
+          marketRate: parsedPriceRate,
+          approvedRatesByQuarter: {},
+          isTie: false,
+        };
+      });
 
     // Strictly start a new Requirement Reference Number with 0 linked companies (do NOT copy companies from other Reference Numbers)
     const newQuotations = [];
@@ -8300,6 +8314,7 @@ export default function ETenderSystemPage() {
         customUnit: '',
         availableStock: 0,
         requiredQty: 1,
+        priceRate: 0,
         tnmscRate: 0,
         marketRate: 0,
       },
@@ -8342,6 +8357,7 @@ export default function ETenderSystemPage() {
           customUnit: '',
           availableStock: 0,
           requiredQty: 1,
+          priceRate: 0,
           tnmscRate: 0,
           marketRate: 0,
         },
@@ -8426,7 +8442,7 @@ export default function ETenderSystemPage() {
 
       const lastCatRow = Math.max(2, categoryDropdownOptions.length + 1);
 
-      // Setup Main Requirement Entry Template Columns (A to H)
+      // Setup Main Requirement Entry Template Columns (A to I)
       ws.columns = [
         { header: 'Sl.No', key: 'slNo', width: 10 },
         { header: 'Batch No', key: 'batchNo', width: 16 },
@@ -8436,6 +8452,7 @@ export default function ETenderSystemPage() {
         { header: 'Unit', key: 'unit', width: 16 },
         { header: 'Available Stock', key: 'availableStock', width: 18 },
         { header: 'Required Qty', key: 'requiredQty', width: 16 },
+        { header: 'Price / Rate (₹)', key: 'priceRate', width: 18 },
       ];
 
       // Style Header Row (Row 1)
@@ -8456,6 +8473,7 @@ export default function ETenderSystemPage() {
         unit: 'Box',
         availableStock: 0,
         requiredQty: 1,
+        priceRate: 0,
       });
 
       ws.addRow({
@@ -8469,9 +8487,10 @@ export default function ETenderSystemPage() {
         unit: 'No',
         availableStock: 5,
         requiredQty: 2,
+        priceRate: 0,
       });
 
-      // Apply Native Excel Dropdown Data Validation to Column D (Category) & Column F (Unit) for Rows 2 to 500
+      // Apply Native Excel Dropdown Data Validation to Column D (Category), Column F (Unit) & Number Format to Column I (Price / Rate) for Rows 2 to 500
       for (let r = 2; r <= 500; r++) {
         ws.getCell(`D${r}`).dataValidation = {
           type: 'list',
@@ -8492,6 +8511,8 @@ export default function ETenderSystemPage() {
           promptTitle: 'Unit Selection',
           prompt: 'Select Unit: No, Set, Box, Kg, Lr, Length, Other',
         };
+
+        ws.getCell(`I${r}`).numFmt = '0.00';
       }
 
       const buffer = await workbook.xlsx.writeBuffer();
@@ -8507,14 +8528,14 @@ export default function ETenderSystemPage() {
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
 
-      showToast('✓ Downloaded Excel Dropdown Template (500 Rows): Requirement_Entry_Dropdown_Template.xlsx');
+      showToast('✓ Downloaded Excel Dropdown Template (500 Rows with Price / Rate): Requirement_Entry_Dropdown_Template.xlsx');
     } catch (err) {
       console.error('Excel Template download error:', err);
       showToast('⚠️ Could not download Excel Template.');
     }
   };
 
-  // Excel Bulk Upload Method – Parse & Populate Quotation Entry Grid (No Mandatory Field Validation)
+  // Excel Bulk Upload Method – Parse & Populate Quotation Entry Grid (Supports Price / Rate column & custom sheets)
   const handleWmoExcelBulkUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -8525,70 +8546,113 @@ export default function ETenderSystemPage() {
       try {
         const buffer = evt.target?.result;
         const wb = XLSX.read(buffer, { type: 'array' });
-        const firstSheetName = wb.SheetNames?.[0];
-        const ws = firstSheetName ? wb.Sheets[firstSheetName] : null;
-        const rawRows = ws ? XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false }) : [];
 
-        // Detect header row (if present in the first 5 rows)
-        let headerRowIdx = -1;
-        for (let rIdx = 0; rIdx < Math.min(rawRows.length, 5); rIdx++) {
-          const candidate = Array.isArray(rawRows[rIdx]) ? rawRows[rIdx] : [];
-          const normalizedCells = candidate.map((c) =>
-            String(c ?? '')
-              .toLowerCase()
-              .replace(/\s+/g, ' ')
-              .trim()
-          );
-          const headerHitCount = normalizedCells.filter(
-            (txt) =>
-              txt.includes('sl.no') ||
-              txt.includes('sl no') ||
-              txt.includes('s.no') ||
-              txt.includes('batch') ||
-              txt.includes('equipment') ||
-              txt.includes('repair') ||
-              txt.includes('medicine') ||
-              txt.includes('item name') ||
-              txt.includes('category') ||
-              txt.includes('requirement title') ||
-              txt === 'qty' ||
-              txt.includes('unit') ||
-              txt.includes('available stock') ||
-              txt.includes('required qty')
-          ).length;
-          if (headerHitCount >= 2) {
-            headerRowIdx = rIdx;
-            break;
+        const detectHeaderAndColMap = (sheetRows) => {
+          let headerRowIdx = -1;
+          for (let rIdx = 0; rIdx < Math.min(sheetRows.length, 8); rIdx++) {
+            const candidate = Array.isArray(sheetRows[rIdx]) ? sheetRows[rIdx] : [];
+            const normalizedCells = candidate.map((c) =>
+              String(c ?? '')
+                .toLowerCase()
+                .replace(/\s+/g, ' ')
+                .trim()
+            );
+            const headerHitCount = normalizedCells.filter(
+              (txt) =>
+                txt.includes('sl.no') ||
+                txt.includes('sl no') ||
+                txt.includes('s.no') ||
+                txt.includes('batch') ||
+                txt.includes('equipment') ||
+                txt.includes('repair') ||
+                txt.includes('medicine') ||
+                txt.includes('item name') ||
+                txt.includes('particulars') ||
+                txt.includes('category') ||
+                txt.includes('requirement title') ||
+                txt === 'qty' ||
+                txt.includes('unit') ||
+                txt.includes('available stock') ||
+                txt.includes('required qty') ||
+                txt.includes('price') ||
+                txt.includes('rate')
+            ).length;
+            if (headerHitCount >= 2) {
+              headerRowIdx = rIdx;
+              break;
+            }
           }
-        }
 
-        const colMap = {
-          slNo: 0,
-          batchNo: 1,
-          itemName: 2,
-          categoryTitle: 3,
-          qty: 4,
-          unit: 5,
-          availableStock: 6,
-          requiredQty: 7,
-        };
+          const positionalColMap = {
+            slNo: 0,
+            batchNo: 1,
+            itemName: 2,
+            categoryTitle: 3,
+            qty: 4,
+            unit: 5,
+            availableStock: 6,
+            requiredQty: 7,
+            priceRate: 8,
+          };
 
-        if (headerRowIdx !== -1) {
-          const headerRow = Array.isArray(rawRows[headerRowIdx]) ? rawRows[headerRowIdx] : [];
-          const matchedCols = {};
+          if (headerRowIdx === -1) {
+            return { headerRowIdx: -1, colMap: positionalColMap };
+          }
+
+          const headerRow = Array.isArray(sheetRows[headerRowIdx]) ? sheetRows[headerRowIdx] : [];
+          const matchedCols = {
+            slNo: -1,
+            batchNo: -1,
+            itemName: -1,
+            categoryTitle: -1,
+            qty: -1,
+            unit: -1,
+            availableStock: -1,
+            requiredQty: -1,
+            priceRate: -1,
+          };
+
           headerRow.forEach((cellVal, cIdx) => {
             const h = String(cellVal ?? '')
               .toLowerCase()
               .replace(/\s+/g, ' ')
               .trim();
             if (!h) return;
-            if (h === 'sl.no' || h === 'sl. no.' || h === 'sl no' || h === 's.no' || h === 'sno' || h.includes('serial') || h === '#') {
+            if (
+              h === 'sl.no' ||
+              h === 'sl. no.' ||
+              h === 'sl no' ||
+              h === 's.no' ||
+              h === 's.no.' ||
+              h === 'sno' ||
+              h.includes('serial') ||
+              h === '#'
+            ) {
               matchedCols.slNo = cIdx;
             } else if (h.includes('batch')) {
               matchedCols.batchNo = cIdx;
-            } else if (h.includes('required qty') || h.includes('req qty') || h.includes('req. qty') || h.includes('required quantity') || h.includes('indent qty')) {
+            } else if (
+              h.includes('price') ||
+              h.includes('rate') ||
+              h.includes('mrp') ||
+              h.includes('cost') ||
+              h === 'amount'
+            ) {
+              matchedCols.priceRate = cIdx;
+            } else if (
+              h.includes('required qty') ||
+              h.includes('req qty') ||
+              h.includes('req. qty') ||
+              h.includes('required quantity') ||
+              h.includes('indent qty')
+            ) {
               matchedCols.requiredQty = cIdx;
-            } else if (h.includes('available stock') || h.includes('avail stock') || h.includes('current stock') || h === 'stock') {
+            } else if (
+              h.includes('available stock') ||
+              h.includes('avail stock') ||
+              h.includes('current stock') ||
+              h === 'stock'
+            ) {
               matchedCols.availableStock = cIdx;
             } else if (h.includes('category') || h.includes('requirement title') || h === 'title') {
               matchedCols.categoryTitle = cIdx;
@@ -8599,32 +8663,84 @@ export default function ETenderSystemPage() {
               h.includes('item name') ||
               h.includes('particulars') ||
               h.includes('description') ||
-              h === 'item'
+              h.includes('drug') ||
+              h === 'item' ||
+              h === 'name'
             ) {
               matchedCols.itemName = cIdx;
-            } else if (h.includes('unit') || h === 'uom') {
+            } else if (h.includes('unit') || h === 'uom' || h === 'pack') {
               matchedCols.unit = cIdx;
             } else if (h === 'qty' || h === 'qty *' || h === 'quantity' || h === 'item qty') {
               matchedCols.qty = cIdx;
             }
           });
-          Object.assign(colMap, matchedCols);
+
+          // If full template (>= 8 cols), fill any unlabelled standard column positions safely without overwriting matched indices
+          if (headerRow.length >= 8) {
+            const usedIndices = new Set(Object.values(matchedCols).filter((idx) => idx >= 0));
+            Object.entries(positionalColMap).forEach(([k, posIdx]) => {
+              if (matchedCols[k] === -1 && !usedIndices.has(posIdx) && posIdx < headerRow.length) {
+                matchedCols[k] = posIdx;
+              }
+            });
+          }
+
+          return { headerRowIdx, colMap: matchedCols };
+        };
+
+        const sheetNames = Array.isArray(wb.SheetNames) ? wb.SheetNames : [];
+        const firstSheetName = sheetNames[0];
+        const firstWs = firstSheetName ? wb.Sheets[firstSheetName] : null;
+        const firstRawRows = firstWs ? XLSX.utils.sheet_to_json(firstWs, { header: 1, defval: '', raw: false }) : [];
+        const firstParsed = detectHeaderAndColMap(firstRawRows);
+
+        const extractedRowPairs = [];
+        if (firstParsed.headerRowIdx !== -1 || sheetNames.length <= 1) {
+          const slice = firstParsed.headerRowIdx !== -1 ? firstRawRows.slice(firstParsed.headerRowIdx + 1) : firstRawRows;
+          slice.forEach((row) => {
+            if (Array.isArray(row) && row.some((cell) => String(cell ?? '').trim() !== '')) {
+              extractedRowPairs.push({ dRow: row, colMap: firstParsed.colMap });
+            }
+          });
+        } else {
+          // Multi-sheet fallback when Sheet 0 is a cover sheet (e.g. "Supplier Details") and item tables are on Page 1..N
+          sheetNames.forEach((sName) => {
+            const lowName = String(sName || '').toLowerCase();
+            if (lowName.includes('dropdown_master') || lowName === 'read me' || lowName.includes('supplier details')) {
+              return;
+            }
+            const sWs = wb.Sheets[sName];
+            const sRows = sWs ? XLSX.utils.sheet_to_json(sWs, { header: 1, defval: '', raw: false }) : [];
+            const sParsed = detectHeaderAndColMap(sRows);
+            if (sParsed.headerRowIdx !== -1) {
+              sRows.slice(sParsed.headerRowIdx + 1).forEach((row) => {
+                if (Array.isArray(row) && row.some((cell) => String(cell ?? '').trim() !== '')) {
+                  extractedRowPairs.push({ dRow: row, colMap: sParsed.colMap });
+                }
+              });
+            }
+          });
+          if (extractedRowPairs.length === 0) {
+            firstRawRows.forEach((row) => {
+              if (Array.isArray(row) && row.some((cell) => String(cell ?? '').trim() !== '')) {
+                extractedRowPairs.push({ dRow: row, colMap: firstParsed.colMap });
+              }
+            });
+          }
         }
 
-        const dataSlice = headerRowIdx !== -1 ? rawRows.slice(headerRowIdx + 1) : rawRows;
-        // Accept any row that has at least 1 cell (including incomplete records / empty fields)
-        const nonBlankDataRows = dataSlice.filter(
-          (row) => Array.isArray(row) && row.some((cell) => String(cell ?? '').trim() !== '')
-        );
-
         // Even if the uploaded Excel sheet has 0 data rows, accept upload with 1 editable blank row
-        const sourceRows = nonBlankDataRows.length > 0 ? nonBlankDataRows : [['', '', '', '', '', '', '', '']];
+        const sourceRowPairs =
+          extractedRowPairs.length > 0
+            ? extractedRowPairs
+            : [{ dRow: ['', '', '', '', '', '', '', '', ''], colMap: firstParsed.colMap }];
 
         const discoveredCategories = [];
-        const uploadedRecords = sourceRows.map((dRow) => {
-          const rawBatch = String(dRow[colMap.batchNo] ?? '').trim();
-          const rawItemName = String(dRow[colMap.itemName] ?? '').trim();
-          const rawCategoryCell = String(dRow[colMap.categoryTitle] ?? '').trim();
+        const uploadedRecords = sourceRowPairs.map(({ dRow, colMap }) => {
+          const getCell = (cIdx) => (cIdx !== undefined && cIdx >= 0 ? String(dRow[cIdx] ?? '').trim() : '');
+          const rawBatch = getCell(colMap.batchNo);
+          const rawItemName = getCell(colMap.itemName);
+          const rawCategoryCell = getCell(colMap.categoryTitle);
           // Strip optional leading number prefix e.g. "4. Pipeline Repair (குழாய் லைன் சரிசெய்தல்)" -> "Pipeline Repair (குழாய் லைன் சரிசெய்தல்)"
           const strippedCategory = rawCategoryCell.replace(/^\d+\.\s*/, '').trim();
           const matchedCanonicalCategory =
@@ -8638,16 +8754,26 @@ export default function ETenderSystemPage() {
               : strippedCategory);
           const rawCategory = matchedCanonicalCategory;
 
-          const rawQty = String(dRow[colMap.qty] ?? '').trim();
-          const rawUnitCell = String(dRow[colMap.unit] ?? '').trim();
+          const rawQty = getCell(colMap.qty);
+          const rawUnitCell = getCell(colMap.unit);
           const normalizedUnitLower = rawUnitCell.toLowerCase();
           const matchedStdUnit =
             normalizedUnitLower === 'nos' || normalizedUnitLower === '1 no' || normalizedUnitLower === 'no.'
               ? 'No'
               : [...WMO_STANDARD_UNITS, 'Other'].find((u) => u.toLowerCase() === normalizedUnitLower);
           const rawUnit = matchedStdUnit || rawUnitCell;
-          const rawAvailStock = String(dRow[colMap.availableStock] ?? '').trim();
-          const rawReqQty = String(dRow[colMap.requiredQty] ?? '').trim();
+          const rawAvailStock = getCell(colMap.availableStock);
+          const rawReqQty = getCell(colMap.requiredQty);
+          const rawPriceCell = getCell(colMap.priceRate);
+          const cleanedPriceStr = rawPriceCell
+            .replace(/[₹$,]/g, '')
+            .replace(/\brs\.?\s*/gi, '')
+            .trim();
+          const parsedPriceVal =
+            cleanedPriceStr !== '' && !Number.isNaN(Number(cleanedPriceStr))
+              ? Number(cleanedPriceStr)
+              : '';
+          const numericRate = parsedPriceVal === '' ? 0 : Number(parsedPriceVal) || 0;
 
           if (rawCategory && !discoveredCategories.includes(rawCategory)) {
             discoveredCategories.push(rawCategory);
@@ -8664,8 +8790,10 @@ export default function ETenderSystemPage() {
             customUnit: '',
             availableStock: rawAvailStock,
             requiredQty: rawReqQty,
+            priceRate: parsedPriceVal,
             tnmscRate: 0,
-            marketRate: 0,
+            oldRate: numericRate,
+            marketRate: numericRate,
             isExcelUploaded: true,
           };
         });
@@ -8860,8 +8988,10 @@ export default function ETenderSystemPage() {
               customUnit: isStd ? '' : unitStr,
               availableStock: Number(it.availableStock ?? 0),
               requiredQty: Number(it.requiredQty ?? 1),
+              priceRate: Number(it.priceRate ?? it.oldRate ?? it.marketRate ?? 0),
               tnmscRate: Number(it.tnmscRate ?? 0),
-              marketRate: Number(it.marketRate ?? 0),
+              oldRate: Number(it.oldRate ?? it.priceRate ?? it.marketRate ?? 0),
+              marketRate: Number(it.marketRate ?? it.priceRate ?? it.oldRate ?? 0),
             };
           })
         );
@@ -8907,6 +9037,7 @@ export default function ETenderSystemPage() {
                 customUnit: isStd ? '' : unitStr,
                 availableStock: Number(it.availableStock ?? 0),
                 requiredQty: Number(it.requiredQty ?? 1),
+                priceRate: Number(it.priceRate ?? it.oldRate ?? it.marketRate ?? 0),
               };
             })
           : wmoRows;
@@ -8983,15 +9114,21 @@ export default function ETenderSystemPage() {
         wardName: fullWardName || wmoWardName,
         doctorName: wmoDoctorName.trim() || 'Duty Medical Officer',
         category: effectiveCat,
-        items: (wmoRows || []).map((r, idx) => ({
-          batchNo: r.batchNo || `B-${String(lockedRef.seqNum || '001').slice(-3)}-${String(idx + 1).padStart(2, '0')}`,
-          itemName: r.itemName || '',
-          categoryTitle: r.categoryTitle || effectiveCat,
-          itemQty: Number(r.itemQty ?? r.qty ?? 1) || 1,
-          unit: r.unit || 'Box',
-          availableStock: Number(r.availableStock || 0),
-          requiredQty: Number(r.requiredQty || 1),
-        })),
+        items: (wmoRows || []).map((r, idx) => {
+          const rPrice = Number(r.priceRate ?? r.oldRate ?? r.marketRate ?? 0) || 0;
+          return {
+            batchNo: r.batchNo || `B-${String(lockedRef.seqNum || '001').slice(-3)}-${String(idx + 1).padStart(2, '0')}`,
+            itemName: r.itemName || '',
+            categoryTitle: r.categoryTitle || effectiveCat,
+            itemQty: Number(r.itemQty ?? r.qty ?? 1) || 1,
+            unit: r.unit || 'Box',
+            availableStock: Number(r.availableStock || 0),
+            requiredQty: Number(r.requiredQty || 1),
+            priceRate: rPrice,
+            oldRate: rPrice,
+            marketRate: rPrice,
+          };
+        }),
         uploadedFileName: wmoUploadedFile?.name || '',
         uploadedFileData: wmoUploadedFile?.dataUrl || '',
         requirementDate: lockedRef.dateStr || getBritishDateNow(),
@@ -9735,6 +9872,7 @@ export default function ETenderSystemPage() {
         customUnit: '',
         availableStock: 0,
         requiredQty: 1,
+        priceRate: 0,
         tnmscRate: 0,
         marketRate: 0,
       },
@@ -15425,8 +15563,9 @@ export default function ETenderSystemPage() {
                           <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '115px' }}>
                             Unit <span style={{ color: '#dc2626' }}>*</span>
                           </th>
-                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '98px' }}>Available Stock</th>
-                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '98px' }}>Required Qty *</th>
+                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '94px' }}>Available Stock</th>
+                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '94px' }}>Required Qty *</th>
+                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '108px', color: '#15803d' }}>Price / Rate (₹)</th>
                           <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '84px', textAlign: 'center' }}>Action</th>
                         </tr>
                       </thead>
@@ -15434,7 +15573,7 @@ export default function ETenderSystemPage() {
                         {wmoLockedQuotationRef?.entryStatus === 'FORWARDED' ? (
                           <tr>
                             <td
-                              colSpan={9}
+                              colSpan={10}
                               style={{
                                 padding: '1.85rem 1.25rem',
                                 border: '1px solid #cbd5e1',
@@ -16389,6 +16528,63 @@ export default function ETenderSystemPage() {
                                   style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
                                 />
                               </td>
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', backgroundColor: '#f0fdf4' }}>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  placeholder="0.00"
+                                  disabled={wmoFormLocked}
+                                  value={r.priceRate ?? r.oldRate ?? r.marketRate ?? ''}
+                                  onFocus={() => {
+                                    wmoRowFocusSnapRef.current[`rate-${i}`] = r.priceRate ?? r.oldRate ?? r.marketRate ?? '';
+                                  }}
+                                  onBlur={() => {
+                                    const prevVal = wmoRowFocusSnapRef.current[`rate-${i}`];
+                                    const currVal = r.priceRate ?? '';
+                                    if (prevVal !== undefined && String(prevVal) !== String(currVal)) {
+                                      const activeRef =
+                                        wmoLockedQuotationRef?.fullLine ||
+                                        wmoLockedQuotationRef?.refNo ||
+                                        `R.No:001/Quotation/${extractWardCode(wmoWardName)}/${new Date().getFullYear()}`;
+                                      recordTenderAuditEvent({
+                                        referenceNo: activeRef,
+                                        userName: wmoDoctorName.trim() || loginEmail || 'Ward Medical Officer',
+                                        userRole: 'Ward Medical Officer',
+                                        action: 'Rate / Price Modification',
+                                        actionType: 'Rate / Price Modification',
+                                        previousData: `Item: ${r.itemName || rowBatch} | Price / Rate: ₹${prevVal || 0}`,
+                                        updatedData: `Item: ${r.itemName || rowBatch} | Price / Rate: ₹${currVal || 0}`,
+                                        status: 'Modified',
+                                        remarks: `Price / Rate updated from ₹${prevVal || 0} to ₹${currVal || 0} for ${r.itemName || rowBatch}`,
+                                      });
+                                    }
+                                  }}
+                                  onChange={(e) => {
+                                    const rawVal = e.target.value;
+                                    const numVal = rawVal === '' ? 0 : Number(rawVal) || 0;
+                                    const copy = [...wmoRows];
+                                    copy[i] = {
+                                      ...copy[i],
+                                      priceRate: rawVal,
+                                      oldRate: numVal,
+                                      marketRate: numVal,
+                                    };
+                                    setWmoRows(copy);
+                                  }}
+                                  style={{
+                                    width: '100%',
+                                    padding: '6px',
+                                    border: '1px solid #86efac',
+                                    borderRadius: '4px',
+                                    boxSizing: 'border-box',
+                                    fontWeight: '800',
+                                    color: '#15803d',
+                                    textAlign: 'right',
+                                    backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
+                                  }}
+                                />
+                              </td>
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
                                 <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
                                   <button
@@ -16429,6 +16625,9 @@ export default function ETenderSystemPage() {
                                             itemQty: 1,
                                             availableStock: 0,
                                             requiredQty: 1,
+                                            priceRate: 0,
+                                            oldRate: 0,
+                                            marketRate: 0,
                                           },
                                         ];
                                         setWmoRows(clearedRows);
@@ -16547,9 +16746,9 @@ export default function ETenderSystemPage() {
                                 </div>
                               </div>
                               <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.5rem 0.65rem' }}>
-                                <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#475569' }}>Stock & Required Qty</div>
+                                <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#475569' }}>Stock, Req Qty & Rate</div>
                                 <div style={{ fontWeight: '800', color: '#0f172a', marginTop: '2px' }}>
-                                  Stock: {wmoPreviewItemModal.availableStock} | Req Qty: {wmoPreviewItemModal.requiredQty}
+                                  Stock: {wmoPreviewItemModal.availableStock} | Req Qty: {wmoPreviewItemModal.requiredQty} | Rate: ₹{Number(wmoPreviewItemModal.priceRate ?? wmoPreviewItemModal.oldRate ?? 0).toFixed(2)}
                                 </div>
                               </div>
                             </div>
@@ -16585,6 +16784,7 @@ export default function ETenderSystemPage() {
                                 customUnit: '',
                                 availableStock: 0,
                                 requiredQty: newReqQty,
+                                priceRate: 0,
                                 tnmscRate: 0,
                                 marketRate: 0,
                               },
@@ -21248,19 +21448,19 @@ export default function ETenderSystemPage() {
                                     '-'
                                   )}
                                 </td>
-                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: Number(item.oldRate ?? item.marketRate ?? 0) > 0 ? 'right' : 'center', fontWeight: '800', color: '#b45309', backgroundColor: '#fffbeb' }}>
+                                <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: Number(item.oldRate ?? item.priceRate ?? item.marketRate ?? 0) > 0 ? 'right' : 'center', fontWeight: '800', color: '#b45309', backgroundColor: '#fffbeb' }}>
                                   {!activeTender.isLocked ? (
                                     <input
                                       type="number"
                                       step="0.01"
                                       placeholder="0.00"
-                                      value={item.oldRate ?? item.marketRate ?? 0}
+                                      value={item.oldRate ?? item.priceRate ?? item.marketRate ?? 0}
                                       onChange={(e) => {
                                         const val = Number(e.target.value || 0);
                                         updateActiveTender((t) => ({
                                           ...t,
                                           items: t.items.map((it) =>
-                                            it.id === item.id ? { ...it, oldRate: val, marketRate: val } : it
+                                            it.id === item.id ? { ...it, oldRate: val, priceRate: val, marketRate: val } : it
                                           ),
                                         }));
                                       }}
@@ -21277,8 +21477,8 @@ export default function ETenderSystemPage() {
                                         boxSizing: 'border-box',
                                       }}
                                     />
-                                  ) : Number(item.oldRate ?? item.marketRate ?? 0) > 0 ? (
-                                    `₹${Number(item.oldRate ?? item.marketRate).toFixed(2)}`
+                                  ) : Number(item.oldRate ?? item.priceRate ?? item.marketRate ?? 0) > 0 ? (
+                                    `₹${Number(item.oldRate ?? item.priceRate ?? item.marketRate).toFixed(2)}`
                                   ) : (
                                     '-'
                                   )}
@@ -26644,13 +26844,13 @@ export default function ETenderSystemPage() {
                                             step="0.01"
                                             disabled={isRowLocked}
                                             placeholder="Enter Old Rate"
-                                            value={item.oldRate ?? item.marketRate ?? 0}
+                                            value={item.oldRate ?? item.priceRate ?? item.marketRate ?? 0}
                                             onChange={(e) => {
                                               const val = Number(e.target.value || 0);
                                               updateActiveTender((t) => ({
                                                 ...t,
                                                 items: t.items.map((it, i) =>
-                                                  i === idx ? { ...it, oldRate: val, marketRate: val } : it
+                                                  i === idx ? { ...it, oldRate: val, priceRate: val, marketRate: val } : it
                                                 ),
                                               }));
                                             }}
