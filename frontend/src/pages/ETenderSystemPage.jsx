@@ -499,6 +499,14 @@ const mergeEtenderStorageKeyValues = (key, incomingRaw, existingRaw) => {
   return existingRaw || incomingRaw;
 };
 
+const isLegacyDuplicateOrTempRef = (rawRef) => {
+  const clean = String(rawRef || '').split(/\s+Dated:/i)[0].trim();
+  if (!clean) return false;
+  if (/^Temp-/i.test(clean) || /^tnd-\d+$/i.test(clean)) return true;
+  if (/^R\.No:(128|129|130|131|132|133|071|073)\/Quotation\//i.test(clean)) return true;
+  return false;
+};
+
 const recoverEtenderDataFromSnapshots = () => {
   try {
     localStorage.removeItem('ghvdm_etender_pre_reset_backup_snapshot_v1');
@@ -510,6 +518,29 @@ const recoverEtenderDataFromSnapshots = () => {
         } catch {}
       });
       localStorage.setItem(ETENDER_CLEAN_RESET_VERSION_KEY, 'COMPLETED');
+    }
+    if (localStorage.getItem('ghvdm_wmo_manual_ref_migration_v3') !== 'COMPLETED') {
+      localStorage.removeItem('ghvdm_wmo_draft_rows_v1');
+      localStorage.removeItem('ghvdm_wmo_locked_quotation_ref_v1');
+      localStorage.removeItem('ghvdm_etender_files');
+      localStorage.setItem('ghvdm_wmo_manual_ref_migration_v3', 'COMPLETED');
+    } else {
+      const filesRaw = localStorage.getItem('ghvdm_etender_files');
+      if (filesRaw) {
+        const parsed = JSON.parse(filesRaw);
+        if (Array.isArray(parsed)) {
+          const cleaned = parsed.filter(
+            (t) =>
+              t &&
+              !isLegacyDuplicateOrTempRef(t.originalRefNo || t.tenderFileNo || t.quotationRefNo || t.id) &&
+              String(t.status || '').toUpperCase() !== 'CANCELLED' &&
+              String(t.workflowStatus || '').toUpperCase() !== 'CANCELLED'
+          );
+          if (cleaned.length !== parsed.length) {
+            localStorage.setItem('ghvdm_etender_files', JSON.stringify(cleaned));
+          }
+        }
+      }
     }
     return true;
   } catch {
@@ -1230,13 +1261,13 @@ export default function ETenderSystemPage() {
             if (cleanRef) prevByRef.set(cleanRef, t);
           });
 
-          // Keep only unsaved local Temporary Drafts (Temp-XXXX) that haven't been committed yet
+          // Keep only unsaved local manual Drafts (exclude legacy Temp-XXXX or duplicate auto-serials)
           prevTenders.forEach((t) => {
             if (!t) return;
             const refStr = String(t.originalRefNo || t.tenderFileNo || t.quotationRefNo || t.id || '').trim();
             const cleanRef = normRef(refStr);
-            if (!cleanRef || isReferenceRejectedOrDeleted(t.id, refStr)) return;
-            if (t.isTemporaryRef || t.isDraft || /^temp-/i.test(cleanRef)) {
+            if (!cleanRef || isReferenceRejectedOrDeleted(t.id, refStr) || isLegacyDuplicateOrTempRef(refStr)) return;
+            if (t.isDraft && !t.forwardedToPharmacist && !/^temp-/i.test(cleanRef)) {
               byRef.set(cleanRef, t);
             }
           });
@@ -1248,7 +1279,7 @@ export default function ETenderSystemPage() {
               const reqId = r.requirementId || r.id;
               const refNo = r.originalRequirementRefNo || r.originalRefNo || reqId;
               const cleanRef = normRef(refNo || reqId);
-              if (!cleanRef || isReferenceRejectedOrDeleted(reqId, refNo)) return;
+              if (!cleanRef || isReferenceRejectedOrDeleted(reqId, refNo) || isLegacyDuplicateOrTempRef(refNo)) return;
               const wfUpper = String(r.workflowStatus || '').toUpperCase();
               if (wfUpper === 'CANCELLED' || wfUpper === 'REJECTED_DELETED') return;
 
@@ -1275,7 +1306,13 @@ export default function ETenderSystemPage() {
               const isCpForwarded = Boolean(
                 r.chiefPharmacistForwarded ||
                   parsedDocSnapshot?.chiefPharmacistForwarded ||
-                  ['ASSISTANT_PENDING', 'QUOTATION_CALL', 'SUPERINTENDENT_PENDING', 'JAO_PENDING', 'APPROVED'].includes(wfUpper)
+                  ['ASSISTANT_PENDING', 'QUOTATION_CALL', 'FORWARDED_TO_TA', 'SUPERINTENDENT_PENDING', 'JAO_PENDING', 'APPROVED'].includes(wfUpper)
+              );
+              const isWmoForwarded = Boolean(
+                isCpForwarded ||
+                  parsedDocSnapshot?.forwardedToPharmacist ||
+                  existingLocal?.forwardedToPharmacist ||
+                  ['PHARMACIST_PENDING', 'PENDING_PHARMACIST', 'FORWARDED_TO_PHARMACIST', 'FORWARDED'].includes(wfUpper)
               );
 
               const serverUpdatedAtMs = r.updatedAt ? new Date(r.updatedAt).getTime() : 0;
@@ -1301,11 +1338,15 @@ export default function ETenderSystemPage() {
                 category: r.category || parsedDocSnapshot?.category || existingLocal?.category || 'Medicine Procurement (மருந்துகள் கொள்முதல்)',
                 status: isCpForwarded
                   ? 'QUOTATION_CALL'
-                  : r.workflowStatus || parsedDocSnapshot?.status || existingLocal?.status || 'PENDING_PHARMACIST',
+                  : isWmoForwarded
+                  ? 'PENDING_PHARMACIST'
+                  : r.workflowStatus || parsedDocSnapshot?.status || existingLocal?.status || 'LOCKED',
                 workflowStatus: isCpForwarded
                   ? 'ASSISTANT_PENDING'
-                  : r.workflowStatus || parsedDocSnapshot?.workflowStatus || existingLocal?.workflowStatus || 'PHARMACIST_PENDING',
-                forwardedToPharmacist: true,
+                  : isWmoForwarded
+                  ? 'PHARMACIST_PENDING'
+                  : r.workflowStatus || parsedDocSnapshot?.workflowStatus || existingLocal?.workflowStatus || 'LOCKED',
+                forwardedToPharmacist: isWmoForwarded,
                 chiefPharmacistForwarded: isCpForwarded,
                 pharmacistNote:
                   r.pharmacistRecommendation ||
@@ -1347,11 +1388,12 @@ export default function ETenderSystemPage() {
               if (!wRow || !wRow.referenceNo) return;
               const rowStatusUpper = String(wRow.status || wRow.workflowStatus || '').toUpperCase();
               if (rowStatusUpper === 'CANCELLED' || rowStatusUpper === 'REJECTED_DELETED') return;
-              if (isReferenceRejectedOrDeleted(wRow.referenceNo, wRow.referenceNo)) return;
+              if (isReferenceRejectedOrDeleted(wRow.referenceNo, wRow.referenceNo) || isLegacyDuplicateOrTempRef(wRow.referenceNo)) return;
               const cleanRefStr = String(wRow.referenceNo).split(/\s+Dated:/i)[0].trim();
               const cleanRef = normRef(cleanRefStr);
               const isTempRef = /^TEMP-/i.test(cleanRefStr);
-              const isDraftRow = rowStatusUpper === 'DRAFT' || isTempRef;
+              if (isTempRef) return;
+              const isDraftRow = rowStatusUpper === 'DRAFT' && !wRow.isLocked && !wRow.forwardedToPharmacist;
               const parsedItems = Array.isArray(wRow.items) ? wRow.items : [];
               if (parsedItems.length === 0 && !isDraftRow) return;
 
@@ -1369,8 +1411,13 @@ export default function ETenderSystemPage() {
               const isCpForwardedRow =
                 Boolean(existingInMap?.chiefPharmacistForwarded) ||
                 Boolean(fullSnap?.chiefPharmacistForwarded) ||
-                ['ASSISTANT_PENDING', 'QUOTATION_CALL', 'SUPERINTENDENT_PENDING', 'JAO_PENDING', 'APPROVED'].includes(rowStatusUpper);
-              const isForwarded = Boolean(wRow.forwardedToPharmacist || isCpForwardedRow || existingInMap?.forwardedToPharmacist);
+                ['ASSISTANT_PENDING', 'QUOTATION_CALL', 'FORWARDED_TO_TA', 'SUPERINTENDENT_PENDING', 'JAO_PENDING', 'APPROVED'].includes(rowStatusUpper);
+              const isForwarded = Boolean(
+                wRow.forwardedToPharmacist ||
+                  isCpForwardedRow ||
+                  ['FORWARDED_TO_PHARMACIST', 'PHARMACIST_PENDING', 'PENDING_PHARMACIST', 'FORWARDED'].includes(rowStatusUpper) ||
+                  existingInMap?.forwardedToPharmacist
+              );
               const isRowLocked = Boolean(!isDraftRow && (wRow.isLocked || rowStatusUpper === 'LOCKED' || isForwarded));
 
               const wardCode = extractWardCode(wRow.wardName || 'Male Ward – 1 (M1)');
@@ -6604,11 +6651,13 @@ export default function ETenderSystemPage() {
   // Centralized Workflow Stage (1 = WARD_PENDING, 2 = PHARMACIST_PENDING, 3 = ASSISTANT_PENDING, 4 = SUPERINTENDENT_PENDING, 5 = JAO_PENDING, 6 = APPROVED)
   const getCentralWorkflowStage = (t) => {
     if (!t) return 1;
+    const stUp = String(t.status || '').toUpperCase();
+    const wfUp = String(t.workflowStatus || '').toUpperCase();
     if (isTenderFullyCompletedForApprovedRateTable(t) || (Boolean(t.isIndentRequisition) && Boolean(t.jaoApproved))) return 6;
-    if (Boolean(t.supForwardedToJAO) || ['PENDING_JAO', 'JAO_PENDING'].includes(t.status) || t.workflowStatus === 'JAO_PENDING') return 5;
-    if (Boolean(t.taForwardedToSuperintendent) || ['PENDING_SUPERINTENDENT', 'SUPERINTENDENT_PENDING'].includes(t.status) || t.workflowStatus === 'SUPERINTENDENT_PENDING') return 4;
-    if (Boolean(t.chiefPharmacistForwarded) || ['QUOTATION_CALL', 'ASSISTANT_PENDING'].includes(t.status) || t.workflowStatus === 'ASSISTANT_PENDING') return 3;
-    if (t.forwardedToPharmacist !== false && (['PENDING_PHARMACIST', 'PHARMACIST_PENDING'].includes(t.status) || t.workflowStatus === 'PHARMACIST_PENDING' || Boolean(t.forwardedToPharmacist))) return 2;
+    if (Boolean(t.supForwardedToJAO) || ['PENDING_JAO', 'JAO_PENDING'].includes(stUp) || wfUp === 'JAO_PENDING') return 5;
+    if (Boolean(t.taForwardedToSuperintendent) || ['PENDING_SUPERINTENDENT', 'SUPERINTENDENT_PENDING'].includes(stUp) || wfUp === 'SUPERINTENDENT_PENDING') return 4;
+    if (Boolean(t.chiefPharmacistForwarded) || ['QUOTATION_CALL', 'ASSISTANT_PENDING', 'FORWARDED_TO_TA'].includes(stUp) || ['ASSISTANT_PENDING', 'FORWARDED_TO_TA', 'QUOTATION_CALL'].includes(wfUp)) return 3;
+    if (t.forwardedToPharmacist !== false && (['PENDING_PHARMACIST', 'PHARMACIST_PENDING', 'FORWARDED_TO_PHARMACIST', 'FORWARDED'].includes(stUp) || ['PHARMACIST_PENDING', 'FORWARDED_TO_PHARMACIST', 'PENDING_PHARMACIST', 'FORWARDED'].includes(wfUp) || Boolean(t.forwardedToPharmacist))) return 2;
     return 1;
   };
 
@@ -6631,20 +6680,25 @@ export default function ETenderSystemPage() {
       String(t.status || '').toUpperCase() !== 'REJECTED_DELETED' &&
       String(t.workflowStatus || '').toUpperCase() !== 'CANCELLED' &&
       String(t.workflowStatus || '').toUpperCase() !== 'REJECTED_DELETED' &&
+      !isLegacyDuplicateOrTempRef(t.originalRefNo || t.tenderFileNo || t.quotationRefNo || t.id) &&
       !isReferenceRejectedOrDeleted(t.id, t.originalRefNo || t.tenderFileNo || t.quotationRefNo)
   );
   // Once JAO Approved (stage === 6), auto-remove from ALL pending dashboards (Ward MO, Chief Pharmacist, Tender Assistant, Superintendent, JAO Pending)
   const nonApprovedActiveTenders = allNonDeletedTenders.filter((t) => getCentralWorkflowStage(t) < 6);
   const wmoTendersList = nonApprovedActiveTenders;
-  // Chief Pharmacist Dashboard ONLY shows unforwarded requirements (Stage <= 2 and !chiefPharmacistForwarded)
-  const pharmacistTendersList = nonApprovedActiveTenders.filter(
-    (t) =>
-      !t.isPlaceholderTender &&
-      !t.chiefPharmacistForwarded &&
-      getCentralWorkflowStage(t) <= 2 &&
-      !t.isTemporaryRef &&
-      !/^Temp-/i.test(String(t.originalRefNo || t.tenderFileNo || '').trim())
-  );
+  // Chief Pharmacist Dashboard ONLY shows requirements that WERE FORWARDED by Ward MO (Stage === 2 and !chiefPharmacistForwarded), deduplicated by Reference Number
+  const pharmacistTendersList = (() => {
+    const seenRefs = new Set();
+    return nonApprovedActiveTenders.filter((t) => {
+      if (!t || t.isPlaceholderTender || t.chiefPharmacistForwarded || t.isDraft || t.isTemporaryRef) return false;
+      if (getCentralWorkflowStage(t) !== 2 || !t.forwardedToPharmacist) return false;
+      const refClean = String(t.originalRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase();
+      if (!refClean || /^temp-/i.test(refClean) || /^tnd-/i.test(refClean)) return false;
+      if (seenRefs.has(refClean)) return false;
+      seenRefs.add(refClean);
+      return true;
+    });
+  })();
   // Tender Assistant Dashboard ONLY receives requirements forwarded by Chief Pharmacist (chiefPharmacistForwarded or Stage >= 3)
   const forwardedTendersList = [...nonApprovedActiveTenders]
     .filter((t) => !t.isPlaceholderTender && (Boolean(t.chiefPharmacistForwarded) || getCentralWorkflowStage(t) >= 3))
@@ -14392,17 +14446,28 @@ export default function ETenderSystemPage() {
                     {/* Quotation Reference Number Selection & Search Bar */}
                     {wmoActiveWindow === 'QUOTATION_ENTRY' &&
                       (() => {
-                        const allQuotationRecords = allNonDeletedTenders.filter((t) => !isIndentRecord(t));
+                        const allQuotationRecords = allNonDeletedTenders.filter(
+                          (t) =>
+                            !isIndentRecord(t) &&
+                            !isLegacyDuplicateOrTempRef(t.originalRefNo || t.tenderFileNo || t.quotationRefNo || t.id)
+                        );
                         const classifyRecord = (t) => {
                           const rText = String(t.originalRefNo || t.tenderFileNo || '');
                           const rOnly = rText.split(/\s+Dated:/i)[0].trim();
                           const st = String(t.status || '').toUpperCase();
                           const wf = String(t.workflowStatus || '').toUpperCase();
                           const inFwdReg = Boolean(rOnly && wmoForwardedRefsRegistry && wmoForwardedRefsRegistry[rOnly.toLowerCase()]);
-                          if (inFwdReg || t.forwardedToPharmacist || getCentralWorkflowStage(t) >= 2 || st === 'PENDING_PHARMACIST' || st === 'FORWARDED_TO_PHARMACIST' || wf === 'PHARMACIST_PENDING' || wf === 'FORWARDED_TO_PHARMACIST') {
+                          if (
+                            inFwdReg ||
+                            t.forwardedToPharmacist ||
+                            t.chiefPharmacistForwarded ||
+                            getCentralWorkflowStage(t) >= 2 ||
+                            ['PENDING_PHARMACIST', 'FORWARDED_TO_PHARMACIST', 'FORWARDED', 'FORWARDED_TO_TA', 'ASSISTANT_PENDING', 'QUOTATION_CALL'].includes(st) ||
+                            ['PHARMACIST_PENDING', 'FORWARDED_TO_PHARMACIST', 'FORWARDED', 'FORWARDED_TO_TA', 'ASSISTANT_PENDING', 'QUOTATION_CALL'].includes(wf)
+                          ) {
                             return 'FORWARDED';
                           }
-                          if (t.isTemporaryRef || t.isDraft || st === 'DRAFT' || wf === 'DRAFT' || /^Temp-/i.test(rOnly)) {
+                          if (t.isTemporaryRef || t.isDraft || st === 'DRAFT' || wf === 'DRAFT') {
                             return 'DRAFT';
                           }
                           return 'LOCKED';
@@ -14410,7 +14475,7 @@ export default function ETenderSystemPage() {
                         const draftList = allQuotationRecords.filter((t) => classifyRecord(t) === 'DRAFT');
                         const lockedList = allQuotationRecords.filter((t) => classifyRecord(t) === 'LOCKED');
                         const forwardedList = allQuotationRecords.filter((t) => classifyRecord(t) === 'FORWARDED');
-                        // Active Quotation Entry dropdown only lists active (Draft & Locked) quotations; forwarded records are removed from active page
+                        // Active Quotation Entry dropdown STRICTLY excludes Forwarded Quotations
                         const orderedQuotationOptions = [...draftList, ...lockedList];
 
                         const executeQuotationRefSearch = (explicitSearchStr = null) => {
@@ -17226,9 +17291,9 @@ export default function ETenderSystemPage() {
                                 boxShadow: '0 3px 10px rgba(21, 128, 61, 0.32)',
                               }}
                             >
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.9rem', fontWeight: '900' }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.88rem', fontWeight: '900', textAlign: 'center' }}>
                                 <span>»</span>
-                                <span>{isAlreadyForwarded ? 'ALREADY FORWARDED' : 'Save & Forward'}</span>
+                                <span>{isAlreadyForwarded ? 'ALREADY FORWARDED' : 'Save & Forward & this Reference Table Removed'}</span>
                               </div>
                               <span style={{ fontSize: '0.72rem', fontWeight: '700', opacity: 0.92 }}>
                                 {isAlreadyForwarded ? '(One-Time Forward Completed)' : '(One-Time Forward to Pharmacist)'}
