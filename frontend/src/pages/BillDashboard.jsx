@@ -251,41 +251,18 @@ const getNumericSeq = (regNo) => {
 
 const computeNextBillId = (targetYear, existingBills) => {
   const year = targetYear || new Date().getFullYear();
-  const usedSeqs = new Set();
+  let maxPositive = 0;
   (existingBills || []).forEach(b => {
     if (!b) return;
     const bYear = parseInt(getBillYear(b.receivedDate, b.invoiceDate, b.billRegisterNo), 10);
     if (bYear === year) {
       const seq = getNumericSeq(b.billRegisterNo);
-      if (seq < 9000 && !isNaN(seq)) {
-        usedSeqs.add(seq);
+      if (seq > 0 && seq < 9000 && !isNaN(seq)) {
+        if (seq > maxPositive) maxPositive = seq;
       }
     }
   });
-
-  // Check test sequences: -10 to 0
-  let hasTestSeqs = false;
-  let maxTest = -999999;
-  for (const s of usedSeqs) {
-    if (s >= -10 && s <= 0) {
-      hasTestSeqs = true;
-      if (s > maxTest) maxTest = s;
-    }
-  }
-
-  if (!hasTestSeqs) {
-    return `${year}--10`;
-  } else if (maxTest < 0) {
-    const nextTest = maxTest + 1;
-    if (nextTest < 0) return `${year}--${Math.abs(nextTest)}`;
-    return `${year}-0`;
-  } else {
-    let maxPositive = 0;
-    for (const s of usedSeqs) {
-      if (s > maxPositive) maxPositive = s;
-    }
-    return `${year}-${maxPositive + 1}`;
-  }
+  return `${year}-${maxPositive + 1}`;
 };
 
 const formatBillRegisterNo = (regNo, receivedDate, invoiceDate, fallbackId) => {
@@ -1620,19 +1597,22 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       }
     }
 
+    const pool = (allBills && allBills.length > 0) ? allBills : bills;
+    const clientNextId = computeNextBillId(targetYear, pool);
+    const clientSeq = getNumericSeq(clientNextId);
+
     try {
       const response = await fetch(`${API_BASE_URL}/api/bills/next-id?invoiceDate=${encodeURIComponent(invDate)}&receivedDate=${encodeURIComponent(invDate)}`);
       if (response.ok) {
-        const data = await response.text();
-        if (data && data.trim()) {
-          setPredictedNextId(data.trim());
+        const data = (await response.text() || '').trim();
+        const srvSeq = getNumericSeq(data);
+        if (data && !data.includes('--') && srvSeq >= clientSeq && srvSeq > 0) {
+          setPredictedNextId(data);
           return;
         }
       }
     } catch (err) {}
 
-    const pool = (allBills && allBills.length > 0) ? allBills : bills;
-    const clientNextId = computeNextBillId(targetYear, pool);
     setPredictedNextId(clientNextId);
   };
 
@@ -2022,15 +2002,23 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     let finalBillNo = isManualBillNo ? formData.billRegisterNo : predictedNextId;
+    if (!finalBillNo || finalBillNo.includes('--')) {
+      const pool = (allBills && allBills.length > 0) ? allBills : bills;
+      finalBillNo = computeNextBillId(new Date().getFullYear(), pool);
+    }
     if (finalBillNo && !/^\d{4}-/.test(finalBillNo)) {
-      finalBillNo = `${new Date().getFullYear()}-${finalBillNo}`;
+      finalBillNo = `${new Date().getFullYear()}-${finalBillNo.replace(/^-+/, '')}`;
     }
 
+    const normSup = (s) => String(s || '').split(',')[0].trim().replace(/\s+/g, ' ').toUpperCase();
     const safeList = Array.isArray(dbCompanyList) ? dbCompanyList : [];
-    const isCompanyRegistered = safeList.some(
-      c => c && c.name && c.name.toUpperCase() === (formData.companyName || '').toUpperCase()
+    const matchedMasterComp = safeList.find(
+      c => c && c.name && (
+        c.name.trim().toUpperCase() === (formData.companyName || '').trim().toUpperCase() ||
+        normSup(c.name) === normSup(formData.companyName)
+      )
     );
-    if (!isCompanyRegistered) {
+    if (!matchedMasterComp) {
       setError("Please select a registered company from the dropdown list. Manual entry of unregistered companies is not allowed.");
       return;
     }
@@ -2110,7 +2098,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         }
       });
 
-      const combinedCompanyDetails = [formData.companyName, formData.address].filter(Boolean).join(', ');
+      const canonicalCompName = (matchedMasterComp?.name || formData.companyName || '').split(',')[0].trim().toUpperCase();
+      const canonicalCompAddress = (formData.address || matchedMasterComp?.address || '').trim().toUpperCase();
+      const combinedCompanyDetails = [canonicalCompName, canonicalCompAddress].filter(Boolean).join(', ');
       submitData.append('companyNameAndAddress', combinedCompanyDetails);
 
       if (invoiceFile) {
@@ -2126,65 +2116,118 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         authHeaders['Authorization'] = `Bearer ${token}`;
       }
 
-      const response = await fetch(`${API_BASE_URL}/api/bills/create`, {
-        method: 'POST',
-        headers: authHeaders,
-        body: submitData
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-
-        if (data.success) {
-          setSuccessMsg('Bill details saved successfully to SQL Database!');
-          const savedRegNo = data.billRegisterNo || data.bill?.billRegisterNo || finalBillNo;
-
-          setFormData({
-            billRegisterNo: '',
-            receivedDate: getCurrentDateDMY(),
-            companyName: '',
-            address: '',
-            invoiceNo: '',
-            invoiceSubNo: '',
-            invoiceDate: '',
-            amount: '',
-            supplyOrderNo: '',
-            supplyOrderDate: '',
-            supplyTo: 'General | General',
-            billForwardTo: '',
-            companyGst: '',
-            companyPhone: '',
-            companyBank: '',
-            companyIfsc: ''
-          });
-          setInvoiceFile(null);
-          setSupplyOrderFile(null);
-          setSearchTerm('');
-          setSelectedSubHead('General');
-          setSelectedDetailHead('General');
-          setShowAdditionalDetails(false);
-          setShowInvoiceSubNo(false);
-          await fetchBills(); // Refresh live from SQL Database
-          fetchNextId(); // Refresh the next ID
-          try {
-            localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
-            const syncBc = new BroadcastChannel('hospital_sync_channel');
-            syncBc.postMessage({ type: 'BILLS_CREATED', billRegisterNo: savedRegNo });
-            syncBc.close();
-            const billsBc = new BroadcastChannel('hospital_bills_sync');
-            billsBc.postMessage({ type: 'BILLS_CREATED', billRegisterNo: savedRegNo });
-            billsBc.close();
-          } catch (e) {}
-          // ⚡ Loop back to 1. Company Name for continuous entry
-          setTimeout(() => {
-            companyInputRef.current?.focus();
-          }, 100);
-        } else {
-          setError(data.message || 'Failed to save bill details.');
+      const toIsoDate = (dStr) => {
+        if (!dStr) return null;
+        if (/^\d{2}[-/]\d{2}[-/]\d{4}$/.test(dStr)) {
+          const parts = dStr.split(/[-/]/);
+          return `${parts[2]}-${parts[1]}-${parts[0]}`;
         }
-      } else {
+        return dStr;
+      };
+
+      const directSqlBillPayload = {
+        billRegisterNo: finalBillNo,
+        receivedDate: toIsoDate(effectiveReceivedDate),
+        companyId: matchedMasterComp?.id || null,
+        companyCode: matchedMasterComp?.companyCode || (matchedMasterComp?.id ? `COMP-${String(matchedMasterComp.id).padStart(4, '0')}` : null),
+        companyName: canonicalCompName,
+        address: canonicalCompAddress,
+        companyNameAndAddress: combinedCompanyDetails,
+        invoiceNo: String(formData.invoiceNo || '').trim().replace(/\s*[|/]\s*/g, '-'),
+        invoiceSubNo: formData.invoiceSubNo || '',
+        invoiceDate: toIsoDate(formData.invoiceDate),
+        amount: Math.round(Number(formData.amount) || 0),
+        supplyOrderNo: formData.supplyOrderNo || '',
+        supplyOrderDate: toIsoDate(formData.supplyOrderDate),
+        supplyTo: formData.supplyTo || 'General | General',
+        billForwardTo: formData.billForwardTo || 'Stock Officer-1'
+      };
+
+      // 1. Direct PostgreSQL insert/upsert into new_bill_details so bill is guaranteed saved in PostgreSQL immediately
+      let sqlSavedOk = false;
+      try {
+        const sqlRes = await fetch('/api/bills-workflow-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'BULK_SYNC',
+            bills: [directSqlBillPayload]
+          })
+        });
+        if (sqlRes.ok) {
+          sqlSavedOk = true;
+        }
+      } catch (sqlErr) {
+        console.warn('Direct PostgreSQL sync warning:', sqlErr);
+      }
+
+      // 2. Also send to Spring Boot backend /api/bills/create (for file attachments & JPA sync)
+      let response = null;
+      try {
+        response = await fetch(`${API_BASE_URL}/api/bills/create`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: submitData
+        });
+      } catch (backendErr) {
+        console.warn('Spring Boot create fallback (PostgreSQL direct sync used):', backendErr);
+      }
+
+      let data = { success: sqlSavedOk };
+      if (response && response.ok) {
+        data = await response.json().catch(() => ({ success: true }));
+      } else if (response && !sqlSavedOk) {
         const errorData = await response.json().catch(() => ({}));
         setError(errorData.message || errorData.error || `Failed to save bill details (HTTP ${response.status})`);
+        return;
+      }
+
+      if (data.success || sqlSavedOk) {
+        setSuccessMsg('Bill details saved successfully to SQL Database!');
+        const savedRegNo = data.billRegisterNo || data.bill?.billRegisterNo || finalBillNo;
+
+        setFormData({
+          billRegisterNo: '',
+          receivedDate: getCurrentDateDMY(),
+          companyName: '',
+          address: '',
+          invoiceNo: '',
+          invoiceSubNo: '',
+          invoiceDate: '',
+          amount: '',
+          supplyOrderNo: '',
+          supplyOrderDate: '',
+          supplyTo: 'General | General',
+          billForwardTo: '',
+          companyGst: '',
+          companyPhone: '',
+          companyBank: '',
+          companyIfsc: ''
+        });
+        setInvoiceFile(null);
+        setSupplyOrderFile(null);
+        setSearchTerm('');
+        setSelectedSubHead('General');
+        setSelectedDetailHead('General');
+        setShowAdditionalDetails(false);
+        setShowInvoiceSubNo(false);
+        await fetchBills(); // Refresh live from SQL Database
+        fetchNextId(); // Refresh the next ID
+        try {
+          localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
+          const syncBc = new BroadcastChannel('hospital_sync_channel');
+          syncBc.postMessage({ type: 'BILLS_CREATED', billRegisterNo: savedRegNo });
+          syncBc.close();
+          const billsBc = new BroadcastChannel('hospital_bills_sync');
+          billsBc.postMessage({ type: 'BILLS_CREATED', billRegisterNo: savedRegNo });
+          billsBc.close();
+        } catch (e) {}
+        // ⚡ Loop back to 1. Company Name for continuous entry
+        setTimeout(() => {
+          companyInputRef.current?.focus();
+        }, 100);
+      } else {
+        setError(data.message || 'Failed to save bill details.');
       }
     } catch (err) {
       console.error('Error saving bill to SQL Database:', err);
@@ -2536,7 +2579,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   };
 
   const validateBulkRows = (rawJson) => {
-    const existingBillsPool = [...allBills, ...bills].filter(b => b && !isGloballyDeletedBill(b) && b.route1Status !== 'RESTORED_153');
+    const existingBillsPool = [...allBills, ...bills].filter(b => b && !isGloballyDeletedBill(b));
     const runningSeqPool = [...existingBillsPool];
 
     // Map existing normalized Invoice Numbers -> Bill Register No for duplicate validation
@@ -2561,6 +2604,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     const dashboardReceivedDateISO = `${recParts[2]}-${recParts[1]}-${recParts[0]}`;
 
     const normalizeCompanyName = (s) => String(s || '').trim().replace(/\s+/g, ' ').toUpperCase();
+    const normalizeBaseSupplierName = (s) => String(s || '').split(',')[0].trim().replace(/\s+/g, ' ').toUpperCase();
 
     rawJson.forEach((row, index) => {
       const companyName = colVal(row, 'Company Name', 'CompanyName', 'company_name', 'Company', 'Firm Name', 'Firm', 'Supplier', 'Vendor', 'Name of Company', 'Company Name and Address', 'Company Name & Address');
@@ -2576,9 +2620,12 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const rowNum = validated.length + 1;
       const errors = [];
 
-      // 3. Company Name – Mandatory & must match Registered Company Master
+      // 3. Company Name – Mandatory & must match Registered Company Master (matches full name or base supplier name before comma)
       const matchedCompany = (Array.isArray(dbCompanyList) ? dbCompanyList : []).find(
-        c => c && c.name && normalizeCompanyName(c.name) === normalizeCompanyName(companyName)
+        c => c && c.name && (
+          normalizeCompanyName(c.name) === normalizeCompanyName(companyName) ||
+          normalizeBaseSupplierName(c.name) === normalizeBaseSupplierName(companyName)
+        )
       );
       if (!companyName) {
         errors.push('Company Name is mandatory');
@@ -2884,15 +2931,25 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const totalChunks = Math.ceil(payloadData.length / CHUNK_SIZE);
       let totalUploaded = 0;
 
-      // Clear any auto-restored placeholder rows before importing a fresh Excel file so there are no duplicate invoice conflicts
+      // 1. Primary Direct PostgreSQL Persistence (/api/bills-workflow-sync) — guarantees all uploaded bills are saved permanently in PostgreSQL new_bill_details
+      let directSqlSaved = false;
       try {
-        await fetch('/api/bills-workflow-sync', {
+        const sqlSyncRes = await fetch('/api/bills-workflow-sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'CLEAR_RESTORED_PLACEHOLDERS' })
+          body: JSON.stringify({
+            action: 'BULK_SYNC',
+            bills: payloadData
+          })
         });
-      } catch (e) {}
+        if (sqlSyncRes.ok) {
+          directSqlSaved = true;
+        }
+      } catch (e) {
+        console.warn('Direct PostgreSQL bulk sync warning:', e);
+      }
 
+      // 2. Also sync chunks to Spring Boot backend (/api/bills/bulk)
       for (let i = 0; i < totalChunks; i++) {
         const chunk = payloadData.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
         setUploadProgress({
@@ -2903,23 +2960,25 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           totalChunks: totalChunks
         });
 
-        const response = await fetch(`${API_BASE_URL}/api/bills/bulk`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(chunk)
-        });
-
-        const responseText = await response.text();
-        let data = null;
         try {
-          data = JSON.parse(responseText);
-        } catch (jsonErr) {
-          // not json response
-        }
+          const response = await fetch(`${API_BASE_URL}/api/bills/bulk`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(chunk)
+          });
 
-        if (!response.ok || (data && data.success === false)) {
-          const errMsg = (data && data.message) || responseText || `Bulk upload failed at batch ${i + 1} (HTTP ${response.status})`;
-          throw new Error(errMsg);
+          const responseText = await response.text();
+          let data = null;
+          try {
+            data = JSON.parse(responseText);
+          } catch (jsonErr) {}
+
+          if ((!response.ok || (data && data.success === false)) && !directSqlSaved) {
+            const errMsg = (data && data.message) || responseText || `Bulk upload failed at batch ${i + 1} (HTTP ${response.status})`;
+            throw new Error(errMsg);
+          }
+        } catch (chunkErr) {
+          if (!directSqlSaved) throw chunkErr;
         }
 
         totalUploaded += chunk.length;
@@ -2931,18 +2990,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           totalChunks: totalChunks
         });
       }
-
-      // Ensure all uploaded bills are permanently persisted in SQL with REGISTERING / PENDING status (never auto-forward before user selection)
-      try {
-        await fetch('/api/bills-workflow-sync', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'BULK_SYNC',
-            bills: payloadData
-          })
-        });
-      } catch (e) {}
 
       await fetchBills();
       fetchNextId();

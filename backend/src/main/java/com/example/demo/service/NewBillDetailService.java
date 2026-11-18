@@ -698,51 +698,21 @@ public class NewBillDetailService {
 
     public String generateNextBillRegisterNoForYear(int targetYear) {
         List<NewBillDetail> all = repository.findAll();
-        java.util.Set<Integer> usedSeqs = new java.util.HashSet<>();
+        int maxPositive = 0;
 
         for (NewBillDetail b : all) {
             int bYear = extractYearFromBill(b);
             if (bYear == targetYear) {
                 int seq = extractSeqFromRegNo(b.getBillRegisterNo(), targetYear);
-                if (seq != -999999 && seq < 9000) {
-                    usedSeqs.add(seq);
+                if (seq > 0 && seq < 9000) {
+                    if (seq > maxPositive) {
+                        maxPositive = seq;
+                    }
                 }
             }
         }
 
-        // Check test sequences: -10 to 0
-        boolean hasTestSeqs = false;
-        int maxTest = -999999;
-        for (int s : usedSeqs) {
-            if (s >= -10 && s <= 0) {
-                hasTestSeqs = true;
-                if (s > maxTest) {
-                    maxTest = s;
-                }
-            }
-        }
-
-        if (!hasTestSeqs) {
-            // Start test sequence at -10
-            return targetYear + "--10";
-        } else if (maxTest < 0) {
-            // Test sequence in progress (-10 to -1)
-            int nextTest = maxTest + 1;
-            if (nextTest < 0) {
-                return targetYear + "--" + Math.abs(nextTest);
-            } else {
-                return targetYear + "-0";
-            }
-        } else {
-            // Test sequence finished (reached 0), proceed with positive sequences (1, 2, 3...)
-            int maxPositive = 0;
-            for (int s : usedSeqs) {
-                if (s > maxPositive) {
-                    maxPositive = s;
-                }
-            }
-            return targetYear + "-" + (maxPositive + 1);
-        }
+        return targetYear + "-" + (maxPositive + 1);
     }
 
     public String generateNextBillRegisterNo() {
@@ -966,38 +936,15 @@ public class NewBillDetailService {
     }
 
     private String computeNextSeqForSet(int targetYear, java.util.Set<Integer> usedSeqs) {
-        boolean hasTestSeqs = false;
-        int maxTest = -999999;
+        int maxPositive = 0;
         for (int s : usedSeqs) {
-            if (s >= -10 && s <= 0) {
-                hasTestSeqs = true;
-                if (s > maxTest) {
-                    maxTest = s;
-                }
+            if (s > maxPositive) {
+                maxPositive = s;
             }
         }
-        if (!hasTestSeqs) {
-            usedSeqs.add(-10);
-            return targetYear + "--10";
-        } else if (maxTest < 0) {
-            int nextTest = maxTest + 1;
-            usedSeqs.add(nextTest);
-            if (nextTest < 0) {
-                return targetYear + "--" + Math.abs(nextTest);
-            } else {
-                return targetYear + "-0";
-            }
-        } else {
-            int maxPositive = 0;
-            for (int s : usedSeqs) {
-                if (s > maxPositive) {
-                    maxPositive = s;
-                }
-            }
-            int nextPos = maxPositive + 1;
-            usedSeqs.add(nextPos);
-            return targetYear + "-" + nextPos;
-        }
+        int nextPos = maxPositive + 1;
+        usedSeqs.add(nextPos);
+        return targetYear + "-" + nextPos;
     }
 
     public static String getCoreCompanyName(String name) {

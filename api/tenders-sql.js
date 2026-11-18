@@ -2296,7 +2296,14 @@ export default async function handler(req, res) {
     //     Permanent storage, B1/CMCHIS forwarding, status management & audit trail
     // ---------------------------------------------------------
     if (route === 'bills-workflow-sync') {
-      const mapRowToBill = (r, stageTableOverride = null) => {
+      const normCompanyKey = (s) =>
+        String(s || '')
+          .split(',')[0]
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, '');
+
+      const mapRowToBill = (r, stageTableOverride = null, companyMap = new Map()) => {
         if (!r) return null;
         const fmtDate = (d) => {
           if (!d) return '';
@@ -2310,13 +2317,17 @@ export default async function handler(req, res) {
         };
         const compAddr = r.company_name_address || '';
         const parts = compAddr.split(', ');
+        const rawSupplierName = (parts[0] || compAddr).trim();
+        const matchedCompany = companyMap.get(normCompanyKey(rawSupplierName)) || null;
         return {
           id: r.id != null ? Number(r.id) : null,
           billRegisterNo: r.bill_register_no || '',
           receivedDate: fmtDate(r.received_date),
+          companyId: matchedCompany ? matchedCompany.id : null,
+          companyCode: matchedCompany ? matchedCompany.companyCode : null,
           companyNameAndAddress: compAddr,
-          companyName: parts[0] || compAddr,
-          address: parts.length > 1 ? parts.slice(1).join(', ') : '',
+          companyName: matchedCompany?.name || rawSupplierName,
+          address: parts.length > 1 ? parts.slice(1).join(', ') : (matchedCompany?.address || ''),
           invoiceNo: r.invoice_no || '',
           invoiceSubNo: r.invoice_sub_no || '',
           invoiceDate: fmtDate(r.invoice_date),
@@ -2401,7 +2412,7 @@ export default async function handler(req, res) {
           `);
         } catch (e) {}
 
-        const [masterRes, a1Res, a4Res, auditRes] = await Promise.all([
+        const [masterRes, a1Res, a4Res, auditRes, compRes] = await Promise.all([
           db.query(`
             SELECT id, bill_register_no, received_date, company_name_address, invoice_no, invoice_sub_no,
                    invoice_date, amount, supply_order_no, supply_order_date, supply_to, bill_forward_to,
@@ -2434,8 +2445,26 @@ export default async function handler(req, res) {
             FROM bill_correction_audit_trails
             ORDER BY created_at DESC
             LIMIT 200
+          `).catch(() => ({ rows: [] })),
+          db.query(`
+            SELECT id, company_code, name, address
+            FROM company_details
+            ORDER BY id DESC
           `).catch(() => ({ rows: [] }))
         ]);
+
+        const companyMap = new Map();
+        (compRes.rows || []).forEach(c => {
+          const k = normCompanyKey(c.name);
+          if (k && !companyMap.has(k)) {
+            companyMap.set(k, {
+              id: Number(c.id),
+              companyCode: c.company_code || `COMP-${String(c.id).padStart(4, '0')}`,
+              name: String(c.name || '').split(',')[0].trim().toUpperCase(),
+              address: String(c.address || '').trim().toUpperCase()
+            });
+          }
+        });
 
         const a1RegSet = new Set(
           (a1Res.rows || []).map(r => String(r.bill_register_no || '').trim().toUpperCase()).filter(Boolean)
@@ -2444,7 +2473,7 @@ export default async function handler(req, res) {
           (a4Res.rows || []).map(r => String(r.bill_register_no || '').trim().toUpperCase()).filter(Boolean)
         );
 
-        const allMasterBills = (masterRes.rows || []).map(r => mapRowToBill(r));
+        const allMasterBills = (masterRes.rows || []).map(r => mapRowToBill(r, null, companyMap));
         const pendingBills = allMasterBills.filter(b => {
           const regU = String(b.billRegisterNo || '').trim().toUpperCase();
           const stg = String(b.currentStage || '').toUpperCase();
@@ -2461,13 +2490,13 @@ export default async function handler(req, res) {
           return !isForwarded;
         });
 
-        const a1Bills = (a1Res.rows || []).map(r => mapRowToBill(r, 'A1')).filter(b => {
+        const a1Bills = (a1Res.rows || []).map(r => mapRowToBill(r, 'A1', companyMap)).filter(b => {
           const st = String(b.status || '').toUpperCase();
           const pp = String(b.pendingPaid || '').toUpperCase();
           return st !== 'PAID_CLOSED' && pp !== 'PAID' && !st.includes('JAO');
         });
 
-        const a4Bills = (a4Res.rows || []).map(r => mapRowToBill(r, 'A4')).filter(b => {
+        const a4Bills = (a4Res.rows || []).map(r => mapRowToBill(r, 'A4', companyMap)).filter(b => {
           const st = String(b.status || '').toUpperCase();
           const pp = String(b.pendingPaid || '').toUpperCase();
           return st !== 'PAID_CLOSED' && pp !== 'PAID' && !st.includes('JAO');
@@ -2500,20 +2529,30 @@ export default async function handler(req, res) {
         const action = String(body.action || 'FORWARD').toUpperCase();
 
         if (action === 'CLEAR_RESTORED_PLACEHOLDERS') {
-          await db.query(`
-            DELETE FROM a1 WHERE UPPER(TRIM(bill_register_no)) IN (
-              SELECT UPPER(TRIM(bill_register_no)) FROM new_bill_details WHERE route1_status = 'RESTORED_153'
-            )
-          `).catch(() => {});
-          await db.query(`DELETE FROM new_bill_details WHERE route1_status = 'RESTORED_153'`).catch(() => {});
-          return res.status(200).json({ success: true });
+          // STRICT DATABASE SAFETY: Never delete existing registered bills
+          return res.status(200).json({ success: true, message: 'Database safety rule active: existing bills preserved.' });
         }
 
         if (action === 'BULK_SYNC') {
           const uploadedBills = Array.isArray(body.bills) ? body.bills : [];
+          // Determine current max sequence per year so any missing or "--" register numbers get sequential 2026-N
+          const existingRegsRes = await db.query(`SELECT bill_register_no FROM new_bill_details`);
+          let maxSeq2026 = 0;
+          for (const r of existingRegsRes.rows || []) {
+            const m = String(r.bill_register_no || '').trim().match(/^(\d{4})-(\d+)$/);
+            if (m) {
+              const s = parseInt(m[2], 10);
+              if (!isNaN(s) && s > maxSeq2026 && s < 9000) maxSeq2026 = s;
+            }
+          }
+
           for (const pb of uploadedBills) {
-            if (!pb || !pb.billRegisterNo) continue;
-            const regNo = String(pb.billRegisterNo).trim();
+            if (!pb) continue;
+            let regNo = String(pb.billRegisterNo || '').trim();
+            if (!regNo || regNo.includes('--')) {
+              maxSeq2026 += 1;
+              regNo = `2026-${maxSeq2026}`;
+            }
             const compAddr = pb.companyNameAndAddress || [pb.companyName, pb.address].filter(Boolean).join(', ') || 'Hospital Vendor';
             await db.query(
               `INSERT INTO new_bill_details (
@@ -2536,7 +2575,7 @@ export default async function handler(req, res) {
                 regNo,
                 pb.receivedDate || null,
                 compAddr,
-                pb.invoiceNo || '',
+                String(pb.invoiceNo || '').trim().replace(/\s*[|/]\s*/g, '-'),
                 pb.invoiceDate || null,
                 Number(pb.amount) || 0,
                 pb.supplyOrderNo || '',

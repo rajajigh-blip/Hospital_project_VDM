@@ -70,21 +70,35 @@ export function getBillCanonicalWorkflowStatus(bill, isForwardedSet = new Set())
 }
 
 export function buildCompanyWiseGroupedData(billsList = [], masterCompanies = []) {
-  // Build Company Name -> Master Company ID & Canonical Name map
+  // Build Company Name -> Master Company ID & Canonical Name map (sorted by id DESC so canonical IDs like 956 take priority)
   const masterByNormName = new Map();
   const masterById = new Map();
 
-  (Array.isArray(masterCompanies) ? masterCompanies : []).forEach((mc) => {
+  const sortedMaster = [...(Array.isArray(masterCompanies) ? masterCompanies : [])]
+    .filter(Boolean)
+    .sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+
+  sortedMaster.forEach((mc) => {
     if (!mc || !mc.name) return;
-    const cId = mc.id != null ? `COMP-${String(mc.id).padStart(3, '0')}` : `COMP-${normalizeCompanyLookupKey(mc.name).slice(0, 12)}`;
-    const cName = String(mc.name).trim().toUpperCase();
-    const norm = normalizeCompanyLookupKey(cName);
-    const entry = { companyId: cId, rawId: mc.id, companyName: cName };
-    if (norm && !masterByNormName.has(norm)) {
-      masterByNormName.set(norm, entry);
+    const cId = mc.companyCode
+      ? String(mc.companyCode).trim().toUpperCase()
+      : mc.id != null
+        ? `COMP-${String(mc.id).padStart(4, '0')}`
+        : `COMP-${normalizeCompanyLookupKey(mc.name).slice(0, 12)}`;
+    const rawName = String(mc.name).trim().toUpperCase();
+    const baseName = rawName.split(',')[0].trim();
+    const normFull = normalizeCompanyLookupKey(rawName);
+    const normBase = normalizeCompanyLookupKey(baseName);
+    const entry = { companyId: cId, rawId: mc.id, companyName: baseName || rawName };
+    if (normFull && !masterByNormName.has(normFull)) {
+      masterByNormName.set(normFull, entry);
+    }
+    if (normBase && !masterByNormName.has(normBase)) {
+      masterByNormName.set(normBase, entry);
     }
     if (mc.id != null) {
       masterById.set(String(mc.id), entry);
+      masterById.set(cId, entry);
     }
   });
 

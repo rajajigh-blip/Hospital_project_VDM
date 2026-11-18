@@ -1,4 +1,5 @@
 export const DEFAULT_MASTER_COMPANIES = [
+  { id: 956, companyCode: "COMP-0956", name: "MEDI GLOBE SYSTEMS", address: "PONDICHERRY", emailId: "", gstNumber: "", phoneNumber: "", bankAccountNumber: "", ifscCode: "" },
   { id: 955, companyCode: "COMP-0955", name: "RELIANCE INSTRUMENTS CORPORATION", address: "AMBATTUR,CHENNAI", emailId: "", gstNumber: "", phoneNumber: "", bankAccountNumber: "", ifscCode: "" },
   { id: 954, companyCode: "COMP-0954", name: "LAKSHMI AGENCY", address: "ARIYALUR TAMILNADU", emailId: "", gstNumber: "", phoneNumber: "", bankAccountNumber: "", ifscCode: "" },
   { id: 953, companyCode: "COMP-0953", name: "VIBHA HEALTHCARE", address: "WEST TAMBARAM,CHENNAI", emailId: "", gstNumber: "", phoneNumber: "", bankAccountNumber: "", ifscCode: "" },
@@ -74,7 +75,7 @@ export const DEFAULT_MASTER_COMPANIES = [
   { id: 883, companyCode: "COMP-0883", name: "MOULI DIAGNOSTICS", address: "", emailId: "", gstNumber: "", phoneNumber: "", bankAccountNumber: "", ifscCode: "" },
   { id: 882, companyCode: "COMP-0882", name: "MEDI SEARCH", address: "", emailId: "", gstNumber: "", phoneNumber: "", bankAccountNumber: "", ifscCode: "" },
   { id: 881, companyCode: "COMP-0881", name: "MEDI SAGAR", address: "", emailId: "", gstNumber: "", phoneNumber: "", bankAccountNumber: "", ifscCode: "" },
-  { id: 880, companyCode: "COMP-0880", name: "MEDI GLOBE SYSTEMS, PONDICHERRY", address: "", emailId: "", gstNumber: "", phoneNumber: "", bankAccountNumber: "", ifscCode: "" },
+  { id: 880, companyCode: "COMP-0880", name: "MEDI GLOBE SYSTEMS", address: "PONDICHERRY", emailId: "", gstNumber: "", phoneNumber: "", bankAccountNumber: "", ifscCode: "" },
   { id: 879, companyCode: "COMP-0879", name: "MATHESH SERVICE", address: "", emailId: "", gstNumber: "", phoneNumber: "", bankAccountNumber: "", ifscCode: "" },
   { id: 878, companyCode: "COMP-0878", name: "MAMMU HOTELS", address: "", emailId: "", gstNumber: "", phoneNumber: "", bankAccountNumber: "", ifscCode: "" },
   { id: 877, companyCode: "COMP-0877", name: "MALAR MEDICAL CENTER VRIDHACHALAM", address: "", emailId: "", gstNumber: "", phoneNumber: "", bankAccountNumber: "", ifscCode: "" },
