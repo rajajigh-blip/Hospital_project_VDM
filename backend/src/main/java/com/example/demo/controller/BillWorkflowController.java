@@ -30,6 +30,7 @@ import java.util.Optional;
 @CrossOrigin
 @RestController
 @RequestMapping("/api/bills/workflow")
+@org.springframework.transaction.annotation.Transactional
 public class BillWorkflowController {
 
     @Autowired
@@ -312,10 +313,60 @@ public class BillWorkflowController {
                     assistantBillRepository.save(rc);
                 });
                 final String fStage = "PAID_CLOSED".equalsIgnoreCase(targetStage) ? "PAID_CLOSED" : "FORWARDED_TO_" + targetStage;
-                a1Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if (a.getB1ReceivedAt() == null && "A1".equalsIgnoreCase(targetStage)) a.setB1ReceivedAt(nowTime); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a1Repository.save(a); });
+                Optional<NewBillDetail> masterForSync = repository.findByBillRegisterNo(finalRegNo);
+                if ("A1".equalsIgnoreCase(targetStage) || "B1".equalsIgnoreCase(targetStage)) {
+                    Optional<A1> exA1 = a1Repository.findByBillRegisterNo(finalRegNo);
+                    if (exA1.isPresent()) {
+                        A1 a = exA1.get();
+                        a.setStatus(fStage);
+                        if (a.getB1ReceivedAt() == null) a.setB1ReceivedAt(nowTime);
+                        a1Repository.save(a);
+                    } else if (masterForSync.isPresent()) {
+                        A1 a = new A1();
+                        copyMasterToAssistantBase(masterForSync.get(), a);
+                        a.setB1ReceivedAt(nowTime);
+                        a.setStatus(fStage);
+                        a.setPendingPaid("Pending");
+                        a1Repository.save(a);
+                    }
+                } else {
+                    a1Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a1Repository.save(a); });
+                }
                 a2Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if (a.getB2ReceivedAt() == null && "A2".equalsIgnoreCase(targetStage)) a.setB2ReceivedAt(nowTime); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a2Repository.save(a); });
                 a3Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if (a.getB3ReceivedAt() == null && "A3".equalsIgnoreCase(targetStage)) a.setB3ReceivedAt(nowTime); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a3Repository.save(a); });
-                a4Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if (a.getCmchisReceivedAt() == null && ("A4".equalsIgnoreCase(targetStage) || "CMCHIS".equalsIgnoreCase(targetStage))) a.setCmchisReceivedAt(nowTime); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a4Repository.save(a); });
+                if ("A4".equalsIgnoreCase(targetStage) || "CMCHIS".equalsIgnoreCase(targetStage) || "B4".equalsIgnoreCase(targetStage)) {
+                    Optional<A4> exA4 = a4Repository.findByBillRegisterNo(finalRegNo);
+                    if (exA4.isPresent()) {
+                        A4 a = exA4.get();
+                        a.setStatus(fStage);
+                        if (a.getCmchisReceivedAt() == null) a.setCmchisReceivedAt(nowTime);
+                        a4Repository.save(a);
+                    } else if (masterForSync.isPresent()) {
+                        A4 a = new A4();
+                        copyMasterToAssistantBase(masterForSync.get(), a);
+                        a.setCmchisReceivedAt(nowTime);
+                        a.setStatus(fStage);
+                        a.setPendingPaid("Pending");
+                        a4Repository.save(a);
+                    }
+                } else {
+                    a4Repository.findByBillRegisterNo(finalRegNo).ifPresent(a -> { a.setStatus(fStage); if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) { a.setPendingPaid("Paid"); if (a.getPaidDate() == null) a.setPaidDate(today); } a4Repository.save(a); });
+                }
+
+                try {
+                    if (auditTrailRepository != null) {
+                        com.example.demo.entity.BillCorrectionAuditTrail trail = new com.example.demo.entity.BillCorrectionAuditTrail();
+                        trail.setBillRegisterNo(finalRegNo);
+                        trail.setCreatedAt(nowTime);
+                        trail.setFromRole(!sourceStage.isEmpty() ? sourceStage : "BILLING_ENTRY");
+                        trail.setFromUserName("Billing Entry Staff");
+                        trail.setToRole(targetStage != null ? targetStage : "A1");
+                        trail.setAction("FORWARDED");
+                        trail.setReasons("Forwarded to " + targetStage);
+                        trail.setRemarks("Bill " + finalRegNo + " forwarded from " + (!sourceStage.isEmpty() ? sourceStage : "BILLING_ENTRY") + " to " + targetStage);
+                        auditTrailRepository.save(trail);
+                    }
+                } catch (Exception ignored) {}
 
                 if ("PAID_CLOSED".equalsIgnoreCase(targetStage)) {
 
@@ -662,14 +713,16 @@ public class BillWorkflowController {
     public ResponseEntity<?> moveBills(@RequestBody Map<String, Object> payload) {
         try {
             @SuppressWarnings("unchecked")
-            List<Object> rawIds = (List<Object>) payload.get("ids");
+            List<Object> rawIds = payload.get("ids") instanceof List ? (List<Object>) payload.get("ids") : new java.util.ArrayList<>();
+            @SuppressWarnings("unchecked")
+            List<Object> rawRegNos = payload.get("regNos") instanceof List ? (List<Object>) payload.get("regNos") : new java.util.ArrayList<>();
             String targetStage = (String) payload.getOrDefault("targetStage", "RC");
             String action = (String) payload.getOrDefault("action", "FORWARD"); // FORWARD or PUSHBACK
             String reason = (String) payload.getOrDefault("reason", action + " to " + targetStage);
             String sourceAssistant = (String) payload.getOrDefault("sourceAssistant", "RC");
 
-            if (rawIds == null || rawIds.isEmpty()) {
-                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bill IDs provided"));
+            if ((rawIds == null || rawIds.isEmpty()) && (rawRegNos == null || rawRegNos.isEmpty())) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "No bill IDs or register numbers provided"));
             }
 
             String targetNorm = targetStage.toUpperCase();
@@ -885,7 +938,9 @@ public class BillWorkflowController {
                         if (hasIds) tgtQ.setParameter("ids", idChunk);
                         if (hasRegs) tgtQ.setParameter("regs", regChunk);
                         tgtQ.executeUpdate();
+                    } catch (Exception ignored) {}
 
+                    try {
                         if (hasRegs) {
                             LocalDateTime nowStamp = LocalDateTime.now();
                             List<NewBillDetail> masters = entityManager.createQuery("SELECT b FROM NewBillDetail b WHERE b.billRegisterNo IN :regs", NewBillDetail.class)
@@ -893,7 +948,10 @@ public class BillWorkflowController {
                             for (NewBillDetail m : masters) {
                                 String cleanReg = m.getBillRegisterNo() != null ? m.getBillRegisterNo().trim() : "";
                                 if ("A1".equalsIgnoreCase(finalTarget)) {
-                                    if (m.getB1ReceivedAt() == null) { m.setB1ReceivedAt(nowStamp); repository.save(m); }
+                                    if (m.getB1ReceivedAt() == null) { m.setB1ReceivedAt(nowStamp); }
+                                    m.setCurrentStage("A1");
+                                    m.setBillStatus("FORWARDED_TO_A1");
+                                    repository.save(m);
                                     Optional<A1> ex = a1Repository.findByBillRegisterNo(cleanReg);
                                     if (ex.isEmpty()) { A1 a = new A1(); copyMasterToAssistantBase(m, a); a.setB1ReceivedAt(m.getB1ReceivedAt() != null ? m.getB1ReceivedAt() : nowStamp); a.setStatus("FORWARDED_TO_A1"); a1Repository.save(a); }
                                     else { A1 a = ex.get(); if (a.getB1ReceivedAt() == null) a.setB1ReceivedAt(nowStamp); a.setStatus("FORWARDED_TO_A1"); a1Repository.save(a); }

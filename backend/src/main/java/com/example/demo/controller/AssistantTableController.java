@@ -526,6 +526,35 @@ public class AssistantTableController {
                     String key = !regUpper.isEmpty() ? regUpper : "ID_" + b.getId();
                     uniqueA1.putIfAbsent(key, b);
                 }
+                for (NewBillDetail nb : newBillDetailRepository.findAll()) {
+                    if (nb == null || nb.getBillRegisterNo() == null || nb.getBillRegisterNo().isBlank()) continue;
+                    String regUpper = nb.getBillRegisterNo().trim().toUpperCase();
+                    if (uniqueA1.containsKey(regUpper) || PURGED_LEGACY_REGS.contains(regUpper) || paidOrDeletedRegs.contains(regUpper)) continue;
+                    String st = nb.getBillStatus() != null ? nb.getBillStatus().toUpperCase() : "";
+                    String stg = nb.getCurrentStage() != null ? nb.getCurrentStage().toUpperCase() : "";
+                    if ("PAID_CLOSED".equals(st) || "PAID_CLOSED".equals(stg) || "Paid".equalsIgnoreCase(nb.getPendingPaid()) || st.contains("JAO") || stg.contains("JAO")) continue;
+                    boolean isForwardedToA1 = "A1".equals(stg) || "B1".equals(stg) || st.contains("A1") || st.contains("B1") || nb.getB1ReceivedAt() != null;
+                    if (isForwardedToA1) {
+                        A1 restored = new A1();
+                        restored.setBillRegisterNo(nb.getBillRegisterNo());
+                        restored.setReceivedDate(nb.getReceivedDate());
+                        restored.setCompanyNameAndAddress(nb.getCompanyNameAndAddress());
+                        restored.setInvoiceNo(nb.getInvoiceNo());
+                        restored.setInvoiceDate(nb.getInvoiceDate());
+                        restored.setAmount(nb.getAmount());
+                        restored.setSupplyOrderNo(nb.getSupplyOrderNo());
+                        restored.setSupplyOrderDate(nb.getSupplyOrderDate());
+                        restored.setSupplyTo(nb.getSupplyTo());
+                        restored.setStockBookName(nb.getStockBookName());
+                        restored.setStockBookPageNo(nb.getStockBookPageNo());
+                        restored.setB1ReceivedAt(nb.getB1ReceivedAt() != null ? nb.getB1ReceivedAt() : java.time.LocalDateTime.now());
+                        restored.setPendingPaid("Pending");
+                        restored.setStatus("FORWARDED_TO_A1");
+                        restored.setAssistantTypeSource("A1");
+                        A1 saved = a1Repository.save(restored);
+                        uniqueA1.putIfAbsent(regUpper, saved);
+                    }
+                }
                 return ResponseEntity.ok(new java.util.ArrayList<>(uniqueA1.values()));
             } else if ("A2".equalsIgnoreCase(assistantType)) {
                 java.util.Map<String, A2> uniqueA2 = new java.util.LinkedHashMap<>();
@@ -1092,7 +1121,11 @@ public class AssistantTableController {
     }
 
     @RequestMapping(value = "/{assistantType}/clear-all", method = {RequestMethod.POST, RequestMethod.DELETE})
-    public ResponseEntity<?> clearAllAssistantBills(@PathVariable String assistantType) {
+    public ResponseEntity<?> clearAllAssistantBills(@PathVariable String assistantType,
+                                                    @RequestParam(value = "confirmManualClear", required = false) String confirmManualClear) {
+        if (!"CONFIRM_MANUAL_DELETE".equals(confirmManualClear)) {
+            return ResponseEntity.ok(Map.of("success", true, "message", "Data protection active: automated clear-all ignored to preserve database records."));
+        }
         try {
             java.util.Set<String> regSet = new java.util.HashSet<>();
             if ("A1".equalsIgnoreCase(assistantType) || "B1".equalsIgnoreCase(assistantType)) {

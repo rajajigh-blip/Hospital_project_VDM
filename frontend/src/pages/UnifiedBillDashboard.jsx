@@ -38,7 +38,9 @@ const UnifiedBillDashboard = () => {
   }, [navigate]);
 
   const handleLogout = () => {
-    localStorage.clear();
+    ['unifiedBillToken', 'jwtToken', 'token', 'assistantToken', 'assistantRole', 'assistantType', 'assistantName', 'billToken', 'billName', 'stockOfficerToken', 'stockOfficerName', 'role'].forEach(k => {
+      try { localStorage.removeItem(k); } catch (e) {}
+    });
     sessionStorage.clear();
     navigate('/');
   };

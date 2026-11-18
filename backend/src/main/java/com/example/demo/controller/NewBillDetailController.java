@@ -395,17 +395,11 @@ public class NewBillDetailController {
 
     @RequestMapping(value = "/purge-historical-cutoff", method = {RequestMethod.POST, RequestMethod.DELETE})
     public ResponseEntity<?> purgeHistoricalCutoff() {
-        try {
-            service.clearAllData();
-            try { if (deletedBillRepository != null) deletedBillRepository.deleteAll(); } catch (Exception ignored) {}
-            try { if (paidBillRepository != null) paidBillRepository.deleteAll(); } catch (Exception ignored) {}
-            return ResponseEntity.ok(Map.of(
-                    "success", true,
-                    "message", "All historical bill records, invoices, and batch records permanently deleted from Master Table and SQL Database."
-            ));
-        } catch (Exception e) {
-            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to purge historical records: " + e.getMessage()));
-        }
+        // STRICT DATA PROTECTION: Never auto-purge or delete bill records without explicit passcode authorization.
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Data protection active: automatic historical cutoff purge is disabled to prevent data loss."
+        ));
     }
 
     @PostMapping("/route-to-os")

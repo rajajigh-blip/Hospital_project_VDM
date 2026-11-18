@@ -715,36 +715,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   useEffect(() => {
     try {
-      const cutoffPurgeKey = 'ghvdm_cutoff_purge_2026_11_10_v1';
-      if (!localStorage.getItem(cutoffPurgeKey)) {
-        localStorage.setItem(cutoffPurgeKey, 'true');
-        localStorage.setItem('ghvdm_restore_433_bills_v4', 'true');
-        [
-          'local_billing_entry_pushed_bills',
-          'hospital_direct_forwarded_ids',
-          'hospital_direct_assistant_bills_A1',
-          'hospital_direct_assistant_bills_A2',
-          'hospital_direct_assistant_bills_A3',
-          'hospital_direct_assistant_bills_A4',
-          'hospital_completed_batches_A1',
-          'hospital_completed_batches_A2',
-          'hospital_completed_batches_A3',
-          'hospital_completed_batches_A4',
-          'hospital_paid_bills_A1',
-          'hospital_paid_bills_A2',
-          'hospital_paid_bills_A3',
-          'hospital_paid_bills_A4',
-          'hospital_forwarded_bills_map',
-          'hospital_returned_batches_map',
-          'hospital_completed_batch_bill_ids',
-          'ghvdm_deleted_bills_objects',
-          'hospital_deleted_bills',
-          'ghvdm_deleted_regs',
-          'ghvdm_deleted_ids'
-        ].forEach(k => localStorage.removeItem(k));
-        fetch(`${API_BASE_URL}/api/bills/purge-historical-cutoff`, { method: 'POST' }).catch(() => {});
-      }
-      localStorage.removeItem('local_billing_entry_pushed_bills');
+      // STRICT DATA PROTECTION: Never auto-purge SQL database or clear bill records on mount.
+      localStorage.setItem('ghvdm_cutoff_purge_2026_11_10_v1', 'true');
+      localStorage.setItem('ghvdm_restore_433_bills_v4', 'true');
     } catch (e) {}
 
     fetchNextId();
@@ -855,10 +828,35 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     const otherTableKey = targetTableKey === 'A1' ? 'A4' : 'A1';
     const targetDisplayName = targetAssistant === 'CMCHIS' ? 'CMCHIS (Assistant-4)' : 'B1 (Assistant-1)';
     const nowIso = new Date().toISOString();
+    const forwardedCount = selectedBillObjs.length || selectedIdsArr.length;
+    const forwardedRegUpperSet = new Set(selectedRegNos.map(r => r.toUpperCase()));
 
     try {
-      // 1. Direct SQL table insertion & stage move on backend (A1 or A4 independent table)
       let backendOk = false;
+
+      // 0. Direct PostgreSQL atomic sync (/api/bills-workflow-sync) — updates status, inserts into A1/A4, and logs Audit Trail without deleting master records
+      try {
+        const directSyncRes = await fetch('/api/bills-workflow-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'FORWARD',
+            ids: numericIds,
+            regNos: selectedRegNos,
+            targetStage: targetTableKey,
+            forwardedBy: 'Billing Entry Staff',
+            receivedBy: targetDisplayName,
+            bills: selectedBillObjs
+          })
+        });
+        if (directSyncRes.ok) {
+          backendOk = true;
+        }
+      } catch (e) {
+        console.warn('Direct SQL workflow sync fallback:', e);
+      }
+
+      // 1. Direct SQL table insertion & stage move on backend (A1 or A4 independent table)
       try {
         const moveRes = await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
           method: 'POST',
@@ -913,7 +911,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           targetMap.set(k, {
             ...b,
             status: `FORWARDED_TO_${targetTableKey}`,
-            billStatus: `Forwarded to ${targetDisplayName}`,
+            billStatus: `FORWARDED_TO_${targetTableKey}`,
             currentStage: targetTableKey,
             currentStageTable: targetTableKey,
             assistantTypeSource: targetTableKey,
@@ -922,6 +920,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             cmchisReceivedAt: targetTableKey === 'A4' ? (b.cmchisReceivedAt || nowIso) : null,
             b2ReceivedAt: null,
             b3ReceivedAt: null,
+            forwardedBy: 'Billing Entry Staff',
             _isDirectSectionBill: true
           });
         });
@@ -930,16 +929,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         // Strictly remove from the other assistant's local queue so workflows never mix
         const existingOther = JSON.parse(localStorage.getItem(otherDirectKey) || '[]');
         if (Array.isArray(existingOther) && existingOther.length > 0) {
-          const regUpperSet = new Set(selectedRegNos.map(r => r.toUpperCase()));
           const cleanedOther = existingOther.filter(item => {
             const iId = String(item?.id || '');
             const iReg = item?.billRegisterNo ? String(item.billRegisterNo).trim().toUpperCase() : '';
-            return !forwardedIds.has(iId) && (!iReg || !regUpperSet.has(iReg));
+            return !forwardedIds.has(iId) && (!iReg || !forwardedRegUpperSet.has(iReg));
           });
           localStorage.setItem(otherDirectKey, JSON.stringify(cleanedOther));
         }
 
-        // Record forwarded IDs so Billing Entry unforwarded list hides them immediately
+        // Record forwarded IDs & RegNos so Billing Entry Pending list hides ONLY the forwarded bills immediately
         const rawFwdIds = JSON.parse(localStorage.getItem('hospital_direct_forwarded_ids') || '[]');
         const fwdSet = new Set(Array.isArray(rawFwdIds) ? rawFwdIds.map(x => String(x).trim().toUpperCase()) : []);
         selectedIdsArr.forEach(id => fwdSet.add(String(id).trim().toUpperCase()));
@@ -950,21 +948,46 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         const updated = (Array.isArray(stored) ? stored : []).filter(s => !forwardedIds.has(String(s.id)));
         localStorage.setItem('local_billing_entry_pushed_bills', JSON.stringify(updated));
 
+        localStorage.setItem('ghvdm_last_sql_mutation_ts', String(Date.now()));
         try {
           const bc = new BroadcastChannel('hospital_sync_channel');
-          bc.postMessage({ type: 'BILLS_DIRECT_FORWARDED', targetAssistant: targetTableKey, count: selectedBillObjs.length });
+          bc.postMessage({ type: 'BILLS_DIRECT_FORWARDED', targetAssistant: targetTableKey, count: forwardedCount });
+          bc.close();
+          const billsBc = new BroadcastChannel('hospital_bills_sync');
+          billsBc.postMessage({ type: 'BILLS_DIRECT_FORWARDED', targetAssistant: targetTableKey, count: forwardedCount });
+          billsBc.close();
         } catch (bcErr) {}
       } catch (e) {}
 
-      setBills(prev => prev.filter(b => !forwardedIds.has(String(b.id))));
-      setAllBills(prev => prev.filter(b => !forwardedIds.has(String(b.id))));
+      // Remove ONLY the forwarded bills from the active Pending Bills list; retain all records in allBills with updated status
+      setBills(prev => prev.filter(b => {
+        const bIdStr = String(b?.id || '');
+        const bRegStr = b?.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+        return !forwardedIds.has(bIdStr) && (!bRegStr || !forwardedRegUpperSet.has(bRegStr));
+      }));
+      setAllBills(prev => prev.map(b => {
+        const bIdStr = String(b?.id || '');
+        const bRegStr = b?.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
+        if (forwardedIds.has(bIdStr) || (bRegStr && forwardedRegUpperSet.has(bRegStr))) {
+          return {
+            ...b,
+            currentStage: targetTableKey,
+            billStatus: `FORWARDED_TO_${targetTableKey}`,
+            status: `FORWARDED_TO_${targetTableKey}`,
+            b1ReceivedAt: targetTableKey === 'A1' ? (b.b1ReceivedAt || nowIso) : b.b1ReceivedAt,
+            cmchisReceivedAt: targetTableKey === 'A4' ? (b.cmchisReceivedAt || nowIso) : b.cmchisReceivedAt
+          };
+        }
+        return b;
+      }));
       setSelectedBills(new Set());
       setBulkStockOfficer('');
-      alert(`✓ ${selectedBillObjs.length || selectedIdsArr.length} bill(s) forwarded directly to ${targetDisplayName} Dashboard!`);
-      if (backendOk) fetchBills();
+      setError('');
+      setSuccessMsg(`${forwardedCount} BILLS FORWARDED SUCCESSFULLY – REMOVED FROM CURRENT DASHBOARD.`);
+      if (backendOk) await fetchBills();
     } catch (err) {
       console.error(err);
-      alert('Connection error while forwarding bills');
+      setError('Connection error while forwarding bills.');
     } finally {
       setBulkForwarding(false);
     }
@@ -1342,46 +1365,93 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const timestamp = new Date().getTime();
       const isDeleted = (b) => isGloballyDeletedBill(b);
 
-      // Strictly display ONLY SQL Database saved records (no unsynced localStorage ghosts)
-      const [regRes, allRes, masterRes] = await Promise.allSettled([
+      // Fetch from direct SQL workflow sync + backend endpoints in parallel
+      const [syncRes, regRes, allRes, masterRes, a1Res] = await Promise.allSettled([
+        fetch(`/api/bills-workflow-sync?_t=${timestamp}`, { cache: 'no-store' }),
         fetch(`${API_BASE_URL}/api/bills/registering?size=10000&_t=${timestamp}`, { cache: 'no-store' }),
         fetch(`${API_BASE_URL}/api/bills?size=10000&_t=${timestamp}`, { cache: 'no-store' }),
-        fetch(`${API_BASE_URL}/api/bills/master?size=10000&_t=${timestamp}`, { cache: 'no-store' })
+        fetch(`${API_BASE_URL}/api/bills/master?size=10000&_t=${timestamp}`, { cache: 'no-store' }),
+        fetch(`${API_BASE_URL}/api/assistant-tables/A1?size=10000&_t=${timestamp}`, { cache: 'no-store' })
       ]);
 
       const sqlPool = [];
-      if (regRes.status === 'fulfilled' && regRes.value && regRes.value.ok) {
-        const regData = await regRes.value.json();
-        sqlPool.push(...extractBills(regData));
+      const forwardedRegSet = new Set();
+
+      if (syncRes.status === 'fulfilled' && syncRes.value && syncRes.value.ok) {
+        const syncData = await syncRes.value.json().catch(() => null);
+        if (syncData) {
+          if (Array.isArray(syncData.allMasterBills)) {
+            sqlPool.push(...syncData.allMasterBills);
+          }
+          if (Array.isArray(syncData.a1Bills)) {
+            syncData.a1Bills.forEach(ab => {
+              if (ab && ab.billRegisterNo) forwardedRegSet.add(String(ab.billRegisterNo).trim().toUpperCase());
+            });
+          }
+          if (Array.isArray(syncData.a4Bills)) {
+            syncData.a4Bills.forEach(ab => {
+              if (ab && ab.billRegisterNo) forwardedRegSet.add(String(ab.billRegisterNo).trim().toUpperCase());
+            });
+          }
+        }
+      }
+
+      if (a1Res.status === 'fulfilled' && a1Res.value && a1Res.value.ok) {
+        const a1Data = await a1Res.value.json().catch(() => []);
+        extractBills(a1Data).forEach(ab => {
+          if (ab && ab.billRegisterNo) forwardedRegSet.add(String(ab.billRegisterNo).trim().toUpperCase());
+        });
+      }
+
+      if (masterRes.status === 'fulfilled' && masterRes.value && masterRes.value.ok) {
+        const masterData = await masterRes.value.json();
+        sqlPool.push(...extractBills(masterData));
       }
       if (allRes.status === 'fulfilled' && allRes.value && allRes.value.ok) {
         const allData = await allRes.value.json();
         sqlPool.push(...extractBills(allData));
       }
-      if (masterRes.status === 'fulfilled' && masterRes.value && masterRes.value.ok) {
-        const masterData = await masterRes.value.json();
-        sqlPool.push(...extractBills(masterData));
+      if (regRes.status === 'fulfilled' && regRes.value && regRes.value.ok) {
+        const regData = await regRes.value.json();
+        sqlPool.push(...extractBills(regData));
       }
 
       const map = new Map();
-      const seenInvoices = new Set();
       sqlPool.forEach(b => {
         if (!b || isDeleted(b)) return;
         const regKey = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
-        const invKey = b.invoiceNo ? String(b.invoiceNo).trim().replace(/\s*[|/]\s*/g, '-').toUpperCase() : '';
         const key = regKey || getBillUniqueKey(b);
         if (!key) return;
-        if (map.has(key)) return;
-        if (invKey && seenInvoices.has(invKey)) return;
-        map.set(key, b);
-        if (invKey) seenInvoices.add(invKey);
+        if (!map.has(key)) {
+          map.set(key, b);
+        } else {
+          // Prefer record that carries forwarded stage / b1ReceivedAt metadata
+          const existing = map.get(key);
+          const bStg = String(b.currentStage || '').toUpperCase();
+          const bSt = String(b.billStatus || b.status || '').toUpperCase();
+          if (b.b1ReceivedAt || b.cmchisReceivedAt || bStg === 'A1' || bStg === 'A4' || bSt.startsWith('FORWARDED')) {
+            map.set(key, { ...existing, ...b });
+          }
+        }
       });
 
       const dedupedAll = Array.from(map.values()).sort(compareBillsInOrder);
       const activeRegistered = dedupedAll.filter(b => {
+        const regKey = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
         const st = String(b.billStatus || b.status || '').toUpperCase();
+        const stg = String(b.currentStage || '').toUpperCase();
         const pp = String(b.pendingPaid || '').toUpperCase();
-        return st !== 'PAID_CLOSED' && pp !== 'PAID';
+        if (st === 'PAID_CLOSED' || pp === 'PAID' || stg === 'PAID_CLOSED') return false;
+
+        // Exclude bills that have been forwarded to B1 (A1), CMCHIS (A4), or downstream stages
+        const isForwarded =
+          (regKey && forwardedRegSet.has(regKey)) ||
+          ['A1', 'B1', 'A2', 'B2', 'A3', 'B3', 'A4', 'B4', 'CMCHIS', 'OS', 'JAO'].includes(stg) ||
+          st.startsWith('FORWARDED_TO_') ||
+          st.startsWith('FORWARDED TO ') ||
+          Boolean(b.b1ReceivedAt || b.b2ReceivedAt || b.b3ReceivedAt || b.cmchisReceivedAt);
+
+        return !isForwarded;
       });
 
       setBills(activeRegistered);
@@ -1435,7 +1505,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   };
 
   const handleLogout = () => {
-    localStorage.clear();
+    ['token', 'jwtToken', 'billToken', 'userRole', 'billRole'].forEach(k => {
+      try { localStorage.removeItem(k); } catch (e) {}
+    });
     sessionStorage.clear();
     navigate('/bill-login');
   };
@@ -1934,23 +2006,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         if (data.success) {
           setSuccessMsg('Bill details saved successfully to SQL Database!');
           const savedRegNo = data.billRegisterNo || data.bill?.billRegisterNo || finalBillNo;
-          const savedId = data.id || data.bill?.id || null;
-
-          // Automatically synchronize with B1 (A1) SQL table so Dashboard & Master Table update live
-          try {
-            const targetAsst = (formData.billForwardTo && String(formData.billForwardTo).toUpperCase().includes('CMCHIS')) ? 'A4' : 'A1';
-            await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                ids: savedId ? [savedId] : [],
-                regNos: [savedRegNo].filter(Boolean),
-                targetStage: targetAsst,
-                action: 'FORWARD',
-                sourceAssistant: 'BILLING_ENTRY'
-              })
-            });
-          } catch (e) {}
 
           setFormData({
             billRegisterNo: '',
@@ -2349,7 +2404,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   };
 
   const validateBulkRows = (rawJson) => {
-    const existingBillsPool = [...allBills, ...bills].filter(b => b && !isGloballyDeletedBill(b));
+    const existingBillsPool = [...allBills, ...bills].filter(b => b && !isGloballyDeletedBill(b) && b.route1Status !== 'RESTORED_153');
     const runningSeqPool = [...existingBillsPool];
 
     // Map existing normalized Invoice Numbers -> Bill Register No for duplicate validation
@@ -2697,6 +2752,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const totalChunks = Math.ceil(payloadData.length / CHUNK_SIZE);
       let totalUploaded = 0;
 
+      // Clear any auto-restored placeholder rows before importing a fresh Excel file so there are no duplicate invoice conflicts
+      try {
+        await fetch('/api/bills-workflow-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'CLEAR_RESTORED_PLACEHOLDERS' })
+        });
+      } catch (e) {}
+
       for (let i = 0; i < totalChunks; i++) {
         const chunk = payloadData.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
         setUploadProgress({
@@ -2736,22 +2800,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         });
       }
 
-      // Automatically synchronize uploaded SQL bills to B1 (A1) so Dashboard & Master Table update live
+      // Ensure all uploaded bills are permanently persisted in SQL with REGISTERING / PENDING status (never auto-forward before user selection)
       try {
-        const uploadedRegs = payloadData.map(p => p.billRegisterNo).filter(Boolean);
-        if (uploadedRegs.length > 0) {
-          await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              ids: [],
-              regNos: uploadedRegs,
-              targetStage: 'A1',
-              action: 'FORWARD',
-              sourceAssistant: 'BILLING_ENTRY'
-            })
-          });
-        }
+        await fetch('/api/bills-workflow-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'BULK_SYNC',
+            bills: payloadData
+          })
+        });
       } catch (e) {}
 
       await fetchBills();
@@ -4037,11 +4095,17 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 </div>
 
                 {/* Stats Row */}
-                <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', fontSize: '0.82rem', flexShrink: 0 }}>
-                  <div style={{ backgroundColor: '#f1f5f9', padding: '0.4rem 0.6rem', borderRadius: '0.25rem', color: '#475569', fontWeight: '500' }}>
-                    Total: <strong style={{ color: '#1e293b' }}>{filteredBills.length}</strong> {filteredBills.length === 1 ? 'Bill' : 'Bills'}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem', marginBottom: '1rem', fontSize: '0.82rem', flexShrink: 0 }}>
+                  <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', padding: '0.4rem 0.65rem', borderRadius: '0.35rem', color: '#334155', fontWeight: '600' }}>
+                    Total Uploaded Bills: <strong style={{ color: '#0f172a' }}>{allBills.length}</strong>
                   </div>
-                  <div style={{ backgroundColor: '#eef2ff', padding: '0.4rem 0.6rem', borderRadius: '0.25rem', color: '#4f46e5', fontWeight: '500' }}>
+                  <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', padding: '0.4rem 0.65rem', borderRadius: '0.35rem', color: '#065f46', fontWeight: '600' }}>
+                    Forwarded to B1: <strong style={{ color: '#047857' }}>{Math.max(0, allBills.length - bills.length)}</strong>
+                  </div>
+                  <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', padding: '0.4rem 0.65rem', borderRadius: '0.35rem', color: '#1e40af', fontWeight: '600' }}>
+                    Billing Entry Pending: <strong style={{ color: '#1d4ed8' }}>{filteredBills.length}</strong> {filteredBills.length === 1 ? 'Bill' : 'Bills'}
+                  </div>
+                  <div style={{ backgroundColor: '#eef2ff', border: '1px solid #c7d2fe', padding: '0.4rem 0.65rem', borderRadius: '0.35rem', color: '#4f46e5', fontWeight: '600' }}>
                     Total Amount: <strong style={{ color: '#3730a3' }}>₹{totalBillsAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
                   </div>
                 </div>

@@ -74,35 +74,11 @@ export default function UnifiedLoginPage() {
       const data = await res.json();
       
       if (res.ok && data.success) {
-        // Preserve persistent E-Tender registrations, audit logs & workflow records across login
-        const preservedEntries = [];
-        try {
-          for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            if (
-              key &&
-              (key.startsWith('ghvdm_etender_') ||
-                key.startsWith('ghvdm_16col_') ||
-                key.startsWith('ghvdm_approved_rate_') ||
-                key === 'ghvdm_cutoff_purge_2026_11_10_v1' ||
-                key === 'ghvdm_restore_433_bills_v4' ||
-                key === 'ghvdm_deleted_regs' ||
-                key === 'ghvdm_deleted_ids')
-            ) {
-              preservedEntries.push([key, localStorage.getItem(key)]);
-            }
-          }
-        } catch {}
-
-        // Clear old specific tokens, set new unified token
-        localStorage.clear();
+        // Clear only old specific auth tokens, never clear persistent application data
+        ['unifiedBillToken', 'jwtToken', 'token', 'assistantToken', 'assistantRole', 'assistantType', 'assistantName', 'billToken', 'billName', 'stockOfficerToken', 'stockOfficerName', 'role'].forEach(k => {
+          try { localStorage.removeItem(k); } catch (e) {}
+        });
         sessionStorage.clear();
-
-        try {
-          for (const [key, val] of preservedEntries) {
-            if (val !== null) localStorage.setItem(key, val);
-          }
-        } catch {}
 
         localStorage.setItem('jwtToken', data.token);
         localStorage.setItem('token', data.token);

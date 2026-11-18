@@ -4,6 +4,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     { "source": "/api/send-vendor-otp", "destination": "/api/send-vendor-otp" },
+    { "source": "/api/bills-workflow-sync", "destination": "/api/tenders-sql?route=bills-workflow-sync" },
     { "source": "/api/op-registrations", "destination": "/api/tenders-sql?route=op-registrations" },
     { "source": "/api/ward-diet-book-records", "destination": "/api/tenders-sql?route=ward-diet-book-records" },
     { "source": "/api/tenders/etender/send-vendor-otp", "destination": "/api/send-vendor-otp" },
