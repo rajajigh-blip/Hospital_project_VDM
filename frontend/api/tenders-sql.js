@@ -327,6 +327,23 @@ async function ensureSchema(db) {
     `ALTER TABLE ward_diet_book_records_db ADD COLUMN IF NOT EXISTS photo_uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;`
   );
 
+  // Compulsory Immutable Audit Log Table for Authorised Discharge Date Edits (OTP Verified)
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS discharge_date_edit_audit_logs (
+      id BIGSERIAL PRIMARY KEY,
+      patient_ip_number VARCHAR(128) NOT NULL,
+      patient_name VARCHAR(255) NOT NULL,
+      original_discharge_date VARCHAR(64) NOT NULL,
+      modified_discharge_date VARCHAR(64) NOT NULL,
+      edit_reason TEXT NOT NULL,
+      edited_by_user_name VARCHAR(255) NOT NULL,
+      otp_verification_status VARCHAR(128) NOT NULL DEFAULT 'VERIFIED_OTP',
+      edit_date_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      computer_session_details TEXT DEFAULT ''
+    );`
+  );
+
   schemaInitialized = true;
 }
 
@@ -2270,6 +2287,553 @@ export default async function handler(req, res) {
           storagePolicy: 'PERMANENT_RECORD_STORAGE',
           record: savedRes.rows[0],
           ...payload
+        });
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 14. BILLS WORKFLOW DIRECT SQL SYNC (/api/bills-workflow-sync)
+    //     Permanent storage, B1/CMCHIS forwarding, status management & audit trail
+    // ---------------------------------------------------------
+    if (route === 'bills-workflow-sync') {
+      const mapRowToBill = (r, stageTableOverride = null) => {
+        if (!r) return null;
+        const fmtDate = (d) => {
+          if (!d) return '';
+          if (d instanceof Date) return d.toISOString().substring(0, 10);
+          return String(d).substring(0, 10);
+        };
+        const fmtTs = (t) => {
+          if (!t) return null;
+          if (t instanceof Date) return t.toISOString();
+          return String(t);
+        };
+        const compAddr = r.company_name_address || '';
+        const parts = compAddr.split(', ');
+        return {
+          id: r.id != null ? Number(r.id) : null,
+          billRegisterNo: r.bill_register_no || '',
+          receivedDate: fmtDate(r.received_date),
+          companyNameAndAddress: compAddr,
+          companyName: parts[0] || compAddr,
+          address: parts.length > 1 ? parts.slice(1).join(', ') : '',
+          invoiceNo: r.invoice_no || '',
+          invoiceSubNo: r.invoice_sub_no || '',
+          invoiceDate: fmtDate(r.invoice_date),
+          amount: r.amount != null ? Number(r.amount) : 0,
+          supplyOrderNo: r.supply_order_no || '',
+          supplyOrderDate: fmtDate(r.supply_order_date),
+          supplyTo: r.supply_to || 'General | General',
+          billForwardTo: r.bill_forward_to || 'Stock Officer-1',
+          stockBookName: r.stock_book_name || '',
+          stockBookPageNo: r.stock_book_page_no || '',
+          pendingPaid: r.pending_paid || 'Pending',
+          paymentMode: r.payment_mode || '',
+          paidInvoiceAmount: r.paid_invoice_amount != null ? Number(r.paid_invoice_amount) : null,
+          billNetAmount: r.bill_net_amount != null ? Number(r.bill_net_amount) : null,
+          paidDate: fmtDate(r.paid_date),
+          paymentChequeTokenNo: r.payment_cheque_token_no || '',
+          batchNo: r.batch_no || null,
+          billStatus: r.bill_status || r.status || 'PENDING',
+          status: r.status || r.bill_status || 'PENDING',
+          route1Status: r.route1_status || 'PENDING',
+          currentStage: stageTableOverride || r.current_stage || 'REGISTERING',
+          currentStageTable: stageTableOverride || r.current_stage || 'REGISTERING',
+          assistantTypeSource: stageTableOverride || r.current_stage || 'REGISTERING',
+          targetAssistant: stageTableOverride || r.current_stage || 'REGISTERING',
+          forwardedBy: r.forwarded_by || 'Billing Entry Staff',
+          b1ReceivedAt: fmtTs(r.b1_received_at),
+          b2ReceivedAt: fmtTs(r.b2_received_at),
+          b3ReceivedAt: fmtTs(r.b3_received_at),
+          cmchisReceivedAt: fmtTs(r.cmchis_received_at),
+          createdAt: fmtTs(r.created_at),
+          updatedAt: fmtTs(r.updated_at)
+        };
+      };
+
+      const fetchSynchronizedBillState = async () => {
+        // Reconcile any forwarded bills from new_bill_details into a1 / a4 so B1 and CMCHIS never miss a forwarded record
+        try {
+          await db.query(`
+            INSERT INTO a1 (
+              bill_register_no, received_date, company_name_address, invoice_no, invoice_date,
+              amount, supply_order_no, supply_order_date, supply_to, stock_book_name, stock_book_page_no,
+              pending_paid, status, b1_received_at, forwarded_by
+            )
+            SELECT
+              nb.bill_register_no, nb.received_date, nb.company_name_address, nb.invoice_no, nb.invoice_date,
+              nb.amount, nb.supply_order_no, nb.supply_order_date, nb.supply_to, nb.stock_book_name, nb.stock_book_page_no,
+              'Pending', 'FORWARDED_TO_A1', COALESCE(nb.b1_received_at, CURRENT_TIMESTAMP), 'Billing Entry Staff'
+            FROM new_bill_details nb
+            WHERE (
+              UPPER(COALESCE(nb.current_stage, '')) IN ('A1', 'B1')
+              OR UPPER(COALESCE(nb.bill_status, '')) LIKE '%A1%'
+              OR UPPER(COALESCE(nb.bill_status, '')) LIKE '%B1%'
+              OR nb.b1_received_at IS NOT NULL
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM a1 WHERE UPPER(TRIM(a1.bill_register_no)) = UPPER(TRIM(nb.bill_register_no))
+            )
+          `);
+        } catch (e) {}
+
+        try {
+          await db.query(`
+            INSERT INTO a4 (
+              bill_register_no, received_date, company_name_address, invoice_no, invoice_date,
+              amount, supply_order_no, supply_order_date, supply_to, stock_book_name, stock_book_page_no,
+              pending_paid, status, cmchis_received_at, forwarded_by
+            )
+            SELECT
+              nb.bill_register_no, nb.received_date, nb.company_name_address, nb.invoice_no, nb.invoice_date,
+              nb.amount, nb.supply_order_no, nb.supply_order_date, nb.supply_to, nb.stock_book_name, nb.stock_book_page_no,
+              'Pending', 'FORWARDED_TO_A4', COALESCE(nb.cmchis_received_at, CURRENT_TIMESTAMP), 'Billing Entry Staff'
+            FROM new_bill_details nb
+            WHERE (
+              UPPER(COALESCE(nb.current_stage, '')) IN ('A4', 'B4', 'CMCHIS')
+              OR UPPER(COALESCE(nb.bill_status, '')) LIKE '%A4%'
+              OR UPPER(COALESCE(nb.bill_status, '')) LIKE '%CMCHIS%'
+              OR nb.cmchis_received_at IS NOT NULL
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM a4 WHERE UPPER(TRIM(a4.bill_register_no)) = UPPER(TRIM(nb.bill_register_no))
+            )
+          `);
+        } catch (e) {}
+
+        const [masterRes, a1Res, a4Res, auditRes] = await Promise.all([
+          db.query(`
+            SELECT id, bill_register_no, received_date, company_name_address, invoice_no, invoice_sub_no,
+                   invoice_date, amount, supply_order_no, supply_order_date, supply_to, bill_forward_to,
+                   stock_book_name, stock_book_page_no, pending_paid, payment_mode, paid_invoice_amount,
+                   bill_net_amount, paid_date, payment_cheque_token_no, bill_status, current_stage, route1_status,
+                   b1_received_at, b2_received_at, b3_received_at, cmchis_received_at, created_at, updated_at
+            FROM new_bill_details
+            ORDER BY id ASC
+          `),
+          db.query(`
+            SELECT id, bill_register_no, received_date, company_name_address, invoice_no,
+                   invoice_date, amount, supply_order_no, supply_order_date, supply_to,
+                   stock_book_name, stock_book_page_no, pending_paid, payment_mode, paid_invoice_amount,
+                   bill_net_amount, paid_date, payment_cheque_token_no, batch_no, status,
+                   forwarded_by, b1_received_at
+            FROM a1
+            ORDER BY id DESC
+          `),
+          db.query(`
+            SELECT id, bill_register_no, received_date, company_name_address, invoice_no,
+                   invoice_date, amount, supply_order_no, supply_order_date, supply_to,
+                   stock_book_name, stock_book_page_no, pending_paid, payment_mode, paid_invoice_amount,
+                   bill_net_amount, paid_date, payment_cheque_token_no, batch_no, status,
+                   forwarded_by, cmchis_received_at
+            FROM a4
+            ORDER BY id DESC
+          `),
+          db.query(`
+            SELECT id, bill_register_no, created_at, from_role, from_user_name, to_role, action, reasons, remarks
+            FROM bill_correction_audit_trails
+            ORDER BY created_at DESC
+            LIMIT 200
+          `).catch(() => ({ rows: [] }))
+        ]);
+
+        const a1RegSet = new Set(
+          (a1Res.rows || []).map(r => String(r.bill_register_no || '').trim().toUpperCase()).filter(Boolean)
+        );
+        const a4RegSet = new Set(
+          (a4Res.rows || []).map(r => String(r.bill_register_no || '').trim().toUpperCase()).filter(Boolean)
+        );
+
+        const allMasterBills = (masterRes.rows || []).map(r => mapRowToBill(r));
+        const pendingBills = allMasterBills.filter(b => {
+          const regU = String(b.billRegisterNo || '').trim().toUpperCase();
+          const stg = String(b.currentStage || '').toUpperCase();
+          const st = String(b.billStatus || b.status || '').toUpperCase();
+          const pp = String(b.pendingPaid || '').toUpperCase();
+          if (pp === 'PAID' || st === 'PAID_CLOSED' || stg === 'PAID_CLOSED') return false;
+          const isForwarded =
+            a1RegSet.has(regU) ||
+            a4RegSet.has(regU) ||
+            ['A1', 'B1', 'A2', 'B2', 'A3', 'B3', 'A4', 'B4', 'CMCHIS', 'OS', 'JAO'].includes(stg) ||
+            st.startsWith('FORWARDED_TO_') ||
+            st.startsWith('FORWARDED TO ') ||
+            Boolean(b.b1ReceivedAt || b.b2ReceivedAt || b.b3ReceivedAt || b.cmchisReceivedAt);
+          return !isForwarded;
+        });
+
+        const a1Bills = (a1Res.rows || []).map(r => mapRowToBill(r, 'A1')).filter(b => {
+          const st = String(b.status || '').toUpperCase();
+          const pp = String(b.pendingPaid || '').toUpperCase();
+          return st !== 'PAID_CLOSED' && pp !== 'PAID' && !st.includes('JAO');
+        });
+
+        const a4Bills = (a4Res.rows || []).map(r => mapRowToBill(r, 'A4')).filter(b => {
+          const st = String(b.status || '').toUpperCase();
+          const pp = String(b.pendingPaid || '').toUpperCase();
+          return st !== 'PAID_CLOSED' && pp !== 'PAID' && !st.includes('JAO');
+        });
+
+        return {
+          success: true,
+          counts: {
+            totalUploaded: allMasterBills.length,
+            forwardedToB1: a1Bills.length,
+            billingEntryPending: pendingBills.length,
+            b1Received: a1Bills.length,
+            cmchisReceived: a4Bills.length,
+            permanentDataLoss: 0
+          },
+          allMasterBills,
+          pendingBills,
+          a1Bills,
+          a4Bills,
+          auditTrail: auditRes.rows || []
+        };
+      };
+
+      if (req.method === 'GET') {
+        const state = await fetchSynchronizedBillState();
+        return res.status(200).json(state);
+      }
+
+      if (req.method === 'POST') {
+        const action = String(body.action || 'FORWARD').toUpperCase();
+
+        if (action === 'CLEAR_RESTORED_PLACEHOLDERS') {
+          await db.query(`
+            DELETE FROM a1 WHERE UPPER(TRIM(bill_register_no)) IN (
+              SELECT UPPER(TRIM(bill_register_no)) FROM new_bill_details WHERE route1_status = 'RESTORED_153'
+            )
+          `).catch(() => {});
+          await db.query(`DELETE FROM new_bill_details WHERE route1_status = 'RESTORED_153'`).catch(() => {});
+          return res.status(200).json({ success: true });
+        }
+
+        if (action === 'BULK_SYNC') {
+          const uploadedBills = Array.isArray(body.bills) ? body.bills : [];
+          for (const pb of uploadedBills) {
+            if (!pb || !pb.billRegisterNo) continue;
+            const regNo = String(pb.billRegisterNo).trim();
+            const compAddr = pb.companyNameAndAddress || [pb.companyName, pb.address].filter(Boolean).join(', ') || 'Hospital Vendor';
+            await db.query(
+              `INSERT INTO new_bill_details (
+                bill_register_no, received_date, company_name_address, invoice_no, invoice_date,
+                amount, supply_order_no, supply_order_date, supply_to, bill_forward_to,
+                pending_paid, bill_status, current_stage, workflow_type, target_stock_officer,
+                route1_status, created_at, updated_at
+              ) VALUES (
+                $1, COALESCE($2::date, CURRENT_DATE), $3, $4, COALESCE($5::date, CURRENT_DATE),
+                $6, $7, $8::date, $9, $10,
+                'Pending', 'PENDING', 'REGISTERING', 'WAY_1', 'Stock Officer-1',
+                'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+              ) ON CONFLICT (bill_register_no) DO UPDATE SET
+                company_name_address = EXCLUDED.company_name_address,
+                invoice_no = EXCLUDED.invoice_no,
+                invoice_date = EXCLUDED.invoice_date,
+                amount = EXCLUDED.amount,
+                updated_at = CURRENT_TIMESTAMP`,
+              [
+                regNo,
+                pb.receivedDate || null,
+                compAddr,
+                pb.invoiceNo || '',
+                pb.invoiceDate || null,
+                Number(pb.amount) || 0,
+                pb.supplyOrderNo || '',
+                pb.supplyOrderDate || null,
+                pb.supplyTo || 'General | General',
+                pb.billForwardTo || 'Stock Officer-1'
+              ]
+            );
+          }
+          const state = await fetchSynchronizedBillState();
+          return res.status(200).json(state);
+        }
+
+        if (action === 'FORWARD') {
+          const rawIds = Array.isArray(body.ids) ? body.ids.map(x => Number(x)).filter(n => !isNaN(n) && n > 0) : [];
+          const rawRegNos = Array.isArray(body.regNos) ? body.regNos.map(x => String(x || '').trim()).filter(Boolean) : [];
+          const targetRaw = String(body.targetStage || 'A1').toUpperCase();
+          const targetStage = (targetRaw === 'CMCHIS' || targetRaw === 'A4' || targetRaw === 'B4') ? 'A4' : 'A1';
+          const targetDisplay = targetStage === 'A4' ? 'CMCHIS (Assistant-4)' : 'B1 (Assistant-1)';
+          const forwardedBy = String(body.forwardedBy || 'Billing Entry Staff').trim();
+          const receivedBy = String(body.receivedBy || targetDisplay).trim();
+          const passedBills = Array.isArray(body.bills) ? body.bills : [];
+
+          if (rawIds.length === 0 && rawRegNos.length === 0) {
+            return res.status(400).json({ success: false, message: 'No bills selected to forward.' });
+          }
+
+          let forwardedRows = [];
+          try {
+            await db.query('BEGIN');
+
+            // 1. Ensure all passed bills exist permanently in new_bill_details
+            for (const pb of passedBills) {
+              if (!pb || !pb.billRegisterNo) continue;
+              const regNo = String(pb.billRegisterNo).trim();
+              if (!rawRegNos.includes(regNo)) rawRegNos.push(regNo);
+              const ex = await db.query(
+                `SELECT id FROM new_bill_details WHERE UPPER(TRIM(bill_register_no)) = UPPER(TRIM($1)) LIMIT 1`,
+                [regNo]
+              );
+              if (!ex.rows || ex.rows.length === 0) {
+                const compAddr = pb.companyNameAndAddress || [pb.companyName, pb.address].filter(Boolean).join(', ') || 'Hospital Vendor';
+                await db.query(
+                  `INSERT INTO new_bill_details (
+                    bill_register_no, received_date, company_name_address, invoice_no, invoice_date,
+                    amount, supply_order_no, supply_order_date, supply_to, bill_forward_to,
+                    pending_paid, bill_status, current_stage, workflow_type, target_stock_officer,
+                    route1_status, created_at, updated_at
+                  ) VALUES (
+                    $1, COALESCE($2::date, CURRENT_DATE), $3, $4, COALESCE($5::date, CURRENT_DATE),
+                    $6, $7, $8::date, $9, $10,
+                    'Pending', 'PENDING', 'REGISTERING', 'WAY_1', 'Stock Officer-1',
+                    'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                  ) ON CONFLICT (bill_register_no) DO NOTHING`,
+                  [
+                    regNo,
+                    pb.receivedDate || null,
+                    compAddr,
+                    pb.invoiceNo || '',
+                    pb.invoiceDate || null,
+                    Number(pb.amount) || 0,
+                    pb.supplyOrderNo || '',
+                    pb.supplyOrderDate || null,
+                    pb.supplyTo || 'General | General',
+                    pb.billForwardTo || 'Stock Officer-1'
+                  ]
+                );
+              }
+            }
+
+            // 2. Update status in new_bill_details without deleting original records
+            const statusVal = `FORWARDED_TO_${targetStage}`;
+            const receivedCol = targetStage === 'A4' ? 'cmchis_received_at' : 'b1_received_at';
+            const updatedMaster = await db.query(
+              `UPDATE new_bill_details
+               SET current_stage = $1,
+                   bill_status = $2,
+                   pending_paid = 'Pending',
+                   ${receivedCol} = COALESCE(${receivedCol}, CURRENT_TIMESTAMP),
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE (cardinality($3::bigint[]) > 0 AND id = ANY($3::bigint[]))
+                  OR (cardinality($4::text[]) > 0 AND UPPER(TRIM(bill_register_no)) = ANY($4::text[]))
+               RETURNING *`,
+              [
+                targetStage,
+                statusVal,
+                rawIds,
+                rawRegNos.map(r => r.toUpperCase())
+              ]
+            );
+
+            forwardedRows = updatedMaster.rows || [];
+
+            // 3. Upsert into target Assistant table (a1 or a4) and record Audit Trail
+            const targetTbl = targetStage === 'A4' ? 'a4' : 'a1';
+            const otherTbl = targetStage === 'A4' ? 'a1' : 'a4';
+
+            for (const row of forwardedRows) {
+              const regNo = String(row.bill_register_no || '').trim();
+              if (!regNo) continue;
+
+              // Remove from other assistant table if present to prevent cross-section bleed
+              await db.query(`DELETE FROM ${otherTbl} WHERE UPPER(TRIM(bill_register_no)) = UPPER(TRIM($1))`, [regNo]);
+
+              const exAsst = await db.query(
+                `SELECT id FROM ${targetTbl} WHERE UPPER(TRIM(bill_register_no)) = UPPER(TRIM($1)) LIMIT 1`,
+                [regNo]
+              );
+              if (exAsst.rows && exAsst.rows.length > 0) {
+                await db.query(
+                  `UPDATE ${targetTbl}
+                   SET status = $1,
+                       pending_paid = 'Pending',
+                       ${receivedCol} = COALESCE(${receivedCol}, CURRENT_TIMESTAMP),
+                       forwarded_by = $2
+                   WHERE id = $3`,
+                  [statusVal, forwardedBy, exAsst.rows[0].id]
+                );
+              } else {
+                await db.query(
+                  `INSERT INTO ${targetTbl} (
+                    bill_register_no, received_date, company_name_address, invoice_no, invoice_date,
+                    amount, supply_order_no, supply_order_date, supply_to, stock_book_name, stock_book_page_no,
+                    pending_paid, status, ${receivedCol}, forwarded_by
+                  ) VALUES (
+                    $1, $2, $3, $4, $5,
+                    $6, $7, $8, $9, $10, $11,
+                    'Pending', $12, CURRENT_TIMESTAMP, $13
+                  )`,
+                  [
+                    regNo,
+                    row.received_date,
+                    row.company_name_address,
+                    row.invoice_no,
+                    row.invoice_date,
+                    row.amount,
+                    row.supply_order_no,
+                    row.supply_order_date,
+                    row.supply_to,
+                    row.stock_book_name,
+                    row.stock_book_page_no,
+                    statusVal,
+                    forwardedBy
+                  ]
+                );
+              }
+
+              // 4. Insert Audit Trail entry
+              try {
+                await db.query(
+                  `INSERT INTO bill_correction_audit_trails (
+                    bill_register_no, created_at, from_role, from_user_name, to_role, action, reasons, remarks
+                  ) VALUES (
+                    $1, CURRENT_TIMESTAMP, 'BILLING_ENTRY', $2, $3, 'FORWARDED',
+                    $4, $5
+                  )`,
+                  [
+                    regNo,
+                    forwardedBy,
+                    receivedBy,
+                    `Forwarded from Billing Entry Dashboard to ${receivedBy}`,
+                    `Bill ${regNo} (${row.invoice_no || ''}) forwarded by ${forwardedBy} to ${receivedBy}`
+                  ]
+                );
+              } catch (auditErr) {}
+            }
+
+            await db.query('COMMIT');
+          } catch (txErr) {
+            await db.query('ROLLBACK').catch(() => {});
+            throw txErr;
+          }
+
+          const state = await fetchSynchronizedBillState();
+          const fCount = forwardedRows.length || rawRegNos.length || rawIds.length;
+          return res.status(200).json({
+            ...state,
+            forwardedCount: fCount,
+            confirmationMessage: `${fCount} BILLS FORWARDED SUCCESSFULLY – REMOVED FROM CURRENT DASHBOARD.`
+          });
+        }
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 15. DISCHARGE DATE EDIT OTP AUDIT LOG & BACKEND VALIDATION
+    //     (/api/discharge-date-audit)
+    // ---------------------------------------------------------
+    if (route === 'discharge-date-audit') {
+      if (req.method === 'GET') {
+        const rowsRes = await db.query(`
+          SELECT id, patient_ip_number, patient_name, original_discharge_date,
+                 modified_discharge_date, edit_reason, edited_by_user_name,
+                 otp_verification_status, edit_date_time, computer_session_details
+          FROM discharge_date_edit_audit_logs
+          ORDER BY edit_date_time DESC, id DESC
+          LIMIT 500
+        `);
+        return res.status(200).json({
+          success: true,
+          logs: (rowsRes.rows || []).map(r => ({
+            id: Number(r.id),
+            patientIpNumber: r.patient_ip_number,
+            patientName: r.patient_name,
+            originalDischargeDate: r.original_discharge_date,
+            modifiedDischargeDate: r.modified_discharge_date,
+            editReason: r.edit_reason,
+            editedByUserName: r.edited_by_user_name,
+            otpVerificationStatus: r.otp_verification_status,
+            editDateTime: formatDateTimeCol(r.edit_date_time),
+            computerSessionDetails: r.computer_session_details
+          }))
+        });
+      }
+
+      if (req.method === 'POST') {
+        const patientIpNumber = String(body.patientIpNumber || body.ipNumber || 'N/A').trim();
+        const patientName = String(body.patientName || 'Patient').trim();
+        const originalDischargeDate = String(body.originalDischargeDate || '').trim();
+        const modifiedDischargeDate = String(body.modifiedDischargeDate || '').trim();
+        const editReason = String(body.editReason || 'Authorised OTP Discharge Date Edit').trim();
+        const editedByUserName = String(body.editedByUserName || 'Nursing / Discharge Staff').trim();
+        const otpVerificationStatus = String(body.otpVerificationStatus || '').trim();
+        const computerSessionDetails = String(body.computerSessionDetails || '').trim();
+
+        // Backend Validation 1: OTP verification status must be present and verified
+        if (!otpVerificationStatus || !otpVerificationStatus.toUpperCase().includes('VERIFIED')) {
+          return res.status(403).json({
+            success: false,
+            error: 'OTP Verification Required: Cannot modify Discharge Date without valid OTP verification.'
+          });
+        }
+
+        // Backend Validation 2: Future dates are strictly prohibited
+        const parseDmyOrYmdToTime = (dStr) => {
+          if (!dStr) return NaN;
+          const clean = String(dStr).trim().split(/[T\s]/)[0];
+          const mDmy = clean.match(/^(\d{2})[-/.](\d{2})[-/.](\d{4})$/);
+          if (mDmy) {
+            return new Date(`${mDmy[3]}-${mDmy[2]}-${mDmy[1]}T00:00:00+05:30`).getTime();
+          }
+          const mYmd = clean.match(/^(\d{4})[-/.](\d{2})[-/.](\d{2})$/);
+          if (mYmd) {
+            return new Date(`${mYmd[1]}-${mYmd[2]}-${mYmd[3]}T00:00:00+05:30`).getTime();
+          }
+          return NaN;
+        };
+
+        const nowIst = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+        const todayEndMs = new Date(
+          nowIst.getFullYear(),
+          nowIst.getMonth(),
+          nowIst.getDate(),
+          23, 59, 59, 999
+        ).getTime();
+        const modMs = parseDmyOrYmdToTime(modifiedDischargeDate);
+        if (!isNaN(modMs) && modMs > todayEndMs) {
+          return res.status(400).json({
+            success: false,
+            error: 'Future Date Restricted: Discharge Entry cannot be recorded for a future date.'
+          });
+        }
+
+        const ins = await db.query(
+          `INSERT INTO discharge_date_edit_audit_logs (
+            patient_ip_number, patient_name, original_discharge_date,
+            modified_discharge_date, edit_reason, edited_by_user_name,
+            otp_verification_status, edit_date_time, computer_session_details
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP, $8)
+          RETURNING *`,
+          [
+            patientIpNumber,
+            patientName,
+            originalDischargeDate,
+            modifiedDischargeDate,
+            editReason,
+            editedByUserName,
+            otpVerificationStatus,
+            computerSessionDetails
+          ]
+        );
+
+        const r = ins.rows[0];
+        return res.status(200).json({
+          success: true,
+          log: {
+            id: Number(r.id),
+            patientIpNumber: r.patient_ip_number,
+            patientName: r.patient_name,
+            originalDischargeDate: r.original_discharge_date,
+            modifiedDischargeDate: r.modified_discharge_date,
+            editReason: r.edit_reason,
+            editedByUserName: r.edited_by_user_name,
+            otpVerificationStatus: r.otp_verification_status,
+            editDateTime: formatDateTimeCol(r.edit_date_time),
+            computerSessionDetails: r.computer_session_details
+          }
         });
       }
     }

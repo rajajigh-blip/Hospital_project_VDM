@@ -9,6 +9,13 @@ import {
 import './AdminDashboard.css';
 import tnLogo from '../../asserts/tn_logo.jpg';
 import TimeInput12Hour from '../components/TimeInput12Hour';
+import DischargeDateOtpControl, {
+  getActiveDischargeDateOtpSession,
+  isFutureDischargeDate,
+  isNotTodayDischargeDate,
+  getTodayIsoDate,
+  formatDmyToIso
+} from '../components/discharge/DischargeDateOtpControl';
 import {
   isTrueActivePatient,
   isPatientActive,
@@ -577,6 +584,21 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
+
+    // Strict Discharge Date Security Validation (No Future Dates; Previous Dates require active 3-Hour OTP Session)
+    if (isFutureDischargeDate(dischargeDate, globalServerTimeOffsetMs)) {
+      setError('Future Date Restricted: எதிர்கால தேதியில் Discharge Entry செய்ய எந்த நிலையிலும் அனுமதி வழங்கப்படாது.');
+      setDischargeDate(getTodayIsoDate(globalServerTimeOffsetMs));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    const activeOtpSess = getActiveDischargeDateOtpSession();
+    const safeDischargeDateIso =
+      isNotTodayDischargeDate(dischargeDate, globalServerTimeOffsetMs) && !activeOtpSess
+        ? getTodayIsoDate(globalServerTimeOffsetMs)
+        : formatDmyToIso(dischargeDate);
+
     setIsSubmitting(true);
     setError('');
 
@@ -596,13 +618,14 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
         body: JSON.stringify({
           dischargeType,
           dischargeWard,
-          dischargeDate: `${dischargeDate}T${dischargeTime}`,
+          dischargeDate: `${safeDischargeDateIso}T${dischargeTime}`,
           destinationTable,
           caseType,
           summaryText,
           documentCompletedDate: localToday,
           documentCompletedTime: localTime,
-          documentPreparedBy: preparedBy
+          documentPreparedBy: preparedBy,
+          otpVerifiedSession: Boolean(activeOtpSess)
         }),
         signal: controller.signal
       });
@@ -774,88 +797,19 @@ const DischargePage = ({ embedded = false, initialIp = '', onBack = null }) => {
                   </button>
                 </form>
                 
-                <div className="form-group no-print" style={{ marginBottom: 0, minWidth: '350px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-                    <label style={{ marginBottom: 0, fontSize: '0.9rem' }}>Discharge Date and time *</label>
-                    <label style={{ fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', marginBottom: 0, fontWeight: 'normal' }}>
-                      <input
-                        type="checkbox"
-                        checked={manualDischargeDate}
-                        onChange={(e) => {
-                          setManualDischargeDate(e.target.checked);
-                          if (!e.target.checked) {
-                            setDischargeDate(getCurrentDate());
-                            setDischargeTime(getCurrentTime());
-                          }
-                        }}
-                        style={{ width: 'auto' }}
-                      />
-                      Manual Edit
-                    </label>
-                  </div>
-                  <div style={{ display: 'flex', gap: '0.5rem', height: '48px' }}>
-                    <div style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
-                      <input
-                        id="dischargeDateInput"
-                        type="text"
-                        value={(() => {
-                          if (!dischargeDate) return '';
-                          const parts = dischargeDate.split('-');
-                          if (parts.length === 3) return `${parts[2]}-${parts[1]}-${parts[0]}`;
-                          return dischargeDate;
-                        })()}
-                        onChange={(e) => {
-                          const val = e.target.value.trim();
-                          const parts = val.split('-');
-                          if (parts.length === 3 && parts[2].length === 4) {
-                            setDischargeDate(`${parts[2]}-${parts[1]}-${parts[0]}`);
-                          }
-                          setManualDischargeDate(true);
-                        }}
-                        onKeyDown={(e) => handleKeyDown(e, 'dischargeTimeInput')}
-                        placeholder="DD-MM-YYYY"
-                        readOnly={!manualDischargeDate}
-                        required
-                        style={{
-                          width: '100%',
-                          height: '100%',
-                          padding: '0 2.25rem 0 0.75rem',
-                          borderRadius: '0.5rem',
-                          border: '1px solid var(--border-color)',
-                          fontSize: '0.95rem',
-                          backgroundColor: manualDischargeDate ? '#ffffff' : '#f8fafc',
-                          fontWeight: '700',
-                          color: '#0f172a'
-                        }}
-                      />
-                      <input
-                        type="date"
-                        value={dischargeDate}
-                        onChange={(e) => { setDischargeDate(e.target.value); setManualDischargeDate(true); }}
-                        disabled={!manualDischargeDate}
-                        style={{
-                          position: 'absolute',
-                          right: '6px',
-                          top: '50%',
-                          transform: 'translateY(-50%)',
-                          width: '26px',
-                          height: '26px',
-                          opacity: manualDischargeDate ? 0.8 : 0.25,
-                          cursor: manualDischargeDate ? 'pointer' : 'default',
-                          border: 'none',
-                          background: 'transparent'
-                        }}
-                        title={manualDischargeDate ? 'Click to pick date' : 'Enable Manual Edit to pick date'}
-                      />
-                    </div>
-                    <TimeInput12Hour
-                      id="dischargeTimeInput"
-                      value={dischargeTime}
-                      onChange={(val) => { setDischargeTime(val); setManualDischargeDate(true); }}
-                      onKeyDown={(e) => handleKeyDown(e, 'dischargeTypeInput')}
-                      style={{ flex: 1, padding: '0 0.25rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }}
-                    />
-                  </div>
+                <div className="form-group no-print" style={{ marginBottom: 0, minWidth: '380px', flex: 1 }}>
+                  <DischargeDateOtpControl
+                    dischargeDate={dischargeDate}
+                    onChangeDischargeDate={(val) => setDischargeDate(formatDmyToIso(val))}
+                    dischargeTime={dischargeTime}
+                    onChangeDischargeTime={(val) => setDischargeTime(val)}
+                    patientIpNumber={patientData?.patientId || (patientNumber ? `${new Date().getFullYear()}-${patientNumber}` : '')}
+                    patientName={patientData?.patientName || ''}
+                    wardName={dischargeWard || patientData?.wardName || ''}
+                    useDashFormat={false}
+                    showKeyRulesBanner={true}
+                    serverTimeOffsetMs={globalServerTimeOffsetMs}
+                  />
                 </div>
               </div>
 

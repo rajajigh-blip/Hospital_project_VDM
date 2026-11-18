@@ -15,6 +15,7 @@ import ReceivedBillsSection, { getDashboardReceivedDate, formatDateDisplay } fro
 import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, calculateNoOfDays, analyzeDuplicateBills, deduplicateBillsList, generateProceedingsPDF, exportBatchListToExcel, numberToIndianWords, BILL_DESCRIPTION_OPTIONS, BILL_CATEGORY_OPTIONS, getProceedingsWording, normalizeInvoiceNumberFormat, cleanBatchNumberValue, resolveHeadOfAccountForCategory } from '../utils/billExportUtils';
 import JaoSectionDashboard from '../components/dashboard/JaoSectionDashboard';
 import SuperintendentSectionDashboard from '../components/dashboard/SuperintendentSectionDashboard';
+import CompanyWiseBillReportModal from '../components/CompanyWiseBillReportModal';
 import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -7298,25 +7299,61 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       currentY = (doc.lastAutoTable?.finalY || currentY + 20) + 7;
     });
 
-    // Grand Total Summary Box at the end
-    if (currentY > pageHeight - 30) {
+    // Company-wise Abstract Report Table at the end
+    if (currentY > pageHeight - 55) {
       doc.addPage();
-      currentY = 20;
+      currentY = 18;
     }
 
-    doc.setFillColor(220, 252, 231);
-    doc.setDrawColor(22, 163, 74);
-    doc.roundedRect(14, currentY, pageWidth - 28, 14, 2, 2, 'FD');
-
+    doc.setFillColor(30, 58, 138);
+    doc.roundedRect(14, currentY, pageWidth - 28, 9, 1.5, 1.5, 'F');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10.5);
-    doc.setTextColor(20, 83, 45);
-    doc.text(
-      `GRAND TOTAL (${sortedCompanyGroups.length} Companies • ${grandTotalBills} Bills):   Rs. ${Math.round(grandTotalAmount).toLocaleString('en-IN')}`,
-      pageWidth - 18,
-      currentY + 9,
-      { align: 'right' }
-    );
+    doc.setFontSize(9.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text('COMPANY-WISE ABSTRACT REPORT', pageWidth / 2, currentY + 6, { align: 'center' });
+    currentY += 11;
+
+    const abstractBody = sortedCompanyGroups.map((grp, idx) => {
+      const grpTotal = grp.bills.reduce((acc, b) => acc + (parseFloat(b.amount ?? b.billNetAmount ?? 0) || 0), 0);
+      return [
+        String(idx + 1),
+        grp.companyName,
+        String(grp.bills.length),
+        `Rs. ${Math.round(grpTotal).toLocaleString('en-IN')}`
+      ];
+    });
+
+    autoTable(doc, {
+      startY: currentY,
+      margin: { left: 14, right: 14 },
+      head: [['S.No.', 'Company Name', 'No. of Bills', 'Total Amount (Rs.)']],
+      body: abstractBody,
+      foot: [[
+        { content: 'GRAND TOTAL', colSpan: 2, styles: { halign: 'right', fontStyle: 'bold', fillColor: [220, 252, 231], textColor: [20, 83, 45] } },
+        { content: String(grandTotalBills), styles: { halign: 'center', fontStyle: 'bold', fillColor: [220, 252, 231], textColor: [20, 83, 45] } },
+        { content: `Rs. ${Math.round(grandTotalAmount).toLocaleString('en-IN')}`, styles: { halign: 'right', fontStyle: 'bold', fillColor: [220, 252, 231], textColor: [20, 83, 45] } }
+      ]],
+      theme: 'grid',
+      styles: {
+        fontSize: 8.5,
+        cellPadding: 2.3,
+        textColor: [30, 41, 59],
+        lineColor: [203, 213, 225],
+        lineWidth: 0.2
+      },
+      headStyles: {
+        fillColor: [30, 64, 175],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        halign: 'center'
+      },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 18 },
+        1: { halign: 'left', cellWidth: 96, fontStyle: 'bold' },
+        2: { halign: 'center', cellWidth: 28, fontStyle: 'bold' },
+        3: { halign: 'right', cellWidth: 40, fontStyle: 'bold' }
+      }
+    });
 
     const safeDash = String(assistantType || 'B1').replace(/[^a-zA-Z0-9_-]/g, '_');
     doc.save(`${safeDash}_Master_Table_Company_Date_Ascending_Report.pdf`);
@@ -7970,6 +8007,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
             {assistantType !== 'RC' && (
               <>
+                <CompanyWiseBillReportModal
+                  dashboardMode="B1_ASSISTANT"
+                  receivedBills={bills}
+                  processingBills={[...(bills || []), ...(forwardedBills || [])]}
+                  completedBills={paidBills}
+                  allBills={masterTableAllSynchronizedRows}
+                />
                 <button
                   onClick={handleDownloadMasterTableCompanyDatePDF}
                   style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1.5px solid #be185d', backgroundColor: '#fdf2f8', color: '#be185d', cursor: 'pointer', fontWeight: '800', fontSize: '0.86rem' }}

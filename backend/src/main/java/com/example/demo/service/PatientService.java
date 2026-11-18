@@ -1507,17 +1507,22 @@ public class PatientService {
         }
 
         // Parse discharge date/time — must be effectively final for use in lambda
+        java.time.ZoneId istZone = java.time.ZoneId.of("Asia/Kolkata");
+        java.time.LocalDate todayIst = java.time.LocalDate.now(istZone);
         java.time.LocalDateTime parsedDt;
         if (dischargeDateStr != null && !dischargeDateStr.isEmpty()) {
             try {
                 parsedDt = java.time.LocalDateTime.parse(dischargeDateStr);
             } catch (Exception e) {
-                parsedDt = java.time.LocalDateTime.now();
+                parsedDt = java.time.LocalDateTime.now(istZone);
             }
         } else {
-            parsedDt = java.time.LocalDateTime.now();
+            parsedDt = java.time.LocalDateTime.now(istZone);
         }
-        final java.time.LocalDate finalDischargeDate = parsedDt.toLocalDate();
+        // Enforce Future Date Restriction: Future Discharge Date is never permitted; clamp any future date to Today's Date
+        final java.time.LocalDate finalDischargeDate = parsedDt.toLocalDate().isAfter(todayIst)
+                ? todayIst
+                : parsedDt.toLocalDate();
         final java.time.LocalTime finalDischargeTime = parsedDt.toLocalTime();
 
         // Parse document completed date and time (tracks staff work date accurately)

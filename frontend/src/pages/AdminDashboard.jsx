@@ -6001,7 +6001,17 @@ const isPatientActive = (p) => {
         <div className="sidebar-footer">
           <button 
             type="button" 
-            onClick={() => { localStorage.clear(); sessionStorage.clear(); navigate('/'); }} 
+            onClick={() => {
+              [
+                'userRole', 'adminUsername', 'patientIdEditEnabled', 'token', 'adminToken', 'jwtToken',
+                'dischargeTypeAuthorityUnlocked', 'ghvdm_discharge_date_otp_session_v1'
+              ].forEach(k => {
+                try { localStorage.removeItem(k); } catch (e) {}
+                try { sessionStorage.removeItem(k); } catch (e) {}
+              });
+              try { sessionStorage.clear(); } catch (e) {}
+              navigate('/');
+            }} 
             className="nav-item text-danger" 
             style={{ background: 'none', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.75rem' }}
           >

@@ -7,6 +7,15 @@ import {
 } from 'lucide-react';
 import tnLogo from '../../asserts/tn_logo.jpg';
 import { STANDARD_WARD_LIST, STANDARD_WARD_DEFINITIONS } from './DischargeLoginPage';
+import DischargeDateOtpControl, {
+  clearDischargeDateOtpSession,
+  getActiveDischargeDateOtpSession,
+  isFutureDischargeDate,
+  isNotTodayDischargeDate,
+  getTodayIsoDate,
+  formatIsoToDmyDash,
+  formatDmyToIso
+} from '../components/discharge/DischargeDateOtpControl';
 import {
   mapToCanonicalWard,
   getTemporaryActiveTransfersMap,
@@ -510,7 +519,7 @@ export default function DischargeStandalonePage() {
     const day = String(dateObj.getDate()).padStart(2, '0');
     const month = String(dateObj.getMonth() + 1).padStart(2, '0');
     const year = dateObj.getFullYear();
-    return `${day}/${month}/${year}`;
+    return `${day}-${month}-${year}`;
   };
 
   const getFormattedCurrentTime = (dateObj = new Date()) => {
@@ -536,6 +545,7 @@ export default function DischargeStandalonePage() {
 
   // Sync date/time with server clock (/api/patients/server-time)
   const syncServerDateTime = useCallback(async () => {
+    const activeOtpSess = getActiveDischargeDateOtpSession();
     try {
       const res = await fetch(`${API_BASE_URL}/api/patients/server-time`).catch(() => null);
       if (res && res.ok) {
@@ -543,7 +553,9 @@ export default function DischargeStandalonePage() {
         if (data && data.datetime) {
           const srvDate = new Date(data.datetime);
           if (!isNaN(srvDate.getTime())) {
-            setDischargeDate(getFormattedCurrentDate(srvDate));
+            if (!activeOtpSess) {
+              setDischargeDate(getFormattedCurrentDate(srvDate));
+            }
             setDischargeTime(getFormattedCurrentTime(srvDate));
             if (!wcManualEdit) {
               setWcDate(formatDateSlash(srvDate));
@@ -557,7 +569,9 @@ export default function DischargeStandalonePage() {
       // fallback to local clock
     }
     const now = new Date();
-    setDischargeDate(getFormattedCurrentDate(now));
+    if (!activeOtpSess) {
+      setDischargeDate(getFormattedCurrentDate(now));
+    }
     setDischargeTime(getFormattedCurrentTime(now));
     if (!wcManualEdit) {
       setWcDate(formatDateSlash(now));
@@ -931,8 +945,9 @@ export default function DischargeStandalonePage() {
     }).slice(0, 60);
   }, [allActivePatients, wcTempActiveList, wcIpNumber]);
 
-  // Logout handler
+  // Logout handler (Revokes 3-Hour Discharge Date OTP Session immediately on logout)
   const handleLogout = () => {
+    clearDischargeDateOtpSession();
     localStorage.removeItem('dischargeToken');
     localStorage.removeItem('dischargeUser');
     navigate('/discharge-login', { replace: true });
@@ -1652,6 +1667,21 @@ export default function DischargeStandalonePage() {
       alert('Please select a Discharge Type before proceeding.');
       return;
     }
+
+    // Strict Discharge Date Security Validation (No Future Dates; Previous Dates require active 3-Hour OTP Session)
+    if (isFutureDischargeDate(dischargeDate)) {
+      alert('❌ எதிர்கால தேதியில் (Future Date) Discharge Entry செய்ய எந்த நிலையிலும் அனுமதி கிடையாது! இன்றைய தேதி மட்டுமே பயன்படுத்தப்படும்.');
+      setDischargeDate(formatIsoToDmyDash(getTodayIsoDate()));
+      return;
+    }
+
+    const activeOtpSess = getActiveDischargeDateOtpSession();
+    const safeDischargeDateDmy =
+      isNotTodayDischargeDate(dischargeDate) && !activeOtpSess
+        ? formatIsoToDmyDash(getTodayIsoDate())
+        : formatIsoToDmyDash(dischargeDate);
+    const safeDischargeDateIso = formatDmyToIso(safeDischargeDateDmy);
+
     setIsSubmitting(true);
 
     const generatedId = generateDischargeId();
@@ -1686,7 +1716,7 @@ export default function DischargeStandalonePage() {
           patientId: patientData.patientId,
           patientName: patientData.patientName,
           dischargeWard: patientData.wardName,
-          dischargeDate,
+          dischargeDate: safeDischargeDateDmy,
           dischargeTime,
           dischargeType,
           caseType: patientData.caseType,
@@ -1696,7 +1726,8 @@ export default function DischargeStandalonePage() {
           dischargeId: generatedId,
           documentCompletedDate: localToday,
           documentCompletedTime: localTime,
-          documentPreparedBy: preparedBy
+          documentPreparedBy: preparedBy,
+          otpVerifiedSession: Boolean(activeOtpSess)
         }),
         signal: controller.signal
       });
@@ -1713,13 +1744,14 @@ export default function DischargeStandalonePage() {
           body: JSON.stringify({
             dischargeType,
             dischargeWard: patientData.wardName,
-            dischargeDate: `${dischargeDate}T${dischargeTime}`,
+            dischargeDate: `${safeDischargeDateIso}T${dischargeTime}`,
             destinationTable: targetTable,
             caseType: patientData.caseType,
             summaryText: '',
             documentCompletedDate: localToday,
             documentCompletedTime: localTime,
-            documentPreparedBy: preparedBy
+            documentPreparedBy: preparedBy,
+            otpVerifiedSession: Boolean(activeOtpSess)
           })
         }).catch(() => null);
 
@@ -2239,101 +2271,19 @@ export default function DischargeStandalonePage() {
         </div>
       )}
 
-      {/* Field 3: Discharge Date / டிஸ்சார்ஜ் தேதி * (DD/MM/YYYY) */}
-      <div style={{ marginBottom: '0.95rem' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.65rem' }}>
-          <div
-            style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '10px',
-              backgroundColor: '#eff6ff',
-              border: '1px solid #bfdbfe',
-              color: '#1d4ed8',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginTop: '1.35rem',
-              flexShrink: 0
-            }}
-          >
-            <Calendar size={20} />
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.35rem' }}>
-              Discharge Date / டிஸ்சார்ஜ் தேதி <span style={{ color: '#dc2626' }}>*</span>
-            </label>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <input
-                type="text"
-                placeholder="DD/MM/YYYY"
-                value={dischargeDate}
-                onChange={(e) => setDischargeDate(e.target.value)}
-                required
-                style={{
-                  width: '100%',
-                  padding: '0.7rem 2.3rem 0.7rem 0.9rem',
-                  borderRadius: '10px',
-                  border: '1.5px solid #cbd5e1',
-                  fontSize: '0.96rem',
-                  fontWeight: 800,
-                  color: '#0f172a',
-                  backgroundColor: '#f8fafc',
-                  boxSizing: 'border-box'
-                }}
-              />
-              <Calendar size={18} style={{ position: 'absolute', right: '12px', color: '#475569', pointerEvents: 'none' }} />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Field 4: Discharge Time / டிஸ்சார்ஜ் நேரம் * */}
-      <div style={{ marginBottom: showNextBtn ? '1.15rem' : '0.2rem' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.65rem' }}>
-          <div
-            style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '10px',
-              backgroundColor: '#eff6ff',
-              border: '1px solid #bfdbfe',
-              color: '#1d4ed8',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginTop: '1.35rem',
-              flexShrink: 0
-            }}
-          >
-            <Clock size={20} />
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.35rem' }}>
-              Discharge Time / டிஸ்சார்ஜ் நேரம் <span style={{ color: '#dc2626' }}>*</span>
-            </label>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <input
-                type="text"
-                value={dischargeTime}
-                onChange={(e) => setDischargeTime(e.target.value)}
-                required
-                style={{
-                  width: '100%',
-                  padding: '0.7rem 2.3rem 0.7rem 0.9rem',
-                  borderRadius: '10px',
-                  border: '1.5px solid #cbd5e1',
-                  fontSize: '0.96rem',
-                  fontWeight: 800,
-                  color: '#0f172a',
-                  backgroundColor: '#f8fafc',
-                  boxSizing: 'border-box'
-                }}
-              />
-              <Clock size={18} style={{ position: 'absolute', right: '12px', color: '#475569', pointerEvents: 'none' }} />
-            </div>
-          </div>
-        </div>
+      {/* Field 3 & 4: Discharge Date (Auto & Locked DD-MM-YYYY) + Time + OTP Edit + Key Rules */}
+      <div style={{ marginBottom: showNextBtn ? '1.15rem' : '0.4rem' }}>
+        <DischargeDateOtpControl
+          dischargeDate={dischargeDate}
+          onChangeDischargeDate={(val) => setDischargeDate(formatIsoToDmyDash(val))}
+          dischargeTime={dischargeTime}
+          onChangeDischargeTime={(val) => setDischargeTime(val)}
+          patientIpNumber={patientData?.ipNumber || (ipNumber ? `${ipPrefix}${ipNumber}` : '')}
+          patientName={patientData?.patientName || ''}
+          wardName={patientData?.wardName || selectedWard || ''}
+          useDashFormat={true}
+          showKeyRulesBanner={true}
+        />
       </div>
 
       {/* Mobile Slide 1 Next (2/3) Button */}
