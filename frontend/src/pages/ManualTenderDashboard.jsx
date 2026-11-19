@@ -122,6 +122,7 @@ export default function ManualTenderDashboard({
   selectedTenderId,
   onSelectTenderId,
   onOpenApprovedRateModal,
+  onOpenRequestLetter,
   onSyncApprovedMaster,
   showToast = (msg) => alert(msg),
 }) {
@@ -3274,11 +3275,11 @@ export default function ManualTenderDashboard({
     const itemsRowsHtml = (currentManualRecord.items || [])
       .map(
         (it, idx) => `
-          <tr style="background-color:${idx % 2 === 0 ? '#e0f2fe' : '#ffffff'};">
-            <td style="padding:7px 8px;border:1px solid #64748b;text-align:center;font-weight:900;">${idx + 1}</td>
-            <td style="padding:7px 12px;border:1px solid #64748b;font-weight:900;">${it.itemName}</td>
-            <td style="padding:7px 8px;border:1px solid #64748b;text-align:center;font-weight:800;">${it.unit}</td>
-            <td style="padding:7px 8px;border:1px solid #64748b;text-align:center;font-weight:900;">${it.requiredQty}</td>
+          <tr style="background-color:${idx % 2 === 0 ? '#e0f2fe' : '#ffffff'};font-size:15px;">
+            <td style="padding:8px 8px;border:1px solid #64748b;text-align:center;font-weight:900;font-size:15px;">${idx + 1}</td>
+            <td style="padding:8px 12px;border:1px solid #64748b;font-weight:900;font-size:15px;">${it.itemName}</td>
+            <td style="padding:8px 8px;border:1px solid #64748b;text-align:center;font-weight:800;font-size:15px;">${it.unit}</td>
+            <td style="padding:8px 8px;border:1px solid #64748b;text-align:center;font-weight:900;font-size:15px;">${it.requiredQty}</td>
           </tr>`
       )
       .join('');
@@ -3316,13 +3317,13 @@ export default function ManualTenderDashboard({
             <span style="background:#facc15;color:#991b1b;padding:2px 10px;border-radius:6px;font-weight:900;">${formatDotDate(currentManualRecord.lastDateForReceipt)}</span>
             தேதிக்குள் இம்மருத்துவமனைக்கு அனுப்பி வைக்குமாறு கேட்டுக் கொள்ளப்படுகிறது.
           </p>
-          <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:14px;border:1.5px solid #052e5c;">
+          <table style="width:100%;border-collapse:collapse;font-size:15px;line-height:1.45;margin-bottom:14px;border:1.5px solid #052e5c;">
             <thead>
-              <tr style="background:#052e5c;color:#ffffff;">
-                <th style="padding:8px;border:1px solid #475569;width:70px;text-align:center;">வ.எண்.</th>
-                <th style="padding:8px 12px;border:1px solid #475569;text-align:center;">பொருளின் பெயர்</th>
-                <th style="padding:8px;border:1px solid #475569;width:110px;text-align:center;">அலகு</th>
-                <th style="padding:8px;border:1px solid #475569;width:150px;text-align:center;">தேவையான அளவு</th>
+              <tr style="background:#052e5c;color:#ffffff;font-size:15px;">
+                <th style="padding:8px;border:1px solid #475569;width:72px;text-align:center;font-size:15px;">வ.எண்.</th>
+                <th style="padding:8px 12px;border:1px solid #475569;text-align:center;font-size:15px;">பொருளின் பெயர்</th>
+                <th style="padding:8px;border:1px solid #475569;width:110px;text-align:center;font-size:15px;">அலகு</th>
+                <th style="padding:8px;border:1px solid #475569;width:155px;text-align:center;font-size:15px;">தேவையான அளவு</th>
               </tr>
             </thead>
             <tbody>${itemsRowsHtml}</tbody>
@@ -5184,23 +5185,24 @@ export default function ManualTenderDashboard({
               style={{
                 width: '100%',
                 borderCollapse: 'collapse',
-                fontSize: '0.88rem',
+                fontSize: '15px',
+                lineHeight: 1.45,
                 marginBottom: '1rem',
                 border: '1.5px solid #052e5c',
               }}
             >
               <thead>
-                <tr style={{ backgroundColor: '#052e5c', color: '#ffffff' }}>
-                  <th style={{ padding: '8px', border: '1px solid #475569', width: '70px', textAlign: 'center' }}>
+                <tr style={{ backgroundColor: '#052e5c', color: '#ffffff', fontSize: '15px' }}>
+                  <th style={{ padding: '8px', border: '1px solid #475569', width: '72px', textAlign: 'center', fontSize: '15px' }}>
                     வ.எண்.
                   </th>
-                  <th style={{ padding: '8px 12px', border: '1px solid #475569', textAlign: 'center' }}>
+                  <th style={{ padding: '8px 12px', border: '1px solid #475569', textAlign: 'center', fontSize: '15px' }}>
                     பொருளின் பெயர்
                   </th>
-                  <th style={{ padding: '8px', border: '1px solid #475569', width: '110px', textAlign: 'center' }}>
+                  <th style={{ padding: '8px', border: '1px solid #475569', width: '110px', textAlign: 'center', fontSize: '15px' }}>
                     அலகு
                   </th>
-                  <th style={{ padding: '8px', border: '1px solid #475569', width: '150px', textAlign: 'center' }}>
+                  <th style={{ padding: '8px', border: '1px solid #475569', width: '155px', textAlign: 'center', fontSize: '15px' }}>
                     தேவையான அளவு
                   </th>
                 </tr>
@@ -5209,43 +5211,47 @@ export default function ManualTenderDashboard({
                 {(currentManualRecord.items || []).map((it, idx) => (
                   <tr
                     key={it.id}
-                    style={{ backgroundColor: idx % 2 === 0 ? '#e0f2fe' : '#ffffff' }}
+                    style={{ backgroundColor: idx % 2 === 0 ? '#e0f2fe' : '#ffffff', fontSize: '15px' }}
                   >
                     <td
                       style={{
-                        padding: '7px 8px',
+                        padding: '8px 8px',
                         border: '1px solid #64748b',
                         textAlign: 'center',
                         fontWeight: '900',
+                        fontSize: '15px',
                       }}
                     >
                       {idx + 1}
                     </td>
                     <td
                       style={{
-                        padding: '7px 12px',
+                        padding: '8px 12px',
                         border: '1px solid #64748b',
                         fontWeight: '900',
+                        fontSize: '15px',
                       }}
                     >
                       {it.itemName}
                     </td>
                     <td
                       style={{
-                        padding: '7px 8px',
+                        padding: '8px 8px',
                         border: '1px solid #64748b',
                         textAlign: 'center',
                         fontWeight: '800',
+                        fontSize: '15px',
                       }}
                     >
                       {it.unit}
                     </td>
                     <td
                       style={{
-                        padding: '7px 8px',
+                        padding: '8px 8px',
                         border: '1px solid #64748b',
                         textAlign: 'center',
                         fontWeight: '900',
+                        fontSize: '15px',
                       }}
                     >
                       {it.requiredQty}
@@ -5701,6 +5707,37 @@ export default function ManualTenderDashboard({
             </button>
           );
         })}
+
+        {/* New Request Letter – Ward Medical Officer Button (புதிய கோரிக்கை கடிதம் தயாரித்தல்) */}
+        <button
+          type="button"
+          onClick={() => {
+            if (typeof onOpenRequestLetter === 'function') {
+              onOpenRequestLetter();
+            } else {
+              setActiveManualWindow('LETTERS');
+            }
+          }}
+          title="Request Letter – Ward Medical Officer (புதிய கோரிக்கை கடிதம் தயாரித்தல்)"
+          style={{
+            background: 'linear-gradient(135deg, #0b3558 0%, #144272 100%)',
+            color: '#ffffff',
+            border: '2px solid #0b3558',
+            borderRadius: '8px',
+            padding: '0.45rem 1rem',
+            fontWeight: '900',
+            fontSize: '0.82rem',
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            boxShadow: '0 3px 8px rgba(11, 53, 88, 0.25)',
+            transition: 'all 0.15s ease',
+          }}
+        >
+          <FileText size={15} />
+          <span>Request Letter</span>
+        </button>
       </div>
 
       {/* ── WINDOW 1: STEP 3 – ADD COMPANY BAR (Opens Only When 1. Add Company is Clicked) ── */}

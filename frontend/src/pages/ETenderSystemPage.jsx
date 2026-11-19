@@ -846,6 +846,7 @@ export default function ETenderSystemPage() {
       sessionStorage.setItem('ghvdm_etender_active_view', activeView);
     } catch {}
   }, [activeView]);
+  const [wmoOpenedFromTenderAsst, setWmoOpenedFromTenderAsst] = useState(false);
   const [showApprovedItemModal, setShowApprovedItemModal] = useState(false);
   const [approvedItemSearch, setApprovedItemSearch] = useState('');
   // Type of Tender Mode in Tender Assistant Dashboard ('AUTO' | 'MANUAL') - Default selection: Manual Tender
@@ -3794,16 +3795,16 @@ export default function ETenderSystemPage() {
       width: 100%;
       table-layout: auto;
       border-collapse: collapse;
-      font-size: 13px;
+      font-size: 15px !important;
+      line-height: 1.45;
       margin-top: 8px;
     }
     .quotation-table th,
     .quotation-table td {
       border: 1px solid #475569;
-      padding: 7px 10px;
-      white-space: nowrap !important;
-      word-break: keep-all !important;
-      overflow-wrap: normal !important;
+      padding: 8px 10px;
+      font-size: 15px !important;
+      line-height: 1.45;
       vertical-align: middle !important;
     }
     .quotation-table th {
@@ -3811,12 +3812,19 @@ export default function ETenderSystemPage() {
       color: #1e3a8a;
       font-weight: 800;
       text-align: center;
+      white-space: nowrap;
     }
-    .quotation-table .col-sl { width: 1%; text-align: center; }
-    .quotation-table .col-batch { width: 1%; text-align: center; }
-    .quotation-table .item-name { white-space: nowrap !important; width: auto; text-align: left; }
-    .quotation-table .col-unit { width: 1%; text-align: center; }
-    .quotation-table .col-qty { width: 1%; text-align: center; }
+    .quotation-table .col-sl { width: 1%; text-align: center; white-space: nowrap; }
+    .quotation-table .col-batch { width: 1%; text-align: center; white-space: nowrap; }
+    .quotation-table .item-name {
+      white-space: normal !important;
+      word-break: break-word !important;
+      overflow-wrap: break-word !important;
+      width: auto;
+      text-align: left;
+    }
+    .quotation-table .col-unit { width: 1%; text-align: center; white-space: nowrap; }
+    .quotation-table .col-qty { width: 1%; text-align: center; white-space: nowrap; }
     .sign-row { display: flex; justify-content: flex-end; margin-top: 32px; }
     .sign-block { text-align: center; font-size: 14px; font-weight: 800; padding-bottom: 18px; min-width: 160px; }
     .action-bar {
@@ -3831,7 +3839,16 @@ export default function ETenderSystemPage() {
     @media print {
       body { background: #fff; padding: 0; }
       .action-bar { display: none !important; }
-      .page-box { border: 1.5px solid #1e3a8a; max-width: 100%; width: 100%; padding: 18px 22px; }
+      .page-box { border: 1.5px solid #1e3a8a; max-width: 100%; width: 100%; padding: 16px 20px; }
+      .quotation-table,
+      .quotation-table th,
+      .quotation-table td {
+        font-size: 15px !important;
+        line-height: 1.45 !important;
+      }
+      .quotation-table tr {
+        page-break-inside: avoid;
+      }
     }
   </style>
 </head>
@@ -3913,15 +3930,12 @@ export default function ETenderSystemPage() {
       var box = document.getElementById('quotationPageBox');
       var tbl = document.getElementById('quotationItemsTable');
       if (!box || !tbl) return;
-      var availWidth = box.clientWidth - 60;
-      var fontSize = 13;
-      while (tbl.scrollWidth > availWidth && fontSize > 9.5) {
-        fontSize -= 0.5;
-        tbl.style.fontSize = fontSize + 'px';
-        var cells = tbl.querySelectorAll('th, td');
-        for (var i = 0; i < cells.length; i++) {
-          cells[i].style.padding = fontSize < 11.5 ? '5px 6px' : '6px 8px';
-        }
+      tbl.style.fontSize = '15px';
+      var availWidth = box.clientWidth - 44;
+      var cells = tbl.querySelectorAll('th, td');
+      for (var i = 0; i < cells.length; i++) {
+        cells[i].style.fontSize = '15px';
+        cells[i].style.padding = tbl.scrollWidth > availWidth ? '7px 6px' : '8px 10px';
       }
     }
     window.onload = function() {
@@ -4290,7 +4304,7 @@ export default function ETenderSystemPage() {
         const existingPdfHtml = next[cleanRef]?.pdfHtml || '';
         const hasLegacyQuotationHeadings =
           !isInd &&
-          /class="hosp-header"|class="top-badge"|அனுப்புநர் \(From\)|Chief Civil Surgeon Medical Officer|Ward Medical Officer/i.test(
+          /class="hosp-header"|class="top-badge"|அனுப்புநர் \(From\)|Chief Civil Surgeon Medical Officer|Ward Medical Officer|var fontSize = 13|\.quotation-table\s*\{[^}]*font-size:\s*13px/i.test(
             existingPdfHtml
           );
         if (built && built.pdfHtml && (!next[cleanRef] || !existingPdfHtml || hasLegacyQuotationHeadings)) {
@@ -4374,7 +4388,7 @@ export default function ETenderSystemPage() {
       if (
         exact &&
         exact.pdfHtml &&
-        !/class="hosp-header"|class="top-badge"|அனுப்புநர் \(From\)|Chief Civil Surgeon Medical Officer|Ward Medical Officer/i.test(
+        !/class="hosp-header"|class="top-badge"|அனுப்புநர் \(From\)|Chief Civil Surgeon Medical Officer|Ward Medical Officer|var fontSize = 13|\.quotation-table\s*\{[^}]*font-size:\s*13px/i.test(
           exact.pdfHtml
         )
       ) {
@@ -14032,9 +14046,12 @@ export default function ETenderSystemPage() {
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', border: '1px solid #cbd5e1', padding: '1.5rem', boxShadow: '0 4px 16px rgba(0,0,0,0.06)' }}>
             {/* Top Sub-navigation Bar (Tabs removed as requested; keeping only Back button & Dashboard Title on Left) */}
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: activeView === 'TENDER_ASST' ? 'flex-start' : 'space-between', gap: '0.75rem', borderBottom: '2px solid #e2e8f0', paddingBottom: '1rem', marginBottom: '1.25rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <button
-                  onClick={() => setActiveView('HUB')}
+                  onClick={() => {
+                    setWmoOpenedFromTenderAsst(false);
+                    setActiveView('HUB');
+                  }}
                   style={{
                     backgroundColor: '#0b3558',
                     color: '#ffffff',
@@ -14051,6 +14068,30 @@ export default function ETenderSystemPage() {
                 >
                   <ArrowLeft size={15} /> Back to E-Tender Hub
                 </button>
+                {activeView === 'WARD_MO' && wmoOpenedFromTenderAsst && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWmoOpenedFromTenderAsst(false);
+                      setActiveView('TENDER_ASST');
+                    }}
+                    style={{
+                      backgroundColor: '#144272',
+                      color: '#ffffff',
+                      border: '1.5px solid #38bdf8',
+                      borderRadius: '8px',
+                      padding: '0.5rem 1rem',
+                      fontSize: '0.82rem',
+                      fontWeight: '800',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                    }}
+                  >
+                    <ArrowLeft size={15} /> Back to Tender Assistant Dashboard
+                  </button>
+                )}
                 <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '900', color: '#0f172a' }}>
                   {activeView === 'HIGHER_OFFICIAL' && 'Higher Official (CCSMO) Executive Dashboard – rajaji.gh@gmail.com'}
                   {activeView === 'WARD_MO' && '01. Ward Medical Officer Dashboard – Requirement Entry'}
@@ -16253,27 +16294,27 @@ export default function ETenderSystemPage() {
 
                     {/* Table for New Requirement Entry */}
                     <div style={{ width: '100%', overflowX: 'auto', marginBottom: '0.85rem' }}>
-                    <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: '0.82rem', backgroundColor: '#fff' }}>
+                    <table style={{ width: '100%', minWidth: '1260px', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: '15px', lineHeight: 1.4, backgroundColor: '#fff' }}>
                       <thead>
-                        <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left' }}>
-                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '48px', textAlign: 'center' }}>Sl. No.</th>
-                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '105px', textAlign: 'center', color: '#b91c1c' }}>Batch No</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '250px', whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                        <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left', fontSize: '15px' }}>
+                          <th style={{ padding: '10px 6px', border: '1px solid #cbd5e1', width: '62px', textAlign: 'center', fontSize: '15px' }}>Sl. No.</th>
+                          <th style={{ padding: '10px 6px', border: '1px solid #cbd5e1', width: '115px', textAlign: 'center', color: '#b91c1c', fontSize: '15px' }}>Batch No</th>
+                          <th style={{ padding: '10px 8px', border: '1px solid #cbd5e1', width: '280px', whiteSpace: 'normal', wordBreak: 'break-word', fontSize: '15px' }}>
                             {catKey === 'Medicine Procurement' ? 'Medicine / Item Name *' : 'Equipment / Repair Item Name *'}
                           </th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '205px', color: '#0f172a', whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                          <th style={{ padding: '10px 8px', border: '1px solid #cbd5e1', width: '225px', color: '#0f172a', whiteSpace: 'normal', wordBreak: 'break-word', fontSize: '15px' }}>
                             Category / <span style={{ color: '#2563eb' }}>Requirement Title</span> <span style={{ color: '#dc2626' }}>*</span>
                           </th>
-                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '68px', textAlign: 'center', color: '#b91c1c' }}>
+                          <th style={{ padding: '10px 6px', border: '1px solid #cbd5e1', width: '78px', textAlign: 'center', color: '#b91c1c', fontSize: '15px' }}>
                             Qty
                           </th>
-                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '115px' }}>
+                          <th style={{ padding: '10px 6px', border: '1px solid #cbd5e1', width: '128px', fontSize: '15px' }}>
                             Unit <span style={{ color: '#dc2626' }}>*</span>
                           </th>
-                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '94px' }}>Available Stock</th>
-                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '94px' }}>Required Qty *</th>
-                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '108px', color: '#15803d' }}>Price / Rate (₹)</th>
-                          <th style={{ padding: '8px 6px', border: '1px solid #cbd5e1', width: '84px', textAlign: 'center' }}>Action</th>
+                          <th style={{ padding: '10px 6px', border: '1px solid #cbd5e1', width: '108px', fontSize: '15px' }}>Available Stock</th>
+                          <th style={{ padding: '10px 6px', border: '1px solid #cbd5e1', width: '112px', fontSize: '15px' }}>Required Qty *</th>
+                          <th style={{ padding: '10px 6px', border: '1px solid #cbd5e1', width: '124px', color: '#15803d', fontSize: '15px' }}>Price / Rate (₹)</th>
+                          <th style={{ padding: '10px 6px', border: '1px solid #cbd5e1', width: '92px', textAlign: 'center', fontSize: '15px' }}>Action</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -16507,11 +16548,11 @@ export default function ETenderSystemPage() {
                             ? String(r.categoryTitle ?? '')
                             : String(r.categoryTitle || wmoCategory || '');
                           return (
-                            <tr key={i}>
-                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#0f172a', backgroundColor: '#f8fafc' }}>
+                            <tr key={i} style={{ fontSize: '15px' }}>
+                              <td style={{ padding: '8px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', fontSize: '15px', color: '#0f172a', backgroundColor: '#f8fafc', verticalAlign: 'middle' }}>
                                 {i + 1}
                               </td>
-                              <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
+                              <td style={{ padding: '8px 6px', border: '1px solid #cbd5e1', verticalAlign: 'middle' }}>
                                 <input
                                   type="text"
                                   disabled={wmoFormLocked}
@@ -16522,7 +16563,7 @@ export default function ETenderSystemPage() {
                                     copy[i].batchNo = e.target.value;
                                     setWmoRows(copy);
                                   }}
-                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', fontWeight: '700', color: '#b91c1c', textAlign: 'center', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
+                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', fontWeight: '700', fontSize: '15px', color: '#b91c1c', textAlign: 'center', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
                                 />
                               </td>
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1', position: 'relative', whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere' }} title={fullItemNameStr ? `Full Item Name: ${fullItemNameStr}` : 'Enter full Item Name'}>
@@ -16790,16 +16831,16 @@ export default function ETenderSystemPage() {
                                             borderRadius: '4px',
                                             boxSizing: 'border-box',
                                             fontWeight: '700',
-                                            fontSize: '0.82rem',
+                                            fontSize: '15px',
                                             fontFamily: 'inherit',
-                                            lineHeight: 1.35,
+                                            lineHeight: 1.4,
                                             color: '#0f172a',
                                             backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
                                             whiteSpace: 'pre-wrap',
                                             wordBreak: 'break-word',
                                             overflowWrap: 'anywhere',
                                             resize: 'vertical',
-                                            minHeight: '34px',
+                                            minHeight: '38px',
                                           }}
                                         />
                                         {fullItemNameStr.length > 10 && !isEditingThisItem && (
@@ -16958,7 +16999,7 @@ export default function ETenderSystemPage() {
                                     borderRadius: '4px',
                                     boxSizing: 'border-box',
                                     fontWeight: '700',
-                                    fontSize: '0.78rem',
+                                    fontSize: '15px',
                                     color: !rowCategoryVal && !r.isExcelUploaded ? '#dc2626' : '#0f172a',
                                     backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
                                     cursor: wmoFormLocked ? 'not-allowed' : 'pointer',
@@ -17021,6 +17062,7 @@ export default function ETenderSystemPage() {
                                     borderRadius: '4px',
                                     boxSizing: 'border-box',
                                     fontWeight: '700',
+                                    fontSize: '15px',
                                     textAlign: 'center',
                                     backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
                                   }}
@@ -17084,6 +17126,7 @@ export default function ETenderSystemPage() {
                                           borderRadius: '4px',
                                           boxSizing: 'border-box',
                                           fontWeight: '700',
+                                          fontSize: '15px',
                                           color: '#0f172a',
                                           backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
                                           cursor: wmoFormLocked ? 'not-allowed' : 'pointer',
@@ -17151,7 +17194,7 @@ export default function ETenderSystemPage() {
                                               borderRadius: '4px',
                                               boxSizing: 'border-box',
                                               fontWeight: '700',
-                                              fontSize: '0.78rem',
+                                              fontSize: '15px',
                                               color: '#0f172a',
                                               backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
                                             }}
@@ -17195,7 +17238,7 @@ export default function ETenderSystemPage() {
                                     copy[i].availableStock = e.target.value;
                                     setWmoRows(copy);
                                   }}
-                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
+                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', fontSize: '15px', fontWeight: '700', textAlign: 'center', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
                                 />
                               </td>
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1' }}>
@@ -17232,7 +17275,7 @@ export default function ETenderSystemPage() {
                                     copy[i].requiredQty = e.target.value;
                                     setWmoRows(copy);
                                   }}
-                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
+                                  style={{ width: '100%', padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', boxSizing: 'border-box', fontSize: '15px', fontWeight: '700', textAlign: 'center', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
                                 />
                               </td>
                               <td style={{ padding: '6px', border: '1px solid #cbd5e1', backgroundColor: '#f0fdf4' }}>
@@ -17286,6 +17329,7 @@ export default function ETenderSystemPage() {
                                     borderRadius: '4px',
                                     boxSizing: 'border-box',
                                     fontWeight: '800',
+                                    fontSize: '15px',
                                     color: '#15803d',
                                     textAlign: 'right',
                                     backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff',
@@ -19618,6 +19662,13 @@ export default function ETenderSystemPage() {
                 selectedTenderId={selectedTenderId}
                 onSelectTenderId={setSelectedTenderId}
                 onOpenApprovedRateModal={() => setShowApprovedItemModal(true)}
+                onOpenRequestLetter={() => {
+                  setWmoOpenedFromTenderAsst(true);
+                  setWmoActiveWindow('QUOTATION_ENTRY');
+                  setWmoSubTab('NEW_REQ');
+                  setActiveView('WARD_MO');
+                  showToast('📄 Request Letter – Ward Medical Officer (புதிய கோரிக்கை கடிதம் தயாரித்தல்)');
+                }}
                 onSyncApprovedMaster={() => {
                   setApprovedRateMasterList(loadApprovedRateMasterList());
                   setApprovedRateMasterVersion((v) => v + 1);
@@ -23108,39 +23159,40 @@ export default function ETenderSystemPage() {
                             width: '100%',
                             tableLayout: 'auto',
                             borderCollapse: 'collapse',
-                            fontSize: '0.84rem',
+                            fontSize: '15px',
+                            lineHeight: 1.45,
                             marginBottom: '1rem',
                           }}
                         >
                           <thead>
-                            <tr style={{ backgroundColor: '#dbeafe', color: '#0b3558' }}>
-                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 8px', width: '1%', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                            <tr style={{ backgroundColor: '#dbeafe', color: '#0b3558', fontSize: '15px' }}>
+                              <th style={{ border: '1px solid #1e3a8a', padding: '8px 10px', width: '1%', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle', fontSize: '15px' }}>
                                 Sl. No.
                               </th>
-                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 10px', width: 'auto', textAlign: 'left', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                              <th style={{ border: '1px solid #1e3a8a', padding: '8px 10px', width: 'auto', textAlign: 'left', whiteSpace: 'nowrap', verticalAlign: 'middle', fontSize: '15px' }}>
                                 Name of the Items
                               </th>
-                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 8px', width: '1%', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                              <th style={{ border: '1px solid #1e3a8a', padding: '8px 10px', width: '1%', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle', fontSize: '15px' }}>
                                 {letterData.tableThirdColHeader}
                               </th>
-                              <th style={{ border: '1px solid #1e3a8a', padding: '6px 10px', width: '1%', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                              <th style={{ border: '1px solid #1e3a8a', padding: '8px 10px', width: '1%', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle', fontSize: '15px' }}>
                                 {letterData.tableFourthColHeader}
                               </th>
                             </tr>
                           </thead>
                           <tbody>
                             {letterData.selectedItems.map((it, sIdx) => (
-                              <tr key={it.id}>
-                                <td style={{ border: '1px solid #475569', padding: '6px 8px', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                              <tr key={it.id} style={{ fontSize: '15px' }}>
+                                <td style={{ border: '1px solid #475569', padding: '8px 10px', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap', verticalAlign: 'middle', fontSize: '15px' }}>
                                   {sIdx + 1}
                                 </td>
-                                <td style={{ border: '1px solid #475569', padding: '6px 10px', fontWeight: '700', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                                <td style={{ border: '1px solid #475569', padding: '8px 10px', fontWeight: '700', whiteSpace: 'normal', wordBreak: 'break-word', verticalAlign: 'middle', fontSize: '15px' }}>
                                   {it.itemName}
                                 </td>
-                                <td style={{ border: '1px solid #475569', padding: '6px 8px', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                                <td style={{ border: '1px solid #475569', padding: '8px 10px', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle', fontSize: '15px' }}>
                                   {it.unit}
                                 </td>
-                                <td style={{ border: '1px solid #475569', padding: '6px 10px', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                                <td style={{ border: '1px solid #475569', padding: '8px 10px', textAlign: 'center', fontWeight: '700', whiteSpace: 'nowrap', verticalAlign: 'middle', fontSize: '15px' }}>
                                   {letterData.templateType === 'REPAIR_RECTIFICATION'
                                     ? it.workDetails || 'Repair / Service as required'
                                     : it.requiredQty}
@@ -26106,19 +26158,21 @@ export default function ETenderSystemPage() {
                                       style={{
                                         width: '100%',
                                         borderCollapse: 'collapse',
-                                        fontSize: '0.85rem',
+                                        fontSize: '15px',
+                                        lineHeight: 1.45,
                                         marginBottom: '1.15rem',
                                       }}
                                     >
                                       <thead>
-                                        <tr style={{ backgroundColor: '#dbeafe', color: '#1e3a8a' }}>
+                                        <tr style={{ backgroundColor: '#dbeafe', color: '#1e3a8a', fontSize: '15px' }}>
                                           <th
                                             style={{
                                               border: '1.5px solid #475569',
                                               padding: '8px 10px',
                                               textAlign: 'center',
-                                              width: '65px',
+                                              width: '72px',
                                               fontWeight: '900',
+                                              fontSize: '15px',
                                             }}
                                           >
                                             Sl.No.
@@ -26129,6 +26183,7 @@ export default function ETenderSystemPage() {
                                               padding: '8px 12px',
                                               textAlign: 'left',
                                               fontWeight: '900',
+                                              fontSize: '15px',
                                             }}
                                           >
                                             Name of Items
@@ -26138,8 +26193,9 @@ export default function ETenderSystemPage() {
                                               border: '1.5px solid #475569',
                                               padding: '8px 10px',
                                               textAlign: 'center',
-                                              width: '110px',
+                                              width: '115px',
                                               fontWeight: '900',
+                                              fontSize: '15px',
                                             }}
                                           >
                                             Unit
@@ -26149,8 +26205,9 @@ export default function ETenderSystemPage() {
                                               border: '1.5px solid #475569',
                                               padding: '8px 10px',
                                               textAlign: 'center',
-                                              width: '130px',
+                                              width: '135px',
                                               fontWeight: '900',
+                                              fontSize: '15px',
                                             }}
                                           >
                                             Required Qty
@@ -26162,6 +26219,7 @@ export default function ETenderSystemPage() {
                                               textAlign: 'center',
                                               width: '175px',
                                               fontWeight: '900',
+                                              fontSize: '15px',
                                             }}
                                           >
                                             Rate (₹)
@@ -26186,13 +26244,14 @@ export default function ETenderSystemPage() {
                                           const hasValidRate = isSelectedSubmitted && rawRate > 0;
 
                                           return (
-                                            <tr key={item.id || idx} style={{ backgroundColor: '#ffffff' }}>
+                                            <tr key={item.id || idx} style={{ backgroundColor: '#ffffff', fontSize: '15px' }}>
                                               <td
                                                 style={{
                                                   border: '1px solid #475569',
                                                   padding: '8px 10px',
                                                   textAlign: 'center',
                                                   fontWeight: '800',
+                                                  fontSize: '15px',
                                                 }}
                                               >
                                                 {idx + 1}
@@ -26202,6 +26261,7 @@ export default function ETenderSystemPage() {
                                                   border: '1px solid #475569',
                                                   padding: '8px 12px',
                                                   fontWeight: '800',
+                                                  fontSize: '15px',
                                                   color: '#0f172a',
                                                 }}
                                               >
@@ -26210,7 +26270,7 @@ export default function ETenderSystemPage() {
                                                   <span
                                                     style={{
                                                       marginLeft: '8px',
-                                                      fontSize: '0.73rem',
+                                                      fontSize: '15px',
                                                       color: '#b91c1c',
                                                       fontWeight: '700',
                                                     }}
@@ -26225,6 +26285,7 @@ export default function ETenderSystemPage() {
                                                   padding: '8px 10px',
                                                   textAlign: 'center',
                                                   fontWeight: '800',
+                                                  fontSize: '15px',
                                                   color: '#1e293b',
                                                 }}
                                               >
@@ -26236,6 +26297,7 @@ export default function ETenderSystemPage() {
                                                   padding: '8px 10px',
                                                   textAlign: 'center',
                                                   fontWeight: '900',
+                                                  fontSize: '15px',
                                                   color: '#0f172a',
                                                 }}
                                               >
@@ -26247,6 +26309,7 @@ export default function ETenderSystemPage() {
                                                   padding: '8px 12px',
                                                   textAlign: 'center',
                                                   fontWeight: '900',
+                                                  fontSize: '15px',
                                                   backgroundColor: !isSelectedSubmitted
                                                     ? '#fef2f2'
                                                     : isTenderOpenedNow
@@ -26255,11 +26318,11 @@ export default function ETenderSystemPage() {
                                                 }}
                                               >
                                                 {!isSelectedSubmitted ? (
-                                                  <span style={{ color: '#b91c1c', fontSize: '0.78rem', fontWeight: '800' }}>
+                                                  <span style={{ color: '#b91c1c', fontSize: '15px', fontWeight: '800' }}>
                                                     ₹0.00 (Not Received)
                                                   </span>
                                                 ) : isTenderOpenedNow ? (
-                                                  <span style={{ color: '#15803d', fontSize: '0.9rem', fontWeight: '900' }}>
+                                                  <span style={{ color: '#15803d', fontSize: '15px', fontWeight: '900' }}>
                                                     {hasValidRate ? `₹${rawRate.toFixed(2)}` : '₹0.00'}
                                                   </span>
                                                 ) : (
@@ -26271,7 +26334,7 @@ export default function ETenderSystemPage() {
                                                       border: '1px solid #f59e0b',
                                                       borderRadius: '999px',
                                                       padding: '2px 12px',
-                                                      fontSize: '0.78rem',
+                                                      fontSize: '15px',
                                                       fontWeight: '900',
                                                     }}
                                                     title="Quoted Rate is kept hidden until Comparative Statement is completed and Tender is Opened"
