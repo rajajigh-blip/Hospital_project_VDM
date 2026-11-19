@@ -5707,37 +5707,6 @@ export default function ManualTenderDashboard({
             </button>
           );
         })}
-
-        {/* New Request Letter – Ward Medical Officer Button (புதிய கோரிக்கை கடிதம் தயாரித்தல்) */}
-        <button
-          type="button"
-          onClick={() => {
-            if (typeof onOpenRequestLetter === 'function') {
-              onOpenRequestLetter();
-            } else {
-              setActiveManualWindow('LETTERS');
-            }
-          }}
-          title="Request Letter – Ward Medical Officer (புதிய கோரிக்கை கடிதம் தயாரித்தல்)"
-          style={{
-            background: 'linear-gradient(135deg, #0b3558 0%, #144272 100%)',
-            color: '#ffffff',
-            border: '2px solid #0b3558',
-            borderRadius: '8px',
-            padding: '0.45rem 1rem',
-            fontWeight: '900',
-            fontSize: '0.82rem',
-            cursor: 'pointer',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            boxShadow: '0 3px 8px rgba(11, 53, 88, 0.25)',
-            transition: 'all 0.15s ease',
-          }}
-        >
-          <FileText size={15} />
-          <span>Request Letter</span>
-        </button>
       </div>
 
       {/* ── WINDOW 1: STEP 3 – ADD COMPANY BAR (Opens Only When 1. Add Company is Clicked) ── */}
@@ -5884,6 +5853,46 @@ export default function ManualTenderDashboard({
               }}
             >
               <Search size={14} /> Search Company (Billing Entry Master)
+            </button>
+
+            {/* Request Letter Button for the Selected Reference No. (Reference Number-க்கான கடிதம்) */}
+            <button
+              type="button"
+              disabled={currentManualRecord.isClearedState}
+              onClick={() => {
+                if (currentManualRecord.isClearedState) {
+                  alert('தயவுசெய்து முதலில் Reference No. தேர்வு செய்யவும் (Please select a Reference No. first).');
+                  return;
+                }
+                if (typeof onOpenRequestLetter === 'function') {
+                  onOpenRequestLetter(activeSourceTender, currentManualRecord);
+                } else {
+                  setActiveManualWindow('LETTERS');
+                }
+              }}
+              title={
+                currentManualRecord.isClearedState
+                  ? 'Select a Reference No. to view its Request Letter'
+                  : `View / Print / Download Request Letter for ${currentManualRecord.referenceNo}`
+              }
+              style={{
+                background: currentManualRecord.isClearedState
+                  ? '#cbd5e1'
+                  : 'linear-gradient(135deg, #0b3558 0%, #144272 100%)',
+                color: '#ffffff',
+                border: currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #0b3558',
+                borderRadius: '6px',
+                padding: '5px 15px',
+                fontWeight: '900',
+                fontSize: '0.82rem',
+                cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                boxShadow: currentManualRecord.isClearedState ? 'none' : '0 2px 6px rgba(11, 53, 88, 0.3)',
+              }}
+            >
+              <FileText size={14} /> Request Letter
             </button>
           </div>
         </div>

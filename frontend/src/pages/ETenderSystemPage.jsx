@@ -846,7 +846,6 @@ export default function ETenderSystemPage() {
       sessionStorage.setItem('ghvdm_etender_active_view', activeView);
     } catch {}
   }, [activeView]);
-  const [wmoOpenedFromTenderAsst, setWmoOpenedFromTenderAsst] = useState(false);
   const [showApprovedItemModal, setShowApprovedItemModal] = useState(false);
   const [approvedItemSearch, setApprovedItemSearch] = useState('');
   // Type of Tender Mode in Tender Assistant Dashboard ('AUTO' | 'MANUAL') - Default selection: Manual Tender
@@ -14046,12 +14045,9 @@ export default function ETenderSystemPage() {
           <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', border: '1px solid #cbd5e1', padding: '1.5rem', boxShadow: '0 4px 16px rgba(0,0,0,0.06)' }}>
             {/* Top Sub-navigation Bar (Tabs removed as requested; keeping only Back button & Dashboard Title on Left) */}
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: activeView === 'TENDER_ASST' ? 'flex-start' : 'space-between', gap: '0.75rem', borderBottom: '2px solid #e2e8f0', paddingBottom: '1rem', marginBottom: '1.25rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <button
-                  onClick={() => {
-                    setWmoOpenedFromTenderAsst(false);
-                    setActiveView('HUB');
-                  }}
+                  onClick={() => setActiveView('HUB')}
                   style={{
                     backgroundColor: '#0b3558',
                     color: '#ffffff',
@@ -14068,30 +14064,6 @@ export default function ETenderSystemPage() {
                 >
                   <ArrowLeft size={15} /> Back to E-Tender Hub
                 </button>
-                {activeView === 'WARD_MO' && wmoOpenedFromTenderAsst && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setWmoOpenedFromTenderAsst(false);
-                      setActiveView('TENDER_ASST');
-                    }}
-                    style={{
-                      backgroundColor: '#144272',
-                      color: '#ffffff',
-                      border: '1.5px solid #38bdf8',
-                      borderRadius: '8px',
-                      padding: '0.5rem 1rem',
-                      fontSize: '0.82rem',
-                      fontWeight: '800',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                    }}
-                  >
-                    <ArrowLeft size={15} /> Back to Tender Assistant Dashboard
-                  </button>
-                )}
                 <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '900', color: '#0f172a' }}>
                   {activeView === 'HIGHER_OFFICIAL' && 'Higher Official (CCSMO) Executive Dashboard – rajaji.gh@gmail.com'}
                   {activeView === 'WARD_MO' && '01. Ward Medical Officer Dashboard – Requirement Entry'}
@@ -18495,114 +18467,6 @@ export default function ETenderSystemPage() {
                       </div>
                     );
                   })()}
-
-                  {/* Modal Preview for Stored PDF Letter (View, Print & Download by Reference Number) */}
-                  {wmoViewingPdfLetter && (
-                    <div
-                      style={{
-                        position: 'fixed',
-                        inset: 0,
-                        backgroundColor: 'rgba(15, 23, 42, 0.72)',
-                        zIndex: 9999,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: '1rem',
-                      }}
-                      onClick={() => setWmoViewingPdfLetter(null)}
-                    >
-                      <div
-                        style={{
-                          backgroundColor: '#ffffff',
-                          borderRadius: '14px',
-                          width: '100%',
-                          maxWidth: '940px',
-                          height: '90vh',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          overflow: 'hidden',
-                          boxShadow: '0 20px 50px rgba(0,0,0,0.35)',
-                          border: '2px solid #1e3a8a',
-                        }}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div
-                          style={{
-                            backgroundColor: '#0b3558',
-                            color: '#ffffff',
-                            padding: '0.75rem 1.15rem',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            flexWrap: 'wrap',
-                            gap: '0.5rem',
-                          }}
-                        >
-                          <div>
-                            <div style={{ fontSize: '0.92rem', fontWeight: '900' }}>
-                              📄 Stored PDF Letter — {wmoViewingPdfLetter.referenceNo} ({wmoViewingPdfLetter.requirementType})
-                            </div>
-                            <div style={{ fontSize: '0.74rem', color: '#bae6fd', fontWeight: '700' }}>
-                              Ward: {wmoViewingPdfLetter.wardName} | Date: {wmoViewingPdfLetter.letterDate} | Permanently Stored in Database
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                            <button
-                              type="button"
-                              onClick={() => handleDownloadWmoPdfLetterByRef(wmoViewingPdfLetter.referenceNo)}
-                              style={{
-                                backgroundColor: '#16a34a',
-                                color: '#ffffff',
-                                border: 'none',
-                                borderRadius: '7px',
-                                padding: '6px 14px',
-                                fontSize: '0.78rem',
-                                fontWeight: '900',
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                              }}
-                            >
-                              <Download size={14} /> Download / Print PDF Letter
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setWmoViewingPdfLetter(null)}
-                              style={{
-                                backgroundColor: '#ef4444',
-                                color: '#ffffff',
-                                border: 'none',
-                                borderRadius: '7px',
-                                padding: '6px 12px',
-                                fontSize: '0.78rem',
-                                fontWeight: '900',
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                              }}
-                            >
-                              <X size={14} /> Close
-                            </button>
-                          </div>
-                        </div>
-                        <div style={{ flex: 1, backgroundColor: '#f1f5f9', padding: '0.5rem' }}>
-                          <iframe
-                            title={`PDF Letter ${wmoViewingPdfLetter.referenceNo}`}
-                            srcDoc={String(wmoViewingPdfLetter.pdfHtml || '').replace('window.print();', '')}
-                            style={{
-                              width: '100%',
-                              height: '100%',
-                              border: '1px solid #cbd5e1',
-                              borderRadius: '8px',
-                              backgroundColor: '#ffffff',
-                            }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
                 </div>
               );
             })()}
@@ -19662,12 +19526,49 @@ export default function ETenderSystemPage() {
                 selectedTenderId={selectedTenderId}
                 onSelectTenderId={setSelectedTenderId}
                 onOpenApprovedRateModal={() => setShowApprovedItemModal(true)}
-                onOpenRequestLetter={() => {
-                  setWmoOpenedFromTenderAsst(true);
-                  setWmoActiveWindow('QUOTATION_ENTRY');
-                  setWmoSubTab('NEW_REQ');
-                  setActiveView('WARD_MO');
-                  showToast('📄 Request Letter – Ward Medical Officer (புதிய கோரிக்கை கடிதம் தயாரித்தல்)');
+                onOpenRequestLetter={(sourceTender, manualRec) => {
+                  const rawRef = String(
+                    manualRec?.referenceNo ||
+                      sourceTender?.originalRefNo ||
+                      sourceTender?.tenderFileNo ||
+                      ''
+                  ).trim();
+                  const cleanRef = normalizeWmoRefKey(rawRef);
+                  const matchedTender =
+                    (tenders || []).find((t) => {
+                      if (!t || t.isDeleted) return false;
+                      if (sourceTender?.id && t.id === sourceTender.id) return true;
+                      const tRef = normalizeWmoRefKey(t.originalRefNo || t.tenderFileNo || t.quotationRefNo || '');
+                      return cleanRef && tRef.toLowerCase() === cleanRef.toLowerCase();
+                    }) || sourceTender;
+                  const resolvedTender = matchedTender
+                    ? {
+                        ...matchedTender,
+                        originalRefNo: matchedTender.originalRefNo || rawRef,
+                        tenderFileNo: matchedTender.tenderFileNo || rawRef,
+                        wardName: matchedTender.wardName || manualRec?.wardName || '',
+                        items:
+                          Array.isArray(matchedTender.items) && matchedTender.items.length > 0
+                            ? matchedTender.items
+                            : Array.isArray(manualRec?.items)
+                            ? manualRec.items
+                            : [],
+                      }
+                    : {
+                        originalRefNo: rawRef,
+                        tenderFileNo: rawRef,
+                        wardName: manualRec?.wardName || '',
+                        requisitionDate: manualRec?.quotationDate || '',
+                        items: Array.isArray(manualRec?.items) ? manualRec.items : [],
+                      };
+                  const builtLetter = buildQuotationLetterHtmlAndMeta(resolvedTender);
+                  if (builtLetter && builtLetter.pdfHtml) {
+                    const savedRec = saveWmoCompletedPdfLetterToDb(builtLetter, true);
+                    setWmoViewingPdfLetter(savedRec || builtLetter);
+                    showToast(`📄 Request Letter opened for ${cleanRef || builtLetter.referenceNo}`);
+                  } else {
+                    alert('No Request Letter details found for the selected Reference Number.');
+                  }
                 }}
                 onSyncApprovedMaster={() => {
                   setApprovedRateMasterList(loadApprovedRateMasterList());
@@ -29039,6 +28940,135 @@ export default function ETenderSystemPage() {
                 </div>
               );
             })()}
+          </div>
+        )}
+
+        {/* Global Modal Preview for Request / Stored PDF Letter (Works from Ward MO & Tender Assistant Dashboard) */}
+        {wmoViewingPdfLetter && (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              backgroundColor: 'rgba(15, 23, 42, 0.72)',
+              zIndex: 9999,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '1rem',
+            }}
+            onClick={() => setWmoViewingPdfLetter(null)}
+          >
+            <div
+              style={{
+                backgroundColor: '#ffffff',
+                borderRadius: '14px',
+                width: '100%',
+                maxWidth: '940px',
+                height: '90vh',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+                boxShadow: '0 20px 50px rgba(0,0,0,0.35)',
+                border: '2px solid #1e3a8a',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div
+                style={{
+                  backgroundColor: '#0b3558',
+                  color: '#ffffff',
+                  padding: '0.75rem 1.15rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '0.5rem',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '0.92rem', fontWeight: '900' }}>
+                    📄 Request Letter — {wmoViewingPdfLetter.referenceNo} ({wmoViewingPdfLetter.requirementType})
+                  </div>
+                  <div style={{ fontSize: '0.74rem', color: '#bae6fd', fontWeight: '700' }}>
+                    Ward: {wmoViewingPdfLetter.wardName} | Date: {wmoViewingPdfLetter.letterDate} | Official Reference Letter
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const htmlStr = wmoViewingPdfLetter.pdfHtml;
+                      if (!htmlStr) {
+                        handleDownloadWmoPdfLetterByRef(wmoViewingPdfLetter.referenceNo);
+                        return;
+                      }
+                      const printWin = window.open('', '_blank', 'width=900,height=800');
+                      if (printWin) {
+                        printWin.document.open();
+                        printWin.document.write(htmlStr);
+                        printWin.document.close();
+                      } else {
+                        const blob = new Blob([htmlStr], { type: 'text/html;charset=utf-8' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `${String(wmoViewingPdfLetter.referenceNo || 'Request_Letter').replace(/[^a-zA-Z0-9_-]/g, '_')}_Request_Letter.html`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }
+                      showToast(`✓ Request Letter opened for Print / PDF Download (${wmoViewingPdfLetter.referenceNo})`);
+                    }}
+                    style={{
+                      backgroundColor: '#16a34a',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '7px',
+                      padding: '6px 14px',
+                      fontSize: '0.78rem',
+                      fontWeight: '900',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                    }}
+                  >
+                    <Download size={14} /> Download / Print PDF Letter
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWmoViewingPdfLetter(null)}
+                    style={{
+                      backgroundColor: '#ef4444',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '7px',
+                      padding: '6px 12px',
+                      fontSize: '0.78rem',
+                      fontWeight: '900',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    <X size={14} /> Close
+                  </button>
+                </div>
+              </div>
+              <div style={{ flex: 1, backgroundColor: '#f1f5f9', padding: '0.5rem' }}>
+                <iframe
+                  title={`Request Letter ${wmoViewingPdfLetter.referenceNo}`}
+                  srcDoc={String(wmoViewingPdfLetter.pdfHtml || '').replace('window.print();', '')}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '8px',
+                    backgroundColor: '#ffffff',
+                  }}
+                />
+              </div>
+            </div>
           </div>
         )}
       </div>
