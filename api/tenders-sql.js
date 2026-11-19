@@ -183,20 +183,36 @@ async function ensureSchema(db) {
       ward_name VARCHAR(255),
       financial_year VARCHAR(64) DEFAULT '2026-2027',
       quotation_period VARCHAR(255) DEFAULT 'Q1 – April to June',
-      period_from_date DATE,
-      period_to_date DATE,
-      quotation_call_date DATE,
-      last_date_for_receipt DATE,
-      comparative_statement_date DATE,
-      tender_open_date DATE,
+      period_from_date VARCHAR(64),
+      period_to_date VARCHAR(64),
+      quotation_call_date VARCHAR(64),
+      last_date_for_receipt VARCHAR(64),
+      comparative_statement_date VARCHAR(64),
+      tender_open_date VARCHAR(64),
+      quotation_period_from VARCHAR(64),
+      quotation_period_to VARCHAR(64),
+      quotation_last_date VARCHAR(64),
+      quotation_period_display VARCHAR(255),
       save_status VARCHAR(64) DEFAULT 'Saved',
       lock_status BOOLEAN DEFAULT FALSE,
       hidden_status BOOLEAN DEFAULT FALSE,
       saved_by VARCHAR(255),
       saved_date_time TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
       remarks TEXT
     );`
   );
+  await safeExec(db, `ALTER TABLE quotation_date_settings ALTER COLUMN period_from_date TYPE VARCHAR(64) USING period_from_date::text;`);
+  await safeExec(db, `ALTER TABLE quotation_date_settings ALTER COLUMN period_to_date TYPE VARCHAR(64) USING period_to_date::text;`);
+  await safeExec(db, `ALTER TABLE quotation_date_settings ALTER COLUMN quotation_call_date TYPE VARCHAR(64) USING quotation_call_date::text;`);
+  await safeExec(db, `ALTER TABLE quotation_date_settings ALTER COLUMN last_date_for_receipt TYPE VARCHAR(64) USING last_date_for_receipt::text;`);
+  await safeExec(db, `ALTER TABLE quotation_date_settings ALTER COLUMN comparative_statement_date TYPE VARCHAR(64) USING comparative_statement_date::text;`);
+  await safeExec(db, `ALTER TABLE quotation_date_settings ALTER COLUMN tender_open_date TYPE VARCHAR(64) USING tender_open_date::text;`);
+  await safeExec(db, `ALTER TABLE quotation_date_settings ADD COLUMN IF NOT EXISTS quotation_period_from VARCHAR(64);`);
+  await safeExec(db, `ALTER TABLE quotation_date_settings ADD COLUMN IF NOT EXISTS quotation_period_to VARCHAR(64);`);
+  await safeExec(db, `ALTER TABLE quotation_date_settings ADD COLUMN IF NOT EXISTS quotation_last_date VARCHAR(64);`);
+  await safeExec(db, `ALTER TABLE quotation_date_settings ADD COLUMN IF NOT EXISTS quotation_period_display VARCHAR(255);`);
+  await safeExec(db, `ALTER TABLE quotation_date_settings ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;`);
 
   await safeExec(
     db,
@@ -211,9 +227,22 @@ async function ensureSchema(db) {
       company_name VARCHAR(500) NOT NULL,
       company_address TEXT NOT NULL DEFAULT '',
       company_email VARCHAR(255),
+      company_gstin VARCHAR(64) DEFAULT '',
+      company_pan VARCHAR(64) DEFAULT '',
+      company_phone VARCHAR(64) DEFAULT '',
       ward_name VARCHAR(255),
       financial_year VARCHAR(64),
       quotation_period VARCHAR(255),
+      letter_number VARCHAR(255) DEFAULT '',
+      pdf_file_path TEXT DEFAULT '',
+      generated_at VARCHAR(128) DEFAULT '',
+      downloaded_at VARCHAR(128) DEFAULT '',
+      sent_at VARCHAR(128) DEFAULT '',
+      email_status VARCHAR(64) DEFAULT 'Pending',
+      dispatch_status VARCHAR(64) DEFAULT 'Registered',
+      error_message TEXT DEFAULT '',
+      retry_count INTEGER DEFAULT 0,
+      enclosure_snapshot_json TEXT DEFAULT '',
       saved_by VARCHAR(255),
       saved_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
     );`
@@ -221,6 +250,122 @@ async function ensureSchema(db) {
   await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS unique_no VARCHAR(255);`);
   await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS permanent_no VARCHAR(255);`);
   await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS primary_no VARCHAR(255);`);
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS company_gstin VARCHAR(64) DEFAULT '';`);
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS company_pan VARCHAR(64) DEFAULT '';`);
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS company_phone VARCHAR(64) DEFAULT '';`);
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS letter_number VARCHAR(255) DEFAULT '';`);
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS pdf_file_path TEXT DEFAULT '';`);
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS generated_at VARCHAR(128) DEFAULT '';`);
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS downloaded_at VARCHAR(128) DEFAULT '';`);
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS sent_at VARCHAR(128) DEFAULT '';`);
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS email_status VARCHAR(64) DEFAULT 'Pending';`);
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS dispatch_status VARCHAR(64) DEFAULT 'Registered';`);
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS error_message TEXT DEFAULT '';`);
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS retry_count INTEGER DEFAULT 0;`);
+  await safeExec(db, `ALTER TABLE quotation_company_list ADD COLUMN IF NOT EXISTS enclosure_snapshot_json TEXT DEFAULT '';`);
+
+  // E-Tender Quotation Permanent Tables (Requirement 5: quotation_references, quotation_companies, quotation_letter_dispatch, quotation_email_logs, quotation_database_backups)
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS quotation_references (
+      reference_id BIGSERIAL PRIMARY KEY,
+      reference_no VARCHAR(255) UNIQUE NOT NULL,
+      subject TEXT DEFAULT '',
+      ward_name VARCHAR(255) DEFAULT '',
+      financial_year VARCHAR(64) DEFAULT '2026-2027',
+      quotation_period_from VARCHAR(64) DEFAULT '',
+      quotation_period_to VARCHAR(64) DEFAULT '',
+      quotation_last_date VARCHAR(64) DEFAULT '',
+      quotation_period_display VARCHAR(255) DEFAULT '',
+      created_date VARCHAR(64) DEFAULT '',
+      status VARCHAR(64) DEFAULT 'Active',
+      created_by VARCHAR(255) DEFAULT 'Tender Assistant',
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    );`
+  );
+
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS quotation_companies (
+      company_db_id BIGSERIAL PRIMARY KEY,
+      company_id VARCHAR(255) NOT NULL,
+      reference_id BIGINT,
+      reference_no VARCHAR(255) NOT NULL,
+      company_slot_label VARCHAR(255) DEFAULT '',
+      company_name VARCHAR(500) NOT NULL,
+      company_address TEXT NOT NULL DEFAULT '',
+      email_address VARCHAR(255) DEFAULT '',
+      phone_number VARCHAR(64) DEFAULT '',
+      gst_number VARCHAR(64) DEFAULT '',
+      pan_number VARCHAR(64) DEFAULT '',
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (reference_no, company_id)
+    );`
+  );
+
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS quotation_letter_dispatch (
+      dispatch_id BIGSERIAL PRIMARY KEY,
+      reference_id BIGINT,
+      reference_no VARCHAR(255) NOT NULL,
+      company_id VARCHAR(255) NOT NULL,
+      company_name VARCHAR(500) DEFAULT '',
+      company_address TEXT DEFAULT '',
+      email_address VARCHAR(255) DEFAULT '',
+      letter_number VARCHAR(255) DEFAULT '',
+      pdf_file_path TEXT DEFAULT '',
+      generated_at VARCHAR(128) DEFAULT '',
+      downloaded_at VARCHAR(128) DEFAULT '',
+      email_status VARCHAR(64) DEFAULT 'Pending',
+      dispatch_status VARCHAR(64) DEFAULT 'Generated',
+      sent_at VARCHAR(128) DEFAULT '',
+      error_message TEXT DEFAULT '',
+      retry_count INTEGER DEFAULT 0,
+      quotation_period_display VARCHAR(255) DEFAULT '',
+      quotation_last_date VARCHAR(64) DEFAULT '',
+      enclosure_snapshot_json TEXT DEFAULT '',
+      letter_html_snapshot TEXT DEFAULT '',
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (reference_no, company_id)
+    );`
+  );
+
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS quotation_email_logs (
+      log_id BIGSERIAL PRIMARY KEY,
+      reference_id BIGINT,
+      reference_no VARCHAR(255) NOT NULL,
+      company_id VARCHAR(255) NOT NULL,
+      company_name VARCHAR(500) DEFAULT '',
+      recipient_email VARCHAR(500) NOT NULL,
+      email_status VARCHAR(64) NOT NULL,
+      error_message TEXT DEFAULT '',
+      sent_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      sent_at_display VARCHAR(128) DEFAULT '',
+      retry_count INTEGER DEFAULT 0
+    );`
+  );
+
+  await safeExec(
+    db,
+    `CREATE TABLE IF NOT EXISTS quotation_database_backups (
+      backup_id BIGSERIAL PRIMARY KEY,
+      reference_no VARCHAR(255) NOT NULL,
+      backup_label VARCHAR(255) DEFAULT 'AUTO_BACKUP',
+      backup_status VARCHAR(64) DEFAULT 'Completed',
+      companies_count INTEGER DEFAULT 0,
+      letters_count INTEGER DEFAULT 0,
+      email_logs_count INTEGER DEFAULT 0,
+      backup_payload_json TEXT NOT NULL,
+      created_by VARCHAR(255) DEFAULT 'System Auto Backup',
+      backup_date_display VARCHAR(128) DEFAULT '',
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    );`
+  );
 
   await safeExec(
     db,
@@ -374,6 +519,132 @@ function formatDateTimeCol(dt) {
     return `${d}/${m}/${y} ${hh}:${mm}:${ss}`;
   } catch {
     return String(dt);
+  }
+}
+
+function sanitizeEmailAddressString(rawEmail) {
+  const s = String(rawEmail || '')
+    .trim()
+    .replace(/\s*@\s*/g, '@')
+    .replace(/\s*\.\s*/g, '.')
+    .replace(/\s+/g, '');
+  return s;
+}
+
+const MONTH_NAMES_FULL = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+function parseDatePartsFlexible(dateStr) {
+  const raw = String(dateStr || '').trim();
+  if (!raw) return null;
+  const dmy = raw.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  if (dmy) {
+    const day = parseInt(dmy[1], 10);
+    const month = parseInt(dmy[2], 10);
+    const year = parseInt(dmy[3], 10);
+    if (month >= 1 && month <= 12 && year >= 1990 && year <= 2100) {
+      return { day, month, year };
+    }
+  }
+  const ymd = raw.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})/);
+  if (ymd) {
+    const year = parseInt(ymd[1], 10);
+    const month = parseInt(ymd[2], 10);
+    const day = parseInt(ymd[3], 10);
+    if (month >= 1 && month <= 12 && year >= 1990 && year <= 2100) {
+      return { day, month, year };
+    }
+  }
+  return null;
+}
+
+function buildQuotationPeriodDisplayServer({
+  quotationPeriod,
+  financialYear,
+  periodFromDate,
+  periodToDate,
+  explicitDisplay,
+}) {
+  const explicit = String(explicitDisplay || '').trim();
+  if (explicit && /\d{4}\s+to\s+.*\d{4}/i.test(explicit)) {
+    return explicit;
+  }
+  const fromParts = parseDatePartsFlexible(periodFromDate);
+  const toParts = parseDatePartsFlexible(periodToDate);
+  if (fromParts && toParts) {
+    return `${MONTH_NAMES_FULL[fromParts.month - 1]} ${fromParts.year} to ${MONTH_NAMES_FULL[toParts.month - 1]} ${toParts.year}`;
+  }
+  const fyMatch = String(financialYear || '2026-2027').match(/(\d{4})\D+(\d{4})/);
+  const startYr = fyMatch ? parseInt(fyMatch[1], 10) : 2026;
+  const endYr = fyMatch ? parseInt(fyMatch[2], 10) : startYr + 1;
+  const qp = String(quotationPeriod || '');
+  if (/October\s*to\s*March/i.test(qp) || /\bH2\b/i.test(qp)) {
+    return `October ${startYr} to March ${endYr}`;
+  }
+  if (/April\s*to\s*September/i.test(qp) || /\bH1\b/i.test(qp)) {
+    return `April ${startYr} to September ${startYr}`;
+  }
+  if (/April\s*to\s*June/i.test(qp) || /\bQ1\b/i.test(qp)) {
+    return `April ${startYr} to June ${startYr}`;
+  }
+  if (/July\s*to\s*September/i.test(qp) || /\bQ2\b/i.test(qp)) {
+    return `July ${startYr} to September ${startYr}`;
+  }
+  if (/October\s*to\s*December/i.test(qp) || /\bQ3\b/i.test(qp)) {
+    return `October ${startYr} to December ${startYr}`;
+  }
+  if (/January\s*to\s*March/i.test(qp) || /\bQ4\b/i.test(qp)) {
+    return `January ${endYr} to March ${endYr}`;
+  }
+  if (/Full\s*Year|April\s*to\s*March/i.test(qp)) {
+    return `April ${startYr} to March ${endYr}`;
+  }
+  if (explicit) return explicit;
+  return `October ${startYr} to March ${endYr}`;
+}
+
+async function createReferenceSnapshotBackupInDb(db, referenceNo, backupLabel = 'AUTO_BACKUP', createdBy = 'System Auto Backup') {
+  const cleanRef = String(referenceNo || '').split(/\s+Dated:/i)[0].trim();
+  if (!cleanRef) return null;
+  try {
+    const [refRows, dateRows, compListRows, compTableRows, dispatchRows, emailLogRows, taFileRows] = await Promise.all([
+      db.query(`SELECT * FROM quotation_references WHERE LOWER(reference_no) = LOWER($1)`, [cleanRef]),
+      db.query(`SELECT * FROM quotation_date_settings WHERE LOWER(reference_no) = LOWER($1)`, [cleanRef]),
+      db.query(`SELECT * FROM quotation_company_list WHERE LOWER(reference_no) = LOWER($1) ORDER BY id ASC`, [cleanRef]),
+      db.query(`SELECT * FROM quotation_companies WHERE LOWER(reference_no) = LOWER($1) ORDER BY company_db_id ASC`, [cleanRef]),
+      db.query(`SELECT * FROM quotation_letter_dispatch WHERE LOWER(reference_no) = LOWER($1) ORDER BY dispatch_id ASC`, [cleanRef]),
+      db.query(`SELECT * FROM quotation_email_logs WHERE LOWER(reference_no) = LOWER($1) ORDER BY log_id DESC LIMIT 200`, [cleanRef]),
+      db.query(`SELECT * FROM tender_assistant_comparative_files WHERE LOWER(reference_no) = LOWER($1)`, [cleanRef]),
+    ]);
+    const nowDisplay = formatNowIstDdMmYyyyTime();
+    const payload = {
+      referenceNo: cleanRef,
+      backupLabel,
+      backupDateDisplay: nowDisplay,
+      quotationReferences: refRows.rows,
+      quotationDateSettings: dateRows.rows,
+      quotationCompanyList: compListRows.rows,
+      quotationCompanies: compTableRows.rows,
+      quotationLetterDispatch: dispatchRows.rows,
+      quotationEmailLogs: emailLogRows.rows,
+      tenderAssistantComparativeFiles: taFileRows.rows,
+    };
+    const companiesCount = Math.max(compListRows.rows.length, compTableRows.rows.length);
+    const lettersCount = dispatchRows.rows.length || companiesCount;
+    const emailLogsCount = emailLogRows.rows.length;
+    const ins = await db.query(
+      `INSERT INTO quotation_database_backups
+        (reference_no, backup_label, backup_status, companies_count, letters_count, email_logs_count, backup_payload_json, created_by, backup_date_display, created_at)
+       VALUES ($1, $2, 'Completed', $3, $4, $5, $6, $7, $8, NOW())
+       RETURNING backup_id, reference_no, backup_label, backup_status, companies_count, letters_count, email_logs_count, created_by, backup_date_display, created_at`,
+      [cleanRef, backupLabel, companiesCount, lettersCount, emailLogsCount, JSON.stringify(payload), createdBy, nowDisplay]
+    );
+    return ins.rows[0] || null;
+  } catch (err) {
+    console.error('Auto backup warning:', err.message);
+    return null;
   }
 }
 
@@ -1626,7 +1897,7 @@ export default async function handler(req, res) {
       }
     }
 
-    // 9. Quotation Date Settings (`quotation_date_settings`)
+    // 9. Quotation Date Settings (`quotation_date_settings` & `quotation_references`)
     if (route === 'quotation-date-settings') {
       if (req.method === 'GET') {
         const q = await db.query(
@@ -1635,32 +1906,63 @@ export default async function handler(req, res) {
            ORDER BY id DESC LIMIT 500`
         );
         return res.status(200).json(
-          q.rows.map((r) => ({
-            id: r.id,
-            referenceNo: r.reference_no,
-            wardId: r.ward_id,
-            wardName: r.ward_name,
-            financialYear: r.financial_year,
-            quotationPeriod: r.quotation_period,
-            periodFromDate: r.period_from_date,
-            periodToDate: r.period_to_date,
-            quotationCallDate: r.quotation_call_date,
-            lastDateForReceipt: r.last_date_for_receipt,
-            comparativeStatementDate: r.comparative_statement_date,
-            tenderOpenDate: r.tender_open_date,
-            saveStatus: r.save_status,
-            lockStatus: Boolean(r.lock_status),
-            hiddenStatus: Boolean(r.hidden_status),
-            savedBy: r.saved_by,
-            savedDateTime: formatDateTimeCol(r.saved_date_time),
-            remarks: r.remarks,
-          }))
+          q.rows.map((r) => {
+            const pFrom = r.quotation_period_from || r.period_from_date || '';
+            const pTo = r.quotation_period_to || r.period_to_date || '';
+            const lastDate = r.quotation_last_date || r.last_date_for_receipt || '';
+            const periodDisp = buildQuotationPeriodDisplayServer({
+              quotationPeriod: r.quotation_period,
+              financialYear: r.financial_year,
+              periodFromDate: pFrom,
+              periodToDate: pTo,
+              explicitDisplay: r.quotation_period_display,
+            });
+            return {
+              id: r.id,
+              referenceNo: r.reference_no,
+              wardId: r.ward_id,
+              wardName: r.ward_name,
+              financialYear: r.financial_year,
+              quotationPeriod: r.quotation_period,
+              periodFromDate: pFrom,
+              periodToDate: pTo,
+              quotationPeriodFrom: pFrom,
+              quotationPeriodTo: pTo,
+              quotationCallDate: r.quotation_call_date || '',
+              lastDateForReceipt: lastDate,
+              quotationLastDate: lastDate,
+              quotationPeriodDisplay: periodDisp,
+              comparativeStatementDate: r.comparative_statement_date || '',
+              tenderOpenDate: r.tender_open_date || '',
+              saveStatus: r.save_status,
+              lockStatus: Boolean(r.lock_status),
+              hiddenStatus: Boolean(r.hidden_status),
+              savedBy: r.saved_by,
+              savedDateTime: formatDateTimeCol(r.saved_date_time),
+              updatedAt: formatDateTimeCol(r.updated_at || r.saved_date_time),
+              remarks: r.remarks,
+            };
+          })
         );
       }
 
       if (req.method === 'POST') {
         const refNo = String(body.referenceNo || '').split(/\s+Dated:/i)[0].trim();
         if (!refNo) return res.status(400).json({ error: 'referenceNo required' });
+        const pFrom = String(body.periodFromDate || body.quotationPeriodFrom || '').trim() || null;
+        const pTo = String(body.periodToDate || body.quotationPeriodTo || '').trim() || null;
+        const callDate = String(body.quotationCallDate || '').trim() || null;
+        const lastDate = String(body.lastDateForReceipt || body.quotationLastDate || '').trim() || null;
+        const compDate = String(body.comparativeStatementDate || '').trim() || null;
+        const openDate = String(body.tenderOpenDate || '').trim() || null;
+        const periodDisplay = buildQuotationPeriodDisplayServer({
+          quotationPeriod: body.quotationPeriod,
+          financialYear: body.financialYear,
+          periodFromDate: pFrom,
+          periodToDate: pTo,
+          explicitDisplay: body.quotationPeriodDisplay,
+        });
+
         const existingQ = await db.query(
           `SELECT * FROM quotation_date_settings WHERE LOWER(reference_no) = LOWER($1) LIMIT 1`,
           [refNo]
@@ -1673,12 +1975,23 @@ export default async function handler(req, res) {
                  ward_name = COALESCE($3, ward_name),
                  financial_year = COALESCE($4, financial_year),
                  quotation_period = COALESCE($5, quotation_period),
-                 save_status = COALESCE($6, save_status),
-                 lock_status = COALESCE($7, lock_status),
-                 hidden_status = COALESCE($8, hidden_status),
-                 saved_by = COALESCE($9, saved_by),
+                 period_from_date = COALESCE($6, period_from_date),
+                 period_to_date = COALESCE($7, period_to_date),
+                 quotation_call_date = COALESCE($8, quotation_call_date),
+                 last_date_for_receipt = COALESCE($9, last_date_for_receipt),
+                 comparative_statement_date = COALESCE($10, comparative_statement_date),
+                 tender_open_date = COALESCE($11, tender_open_date),
+                 quotation_period_from = COALESCE($6, quotation_period_from),
+                 quotation_period_to = COALESCE($7, quotation_period_to),
+                 quotation_last_date = COALESCE($9, quotation_last_date),
+                 quotation_period_display = COALESCE($12, quotation_period_display),
+                 save_status = COALESCE($13, save_status),
+                 lock_status = COALESCE($14, lock_status),
+                 hidden_status = COALESCE($15, hidden_status),
+                 saved_by = COALESCE($16, saved_by),
                  saved_date_time = NOW(),
-                 remarks = COALESCE($10, remarks)
+                 updated_at = NOW(),
+                 remarks = COALESCE($17, remarks)
              WHERE id = $1`,
             [
               existing.id,
@@ -1686,6 +1999,13 @@ export default async function handler(req, res) {
               body.wardName || null,
               body.financialYear || null,
               body.quotationPeriod || null,
+              pFrom,
+              pTo,
+              callDate,
+              lastDate,
+              compDate,
+              openDate,
+              periodDisplay,
               body.saveStatus || 'Saved',
               body.lockStatus !== undefined ? Boolean(body.lockStatus) : existing.lock_status,
               body.hiddenStatus !== undefined ? Boolean(body.hiddenStatus) : existing.hidden_status,
@@ -1696,14 +2016,25 @@ export default async function handler(req, res) {
         } else {
           await db.query(
             `INSERT INTO quotation_date_settings
-              (reference_no, ward_id, ward_name, financial_year, quotation_period, save_status, lock_status, hidden_status, saved_by, saved_date_time, remarks)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW(),$10)`,
+              (reference_no, ward_id, ward_name, financial_year, quotation_period,
+               period_from_date, period_to_date, quotation_call_date, last_date_for_receipt,
+               comparative_statement_date, tender_open_date,
+               quotation_period_from, quotation_period_to, quotation_last_date, quotation_period_display,
+               save_status, lock_status, hidden_status, saved_by, saved_date_time, updated_at, remarks)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$6,$7,$9,$12,$13,$14,$15,$16,NOW(),NOW(),$17)`,
             [
               refNo,
               body.wardId || 'M1',
               body.wardName || 'Female Ward - 1',
               body.financialYear || '2026-2027',
               body.quotationPeriod || 'Q1 – April to June',
+              pFrom,
+              pTo,
+              callDate,
+              lastDate,
+              compDate,
+              openDate,
+              periodDisplay,
               body.saveStatus || 'Saved',
               Boolean(body.lockStatus),
               Boolean(body.hiddenStatus),
@@ -1712,69 +2043,757 @@ export default async function handler(req, res) {
             ]
           );
         }
-        return res.status(200).json({ ...body, referenceNo: refNo, savedDateTime: formatNowIstDdMmYyyyTime() });
+
+        // Mirror to quotation_references table
+        await safeExec(
+          db,
+          `INSERT INTO quotation_references
+            (reference_no, subject, ward_name, financial_year, quotation_period_from, quotation_period_to, quotation_last_date, quotation_period_display, created_date, status, created_by, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
+           ON CONFLICT (reference_no) DO UPDATE SET
+             ward_name = COALESCE(EXCLUDED.ward_name, quotation_references.ward_name),
+             financial_year = COALESCE(EXCLUDED.financial_year, quotation_references.financial_year),
+             quotation_period_from = COALESCE(NULLIF(EXCLUDED.quotation_period_from, ''), quotation_references.quotation_period_from),
+             quotation_period_to = COALESCE(NULLIF(EXCLUDED.quotation_period_to, ''), quotation_references.quotation_period_to),
+             quotation_last_date = COALESCE(NULLIF(EXCLUDED.quotation_last_date, ''), quotation_references.quotation_last_date),
+             quotation_period_display = COALESCE(NULLIF(EXCLUDED.quotation_period_display, ''), quotation_references.quotation_period_display),
+             status = COALESCE(EXCLUDED.status, quotation_references.status),
+             updated_at = NOW()`,
+          [
+            refNo,
+            body.subject || `Quotation Call - ${refNo}`,
+            body.wardName || '',
+            body.financialYear || '2026-2027',
+            pFrom || '',
+            pTo || '',
+            lastDate || '',
+            periodDisplay || '',
+            callDate || formatNowIstDdMmYyyyTime().split(' ')[0],
+            body.saveStatus || 'Active',
+            body.savedBy || 'Tender Assistant',
+          ]
+        );
+
+        await createReferenceSnapshotBackupInDb(db, refNo, 'DATE_SETTINGS_SAVED', body.savedBy || 'Tender Assistant');
+
+        return res.status(200).json({
+          ...body,
+          referenceNo: refNo,
+          periodFromDate: pFrom || '',
+          periodToDate: pTo || '',
+          quotationPeriodFrom: pFrom || '',
+          quotationPeriodTo: pTo || '',
+          quotationLastDate: lastDate || '',
+          lastDateForReceipt: lastDate || '',
+          quotationPeriodDisplay: periodDisplay,
+          savedDateTime: formatNowIstDdMmYyyyTime(),
+        });
       }
     }
 
-    // 10. Quotation Companies (`quotation_company_list`)
+    // 10. Quotation Companies (`quotation_company_list`, `quotation_companies`, `quotation_letter_dispatch`)
     if (route === 'quotation-companies') {
       if (req.method === 'GET') {
-        const refFilter = String(req.query?.referenceNo || '').trim();
+        const refFilter = String(req.query?.referenceNo || '').split(/\s+Dated:/i)[0].trim();
         const q = refFilter
           ? await db.query(
               `SELECT * FROM quotation_company_list WHERE LOWER(reference_no) = LOWER($1) ORDER BY id ASC`,
               [refFilter]
             )
-          : await db.query(`SELECT * FROM quotation_company_list ORDER BY id ASC LIMIT 1000`);
+          : await db.query(`SELECT * FROM quotation_company_list ORDER BY id ASC LIMIT 2000`);
+
+        const dispatchQ = refFilter
+          ? await db.query(
+              `SELECT * FROM quotation_letter_dispatch WHERE LOWER(reference_no) = LOWER($1) ORDER BY dispatch_id ASC`,
+              [refFilter]
+            )
+          : await db.query(`SELECT * FROM quotation_letter_dispatch ORDER BY dispatch_id ASC LIMIT 2000`);
+        const dispatchMap = new Map();
+        for (const d of dispatchQ.rows) {
+          dispatchMap.set(`${String(d.reference_no || '').toLowerCase()}::${String(d.company_id || '').toLowerCase()}`, d);
+          if (d.company_name) {
+            dispatchMap.set(`${String(d.reference_no || '').toLowerCase()}::name::${String(d.company_name || '').trim().toLowerCase()}`, d);
+          }
+        }
+
+        // Guarantee unique company_id per company within each reference_no
+        const usedIdsByRef = new Map();
         return res.status(200).json(
-          q.rows.map((r) => ({
-            id: r.company_id || `COMP-${r.id}`,
-            companyId: r.company_id || `COMP-${r.id}`,
-            referenceNo: r.reference_no,
-            companySlotLabel: r.company_slot_label,
-            companyName: r.company_name,
-            name: r.company_name,
-            companyAddress: r.company_address,
-            address: r.company_address,
-            companyEmail: r.company_email,
-            email: r.company_email,
-            wardName: r.ward_name,
-            financialYear: r.financial_year,
-            quotationPeriod: r.quotation_period,
-          }))
+          q.rows.map((r, rowIdx) => {
+            const refKey = String(r.reference_no || '').toLowerCase();
+            if (!usedIdsByRef.has(refKey)) usedIdsByRef.set(refKey, new Set());
+            const refSet = usedIdsByRef.get(refKey);
+            let compId = String(r.company_id || '').trim();
+            if (!compId || refSet.has(compId.toLowerCase())) {
+              let seq = refSet.size + 1;
+              while (refSet.has(`comp-${String(seq).padStart(3, '0')}`)) seq += 1;
+              compId = `COMP-${String(seq).padStart(3, '0')}`;
+            }
+            refSet.add(compId.toLowerCase());
+
+            const dMatch =
+              dispatchMap.get(`${refKey}::${compId.toLowerCase()}`) ||
+              dispatchMap.get(`${refKey}::name::${String(r.company_name || '').trim().toLowerCase()}`) ||
+              null;
+
+            const cleanEmail = sanitizeEmailAddressString(r.company_email || dMatch?.email_address || '');
+            const letterNum = r.letter_number || dMatch?.letter_number || `${r.reference_no}/${compId}`;
+            const genAt = r.generated_at || dMatch?.generated_at || formatDateTimeCol(r.saved_at);
+            const dlAt = r.downloaded_at || dMatch?.downloaded_at || '';
+            const sentAt = r.sent_at || dMatch?.sent_at || '';
+            const emailStatus = r.email_status || dMatch?.email_status || (sentAt ? 'Sent' : 'Pending');
+            const dispatchStatus =
+              r.dispatch_status ||
+              dMatch?.dispatch_status ||
+              (sentAt ? 'Dispatched' : dlAt ? 'Downloaded' : genAt ? 'Letter Generated' : 'Registered');
+            const pdfPath =
+              r.pdf_file_path ||
+              dMatch?.pdf_file_path ||
+              `/quotations/${String(r.reference_no || '').replace(/[^a-zA-Z0-9_-]/g, '_')}/${compId}_${String(r.company_name || '').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+
+            return {
+              dbRowId: r.id,
+              id: compId,
+              companyId: compId,
+              referenceNo: r.reference_no,
+              companySlotLabel: r.company_slot_label || `Company ${refSet.size}`,
+              label: r.company_slot_label || `Company ${refSet.size}`,
+              companyName: r.company_name,
+              name: r.company_name,
+              companyAddress: r.company_address,
+              address: r.company_address,
+              companyEmail: cleanEmail,
+              email: cleanEmail,
+              gstin: r.company_gstin || '',
+              pan: r.company_pan || '',
+              phone: r.company_phone || '',
+              wardName: r.ward_name,
+              financialYear: r.financial_year,
+              quotationPeriod: r.quotation_period,
+              letterNumber: letterNum,
+              generatedAt: genAt,
+              downloadedAt: dlAt,
+              sentAt,
+              emailStatus,
+              dispatchStatus,
+              pdfFilePath: pdfPath,
+              errorMessage: r.error_message || dMatch?.error_message || '',
+              retryCount: Number(r.retry_count || dMatch?.retry_count || 0),
+              enclosureSnapshot: safeJsonParse(r.enclosure_snapshot_json || dMatch?.enclosure_snapshot_json, null),
+            };
+          })
         );
       }
 
       if (req.method === 'POST') {
         const refNo = String(body.referenceNo || '').split(/\s+Dated:/i)[0].trim();
         const companies = Array.isArray(body.companies) ? body.companies : [];
+        const savedCompanies = [];
         if (refNo && companies.length > 0) {
+          // Preserve existing dispatch metadata before replacing rows
+          const prevQ = await db.query(
+            `SELECT * FROM quotation_company_list WHERE LOWER(reference_no) = LOWER($1) ORDER BY id ASC`,
+            [refNo]
+          );
+          const prevByName = new Map();
+          const prevById = new Map();
+          for (const pr of prevQ.rows) {
+            if (pr.company_name) prevByName.set(String(pr.company_name).trim().toLowerCase(), pr);
+            if (pr.company_id) prevById.set(String(pr.company_id).trim().toLowerCase(), pr);
+          }
+
           await db.query(`DELETE FROM quotation_company_list WHERE LOWER(reference_no) = LOWER($1)`, [refNo]);
+          const usedIds = new Set();
+
           for (let i = 0; i < companies.length; i += 1) {
             const c = companies[i] || {};
-            const compId = String(c.companyId || c.id || `COMP-${String(i + 1).padStart(3, '0')}`);
             const compName = String(c.name || c.companyName || '').trim();
             if (!compName) continue;
+
+            // Strictly assign sequential or unique COMP-001..COMP-00N without duplicates
+            let compId = String(c.companyId || c.id || '').trim();
+            if (!compId || usedIds.has(compId.toLowerCase())) {
+              let seq = i + 1;
+              while (usedIds.has(`comp-${String(seq).padStart(3, '0')}`)) seq += 1;
+              compId = `COMP-${String(seq).padStart(3, '0')}`;
+            }
+            usedIds.add(compId.toLowerCase());
+
+            const prevRow =
+              prevByName.get(compName.toLowerCase()) ||
+              prevById.get(compId.toLowerCase()) ||
+              null;
+
+            const slotLabel = `Company ${savedCompanies.length + 1}`;
+            const compAddr = String(c.address || c.companyAddress || prevRow?.company_address || '').trim();
+            const compEmail = sanitizeEmailAddressString(c.email || c.companyEmail || prevRow?.company_email || '');
+            const compGstin = String(c.gstin || c.companyGstin || prevRow?.company_gstin || '').trim();
+            const compPan = String(c.pan || c.companyPan || prevRow?.company_pan || '').trim();
+            const compPhone = String(c.phone || c.companyPhone || prevRow?.company_phone || '').trim();
+            const letterNum = String(c.letterNumber || prevRow?.letter_number || `${refNo}/${compId}`).trim();
+            const genAt = String(c.generatedAt || prevRow?.generated_at || formatNowIstDdMmYyyyTime()).trim();
+            const dlAt = String(c.downloadedAt || prevRow?.downloaded_at || '').trim();
+            const sentAt = String(c.sentAt || prevRow?.sent_at || '').trim();
+            const emailStatus = String(c.emailStatus || prevRow?.email_status || (sentAt ? 'Sent' : 'Pending')).trim();
+            const dispatchStatus = String(
+              c.dispatchStatus ||
+                prevRow?.dispatch_status ||
+                (sentAt ? 'Dispatched' : dlAt ? 'Downloaded' : 'Letter Generated')
+            ).trim();
+            const pdfPath = String(
+              c.pdfFilePath ||
+                prevRow?.pdf_file_path ||
+                `/quotations/${refNo.replace(/[^a-zA-Z0-9_-]/g, '_')}/${compId}_${compName.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`
+            ).trim();
+            const errMsg = String(c.errorMessage ?? prevRow?.error_message ?? '').trim();
+            const retryCnt = Number(c.retryCount ?? prevRow?.retry_count ?? 0);
+            const snapshotStr = c.enclosureSnapshot
+              ? JSON.stringify(c.enclosureSnapshot)
+              : prevRow?.enclosure_snapshot_json || '';
+
             await db.query(
               `INSERT INTO quotation_company_list
-                (reference_no, unique_no, permanent_no, primary_no, company_id, company_slot_label, company_name, company_address, company_email, ward_name, financial_year, quotation_period, saved_by, saved_at)
-               VALUES ($1,$1,$1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())`,
+                (reference_no, unique_no, permanent_no, primary_no, company_id, company_slot_label,
+                 company_name, company_address, company_email, company_gstin, company_pan, company_phone,
+                 ward_name, financial_year, quotation_period,
+                 letter_number, pdf_file_path, generated_at, downloaded_at, sent_at,
+                 email_status, dispatch_status, error_message, retry_count, enclosure_snapshot_json,
+                 saved_by, saved_at)
+               VALUES ($1,$1,$1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,NOW())`,
               [
                 refNo,
                 compId,
-                c.label || c.companySlotLabel || `Company ${i + 1}`,
+                slotLabel,
                 compName,
-                String(c.address || c.companyAddress || '').trim(),
-                String(c.email || c.companyEmail || 'company@gmail.com').trim(),
-                body.wardName || c.wardName || '',
-                body.financialYear || c.financialYear || '2026-2027',
-                body.quotationPeriod || c.quotationPeriod || 'Q1 – April to June',
+                compAddr,
+                compEmail,
+                compGstin,
+                compPan,
+                compPhone,
+                body.wardName || c.wardName || prevRow?.ward_name || '',
+                body.financialYear || c.financialYear || prevRow?.financial_year || '2026-2027',
+                body.quotationPeriod || c.quotationPeriod || prevRow?.quotation_period || 'H2 – October to March',
+                letterNum,
+                pdfPath,
+                genAt,
+                dlAt,
+                sentAt,
+                emailStatus,
+                dispatchStatus,
+                errMsg,
+                retryCnt,
+                snapshotStr,
                 body.savedBy || 'Tender Assistant',
               ]
             );
+
+            // Mirror into quotation_companies
+            await safeExec(
+              db,
+              `INSERT INTO quotation_companies
+                (company_id, reference_no, company_slot_label, company_name, company_address, email_address, phone_number, gst_number, pan_number, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
+               ON CONFLICT (reference_no, company_id) DO UPDATE SET
+                 company_slot_label = EXCLUDED.company_slot_label,
+                 company_name = EXCLUDED.company_name,
+                 company_address = EXCLUDED.company_address,
+                 email_address = EXCLUDED.email_address,
+                 phone_number = COALESCE(NULLIF(EXCLUDED.phone_number, ''), quotation_companies.phone_number),
+                 gst_number = COALESCE(NULLIF(EXCLUDED.gst_number, ''), quotation_companies.gst_number),
+                 pan_number = COALESCE(NULLIF(EXCLUDED.pan_number, ''), quotation_companies.pan_number),
+                 updated_at = NOW()`,
+              [compId, refNo, slotLabel, compName, compAddr, compEmail, compPhone, compGstin, compPan]
+            );
+
+            // Mirror into quotation_letter_dispatch
+            await safeExec(
+              db,
+              `INSERT INTO quotation_letter_dispatch
+                (reference_no, company_id, company_name, company_address, email_address,
+                 letter_number, pdf_file_path, generated_at, downloaded_at, email_status,
+                 dispatch_status, sent_at, error_message, retry_count, enclosure_snapshot_json, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())
+               ON CONFLICT (reference_no, company_id) DO UPDATE SET
+                 company_name = EXCLUDED.company_name,
+                 company_address = EXCLUDED.company_address,
+                 email_address = EXCLUDED.email_address,
+                 letter_number = COALESCE(NULLIF(EXCLUDED.letter_number, ''), quotation_letter_dispatch.letter_number),
+                 pdf_file_path = COALESCE(NULLIF(EXCLUDED.pdf_file_path, ''), quotation_letter_dispatch.pdf_file_path),
+                 generated_at = COALESCE(NULLIF(EXCLUDED.generated_at, ''), quotation_letter_dispatch.generated_at),
+                 downloaded_at = COALESCE(NULLIF(EXCLUDED.downloaded_at, ''), quotation_letter_dispatch.downloaded_at),
+                 email_status = COALESCE(NULLIF(EXCLUDED.email_status, ''), quotation_letter_dispatch.email_status),
+                 dispatch_status = COALESCE(NULLIF(EXCLUDED.dispatch_status, ''), quotation_letter_dispatch.dispatch_status),
+                 sent_at = COALESCE(NULLIF(EXCLUDED.sent_at, ''), quotation_letter_dispatch.sent_at),
+                 error_message = EXCLUDED.error_message,
+                 retry_count = GREATEST(EXCLUDED.retry_count, quotation_letter_dispatch.retry_count),
+                 enclosure_snapshot_json = COALESCE(NULLIF(EXCLUDED.enclosure_snapshot_json, ''), quotation_letter_dispatch.enclosure_snapshot_json),
+                 updated_at = NOW()`,
+              [
+                refNo,
+                compId,
+                compName,
+                compAddr,
+                compEmail,
+                letterNum,
+                pdfPath,
+                genAt,
+                dlAt,
+                emailStatus,
+                dispatchStatus,
+                sentAt,
+                errMsg,
+                retryCnt,
+                snapshotStr,
+              ]
+            );
+
+            savedCompanies.push({
+              id: compId,
+              companyId: compId,
+              referenceNo: refNo,
+              companySlotLabel: slotLabel,
+              label: slotLabel,
+              companyName: compName,
+              name: compName,
+              companyAddress: compAddr,
+              address: compAddr,
+              companyEmail: compEmail,
+              email: compEmail,
+              gstin: compGstin,
+              pan: compPan,
+              phone: compPhone,
+              letterNumber: letterNum,
+              generatedAt: genAt,
+              downloadedAt: dlAt,
+              sentAt,
+              emailStatus,
+              dispatchStatus,
+              pdfFilePath: pdfPath,
+              errorMessage: errMsg,
+              retryCount: retryCnt,
+            });
           }
+
+          await createReferenceSnapshotBackupInDb(db, refNo, 'COMPANIES_UPDATED', body.savedBy || 'Tender Assistant');
         }
-        return res.status(200).json({ success: true, referenceNo: refNo, companies });
+        return res.status(200).json({ success: true, referenceNo: refNo, companies: savedCompanies });
+      }
+    }
+
+    // 10B. Quotation Letter Dispatch & Immutable Company Snapshot (`quotation_letter_dispatch`)
+    if (route === 'quotation-letter-dispatch') {
+      if (req.method === 'GET') {
+        const refFilter = String(req.query?.referenceNo || '').split(/\s+Dated:/i)[0].trim();
+        const q = refFilter
+          ? await db.query(
+              `SELECT * FROM quotation_letter_dispatch WHERE LOWER(reference_no) = LOWER($1) ORDER BY dispatch_id ASC`,
+              [refFilter]
+            )
+          : await db.query(`SELECT * FROM quotation_letter_dispatch ORDER BY dispatch_id DESC LIMIT 1000`);
+        return res.status(200).json(
+          q.rows.map((r) => ({
+            dispatchId: r.dispatch_id,
+            referenceNo: r.reference_no,
+            companyId: r.company_id,
+            companyName: r.company_name,
+            companyAddress: r.company_address,
+            emailAddress: r.email_address,
+            letterNumber: r.letter_number,
+            pdfFilePath: r.pdf_file_path,
+            generatedAt: r.generated_at,
+            downloadedAt: r.downloaded_at,
+            emailStatus: r.email_status,
+            dispatchStatus: r.dispatch_status,
+            sentAt: r.sent_at,
+            errorMessage: r.error_message,
+            retryCount: Number(r.retry_count || 0),
+            quotationPeriodDisplay: r.quotation_period_display,
+            quotationLastDate: r.quotation_last_date,
+            enclosureSnapshot: safeJsonParse(r.enclosure_snapshot_json, null),
+            updatedAt: formatDateTimeCol(r.updated_at),
+          }))
+        );
+      }
+
+      if (req.method === 'POST') {
+        const refNo = String(body.referenceNo || '').split(/\s+Dated:/i)[0].trim();
+        const compId = String(body.companyId || '').trim();
+        if (!refNo || !compId) {
+          return res.status(400).json({ error: 'referenceNo and companyId are required' });
+        }
+        const nowStr = formatNowIstDdMmYyyyTime();
+        const actionType = String(body.actionType || 'GENERATED').toUpperCase();
+        const compName = String(body.companyName || '').trim();
+        const compAddr = String(body.companyAddress || '').trim();
+        const compEmail = sanitizeEmailAddressString(body.emailAddress || body.companyEmail || '');
+        const letterNumber = String(body.letterNumber || `${refNo}/${compId}`).trim();
+        const pdfFilePath = String(
+          body.pdfFilePath ||
+            `/quotations/${refNo.replace(/[^a-zA-Z0-9_-]/g, '_')}/${compId}_${compName.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`
+        ).trim();
+        const generatedAt = String(body.generatedAt || nowStr).trim();
+        const downloadedAt = actionType === 'DOWNLOADED' ? String(body.downloadedAt || nowStr).trim() : String(body.downloadedAt || '').trim();
+        const sentAt = actionType === 'EMAIL_SENT' ? String(body.sentAt || nowStr).trim() : String(body.sentAt || '').trim();
+        const emailStatus =
+          actionType === 'EMAIL_SENT'
+            ? 'Sent'
+            : actionType === 'EMAIL_FAILED'
+            ? 'Failed'
+            : String(body.emailStatus || '').trim();
+        const dispatchStatus =
+          actionType === 'EMAIL_SENT'
+            ? 'Dispatched'
+            : actionType === 'DOWNLOADED'
+            ? 'Downloaded'
+            : String(body.dispatchStatus || 'Letter Generated').trim();
+        const errorMessage = actionType === 'EMAIL_SENT' ? '' : String(body.errorMessage || '').trim();
+        const snapshotStr = body.enclosureSnapshot ? JSON.stringify(body.enclosureSnapshot) : '';
+        const htmlSnapshot = String(body.letterHtmlSnapshot || '').trim();
+
+        await db.query(
+          `INSERT INTO quotation_letter_dispatch
+            (reference_no, company_id, company_name, company_address, email_address,
+             letter_number, pdf_file_path, generated_at, downloaded_at, email_status,
+             dispatch_status, sent_at, error_message, retry_count,
+             quotation_period_display, quotation_last_date, enclosure_snapshot_json, letter_html_snapshot, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,COALESCE(NULLIF($10,''),'Pending'),$11,$12,$13,$14,$15,$16,$17,$18,NOW())
+           ON CONFLICT (reference_no, company_id) DO UPDATE SET
+             company_name = COALESCE(NULLIF(EXCLUDED.company_name, ''), quotation_letter_dispatch.company_name),
+             company_address = COALESCE(NULLIF(EXCLUDED.company_address, ''), quotation_letter_dispatch.company_address),
+             email_address = COALESCE(NULLIF(EXCLUDED.email_address, ''), quotation_letter_dispatch.email_address),
+             letter_number = COALESCE(NULLIF(EXCLUDED.letter_number, ''), quotation_letter_dispatch.letter_number),
+             pdf_file_path = COALESCE(NULLIF(EXCLUDED.pdf_file_path, ''), quotation_letter_dispatch.pdf_file_path),
+             generated_at = COALESCE(NULLIF(quotation_letter_dispatch.generated_at, ''), EXCLUDED.generated_at),
+             downloaded_at = COALESCE(NULLIF(EXCLUDED.downloaded_at, ''), quotation_letter_dispatch.downloaded_at),
+             email_status = COALESCE(NULLIF($10, ''), quotation_letter_dispatch.email_status),
+             dispatch_status = CASE
+               WHEN quotation_letter_dispatch.dispatch_status = 'Dispatched' AND EXCLUDED.dispatch_status = 'Downloaded' THEN 'Dispatched'
+               ELSE COALESCE(NULLIF(EXCLUDED.dispatch_status, ''), quotation_letter_dispatch.dispatch_status)
+             END,
+             sent_at = COALESCE(NULLIF(EXCLUDED.sent_at, ''), quotation_letter_dispatch.sent_at),
+             error_message = CASE WHEN $10 = 'Sent' THEN '' WHEN $13 <> '' THEN $13 ELSE quotation_letter_dispatch.error_message END,
+             retry_count = CASE WHEN $14 > 0 THEN quotation_letter_dispatch.retry_count + $14 ELSE quotation_letter_dispatch.retry_count END,
+             quotation_period_display = COALESCE(NULLIF(EXCLUDED.quotation_period_display, ''), quotation_letter_dispatch.quotation_period_display),
+             quotation_last_date = COALESCE(NULLIF(EXCLUDED.quotation_last_date, ''), quotation_letter_dispatch.quotation_last_date),
+             -- Immutable Snapshot Rule: Keep first generated snapshot unless forced
+             enclosure_snapshot_json = COALESCE(NULLIF(quotation_letter_dispatch.enclosure_snapshot_json, ''), EXCLUDED.enclosure_snapshot_json),
+             letter_html_snapshot = COALESCE(NULLIF(EXCLUDED.letter_html_snapshot, ''), quotation_letter_dispatch.letter_html_snapshot),
+             updated_at = NOW()`,
+          [
+            refNo,
+            compId,
+            compName,
+            compAddr,
+            compEmail,
+            letterNumber,
+            pdfFilePath,
+            generatedAt,
+            downloadedAt,
+            emailStatus,
+            dispatchStatus,
+            sentAt,
+            errorMessage,
+            Number(body.incrementRetry ? 1 : 0),
+            String(body.quotationPeriodDisplay || ''),
+            String(body.quotationLastDate || ''),
+            snapshotStr,
+            htmlSnapshot,
+          ]
+        );
+
+        // Also update quotation_company_list row so GET quotation-companies reflects the exact timestamps immediately
+        await db.query(
+          `UPDATE quotation_company_list
+           SET letter_number = COALESCE(NULLIF($3, ''), letter_number),
+               pdf_file_path = COALESCE(NULLIF($4, ''), pdf_file_path),
+               generated_at = COALESCE(NULLIF(generated_at, ''), $5),
+               downloaded_at = COALESCE(NULLIF($6, ''), downloaded_at),
+               sent_at = COALESCE(NULLIF($7, ''), sent_at),
+               email_status = COALESCE(NULLIF($8, ''), email_status),
+               dispatch_status = CASE
+                 WHEN dispatch_status = 'Dispatched' AND $9 = 'Downloaded' THEN 'Dispatched'
+                 ELSE COALESCE(NULLIF($9, ''), dispatch_status)
+               END,
+               error_message = CASE WHEN $8 = 'Sent' THEN '' WHEN $10 <> '' THEN $10 ELSE error_message END,
+               retry_count = CASE WHEN $11 > 0 THEN COALESCE(retry_count, 0) + $11 ELSE COALESCE(retry_count, 0) END,
+               enclosure_snapshot_json = COALESCE(NULLIF(enclosure_snapshot_json, ''), $12)
+           WHERE LOWER(reference_no) = LOWER($1) AND LOWER(company_id) = LOWER($2)`,
+          [
+            refNo,
+            compId,
+            letterNumber,
+            pdfFilePath,
+            generatedAt,
+            downloadedAt,
+            sentAt,
+            emailStatus,
+            dispatchStatus,
+            errorMessage,
+            Number(body.incrementRetry ? 1 : 0),
+            snapshotStr,
+          ]
+        );
+
+        return res.status(200).json({
+          success: true,
+          referenceNo: refNo,
+          companyId: compId,
+          letterNumber,
+          pdfFilePath,
+          generatedAt,
+          downloadedAt,
+          sentAt,
+          emailStatus: emailStatus || 'Pending',
+          dispatchStatus,
+        });
+      }
+    }
+
+    // 10C. Quotation Email Logs (`quotation_email_logs`)
+    if (route === 'quotation-email-logs') {
+      if (req.method === 'GET') {
+        const refFilter = String(req.query?.referenceNo || '').split(/\s+Dated:/i)[0].trim();
+        const q = refFilter
+          ? await db.query(
+              `SELECT * FROM quotation_email_logs WHERE LOWER(reference_no) = LOWER($1) ORDER BY log_id DESC LIMIT 500`,
+              [refFilter]
+            )
+          : await db.query(`SELECT * FROM quotation_email_logs ORDER BY log_id DESC LIMIT 500`);
+        return res.status(200).json(
+          q.rows.map((r) => ({
+            logId: r.log_id,
+            referenceNo: r.reference_no,
+            companyId: r.company_id,
+            companyName: r.company_name,
+            recipientEmail: r.recipient_email,
+            emailStatus: r.email_status,
+            errorMessage: r.error_message,
+            sentAt: r.sent_at_display || formatDateTimeCol(r.sent_at),
+            retryCount: Number(r.retry_count || 0),
+          }))
+        );
+      }
+
+      if (req.method === 'POST') {
+        const refNo = String(body.referenceNo || '').split(/\s+Dated:/i)[0].trim();
+        const compId = String(body.companyId || 'ALL').trim();
+        const compName = String(body.companyName || '').trim();
+        const recipientEmail = sanitizeEmailAddressString(body.recipientEmail || body.to || '');
+        const emailStatus = String(body.emailStatus || (body.sent ? 'Sent' : 'Failed')).trim();
+        const errorMessage = String(body.errorMessage || '').trim();
+        const isRetry = Boolean(body.isRetry);
+        const nowStr = formatNowIstDdMmYyyyTime();
+
+        const prevLogs = await db.query(
+          `SELECT COALESCE(MAX(retry_count), 0) AS max_retry FROM quotation_email_logs
+           WHERE LOWER(reference_no) = LOWER($1) AND LOWER(company_id) = LOWER($2)`,
+          [refNo, compId]
+        );
+        const retryCount = isRetry ? Number(prevLogs.rows[0]?.max_retry || 0) + 1 : Number(prevLogs.rows[0]?.max_retry || 0);
+
+        const ins = await db.query(
+          `INSERT INTO quotation_email_logs
+            (reference_no, company_id, company_name, recipient_email, email_status, error_message, sent_at, sent_at_display, retry_count)
+           VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7, $8)
+           RETURNING *`,
+          [refNo, compId, compName, recipientEmail, emailStatus, errorMessage, nowStr, retryCount]
+        );
+
+        if (refNo && compId && compId !== 'ALL') {
+          await safeExec(
+            db,
+            `UPDATE quotation_company_list
+             SET email_status = $3,
+                 dispatch_status = CASE WHEN $3 = 'Sent' THEN 'Dispatched' ELSE dispatch_status END,
+                 sent_at = CASE WHEN $3 = 'Sent' THEN $4 ELSE sent_at END,
+                 error_message = $5,
+                 retry_count = $6
+             WHERE LOWER(reference_no) = LOWER($1) AND LOWER(company_id) = LOWER($2)`,
+            [refNo, compId, emailStatus, nowStr, errorMessage, retryCount]
+          );
+          await safeExec(
+            db,
+            `UPDATE quotation_letter_dispatch
+             SET email_status = $3,
+                 dispatch_status = CASE WHEN $3 = 'Sent' THEN 'Dispatched' ELSE dispatch_status END,
+                 sent_at = CASE WHEN $3 = 'Sent' THEN $4 ELSE sent_at END,
+                 error_message = $5,
+                 retry_count = $6,
+                 updated_at = NOW()
+             WHERE LOWER(reference_no) = LOWER($1) AND LOWER(company_id) = LOWER($2)`,
+            [refNo, compId, emailStatus, nowStr, errorMessage, retryCount]
+          );
+        }
+
+        return res.status(200).json({
+          success: true,
+          log: {
+            logId: ins.rows[0]?.log_id,
+            referenceNo: refNo,
+            companyId: compId,
+            companyName: compName,
+            recipientEmail,
+            emailStatus,
+            errorMessage,
+            sentAt: nowStr,
+            retryCount,
+          },
+        });
+      }
+    }
+
+    // 10D. Automatic Database Backup & Recovery by Quotation Reference Number (`quotation_database_backups`)
+    if (route === 'quotation-db-backup') {
+      if (req.method === 'GET') {
+        const refFilter = String(req.query?.referenceNo || '').split(/\s+Dated:/i)[0].trim();
+        const includePayload = String(req.query?.includePayload || '') === 'true';
+        const backupId = req.query?.backupId ? Number(req.query.backupId) : null;
+
+        if (backupId) {
+          const bQ = await db.query(`SELECT * FROM quotation_database_backups WHERE backup_id = $1 LIMIT 1`, [backupId]);
+          const row = bQ.rows[0];
+          if (!row) return res.status(404).json({ error: 'Backup not found' });
+          return res.status(200).json({
+            backupId: row.backup_id,
+            referenceNo: row.reference_no,
+            backupLabel: row.backup_label,
+            backupStatus: row.backup_status,
+            companiesCount: row.companies_count,
+            lettersCount: row.letters_count,
+            emailLogsCount: row.email_logs_count,
+            createdBy: row.created_by,
+            backupDateDisplay: row.backup_date_display || formatDateTimeCol(row.created_at),
+            payload: safeJsonParse(row.backup_payload_json, {}),
+          });
+        }
+
+        const q = refFilter
+          ? await db.query(
+              `SELECT backup_id, reference_no, backup_label, backup_status, companies_count, letters_count, email_logs_count, created_by, backup_date_display, created_at ${
+                includePayload ? ', backup_payload_json' : ''
+              }
+               FROM quotation_database_backups
+               WHERE LOWER(reference_no) = LOWER($1)
+               ORDER BY backup_id DESC LIMIT 50`,
+              [refFilter]
+            )
+          : await db.query(
+              `SELECT backup_id, reference_no, backup_label, backup_status, companies_count, letters_count, email_logs_count, created_by, backup_date_display, created_at
+               FROM quotation_database_backups
+               ORDER BY backup_id DESC LIMIT 100`
+            );
+        return res.status(200).json(
+          q.rows.map((r) => ({
+            backupId: r.backup_id,
+            referenceNo: r.reference_no,
+            backupLabel: r.backup_label,
+            backupStatus: r.backup_status,
+            companiesCount: r.companies_count,
+            lettersCount: r.letters_count,
+            emailLogsCount: r.email_logs_count,
+            createdBy: r.created_by,
+            backupDateDisplay: r.backup_date_display || formatDateTimeCol(r.created_at),
+            ...(includePayload ? { payload: safeJsonParse(r.backup_payload_json, {}) } : {}),
+          }))
+        );
+      }
+
+      if (req.method === 'POST') {
+        const action = String(body.action || 'CREATE_BACKUP').toUpperCase();
+        const refNo = String(body.referenceNo || '').split(/\s+Dated:/i)[0].trim();
+        if (!refNo && !body.backupId) {
+          return res.status(400).json({ error: 'referenceNo is required' });
+        }
+
+        if (action === 'RESTORE_BACKUP') {
+          const bQ = body.backupId
+            ? await db.query(`SELECT * FROM quotation_database_backups WHERE backup_id = $1 LIMIT 1`, [Number(body.backupId)])
+            : await db.query(
+                `SELECT * FROM quotation_database_backups WHERE LOWER(reference_no) = LOWER($1) ORDER BY backup_id DESC LIMIT 1`,
+                [refNo]
+              );
+          const bRow = bQ.rows[0];
+          if (!bRow) {
+            return res.status(404).json({ error: 'No backup snapshot found for this Reference Number' });
+          }
+          const payload = safeJsonParse(bRow.backup_payload_json, {});
+          const targetRef = bRow.reference_no || refNo;
+
+          if (Array.isArray(payload.quotationCompanyList) && payload.quotationCompanyList.length > 0) {
+            await db.query(`DELETE FROM quotation_company_list WHERE LOWER(reference_no) = LOWER($1)`, [targetRef]);
+            for (let i = 0; i < payload.quotationCompanyList.length; i += 1) {
+              const r = payload.quotationCompanyList[i];
+              const compId = `COMP-${String(i + 1).padStart(3, '0')}`;
+              await db.query(
+                `INSERT INTO quotation_company_list
+                  (reference_no, unique_no, permanent_no, primary_no, company_id, company_slot_label,
+                   company_name, company_address, company_email, company_gstin, company_pan, company_phone,
+                   ward_name, financial_year, quotation_period,
+                   letter_number, pdf_file_path, generated_at, downloaded_at, sent_at,
+                   email_status, dispatch_status, error_message, retry_count, enclosure_snapshot_json,
+                   saved_by, saved_at)
+                 VALUES ($1,$1,$1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,NOW())`,
+                [
+                  targetRef,
+                  compId,
+                  `Company ${i + 1}`,
+                  r.company_name,
+                  r.company_address || '',
+                  sanitizeEmailAddressString(r.company_email || ''),
+                  r.company_gstin || '',
+                  r.company_pan || '',
+                  r.company_phone || '',
+                  r.ward_name || '',
+                  r.financial_year || '2026-2027',
+                  r.quotation_period || 'H2 – October to March',
+                  r.letter_number || `${targetRef}/${compId}`,
+                  r.pdf_file_path || '',
+                  r.generated_at || formatNowIstDdMmYyyyTime(),
+                  r.downloaded_at || '',
+                  r.sent_at || '',
+                  r.email_status || 'Pending',
+                  r.dispatch_status || 'Letter Generated',
+                  r.error_message || '',
+                  Number(r.retry_count || 0),
+                  r.enclosure_snapshot_json || '',
+                  body.restoredBy || 'Backup Restore',
+                ]
+              );
+            }
+          }
+
+          return res.status(200).json({
+            success: true,
+            restored: true,
+            backupId: bRow.backup_id,
+            referenceNo: targetRef,
+            companiesCount: bRow.companies_count,
+            backupDateDisplay: bRow.backup_date_display || formatDateTimeCol(bRow.created_at),
+          });
+        }
+
+        const created = await createReferenceSnapshotBackupInDb(
+          db,
+          refNo,
+          body.backupLabel || 'MANUAL_VERIFIED_BACKUP',
+          body.createdBy || 'Tender Assistant'
+        );
+        return res.status(200).json({
+          success: true,
+          backup: created
+            ? {
+                backupId: created.backup_id,
+                referenceNo: created.reference_no,
+                backupLabel: created.backup_label,
+                backupStatus: created.backup_status,
+                companiesCount: created.companies_count,
+                lettersCount: created.letters_count,
+                emailLogsCount: created.email_logs_count,
+                createdBy: created.created_by,
+                backupDateDisplay: created.backup_date_display,
+              }
+            : null,
+        });
       }
     }
 

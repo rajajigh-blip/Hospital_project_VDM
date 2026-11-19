@@ -305,6 +305,13 @@ export async function saveQuotationDateSettingToSql(payload) {
   const lastDateForReceipt = normalizeDdMmYyyy(payload.lastDateForReceipt);
   const comparativeStatementDate = normalizeDdMmYyyy(payload.comparativeStatementDate || payload.comparativeDate);
   const tenderOpenDate = normalizeDdMmYyyy(payload.tenderOpenDate || comparativeStatementDate);
+  const quotationPeriodDisplay = formatDynamicQuotationPeriodDisplay({
+    quotationPeriod,
+    financialYear,
+    periodFromDate,
+    periodToDate,
+    explicitDisplay: payload.quotationPeriodDisplay,
+  });
 
   const currentList = loadLocalQuotationDateSettings();
   const existingIdx = currentList.findIndex(
@@ -336,8 +343,12 @@ export async function saveQuotationDateSettingToSql(payload) {
     quotationPeriodCode: autoDates.code,
     periodFromDate,
     periodToDate,
+    quotationPeriodFrom: periodFromDate,
+    quotationPeriodTo: periodToDate,
+    quotationPeriodDisplay,
     quotationCallDate,
     lastDateForReceipt,
+    quotationLastDate: lastDateForReceipt,
     comparativeStatementDate,
     tenderOpenDate,
     saveStatus: payload.saveStatus || 'Saved',
@@ -345,7 +356,7 @@ export async function saveQuotationDateSettingToSql(payload) {
     hiddenStatus: Boolean(payload.hiddenStatus),
     savedBy: payload.savedBy || 'Tender Assistant',
     savedDateTime: formatNowDdMmYyyyTime(),
-    remarks: payload.remarks || `Period ${autoDates.code} (${financialYear}) Saved & Locked`,
+    remarks: payload.remarks || `Period ${quotationPeriodDisplay} (${financialYear}) Saved & Locked`,
   };
 
   const nextList = [...currentList];
@@ -916,6 +927,85 @@ export function getSavedQuotationCompaniesForRef(referenceNo) {
   return Array.isArray(map[cleanRef]) ? map[cleanRef] : [];
 }
 
+const FULL_MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+function parseDatePartsForPeriod(dateStr) {
+  const raw = String(dateStr || '').trim();
+  if (!raw) return null;
+  const dmy = raw.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  if (dmy) {
+    const day = parseInt(dmy[1], 10);
+    const month = parseInt(dmy[2], 10);
+    const year = parseInt(dmy[3], 10);
+    if (month >= 1 && month <= 12 && year >= 1990 && year <= 2100) return { day, month, year };
+  }
+  const ymd = raw.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})/);
+  if (ymd) {
+    const year = parseInt(ymd[1], 10);
+    const month = parseInt(ymd[2], 10);
+    const day = parseInt(ymd[3], 10);
+    if (month >= 1 && month <= 12 && year >= 1990 && year <= 2100) return { day, month, year };
+  }
+  return null;
+}
+
+export function formatDynamicQuotationPeriodDisplay({
+  quotationPeriod = '',
+  financialYear = '2026-2027',
+  periodFromDate = '',
+  periodToDate = '',
+  explicitDisplay = '',
+} = {}) {
+  const explicit = String(explicitDisplay || '').trim();
+  if (explicit && /\d{4}\s+to\s+.*\d{4}/i.test(explicit)) {
+    return explicit;
+  }
+  const fromParts = parseDatePartsForPeriod(periodFromDate);
+  const toParts = parseDatePartsForPeriod(periodToDate);
+  if (fromParts && toParts) {
+    return `${FULL_MONTH_NAMES[fromParts.month - 1]} ${fromParts.year} to ${FULL_MONTH_NAMES[toParts.month - 1]} ${toParts.year}`;
+  }
+  const fyMatch = String(financialYear || '2026-2027').match(/(\d{4})\D+(\d{4})/);
+  const startYr = fyMatch ? parseInt(fyMatch[1], 10) : 2026;
+  const endYr = fyMatch ? parseInt(fyMatch[2], 10) : startYr + 1;
+  const qp = String(quotationPeriod || '');
+  if (/October\s*to\s*March/i.test(qp) || /\bH2\b/i.test(qp)) {
+    return `October ${startYr} to March ${endYr}`;
+  }
+  if (/April\s*to\s*September/i.test(qp) || /\bH1\b/i.test(qp)) {
+    return `April ${startYr} to September ${startYr}`;
+  }
+  if (/April\s*to\s*June/i.test(qp) || /\bQ1\b/i.test(qp)) {
+    return `April ${startYr} to June ${startYr}`;
+  }
+  if (/July\s*to\s*September/i.test(qp) || /\bQ2\b/i.test(qp)) {
+    return `July ${startYr} to September ${startYr}`;
+  }
+  if (/October\s*to\s*December/i.test(qp) || /\bQ3\b/i.test(qp)) {
+    return `October ${startYr} to December ${startYr}`;
+  }
+  if (/January\s*to\s*March/i.test(qp) || /\bQ4\b/i.test(qp)) {
+    return `January ${endYr} to March ${endYr}`;
+  }
+  if (/Full\s*Year|April\s*to\s*March/i.test(qp)) {
+    return `April ${startYr} to March ${endYr}`;
+  }
+  if (explicit) return explicit;
+  return `October ${startYr} to March ${endYr}`;
+}
+
+export function sanitizeEmailAddressClient(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/\s*@\s*/g, '@')
+    .replace(/\s*\.\s*/g, '.')
+    .replace(/\s+/g, '')
+    .toLowerCase();
+}
+
 export async function fetchQuotationCompaniesFromSql(referenceNo = '') {
   const cleanRef = String(referenceNo || '').split(/\s+Dated:/i)[0].trim();
   try {
@@ -927,20 +1017,60 @@ export async function fetchQuotationCompaniesFromSql(referenceNo = '') {
       const rows = await resp.json();
       if (Array.isArray(rows) && rows.length > 0) {
         const localMap = loadLocalQuotationCompanySqlMap();
-        if (cleanRef) {
-          localMap[cleanRef] = rows.map((r, idx) => ({
-            id: r.companyId || r.id || `COMP-${String(idx + 1).padStart(3, '0')}`,
-            companyId: r.companyId || r.id || `COMP-${String(idx + 1).padStart(3, '0')}`,
-            referenceNo: r.referenceNo || cleanRef,
-            label: r.companySlotLabel || r.label || `Company ${idx + 1}`,
-            name: r.companyName || r.name || '',
-            shortHeaderName: String(r.companyName || r.name || '').slice(0, 10),
-            address: r.companyAddress || r.address || '',
-            email: r.companyEmail || r.email || '',
-          }));
-          saveLocalQuotationCompanySqlMap(localMap);
-          return localMap[cleanRef];
+        const groupedByRef = {};
+        for (const r of rows) {
+          const rRef = String(r.referenceNo || cleanRef || '').split(/\s+Dated:/i)[0].trim();
+          if (!rRef) continue;
+          if (!groupedByRef[rRef]) groupedByRef[rRef] = [];
+          groupedByRef[rRef].push(r);
         }
+
+        for (const [rRef, refRows] of Object.entries(groupedByRef)) {
+          const usedIds = new Set();
+          localMap[rRef] = refRows.map((r, idx) => {
+            let compId = String(r.companyId || r.id || '').trim();
+            if (!compId || usedIds.has(compId.toLowerCase())) {
+              let seq = idx + 1;
+              while (usedIds.has(`comp-${String(seq).padStart(3, '0')}`)) seq += 1;
+              compId = `COMP-${String(seq).padStart(3, '0')}`;
+            }
+            usedIds.add(compId.toLowerCase());
+            const compName = String(r.companyName || r.name || '').trim();
+            const cleanEmail = sanitizeEmailAddressClient(r.companyEmail || r.email || '');
+            return {
+              id: compId,
+              companyId: compId,
+              referenceNo: rRef,
+              label: r.companySlotLabel || r.label || `Company ${idx + 1}`,
+              companySlotLabel: r.companySlotLabel || r.label || `Company ${idx + 1}`,
+              name: compName,
+              companyName: compName,
+              shortHeaderName: compName.slice(0, 10),
+              address: r.companyAddress || r.address || '',
+              companyAddress: r.companyAddress || r.address || '',
+              email: cleanEmail,
+              companyEmail: cleanEmail,
+              gstin: r.gstin || '',
+              pan: r.pan || '',
+              phone: r.phone || '',
+              letterNumber: r.letterNumber || `${rRef}/${compId}`,
+              generatedAt: r.generatedAt || '',
+              downloadedAt: r.downloadedAt || '',
+              sentAt: r.sentAt || '',
+              emailStatus: r.emailStatus || (r.sentAt ? 'Sent' : 'Pending'),
+              dispatchStatus: r.dispatchStatus || (r.sentAt ? 'Dispatched' : r.downloadedAt ? 'Downloaded' : 'Letter Generated'),
+              pdfFilePath: r.pdfFilePath || `/quotations/${rRef.replace(/[^a-zA-Z0-9_-]/g, '_')}/${compId}_${compName.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
+              errorMessage: r.errorMessage || '',
+              retryCount: Number(r.retryCount || 0),
+              enclosureSnapshot: r.enclosureSnapshot || null,
+            };
+          });
+        }
+        saveLocalQuotationCompanySqlMap(localMap);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('ghvdm-quotation-companies-updated', { detail: { referenceNo: cleanRef } }));
+        }
+        return cleanRef ? localMap[cleanRef] || [] : rows;
       }
     }
   } catch {}
@@ -960,11 +1090,19 @@ export async function syncQuotationCompaniesToSql({
   const cleanRef = String(referenceNo || '').split(/\s+Dated:/i)[0].trim();
   if (!cleanRef || cleanRef.startsWith('--')) return [];
 
+  const usedIds = new Set();
   const normalizedList = (Array.isArray(companies) ? companies : []).map((c, idx) => {
-    const compId = c.companyId || c.id || `COMP-${String(idx + 1).padStart(3, '0')}`;
+    let compId = String(c.companyId || c.id || '').trim();
+    if (!compId || usedIds.has(compId.toLowerCase())) {
+      let seq = idx + 1;
+      while (usedIds.has(`comp-${String(seq).padStart(3, '0')}`)) seq += 1;
+      compId = `COMP-${String(seq).padStart(3, '0')}`;
+    }
+    usedIds.add(compId.toLowerCase());
+
     const compName = String(c.name || c.companyName || '').trim();
     const compAddress = String(c.address || c.companyAddress || '').trim();
-    const compEmail = String(c.email || c.companyEmail || '').trim();
+    const compEmail = sanitizeEmailAddressClient(c.email || c.companyEmail || '');
     return {
       id: compId,
       companyId: compId,
@@ -972,8 +1110,8 @@ export async function syncQuotationCompaniesToSql({
       uniqueNo: cleanRef,
       permanentNo: cleanRef,
       primaryNo: cleanRef,
-      label: c.label || `Company ${idx + 1}`,
-      companySlotLabel: c.label || `Company ${idx + 1}`,
+      label: `Company ${idx + 1}`,
+      companySlotLabel: `Company ${idx + 1}`,
       name: compName,
       companyName: compName,
       shortHeaderName: compName.slice(0, 10),
@@ -981,6 +1119,21 @@ export async function syncQuotationCompaniesToSql({
       companyAddress: compAddress,
       email: compEmail || 'company@gmail.com',
       companyEmail: compEmail || 'company@gmail.com',
+      gstin: c.gstin || '',
+      pan: c.pan || '',
+      phone: c.phone || '',
+      letterNumber: c.letterNumber || `${cleanRef}/${compId}`,
+      generatedAt: c.generatedAt || formatNowDdMmYyyyTime(),
+      downloadedAt: c.downloadedAt || '',
+      sentAt: c.sentAt || '',
+      emailStatus: c.emailStatus || (c.sentAt ? 'Sent' : 'Pending'),
+      dispatchStatus: c.dispatchStatus || (c.sentAt ? 'Dispatched' : c.downloadedAt ? 'Downloaded' : 'Letter Generated'),
+      pdfFilePath:
+        c.pdfFilePath ||
+        `/quotations/${cleanRef.replace(/[^a-zA-Z0-9_-]/g, '_')}/${compId}_${compName.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
+      errorMessage: c.errorMessage || '',
+      retryCount: Number(c.retryCount || 0),
+      enclosureSnapshot: c.enclosureSnapshot || null,
       wardName,
       financialYear,
       quotationPeriod,
@@ -1015,13 +1168,100 @@ export async function syncQuotationCompaniesToSql({
     });
     if (resp.ok) {
       const data = await resp.json();
-      if (data && Array.isArray(data.companies)) {
+      if (data && Array.isArray(data.companies) && data.companies.length > 0) {
+        localMap[cleanRef] = data.companies;
+        saveLocalQuotationCompanySqlMap(localMap);
         return data.companies;
       }
     }
   } catch {}
 
   return normalizedList;
+}
+
+export async function recordQuotationLetterDispatchToSql(payload) {
+  try {
+    const resp = await fetchTenderApi(`/api/tenders/quotation-letter-dispatch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (resp.ok) {
+      return await resp.json();
+    }
+  } catch {}
+  return null;
+}
+
+export async function fetchQuotationEmailLogsFromSql(referenceNo = '') {
+  const cleanRef = String(referenceNo || '').split(/\s+Dated:/i)[0].trim();
+  try {
+    const qs = cleanRef ? `?referenceNo=${encodeURIComponent(cleanRef)}` : '';
+    const resp = await fetchTenderApi(`/api/tenders/quotation-email-logs${qs}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (resp.ok) {
+      const rows = await resp.json();
+      if (Array.isArray(rows)) return rows;
+    }
+  } catch {}
+  return [];
+}
+
+export async function fetchQuotationDatabaseBackupsFromSql(referenceNo = '') {
+  const cleanRef = String(referenceNo || '').split(/\s+Dated:/i)[0].trim();
+  try {
+    const qs = cleanRef ? `?referenceNo=${encodeURIComponent(cleanRef)}` : '';
+    const resp = await fetchTenderApi(`/api/tenders/quotation-db-backup${qs}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (resp.ok) {
+      const rows = await resp.json();
+      if (Array.isArray(rows)) return rows;
+    }
+  } catch {}
+  return [];
+}
+
+export async function createQuotationDatabaseBackupInSql({ referenceNo, backupLabel = 'MANUAL_VERIFIED_BACKUP', createdBy = 'Tender Assistant' }) {
+  const cleanRef = String(referenceNo || '').split(/\s+Dated:/i)[0].trim();
+  if (!cleanRef) return null;
+  try {
+    const resp = await fetchTenderApi(`/api/tenders/quotation-db-backup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'CREATE_BACKUP',
+        referenceNo: cleanRef,
+        backupLabel,
+        createdBy,
+      }),
+    });
+    if (resp.ok) {
+      return await resp.json();
+    }
+  } catch {}
+  return null;
+}
+
+export async function restoreQuotationDatabaseBackupInSql({ referenceNo, backupId = null, restoredBy = 'Tender Assistant' }) {
+  const cleanRef = String(referenceNo || '').split(/\s+Dated:/i)[0].trim();
+  try {
+    const resp = await fetchTenderApi(`/api/tenders/quotation-db-backup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'RESTORE_BACKUP',
+        referenceNo: cleanRef,
+        backupId,
+        restoredBy,
+      }),
+    });
+    if (resp.ok) {
+      return await resp.json();
+    }
+  } catch {}
+  return null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

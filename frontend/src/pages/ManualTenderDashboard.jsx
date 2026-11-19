@@ -63,6 +63,13 @@ import {
   getSavedQuotationCompaniesForRef,
   fetchQuotationCompaniesFromSql,
   syncQuotationCompaniesToSql,
+  formatDynamicQuotationPeriodDisplay,
+  sanitizeEmailAddressClient,
+  recordQuotationLetterDispatchToSql,
+  fetchQuotationEmailLogsFromSql,
+  fetchQuotationDatabaseBackupsFromSql,
+  createQuotationDatabaseBackupInSql,
+  restoreQuotationDatabaseBackupInSql,
   syncEtenderRequirementToSql,
   syncWmoRequisitionToSql,
   isReferenceRejectedOrDeleted,
@@ -256,9 +263,25 @@ export default function ManualTenderDashboard({
           setSqlTaFiles(rows);
         }
       });
+      fetchQuotationCompaniesFromSql('').then((rows) => {
+        if (isMounted && Array.isArray(rows) && rows.length > 0) {
+          setLiveStorageTick((t) => t + 1);
+        }
+      });
     };
     refreshSqlTaAndApprovedData();
-    const pollInterval = setInterval(refreshSqlTaAndApprovedData, 3500);
+    const pollInterval = setInterval(() => {
+      fetchApprovedRateMasterFromSql().then((rows) => {
+        if (isMounted && Array.isArray(rows) && rows.length > 0) {
+          setSqlApprovedRates(rows);
+        }
+      });
+      fetchTaFilesFromSql().then((rows) => {
+        if (isMounted && Array.isArray(rows)) {
+          setSqlTaFiles(rows);
+        }
+      });
+    }, 8000);
     return () => {
       isMounted = false;
       clearInterval(pollInterval);
@@ -922,19 +945,35 @@ export default function ManualTenderDashboard({
     const autoRange = computeFinancialYearPeriodDates(resolvedFy, resolvedPeriod);
     const resolvedCompDate = saved?.comparativeDate || sqlDateRow?.comparativeStatementDate || sqlTaRow?.comparative_statement_date || '11-11-2026';
 
+    const sqlCompanyListForRef = getSavedQuotationCompaniesForRef(resolvedRefNo);
     const rawSavedCompanies =
-      !isSqlNewer && Array.isArray(saved?.companies) && saved.companies.length > 0
-        ? saved.companies
-        : sqlTaCompanies.length > 0
-          ? sqlTaCompanies
-          : Array.isArray(saved?.companies) && saved.companies.length > 0
-            ? saved.companies
-            : getSavedQuotationCompaniesForRef(resolvedRefNo);
+      sqlCompanyListForRef.length > 0
+        ? sqlCompanyListForRef
+        : !isSqlNewer && Array.isArray(saved?.companies) && saved.companies.length > 0
+          ? saved.companies
+          : sqlTaCompanies.length > 0
+            ? sqlTaCompanies
+            : Array.isArray(saved?.companies) && saved.companies.length > 0
+              ? saved.companies
+              : [];
 
+    const usedCompIdsInRef = new Set();
     const normalizedCompanies = rawSavedCompanies.map((c, idx) => {
-      const compId = c.companyId || c.id || `COMP-${String(idx + 1).padStart(3, '0')}`;
+      let compId = String(c.companyId || c.id || '').trim();
+      if (!compId || usedCompIdsInRef.has(compId.toLowerCase())) {
+        let seq = idx + 1;
+        while (usedCompIdsInRef.has(`comp-${String(seq).padStart(3, '0')}`)) seq += 1;
+        compId = `COMP-${String(seq).padStart(3, '0')}`;
+      }
+      usedCompIdsInRef.add(compId.toLowerCase());
       const compName = String(c.name || c.companyName || '').trim();
+      const sqlMatch = sqlCompanyListForRef.find(
+        (sc) =>
+          sc.companyId === compId ||
+          String(sc.name || sc.companyName || '').trim().toLowerCase() === compName.toLowerCase()
+      );
       return {
+        ...sqlMatch,
         ...c,
         id: compId,
         companyId: compId,
@@ -942,13 +981,38 @@ export default function ManualTenderDashboard({
         uniqueNo: resolvedRefNo,
         permanentNo: resolvedRefNo,
         primaryNo: resolvedRefNo,
-        label: c.label || `Company ${idx + 1}`,
+        label: `Company ${idx + 1}`,
+        companySlotLabel: `Company ${idx + 1}`,
         name: compName,
+        companyName: compName,
         shortHeaderName: compName.slice(0, 10),
         address:
-          String(c.address || c.companyAddress || '').trim() ||
+          String(c.address || c.companyAddress || sqlMatch?.address || '').trim() ||
           'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.',
-        email: String(c.email || c.companyEmail || '').trim() || 'company@gmail.com',
+        email: sanitizeEmailAddressClient(c.email || c.companyEmail || sqlMatch?.email || '') || 'company@gmail.com',
+        gstin: c.gstin || sqlMatch?.gstin || '',
+        pan: c.pan || sqlMatch?.pan || '',
+        phone: c.phone || sqlMatch?.phone || '',
+        letterNumber: c.letterNumber || sqlMatch?.letterNumber || `${resolvedRefNo}/${compId}`,
+        generatedAt: c.generatedAt || sqlMatch?.generatedAt || '',
+        downloadedAt: c.downloadedAt || sqlMatch?.downloadedAt || '',
+        sentAt: c.sentAt || sqlMatch?.sentAt || '',
+        emailStatus: c.emailStatus || sqlMatch?.emailStatus || (c.sentAt || sqlMatch?.sentAt ? 'Sent' : 'Pending'),
+        dispatchStatus:
+          c.dispatchStatus ||
+          sqlMatch?.dispatchStatus ||
+          (c.sentAt || sqlMatch?.sentAt
+            ? 'Dispatched'
+            : c.downloadedAt || sqlMatch?.downloadedAt
+            ? 'Downloaded'
+            : 'Letter Generated'),
+        pdfFilePath:
+          c.pdfFilePath ||
+          sqlMatch?.pdfFilePath ||
+          `/quotations/${resolvedRefNo.replace(/[^a-zA-Z0-9_-]/g, '_')}/${compId}_${compName.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
+        errorMessage: c.errorMessage || sqlMatch?.errorMessage || '',
+        retryCount: Number(c.retryCount ?? sqlMatch?.retryCount ?? 0),
+        enclosureSnapshot: c.enclosureSnapshot || sqlMatch?.enclosureSnapshot || null,
       };
     });
 
@@ -1114,43 +1178,69 @@ export default function ManualTenderDashboard({
   );
   const [showDateBackupsModal, setShowDateBackupsModal] = useState(false);
 
+  // Quotation Email Logs & Full Reference-Number PostgreSQL Backup State
+  const [quotationEmailLogsList, setQuotationEmailLogsList] = useState([]);
+  const [quotationDbBackupsList, setQuotationDbBackupsList] = useState([]);
+  const [retryingEmailCompId, setRetryingEmailCompId] = useState('');
+  const [creatingDbBackup, setCreatingDbBackup] = useState(false);
+  const [restoringDbBackup, setRestoringDbBackup] = useState(false);
+
   useEffect(() => {
     fetchQuotationDateSettingsFromSql().then((rows) => {
-      if (Array.isArray(rows)) setQuotationDateSettingsList(rows);
+      if (Array.isArray(rows)) {
+        setQuotationDateSettingsList(rows);
+        setLiveStorageTick((t) => t + 1);
+      }
     });
   }, []);
 
-  // Automatically load SQL-saved Quotation Company List (Company ID, Name, Full Address, Email ID) linked to the selected Reference No.
+  // Automatically load SQL-saved Quotation Company List (Company ID, Name, Full Address, Email ID), Email Logs & Database Backups linked to the selected Reference No.
   useEffect(() => {
     if (selectedRefId === CLEARED_REF_ID || !currentManualRecord.referenceNo) return;
-    fetchQuotationCompaniesFromSql(currentManualRecord.referenceNo).then((sqlCompanies) => {
+    const cleanRef = extractCleanRefNo(currentManualRecord.referenceNo);
+    if (!cleanRef || cleanRef.startsWith('--')) return;
+
+    fetchQuotationCompaniesFromSql(cleanRef).then((sqlCompanies) => {
       if (Array.isArray(sqlCompanies) && sqlCompanies.length > 0) {
         updateCurrentManualRecord((rec) => {
           const existingList = Array.isArray(rec.companies) ? rec.companies : [];
-          if (existingList.length === 0) {
-            return { companies: sqlCompanies };
-          }
-          // Merge SQL address & email into existing companies by ID or Name without losing rates
-          const merged = existingList.map((c, idx) => {
-            const match = sqlCompanies.find(
-              (sc) =>
-                sc.companyId === c.companyId ||
-                sc.id === c.id ||
-                String(sc.name || '').trim().toLowerCase() === String(c.name || '').trim().toLowerCase()
-            );
-            return {
-              ...c,
-              id: c.id || match?.companyId || `COMP-${String(idx + 1).padStart(3, '0')}`,
-              companyId: c.companyId || c.id || match?.companyId || `COMP-${String(idx + 1).padStart(3, '0')}`,
-              referenceNo: currentManualRecord.referenceNo,
-              label: c.label || `Company ${idx + 1}`,
-              address: c.address || match?.address || '',
-              email: c.email || match?.email || '',
-            };
+          // If SQL has companies for this Reference No., use SQL as the source of truth and merge any unsaved local entries
+          const byName = new Map();
+          sqlCompanies.forEach((sc, idx) => {
+            const cId = sc.companyId || sc.id || `COMP-${String(idx + 1).padStart(3, '0')}`;
+            byName.set(String(sc.name || sc.companyName || '').trim().toLowerCase(), {
+              ...sc,
+              id: cId,
+              companyId: cId,
+              label: `Company ${idx + 1}`,
+              companySlotLabel: `Company ${idx + 1}`,
+            });
           });
-          return { companies: merged };
+          existingList.forEach((ec) => {
+            const key = String(ec.name || ec.companyName || '').trim().toLowerCase();
+            if (key && !byName.has(key)) {
+              const nextNum = byName.size + 1;
+              const cId = `COMP-${String(nextNum).padStart(3, '0')}`;
+              byName.set(key, {
+                ...ec,
+                id: cId,
+                companyId: cId,
+                label: `Company ${nextNum}`,
+                companySlotLabel: `Company ${nextNum}`,
+              });
+            }
+          });
+          return { companies: Array.from(byName.values()) };
         });
       }
+    });
+
+    fetchQuotationEmailLogsFromSql(cleanRef).then((logs) => {
+      if (Array.isArray(logs)) setQuotationEmailLogsList(logs);
+    });
+
+    fetchQuotationDatabaseBackupsFromSql(cleanRef).then((bks) => {
+      if (Array.isArray(bks)) setQuotationDbBackupsList(bks);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentManualRecord.referenceNo, selectedRefId]);
@@ -1473,8 +1563,17 @@ export default function ManualTenderDashboard({
     }
 
     setDuplicateCompanyWarning('');
-    const nextIdx = (currentManualRecord.companies || []).length + 1;
+    const existingComps = currentManualRecord.companies || [];
+    const usedNums = new Set(
+      existingComps.map((c) => {
+        const m = String(c.companyId || c.id || '').match(/(\d+)/);
+        return m ? parseInt(m[1], 10) : 0;
+      })
+    );
+    let nextIdx = existingComps.length + 1;
+    while (usedNums.has(nextIdx)) nextIdx += 1;
     const generatedCompId = `COMP-${String(nextIdx).padStart(3, '0')}`;
+    const nowTimeStr = new Date().toLocaleString('en-IN');
 
     const newComp = {
       id: generatedCompId,
@@ -1485,11 +1584,25 @@ export default function ManualTenderDashboard({
       uniqueNo: currentManualRecord.referenceNo,
       permanentNo: currentManualRecord.referenceNo,
       primaryNo: currentManualRecord.referenceNo,
-      label: `Company ${nextIdx}`,
+      label: `Company ${existingComps.length + 1}`,
+      companySlotLabel: `Company ${existingComps.length + 1}`,
       name: compName,
+      companyName: compName,
       shortHeaderName: compName.slice(0, 10),
       address: compAddress,
-      email: compEmail,
+      companyAddress: compAddress,
+      email: sanitizeEmailAddressClient(compEmail),
+      companyEmail: sanitizeEmailAddressClient(compEmail),
+      gstin: targetComp.gstin || targetComp.gstNumber || '',
+      pan: targetComp.pan || targetComp.panNumber || '',
+      phone: targetComp.phone || targetComp.mobile || targetComp.telephone || '',
+      letterNumber: `${currentManualRecord.referenceNo}/${generatedCompId}`,
+      generatedAt: nowTimeStr,
+      downloadedAt: '',
+      sentAt: '',
+      emailStatus: 'Pending',
+      dispatchStatus: 'Letter Generated',
+      pdfFilePath: `/quotations/${String(currentManualRecord.referenceNo || '').replace(/[^a-zA-Z0-9_-]/g, '_')}/${generatedCompId}_${compName.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
       source: 'BILLING_MASTER',
     };
 
@@ -1556,10 +1669,19 @@ export default function ManualTenderDashboard({
       return;
     }
     setDuplicateCompanyWarning('');
-    const nextIdx = (currentManualRecord.companies || []).length + 1;
+    const existingComps = currentManualRecord.companies || [];
+    const usedNums = new Set(
+      existingComps.map((c) => {
+        const m = String(c.companyId || c.id || '').match(/(\d+)/);
+        return m ? parseInt(m[1], 10) : 0;
+      })
+    );
+    let nextIdx = existingComps.length + 1;
+    while (usedNums.has(nextIdx)) nextIdx += 1;
     const generatedCompId = `COMP-${String(nextIdx).padStart(3, '0')}`;
     const resolvedAddress = trimmedAddr;
-    const resolvedEmail = trimmedEmail;
+    const resolvedEmail = sanitizeEmailAddressClient(trimmedEmail);
+    const nowTimeStr = new Date().toLocaleString('en-IN');
 
     const newComp = {
       id: generatedCompId,
@@ -1568,11 +1690,22 @@ export default function ManualTenderDashboard({
       uniqueNo: currentManualRecord.referenceNo,
       permanentNo: currentManualRecord.referenceNo,
       primaryNo: currentManualRecord.referenceNo,
-      label: `Company ${nextIdx}`,
+      label: `Company ${existingComps.length + 1}`,
+      companySlotLabel: `Company ${existingComps.length + 1}`,
       name: trimmed,
+      companyName: trimmed,
       shortHeaderName: trimmed.slice(0, 10),
       address: resolvedAddress,
+      companyAddress: resolvedAddress,
       email: resolvedEmail,
+      companyEmail: resolvedEmail,
+      letterNumber: `${currentManualRecord.referenceNo}/${generatedCompId}`,
+      generatedAt: nowTimeStr,
+      downloadedAt: '',
+      sentAt: '',
+      emailStatus: 'Pending',
+      dispatchStatus: 'Letter Generated',
+      pdfFilePath: `/quotations/${String(currentManualRecord.referenceNo || '').replace(/[^a-zA-Z0-9_-]/g, '_')}/${generatedCompId}_${trimmed.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
       source: 'MANUAL_TYPING',
     };
 
@@ -3106,8 +3239,23 @@ export default function ManualTenderDashboard({
     }
   };
 
-  // Automatic Email Dispatch helper using /api/send-etender-email (Always sends copy to viruthachalamgh@gmail.com without prompt)
-  const executeEmailSend = async (toEmail, docType, subject, htmlBody) => {
+  // Dynamic Quotation Period with Month + Year (e.g., "October 2026 to March 2027") derived from Quotation Date Settings
+  const dynamicQuotationPeriodDisplay = useMemo(() => {
+    return formatDynamicQuotationPeriodDisplay({
+      quotationPeriod: currentManualRecord.quotationPeriod,
+      financialYear: currentManualRecord.financialYear || '2026-2027',
+      periodFromDate: currentManualRecord.periodFromDate,
+      periodToDate: currentManualRecord.periodToDate,
+    });
+  }, [
+    currentManualRecord.quotationPeriod,
+    currentManualRecord.financialYear,
+    currentManualRecord.periodFromDate,
+    currentManualRecord.periodToDate,
+  ]);
+
+  // Automatic Email Dispatch helper using /api/send-etender-email (Always sends copy to viruthachalamgh@gmail.com without prompt and logs to PostgreSQL quotation_email_logs)
+  const executeEmailSend = async (toEmail, docType, subject, htmlBody, extraPayload = {}) => {
     try {
       setSendingEmail(true);
       const resp = await fetch('/api/send-etender-email', {
@@ -3118,26 +3266,57 @@ export default function ManualTenderDashboard({
           subject,
           html: htmlBody,
           text: subject,
+          refNumber: currentManualRecord.referenceNo,
+          referenceNo: currentManualRecord.referenceNo,
+          quotationPeriod: dynamicQuotationPeriodDisplay,
+          quotationLastDate: formatDotDate(currentManualRecord.lastDateForReceipt),
+          manualTenderDispatch: true,
+          ...extraPayload,
         }),
       });
       const data = await resp.json().catch(() => ({}));
-      if (resp.ok && data.success !== false) {
+      const isOk = resp.ok && data.success !== false && data.sent !== false;
+
+      if (extraPayload.companyId) {
+        updateCurrentManualRecord((rec) => ({
+          companies: (rec.companies || []).map((c) => {
+            if (c.id !== extraPayload.companyId && c.companyId !== extraPayload.companyId) return c;
+            return {
+              ...c,
+              emailStatus: isOk ? 'Sent' : 'Failed',
+              dispatchStatus: isOk ? 'Dispatched' : c.dispatchStatus || 'Letter Generated',
+              sentAt: isOk ? data.sentAt || new Date().toLocaleString('en-IN') : c.sentAt || '',
+              errorMessage: isOk ? '' : data.error || 'Email delivery failed',
+              retryCount: Number(data.retryCount ?? c.retryCount ?? 0),
+            };
+          }),
+        }));
+      }
+
+      fetchQuotationEmailLogsFromSql(currentManualRecord.referenceNo).then((logs) => {
+        if (Array.isArray(logs)) setQuotationEmailLogsList(logs);
+      });
+
+      if (isOk) {
         showToast(`✓ ${docType} நகல் ஆட்டோமேட்டிக்காக ${toEmail}-க்கு Mail அனுப்பப்பட்டது!`);
+        return { sent: true, data };
       } else {
-        showToast(`⚠️ Mail அனுப்புவதில் சிக்கல்: ${data.error || 'Please check email configuration'}`);
+        showToast(`⚠️ Mail அனுப்புவதில் சிக்கல் (${toEmail}): ${data.error || 'Please check email configuration'}`);
+        return { sent: false, error: data.error || 'Email failed' };
       }
     } catch (err) {
       console.error('Failed to send email:', err);
       showToast('⚠️ Mail சேவையகத்தைத் தொடர்பு கொள்ள முடியவில்லை.');
+      return { sent: false, error: err?.message || 'Network error' };
     } finally {
       setSendingEmail(false);
     }
   };
 
-  const handleSendDocumentEmail = async ({ docType, subject, htmlBody, defaultToEmail }) => {
+  const handleSendDocumentEmail = async ({ docType, subject, htmlBody, defaultToEmail, companyId = '', companyName = '', letterNumber = '', isRetry = false }) => {
     const recipients = new Set([HOSPITAL_AUTO_EMAIL]);
-    const customEmail = (recipientEmailOverride || '').trim();
-    const companyEmail = (defaultToEmail || '').trim();
+    const customEmail = sanitizeEmailAddressClient(recipientEmailOverride || '');
+    const companyEmail = sanitizeEmailAddressClient(defaultToEmail || '');
     if (customEmail && customEmail.includes('@')) recipients.add(customEmail);
     if (companyEmail && companyEmail.includes('@')) recipients.add(companyEmail);
 
@@ -3146,12 +3325,17 @@ export default function ManualTenderDashboard({
       referenceNo: currentManualRecord.referenceNo,
       userName: 'Tender Assistant',
       userRole: 'Tender Assistant',
-      action: 'Forwarded (Quotation Email Sent)',
+      action: isRetry ? 'Retried (Quotation Email Resent)' : 'Forwarded (Quotation Email Sent)',
       previousData: docType,
       updatedData: `Dispatched to: ${recipientList}`,
       remarks: subject,
     });
-    return executeEmailSend(recipientList, docType, subject, htmlBody);
+    return executeEmailSend(recipientList, docType, subject, htmlBody, {
+      companyId,
+      companyName,
+      letterNumber,
+      isRetry,
+    });
   };
 
   const masterApprovedList = useMemo(() => {
@@ -3267,12 +3451,24 @@ export default function ManualTenderDashboard({
     );
   }, [winningCompanyGroups, selectedSupplyOrderCompany, currentManualRecord.companies, computedRows]);
 
-  // Build individual HTML Quotation Call Letter for a single company with its own Company Name & Full Company Address
+  // Build individual HTML Quotation Call Letter (Page 1) + Company Rate Quotation Form Enclosure (Page 2) for a single company with its own Company Name & Full Company Address
   const buildSingleCompanyQuotationLetterHtml = (comp) => {
-    const companyName = comp?.name || 'Medi Search';
+    const snap = comp?.enclosureSnapshot || null;
+    const companyName = snap?.companyName || comp?.name || 'Medi Search';
     const companyAddress =
-      comp?.address || 'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.';
-    const itemsRowsHtml = (currentManualRecord.items || [])
+      snap?.companyAddress ||
+      comp?.address ||
+      'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.';
+    const companyEmail = sanitizeEmailAddressClient(snap?.companyEmail || comp?.email || '');
+    const companyPan = snap?.pan || comp?.pan || '';
+    const companyGstin = snap?.gstin || comp?.gstin || '';
+    const companyPhone = snap?.phone || comp?.phone || '';
+    const periodText = snap?.quotationPeriodDisplay || dynamicQuotationPeriodDisplay;
+    const lastDateText = snap?.quotationLastDate || formatDotDate(currentManualRecord.lastDateForReceipt);
+    const itemsList =
+      Array.isArray(snap?.items) && snap.items.length > 0 ? snap.items : currentManualRecord.items || [];
+
+    const itemsRowsHtml = itemsList
       .map(
         (it, idx) => `
           <tr style="background-color:${idx % 2 === 0 ? '#e0f2fe' : '#ffffff'};font-size:15px;">
@@ -3284,8 +3480,21 @@ export default function ManualTenderDashboard({
       )
       .join('');
 
+    const enclosureRowsHtml = itemsList
+      .map(
+        (it, idx) => `
+          <tr style="background-color:${idx % 2 === 0 ? '#ffffff' : '#f8fafc'};">
+            <td style="padding:7px 8px;border:1px solid #1e3a8a;text-align:center;font-weight:900;">${idx + 1}</td>
+            <td style="padding:7px 10px;border:1px solid #1e3a8a;font-weight:900;">${it.itemName}</td>
+            <td style="padding:7px 8px;border:1px solid #1e3a8a;text-align:center;font-weight:800;">${it.unit}</td>
+            <td style="padding:7px 8px;border:1px solid #1e3a8a;text-align:center;font-weight:900;">${it.requiredQty}</td>
+            <td style="padding:7px 10px;border:1px solid #1e3a8a;text-align:right;font-weight:800;color:#64748b;"></td>
+          </tr>`
+      )
+      .join('');
+
     return `
-      <div style="max-width:794px;margin:0 auto;background:#ffffff;border:2.5px solid #052e5c;border-radius:14px;overflow:hidden;font-family:'Noto Sans Tamil','Latha','Segoe UI',sans-serif;color:#0f172a;">
+      <div style="max-width:794px;margin:0 auto 22px auto;background:#ffffff;border:2.5px solid #052e5c;border-radius:14px;overflow:hidden;font-family:'Noto Sans Tamil','Latha','Segoe UI',sans-serif;color:#0f172a;">
         <div style="background:#052e5c;color:#ffffff;padding:16px 20px;text-align:center;">
           <div style="font-size:22px;font-weight:900;color:#ffffff;">அரசு மருத்துவமனை, விருத்தாசலம்</div>
           <div style="font-size:15px;font-weight:800;color:#e2e8f0;margin-top:2px;">கடலூர் மாவட்டம்</div>
@@ -3310,12 +3519,13 @@ export default function ManualTenderDashboard({
           </div>
           <div style="background:#dbeafe;border:1px solid #93c5fd;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px;font-weight:800;">
             <strong style="color:#0b3558;">பொருள் : </strong>
-            அரசு மருத்துவமனை, விருத்தாசலம் – மருத்துவமனைத் தேவைக்கான பொருட்கள் கொள்முதல் செய்வது – விலைப்புள்ளி கோருதல் – தொடர்பாக. (${activeQuoteOption.quarterBadge})
+            அரசு மருத்துவமனை, விருத்தாசலம் – மருத்துவமனைத் தேவைக்கான பொருட்கள் கொள்முதல் செய்வது – விலைப்புள்ளி கோருதல் – தொடர்பாக. (${periodText})
           </div>
           <p style="text-indent:28px;font-size:14.5px;line-height:1.75;font-weight:700;text-align:justify;margin:0 0 14px 0;">
-            அரசு மருத்துவமனை, விருத்தாசலத்தில் கீழ்க்கண்ட பொருட்கள் கொள்முதல் செய்யப்பட உள்ளதால், தாங்கள் வழங்கக்கூடிய குறைந்தபட்ச விலைப்புள்ளியினை
-            <span style="background:#facc15;color:#991b1b;padding:2px 10px;border-radius:6px;font-weight:900;">${formatDotDate(currentManualRecord.lastDateForReceipt)}</span>
-            தேதிக்குள் இம்மருத்துவமனைக்கு அனுப்பி வைக்குமாறு கேட்டுக் கொள்ளப்படுகிறது.
+            அரசு மருத்துவமனை, விருத்தாசலத்தில்
+            <span style="background:#e0f2fe;color:#0b3558;padding:2px 8px;border-radius:5px;font-weight:900;">${periodText}</span>
+            காலத்திற்குத் தேவையான கீழ்க்கண்ட பொருட்கள் கொள்முதல் செய்வதற்காக, தாங்கள் வழங்கக்கூடிய குறைந்த விலைப்புள்ளியை
+            <span style="background:#facc15;color:#991b1b;padding:2px 10px;border-radius:6px;font-weight:900;">${lastDateText}</span>-க்குள் இம்மருத்துவமனைக்கு அனுப்பி வைக்குமாறு கேட்டுக்கொள்ளப்படுகிறது.
           </p>
           <table style="width:100%;border-collapse:collapse;font-size:15px;line-height:1.45;margin-bottom:14px;border:1.5px solid #052e5c;">
             <thead>
@@ -3329,7 +3539,7 @@ export default function ManualTenderDashboard({
             <tbody>${itemsRowsHtml}</tbody>
           </table>
           <p style="font-size:14px;font-weight:800;line-height:1.6;margin:0 0 18px 0;">
-            மேற்கண்ட பொருட்களுக்கான விலைப்புள்ளியில் பொருளின் விலை, வரிகள் மற்றும் இதர கட்டண விவரங்களைத் தெளிவாகக் குறிப்பிடுமாறு கேட்டுக் கொள்ளப்படுகிறது.
+            மேற்கண்ட பொருட்களுக்கான விலைப்புள்ளியில் பொருளின் விலை, வரிகள் மற்றும் இதர கட்டண விவரங்களைத் தெளிவாகக் குறிப்பிடுமாறு கேட்டுக் கொள்ளப்படுகிறது. (இத்துடன் இணைக்கப்பட்டுள்ள <strong>விலைப் புள்ளி படிவம் / QUOTATION FORM</strong>-ல் விலை விவரங்களை நிரப்பி அனுப்பவும்).
           </p>
           <div style="text-align:right;margin-top:16px;">
             <div style="display:inline-block;text-align:center;min-width:260px;">
@@ -3340,20 +3550,264 @@ export default function ManualTenderDashboard({
           </div>
         </div>
       </div>
+
+      <!-- PAGE 2: QUOTATION ENCLOSURE FORM (விலைப் புள்ளி படிவம் / QUOTATION FORM) -->
+      <div style="max-width:794px;margin:0 auto;background:#ffffff;border:2.5px solid #0b3558;border-radius:14px;overflow:hidden;font-family:'Noto Sans Tamil','Latha','Segoe UI',sans-serif;color:#0f172a;">
+        <div style="background:#0b3558;color:#ffffff;padding:14px 20px;text-align:center;">
+          <div style="font-size:20px;font-weight:900;letter-spacing:0.03em;">GOVERNMENT HOSPITAL, VIRUDHACHALAM</div>
+          <div style="font-size:18px;font-weight:900;margin-top:2px;">அரசு மருத்துவமனை, விருத்தாசலம்</div>
+          <div style="font-size:13.5px;font-weight:800;color:#e2e8f0;margin-top:2px;">Cuddalore District / கடலூர் மாவட்டம்</div>
+          <div style="margin-top:8px;">
+            <span style="display:inline-block;background:#dbeafe;color:#0b3558;padding:5px 28px;border-radius:999px;font-weight:900;font-size:15px;border:1.5px solid #93c5fd;">
+              விலைப் புள்ளி படிவம் / QUOTATION FORM
+            </span>
+          </div>
+        </div>
+        <div style="padding:14px 20px;">
+          <div style="background:#f0f9ff;border:1.5px solid #64748b;border-radius:10px;padding:10px 14px;text-align:center;font-weight:900;font-size:13.5px;line-height:1.55;margin-bottom:12px;">
+            கீழ்கண்ட பொருட்களின் விவரங்கள் படிவத்தில் தங்களின் குறைந்தபட்ச விலைப் புள்ளியினை நிரப்பி, இந்த நகலினை எங்களிடம் குறித்த நாளுக்குள் கிடைக்குமாறு அனுப்பி வைக்க வேண்டும் என்பதை தெரிவித்துக் கொள்கிறோம்.
+          </div>
+
+          <div style="border:1.5px solid #334155;border-radius:10px;overflow:hidden;margin-bottom:12px;">
+            <div style="background:#bfdbfe;color:#0f172a;padding:6px 12px;text-align:center;font-weight:900;font-size:14.5px;border-bottom:1.5px solid #334155;">
+              நிறுவனத்தின் விவரங்கள் / COMPANY DETAILS
+            </div>
+            <div style="padding:10px 14px;font-size:13px;font-weight:800;line-height:1.8;">
+              <div style="display:grid;grid-template-columns:220px 16px 1fr;align-items:baseline;margin-bottom:4px;">
+                <span>நிறுவனம் பெயர் / Company Name</span><span>:</span>
+                <span style="border-bottom:1.5px solid #1e293b;font-weight:900;color:#0b3558;padding-bottom:2px;">${companyName}</span>
+              </div>
+              <div style="display:grid;grid-template-columns:220px 16px 1fr;align-items:baseline;margin-bottom:4px;">
+                <span>நிறுவனம் முகவரி / Company Address</span><span>:</span>
+                <span style="border-bottom:1.5px solid #1e293b;font-weight:800;color:#0f172a;padding-bottom:2px;">${companyAddress}</span>
+              </div>
+              <div style="display:grid;grid-template-columns:220px 16px 1fr;align-items:baseline;margin-bottom:4px;">
+                <span>மின்னஞ்சல் முகவரி (Email ID)</span><span>:</span>
+                <span style="border-bottom:1.5px solid #1e293b;font-weight:800;color:#0f172a;padding-bottom:2px;">${companyEmail}</span>
+              </div>
+              <div style="display:grid;grid-template-columns:220px 16px 1fr;align-items:baseline;margin-bottom:4px;">
+                <span>PAN நம்பர் / PAN Number</span><span>:</span>
+                <span style="border-bottom:1.5px solid #1e293b;min-height:18px;padding-bottom:2px;">${companyPan}</span>
+              </div>
+              <div style="display:grid;grid-template-columns:220px 16px 1fr;align-items:baseline;margin-bottom:4px;">
+                <span>GSTIN நம்பர் / GSTIN Number</span><span>:</span>
+                <span style="border-bottom:1.5px solid #1e293b;min-height:18px;padding-bottom:2px;">${companyGstin}</span>
+              </div>
+              <div style="display:grid;grid-template-columns:220px 16px 1fr;align-items:baseline;">
+                <span>தொலைபேசி எண் / Telephone Number</span><span>:</span>
+                <span style="border-bottom:1.5px solid #1e293b;min-height:18px;padding-bottom:2px;">${companyPhone}</span>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px;">
+            <div style="background:#f0f9ff;border:1.5px solid #334155;border-radius:8px;padding:8px 10px;font-size:12.5px;">
+              <div style="font-weight:800;color:#0f172a;">விலைப் புள்ளி குறிப்பு எண் / Quotation Ref. No.</div>
+              <div style="font-weight:900;color:#0b3558;margin-top:4px;border-bottom:1.5px solid #1e293b;padding-bottom:2px;">: ${currentManualRecord.referenceNo}</div>
+            </div>
+            <div style="background:#f0f9ff;border:1.5px solid #334155;border-radius:8px;padding:8px 10px;font-size:12.5px;">
+              <div style="font-weight:800;color:#0f172a;">விலைப் புள்ளி காலம் / Quotation Period</div>
+              <div style="font-weight:900;color:#0b3558;margin-top:4px;">: ${periodText}</div>
+            </div>
+            <div style="background:#fdf2f8;border:1.5px solid #334155;border-radius:8px;padding:8px 10px;font-size:12.5px;">
+              <div style="font-weight:800;color:#0f172a;">விலைப் புள்ளி சமர்ப்பிக்கும் இறுதி தேதி / Last Date for Submission</div>
+              <div style="font-weight:900;color:#991b1b;margin-top:4px;">: ${lastDateText}</div>
+            </div>
+          </div>
+
+          <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:12px;border:1.5px solid #1e3a8a;">
+            <thead>
+              <tr style="background:#bfdbfe;color:#0f172a;">
+                <th style="padding:7px 6px;border:1px solid #1e3a8a;width:58px;text-align:center;font-weight:900;">வரிசை எண்<br/>S.No.</th>
+                <th style="padding:7px 10px;border:1px solid #1e3a8a;text-align:center;font-weight:900;">பொருளின் பெயர் /<br/>Item Description</th>
+                <th style="padding:7px 8px;border:1px solid #1e3a8a;width:115px;text-align:center;font-weight:900;">அளவு /<br/>Size / Specification</th>
+                <th style="padding:7px 8px;border:1px solid #1e3a8a;width:120px;text-align:center;font-weight:900;">தேவையான அளவு /<br/>Required Quantity</th>
+                <th style="padding:7px 8px;border:1px solid #1e3a8a;width:155px;text-align:center;font-weight:900;">குறைந்தபட்ச விலை<br/>(ஒரு அலகு) (₹) /<br/>Lowest Quoted Rate (per Unit) (₹)</th>
+              </tr>
+            </thead>
+            <tbody>${enclosureRowsHtml}</tbody>
+          </table>
+
+          <div style="display:grid;grid-template-columns:1fr 190px;gap:14px;align-items:end;margin-top:8px;">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+                <span style="font-weight:900;font-size:13px;white-space:nowrap;">குறிப்பு / Note :</span>
+                <div style="flex:1;height:34px;border:1.5px solid #475569;border-radius:6px;"></div>
+              </div>
+              <div style="font-size:13px;font-weight:900;line-height:2;">
+                <div>தேதி / Date : ____ / ____ / ________</div>
+                <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;">
+                  <span>பெயர் / Name : ________________________</span>
+                  <span style="font-size:12px;text-align:center;">அங்கீகரிக்கப்பட்ட நபரின் கையொப்பம் /<br/>Signature of Authorized Person</span>
+                </div>
+                <div>பதவி / Designation : ___________________</div>
+              </div>
+            </div>
+            <div style="text-align:center;">
+              <div style="font-weight:900;font-size:12px;margin-bottom:4px;">நிறுவனத்தின் முத்திரை /<br/>Company Seal</div>
+              <div style="width:155px;height:82px;border:1.8px solid #1e293b;border-radius:10px;margin:0 auto;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
     `;
   };
 
   // Send each company its own individual Quotation Call Letter with its respective Company Name, Full Address & Email ID
-  const dispatchIndividualQuotationLettersByEmail = async (targetCompanies) => {
+  const dispatchIndividualQuotationLettersByEmail = async (targetCompanies, isRetry = false) => {
     const list = Array.isArray(targetCompanies) && targetCompanies.length > 0 ? targetCompanies : companiesForQuotationLetter;
     for (const comp of list) {
+      const compId = comp.companyId || comp.id || 'COMP-001';
       const htmlBody = buildSingleCompanyQuotationLetterHtml(comp);
       await handleSendDocumentEmail({
         docType: `Quotation Request Letter (${comp.name})`,
         subject: `[GH Virudhachalam] விலைப்புள்ளி கோரும் கடிதம் – ${comp.name} (${currentManualRecord.referenceNo})`,
         htmlBody,
-        defaultToEmail: (comp.email || '').trim(),
+        defaultToEmail: sanitizeEmailAddressClient(comp.email || ''),
+        companyId: compId,
+        companyName: comp.name,
+        letterNumber: comp.letterNumber || `${currentManualRecord.referenceNo}/${compId}`,
+        isRetry,
       });
+    }
+  };
+
+  // Retry Failed Email for a single company
+  const handleRetryCompanyEmail = async (comp) => {
+    if (!comp) return;
+    const compId = comp.companyId || comp.id;
+    setRetryingEmailCompId(compId);
+    try {
+      await dispatchIndividualQuotationLettersByEmail([comp], true);
+    } finally {
+      setRetryingEmailCompId('');
+    }
+  };
+
+  // Download an isolated PDF for a single company (Page 1: Covering Letter + Page 2: Enclosure Form) without mixing any other company's name
+  const handleDownloadSingleCompanyQuotationPdf = async (comp) => {
+    if (!comp) return;
+    if (!dynamicQuotationPeriodDisplay) {
+      showToast('⚠️ Quotation Period தேர்வு செய்யப்படவில்லை! முதலில் Quotation Period அமைக்கவும்.');
+      return;
+    }
+    const compId = comp.companyId || comp.id || 'COMP-001';
+    const cleanRef = extractCleanRefNo(currentManualRecord.referenceNo);
+    const nowStr = new Date().toLocaleString('en-IN');
+    const safeCompSlug = String(comp.name || compId).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const fileName = `Quotation_Letter_${cleanRef.replace(/[^a-zA-Z0-9_-]/g, '_')}_${compId}_${safeCompSlug}.pdf`;
+    const pdfPath = `/quotations/${cleanRef.replace(/[^a-zA-Z0-9_-]/g, '_')}/${compId}_${safeCompSlug}.pdf`;
+
+    // Build immutable snapshot for this company if not yet frozen
+    const enclosureSnapshot = comp.enclosureSnapshot || {
+      snapshotCreatedAt: nowStr,
+      referenceNo: cleanRef,
+      companyId: compId,
+      companySlotLabel: comp.label || compId,
+      companyName: comp.name,
+      companyAddress: comp.address,
+      companyEmail: sanitizeEmailAddressClient(comp.email),
+      gstin: comp.gstin || '',
+      pan: comp.pan || '',
+      phone: comp.phone || '',
+      quotationPeriodDisplay: dynamicQuotationPeriodDisplay,
+      quotationLastDate: formatDotDate(currentManualRecord.lastDateForReceipt),
+      wardName: currentManualRecord.wardName,
+      items: (currentManualRecord.items || []).map((it, idx) => ({
+        slNo: idx + 1,
+        itemName: it.itemName,
+        unit: it.unit,
+        requiredQty: it.requiredQty,
+      })),
+    };
+
+    // Temporarily select this company or capture its dedicated DOM node `[data-company-letter-id="${compId}"]`
+    const container = quotationLetterPrintRef.current;
+    let targetPages = [];
+    if (container) {
+      const compNodes = container.querySelectorAll(`[data-company-id="${compId}"][data-pdf-page="true"]`);
+      if (compNodes && compNodes.length > 0) {
+        targetPages = Array.from(compNodes);
+      }
+    }
+
+    try {
+      setDownloadingPdf(true);
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+      });
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const margin = 6;
+      const usableW = pageWidth - margin * 2;
+      const usableH = pageHeight - margin * 2;
+
+      const pagesToRender =
+        targetPages.length > 0
+          ? targetPages
+          : container
+          ? Array.from(container.querySelectorAll('[data-pdf-page="true"]'))
+          : [];
+
+      for (let i = 0; i < pagesToRender.length; i += 1) {
+        if (i > 0) pdf.addPage();
+        const canvas = await html2canvas(pagesToRender[i], {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: '#ffffff',
+          logging: false,
+        });
+        const imgData = canvas.toDataURL('image/png');
+        const imgH = (canvas.height * usableW) / canvas.width;
+        if (imgH <= usableH) {
+          pdf.addImage(imgData, 'PNG', margin, margin, usableW, imgH);
+        } else {
+          pdf.addImage(imgData, 'PNG', margin, margin, usableW, usableH);
+        }
+      }
+
+      pdf.save(fileName);
+
+      // Update local state and PostgreSQL dispatch table with downloaded_at + immutable snapshot
+      updateCurrentManualRecord((rec) => ({
+        companies: (rec.companies || []).map((c) => {
+          if (c.id !== compId && c.companyId !== compId) return c;
+          return {
+            ...c,
+            letterNumber: c.letterNumber || `${cleanRef}/${compId}`,
+            generatedAt: c.generatedAt || nowStr,
+            downloadedAt: nowStr,
+            pdfFilePath: pdfPath,
+            dispatchStatus: c.sentAt ? 'Dispatched' : 'Downloaded',
+            enclosureSnapshot,
+          };
+        }),
+      }));
+
+      await recordQuotationLetterDispatchToSql({
+        referenceNo: cleanRef,
+        companyId: compId,
+        companyName: comp.name,
+        companyAddress: comp.address,
+        emailAddress: sanitizeEmailAddressClient(comp.email),
+        letterNumber: comp.letterNumber || `${cleanRef}/${compId}`,
+        pdfFilePath: pdfPath,
+        generatedAt: comp.generatedAt || nowStr,
+        downloadedAt: nowStr,
+        actionType: 'DOWNLOADED',
+        quotationPeriodDisplay: dynamicQuotationPeriodDisplay,
+        quotationLastDate: formatDotDate(currentManualRecord.lastDateForReceipt),
+        enclosureSnapshot,
+      });
+
+      showToast(`✓ ${comp.name} (${compId}) Quotation Call Letter + Enclosure Form PDF Downloaded!`);
+    } catch (err) {
+      console.error('Company PDF error:', err);
+      showToast(`⚠️ ${comp.name} PDF தயாரிப்பதில் பிழை ஏற்பட்டது.`);
+    } finally {
+      setDownloadingPdf(false);
     }
   };
 
@@ -5008,297 +5462,687 @@ export default function ManualTenderDashboard({
     </div>
   );
 
-  // Template 2: Tamil Quotation Request Letter (விலைப்புள்ளி கோரும் கடிதம்) matching Screenshot 4
+  // Template 2: Tamil Quotation Request Letter (விலைப்புள்ளி கோரும் கடிதம் – Page 1) + Quotation Enclosure Form (விலைப் புள்ளி படிவம் / QUOTATION FORM – Page 2)
   const renderQuotationRequestLetterTemplate = (refProp = null) => (
     <div
       ref={refProp}
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: '1.5rem',
+        gap: '1.75rem',
         maxWidth: '794px',
         margin: '0 auto',
       }}
     >
-      {companiesForQuotationLetter.map((comp, cIdx) => (
-        <div
-          key={comp.id || cIdx}
-          data-pdf-page="true"
-          style={{
-            backgroundColor: '#ffffff',
-            border: '2.5px solid #052e5c',
-            borderRadius: '14px',
-            overflow: 'hidden',
-            fontFamily: "'Noto Sans Tamil', 'Latha', 'Segoe UI', sans-serif",
-            color: '#0f172a',
-            boxShadow: '0 4px 16px rgba(0,0,0,0.08)',
-          }}
-        >
-          {/* Top Navy Header */}
-          <div
-            style={{
-              backgroundColor: '#052e5c',
-              background: 'linear-gradient(180deg, #04244b 0%, #0b3b75 100%)',
-              color: '#ffffff',
-              padding: '1rem 1.25rem',
-              textAlign: 'center',
-            }}
-          >
-            <div style={{ fontSize: '1.4rem', fontWeight: '900', color: '#ffffff' }}>
-              அரசு மருத்துவமனை, விருத்தாசலம்
-            </div>
-            <div style={{ fontSize: '1rem', fontWeight: '800', color: '#e2e8f0', marginTop: '2px' }}>
-              கடலூர் மாவட்டம்
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+      {companiesForQuotationLetter.map((comp, cIdx) => {
+        const compId = comp.companyId || comp.id || `COMP-${String(cIdx + 1).padStart(3, '0')}`;
+        const snap = comp?.enclosureSnapshot || null;
+        const companyName = snap?.companyName || comp.name;
+        const companyAddress =
+          snap?.companyAddress ||
+          comp.address ||
+          'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.';
+        const companyEmail = sanitizeEmailAddressClient(snap?.companyEmail || comp.email || '');
+        const companyPan = snap?.pan || comp.pan || '';
+        const companyGstin = snap?.gstin || comp.gstin || '';
+        const companyPhone = snap?.phone || comp.phone || '';
+        const periodText = snap?.quotationPeriodDisplay || dynamicQuotationPeriodDisplay;
+        const lastDateText = snap?.quotationLastDate || formatDotDate(currentManualRecord.lastDateForReceipt);
+        const itemsList =
+          Array.isArray(snap?.items) && snap.items.length > 0 ? snap.items : currentManualRecord.items || [];
+
+        return (
+          <React.Fragment key={`${compId}_${cIdx}`}>
+            {/* PAGE 1: COVERING LETTER (விலைப்புள்ளி கோரும் கடிதம்) */}
+            <div
+              data-pdf-page="true"
+              data-company-id={compId}
+              style={{
+                backgroundColor: '#ffffff',
+                border: '2.5px solid #052e5c',
+                borderRadius: '14px',
+                overflow: 'hidden',
+                fontFamily: "'Noto Sans Tamil', 'Latha', 'Segoe UI', sans-serif",
+                color: '#0f172a',
+                boxShadow: '0 4px 16px rgba(0,0,0,0.08)',
+              }}
+            >
+              {/* Top Navy Header */}
               <div
                 style={{
-                  backgroundColor: '#831843',
+                  backgroundColor: '#052e5c',
+                  background: 'linear-gradient(180deg, #04244b 0%, #0b3b75 100%)',
                   color: '#ffffff',
-                  padding: '8px 34px',
-                  borderRadius: '18px',
-                  border: '2.5px solid #f9a8d4',
-                  fontWeight: '900',
+                  padding: '1rem 1.25rem',
                   textAlign: 'center',
-                  boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
                 }}
               >
-                <div style={{ fontSize: '1.12rem', color: '#ffffff', lineHeight: 1.3 }}>
-                  விலைப்புள்ளி கோரும் கடிதம்
+                <div style={{ fontSize: '1.4rem', fontWeight: '900', color: '#ffffff' }}>
+                  அரசு மருத்துவமனை, விருத்தாசலம்
                 </div>
-                <div style={{ fontSize: '0.9rem', color: '#fce7f3', lineHeight: 1.3, marginTop: '2px' }}>
-                  (Quotation Request Letter)
+                <div style={{ fontSize: '1rem', fontWeight: '800', color: '#e2e8f0', marginTop: '2px' }}>
+                  கடலூர் மாவட்டம்
                 </div>
-              </div>
-            </div>
-          </div>
-
-          <div style={{ padding: '1.15rem 1.5rem' }}>
-            {/* Ref No & Date Row */}
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                borderBottom: '2px solid #1e3a8a',
-                paddingBottom: '0.55rem',
-                marginBottom: '0.9rem',
-                fontWeight: '900',
-                fontSize: '0.95rem',
-                color: '#0b3558',
-              }}
-            >
-              <span>ந.க.எண் : {currentManualRecord.referenceNo.replace(/^R\.No[:.]?/i, '')}</span>
-              <span>நாள் : {formatDotDate(currentManualRecord.quotationDate)}</span>
-            </div>
-
-            {/* Recipient (பெறுநர்) – Auto-retrieved Company Name & Full Company Address from Company List */}
-            <div style={{ marginBottom: '0.9rem' }}>
-              <span
-                style={{
-                  display: 'inline-block',
-                  backgroundColor: '#e0f2fe',
-                  color: '#0b3558',
-                  padding: '3px 14px',
-                  borderRadius: '12px',
-                  fontWeight: '900',
-                  fontSize: '0.9rem',
-                  marginBottom: '6px',
-                }}
-              >
-                பெறுநர் :
-              </span>
-              <div style={{ paddingLeft: '1.5rem', lineHeight: 1.6, fontSize: '0.92rem', fontWeight: '700' }}>
-                <div style={{ fontWeight: '900', color: '#0b3558', fontSize: '1.02rem' }}>{comp.name},</div>
-                <div>நிறுவனத்தின் உரிமையாளர் / மேலாளர் அவர்கள்,</div>
-                <div style={{ whiteSpace: 'pre-line', color: '#0f172a', fontWeight: '800' }}>
-                  {comp.address ||
-                    'எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002.'}
-                </div>
-              </div>
-            </div>
-
-            {/* Subject (பொருள்) */}
-            <div
-              style={{
-                backgroundColor: '#dbeafe',
-                border: '1px solid #93c5fd',
-                borderRadius: '10px',
-                padding: '0.65rem 1rem',
-                marginBottom: '0.95rem',
-                fontSize: '0.9rem',
-                fontWeight: '800',
-                lineHeight: 1.5,
-              }}
-            >
-              <strong style={{ color: '#0b3558' }}>பொருள் : </strong>
-              அரசு மருத்துவமனை, விருத்தாசலம் – மருத்துவமனைத் தேவைக்கான பொருட்கள் கொள்முதல் செய்வது – விலைப்புள்ளி
-              கோருதல் – தொடர்பாக. ({activeQuoteOption.quarterBadge})
-            </div>
-
-            {/* Body Paragraph with Yellow Highlighted Last Date */}
-            <p
-              style={{
-                textIndent: '2rem',
-                fontSize: '0.92rem',
-                lineHeight: 1.75,
-                fontWeight: '700',
-                textAlign: 'justify',
-                margin: '0 0 1rem 0',
-              }}
-            >
-              அரசு மருத்துவமனை, விருத்தாசலத்தில் கீழ்க்கண்ட பொருட்கள் கொள்முதல் செய்யப்பட உள்ளதால், தாங்கள்
-              வழங்கக்கூடிய குறைந்தபட்ச விலைப்புள்ளியினை{' '}
-              <span
-                style={{
-                  backgroundColor: '#facc15',
-                  color: '#991b1b',
-                  padding: '2px 10px',
-                  borderRadius: '6px',
-                  fontWeight: '900',
-                }}
-              >
-                {formatDotDate(currentManualRecord.lastDateForReceipt)}
-              </span>{' '}
-              தேதிக்குள் இம்மருத்துவமனைக்கு அனுப்பி வைக்குமாறு கேட்டுக் கொள்ளப்படுகிறது.
-            </p>
-
-            {/* Section Pill: தேவையான பொருட்களின் விவரம் */}
-            <div style={{ textAlign: 'center', marginBottom: '0.65rem' }}>
-              <span
-                style={{
-                  display: 'inline-block',
-                  backgroundColor: '#9d174d',
-                  color: '#ffffff',
-                  padding: '5px 24px',
-                  borderRadius: '14px',
-                  fontWeight: '900',
-                  fontSize: '0.92rem',
-                }}
-              >
-                தேவையான பொருட்களின் விவரம்
-              </span>
-            </div>
-
-            {/* 4-Column Items Table */}
-            <table
-              style={{
-                width: '100%',
-                borderCollapse: 'collapse',
-                fontSize: '15px',
-                lineHeight: 1.45,
-                marginBottom: '1rem',
-                border: '1.5px solid #052e5c',
-              }}
-            >
-              <thead>
-                <tr style={{ backgroundColor: '#052e5c', color: '#ffffff', fontSize: '15px' }}>
-                  <th style={{ padding: '8px', border: '1px solid #475569', width: '72px', textAlign: 'center', fontSize: '15px' }}>
-                    வ.எண்.
-                  </th>
-                  <th style={{ padding: '8px 12px', border: '1px solid #475569', textAlign: 'center', fontSize: '15px' }}>
-                    பொருளின் பெயர்
-                  </th>
-                  <th style={{ padding: '8px', border: '1px solid #475569', width: '110px', textAlign: 'center', fontSize: '15px' }}>
-                    அலகு
-                  </th>
-                  <th style={{ padding: '8px', border: '1px solid #475569', width: '155px', textAlign: 'center', fontSize: '15px' }}>
-                    தேவையான அளவு
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {(currentManualRecord.items || []).map((it, idx) => (
-                  <tr
-                    key={it.id}
-                    style={{ backgroundColor: idx % 2 === 0 ? '#e0f2fe' : '#ffffff', fontSize: '15px' }}
+                <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+                  <div
+                    style={{
+                      backgroundColor: '#831843',
+                      color: '#ffffff',
+                      padding: '8px 34px',
+                      borderRadius: '18px',
+                      border: '2.5px solid #f9a8d4',
+                      fontWeight: '900',
+                      textAlign: 'center',
+                      boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
+                    }}
                   >
-                    <td
-                      style={{
-                        padding: '8px 8px',
-                        border: '1px solid #64748b',
-                        textAlign: 'center',
-                        fontWeight: '900',
-                        fontSize: '15px',
-                      }}
-                    >
-                      {idx + 1}
-                    </td>
-                    <td
-                      style={{
-                        padding: '8px 12px',
-                        border: '1px solid #64748b',
-                        fontWeight: '900',
-                        fontSize: '15px',
-                      }}
-                    >
-                      {it.itemName}
-                    </td>
-                    <td
-                      style={{
-                        padding: '8px 8px',
-                        border: '1px solid #64748b',
-                        textAlign: 'center',
-                        fontWeight: '800',
-                        fontSize: '15px',
-                      }}
-                    >
-                      {it.unit}
-                    </td>
-                    <td
-                      style={{
-                        padding: '8px 8px',
-                        border: '1px solid #64748b',
-                        textAlign: 'center',
-                        fontWeight: '900',
-                        fontSize: '15px',
-                      }}
-                    >
-                      {it.requiredQty}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    <div style={{ fontSize: '1.12rem', color: '#ffffff', lineHeight: 1.3 }}>
+                      விலைப்புள்ளி கோரும் கடிதம்
+                    </div>
+                    <div style={{ fontSize: '0.9rem', color: '#fce7f3', lineHeight: 1.3, marginTop: '2px' }}>
+                      (Quotation Request Letter)
+                    </div>
+                  </div>
+                </div>
+              </div>
 
-            {/* Footer Instruction */}
-            <p
-              style={{
-                fontSize: '0.88rem',
-                fontWeight: '800',
-                lineHeight: 1.6,
-                margin: '0 0 1.35rem 0',
-              }}
-            >
-              மேற்கண்ட பொருட்களுக்கான விலைப்புள்ளியில் பொருளின் விலை, வரிகள் மற்றும் இதர கட்டண விவரங்களைத்
-              தெளிவாகக் குறிப்பிடுமாறு கேட்டுக் கொள்ளப்படுகிறது.
-            </p>
+              <div style={{ padding: '1.15rem 1.5rem' }}>
+                {/* Ref No & Date Row */}
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    borderBottom: '2px solid #1e3a8a',
+                    paddingBottom: '0.55rem',
+                    marginBottom: '0.9rem',
+                    fontWeight: '900',
+                    fontSize: '0.95rem',
+                    color: '#0b3558',
+                  }}
+                >
+                  <span>ந.க.எண் : {currentManualRecord.referenceNo.replace(/^R\.No[:.]?/i, '')}</span>
+                  <span>நாள் : {formatDotDate(currentManualRecord.quotationDate)}</span>
+                </div>
 
-            {/* Signatory Block — Strictly ONLY the selected officer designation */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.25rem' }}>
-              <div style={{ textAlign: 'center', minWidth: '290px' }}>
-                <div style={{ fontWeight: '900', fontSize: '0.92rem', marginBottom: '0.5rem' }}>இப்படிக்கு,</div>
+                {/* Recipient (பெறுநர்) – Auto-retrieved Company Name & Full Company Address from Company List */}
+                <div style={{ marginBottom: '0.9rem' }}>
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      backgroundColor: '#e0f2fe',
+                      color: '#0b3558',
+                      padding: '3px 14px',
+                      borderRadius: '12px',
+                      fontWeight: '900',
+                      fontSize: '0.9rem',
+                      marginBottom: '6px',
+                    }}
+                  >
+                    பெறுநர் :
+                  </span>
+                  <div style={{ paddingLeft: '1.5rem', lineHeight: 1.6, fontSize: '0.92rem', fontWeight: '700' }}>
+                    <div style={{ fontWeight: '900', color: '#0b3558', fontSize: '1.02rem' }}>{companyName},</div>
+                    <div>நிறுவனத்தின் உரிமையாளர் / மேலாளர் அவர்கள்,</div>
+                    <div style={{ whiteSpace: 'pre-line', color: '#0f172a', fontWeight: '800' }}>
+                      {companyAddress}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Subject (பொருள்) */}
                 <div
                   style={{
                     backgroundColor: '#dbeafe',
-                    color: '#0b3558',
-                    padding: '5px 16px',
-                    borderRadius: '14px',
-                    fontWeight: '900',
-                    fontSize: '0.92rem',
-                    display: 'inline-block',
-                    marginBottom: '4px',
+                    border: '1px solid #93c5fd',
+                    borderRadius: '10px',
+                    padding: '0.65rem 1rem',
+                    marginBottom: '0.95rem',
+                    fontSize: '0.9rem',
+                    fontWeight: '800',
+                    lineHeight: 1.5,
                   }}
                 >
-                  {quotationSignatoryTamil}
+                  <strong style={{ color: '#0b3558' }}>பொருள் : </strong>
+                  அரசு மருத்துவமனை, விருத்தாசலம் – மருத்துவமனைத் தேவைக்கான பொருட்கள் கொள்முதல் செய்வது – விலைப்புள்ளி
+                  கோருதல் – தொடர்பாக. ({periodText})
                 </div>
-                <div style={{ fontWeight: '800', fontSize: '0.88rem' }}>அரசு மருத்துவமனை,</div>
-                <div style={{ fontWeight: '800', fontSize: '0.88rem' }}>விருத்தாசலம்.</div>
+
+                {/* Body Paragraph with Dynamic Quotation Period (Month + Year) & Yellow Highlighted Last Date */}
+                <p
+                  style={{
+                    textIndent: '2rem',
+                    fontSize: '0.92rem',
+                    lineHeight: 1.75,
+                    fontWeight: '700',
+                    textAlign: 'justify',
+                    margin: '0 0 1rem 0',
+                  }}
+                >
+                  அரசு மருத்துவமனை, விருத்தாசலத்தில்{' '}
+                  <span
+                    style={{
+                      backgroundColor: '#e0f2fe',
+                      color: '#0b3558',
+                      padding: '2px 8px',
+                      borderRadius: '5px',
+                      fontWeight: '900',
+                    }}
+                  >
+                    {periodText}
+                  </span>{' '}
+                  காலத்திற்குத் தேவையான கீழ்க்கண்ட பொருட்கள் கொள்முதல் செய்வதற்காக, தாங்கள் வழங்கக்கூடிய குறைந்த
+                  விலைப்புள்ளியை{' '}
+                  <span
+                    style={{
+                      backgroundColor: '#facc15',
+                      color: '#991b1b',
+                      padding: '2px 10px',
+                      borderRadius: '6px',
+                      fontWeight: '900',
+                    }}
+                  >
+                    {lastDateText}
+                  </span>
+                  -க்குள் இம்மருத்துவமனைக்கு அனுப்பி வைக்குமாறு கேட்டுக்கொள்ளப்படுகிறது.
+                </p>
+
+                {/* Section Pill: தேவையான பொருட்களின் விவரம் */}
+                <div style={{ textAlign: 'center', marginBottom: '0.65rem' }}>
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      backgroundColor: '#9d174d',
+                      color: '#ffffff',
+                      padding: '5px 24px',
+                      borderRadius: '14px',
+                      fontWeight: '900',
+                      fontSize: '0.92rem',
+                    }}
+                  >
+                    தேவையான பொருட்களின் விவரம்
+                  </span>
+                </div>
+
+                {/* 4-Column Items Table */}
+                <table
+                  style={{
+                    width: '100%',
+                    borderCollapse: 'collapse',
+                    fontSize: '0.88rem',
+                    marginBottom: '1rem',
+                    border: '1.5px solid #052e5c',
+                  }}
+                >
+                  <thead>
+                    <tr style={{ backgroundColor: '#052e5c', color: '#ffffff' }}>
+                      <th style={{ padding: '8px', border: '1px solid #475569', width: '70px', textAlign: 'center' }}>
+                        வ.எண்.
+                      </th>
+                      <th style={{ padding: '8px 12px', border: '1px solid #475569', textAlign: 'center' }}>
+                        பொருளின் பெயர்
+                      </th>
+                      <th style={{ padding: '8px', border: '1px solid #475569', width: '110px', textAlign: 'center' }}>
+                        அலகு
+                      </th>
+                      <th style={{ padding: '8px', border: '1px solid #475569', width: '150px', textAlign: 'center' }}>
+                        தேவையான அளவு
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {itemsList.map((it, idx) => (
+                      <tr
+                        key={it.id || idx}
+                        style={{ backgroundColor: idx % 2 === 0 ? '#e0f2fe' : '#ffffff' }}
+                      >
+                        <td
+                          style={{
+                            padding: '7px 8px',
+                            border: '1px solid #64748b',
+                            textAlign: 'center',
+                            fontWeight: '900',
+                          }}
+                        >
+                          {idx + 1}
+                        </td>
+                        <td
+                          style={{
+                            padding: '7px 12px',
+                            border: '1px solid #64748b',
+                            fontWeight: '900',
+                          }}
+                        >
+                          {it.itemName}
+                        </td>
+                        <td
+                          style={{
+                            padding: '7px 8px',
+                            border: '1px solid #64748b',
+                            textAlign: 'center',
+                            fontWeight: '800',
+                          }}
+                        >
+                          {it.unit}
+                        </td>
+                        <td
+                          style={{
+                            padding: '7px 8px',
+                            border: '1px solid #64748b',
+                            textAlign: 'center',
+                            fontWeight: '900',
+                          }}
+                        >
+                          {it.requiredQty}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {/* Footer Instruction */}
+                <p
+                  style={{
+                    fontSize: '0.88rem',
+                    fontWeight: '800',
+                    lineHeight: 1.6,
+                    margin: '0 0 1.35rem 0',
+                  }}
+                >
+                  மேற்கண்ட பொருட்களுக்கான விலைப்புள்ளியில் பொருளின் விலை, வரிகள் மற்றும் இதர கட்டண விவரங்களைத்
+                  தெளிவாகக் குறிப்பிடுமாறு கேட்டுக் கொள்ளப்படுகிறது. (இத்துடன் இணைக்கப்பட்டுள்ள{' '}
+                  <strong>விலைப் புள்ளி படிவம் / QUOTATION FORM</strong>-ல் விலை விவரங்களை நிரப்பி அனுப்பவும்).
+                </p>
+
+                {/* Signatory Block — Strictly ONLY the selected officer designation */}
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.25rem' }}>
+                  <div style={{ textAlign: 'center', minWidth: '290px' }}>
+                    <div style={{ fontWeight: '900', fontSize: '0.92rem', marginBottom: '0.5rem' }}>இப்படிக்கு,</div>
+                    <div
+                      style={{
+                        backgroundColor: '#dbeafe',
+                        color: '#0b3558',
+                        padding: '5px 16px',
+                        borderRadius: '14px',
+                        fontWeight: '900',
+                        fontSize: '0.92rem',
+                        display: 'inline-block',
+                        marginBottom: '4px',
+                      }}
+                    >
+                      {quotationSignatoryTamil}
+                    </div>
+                    <div style={{ fontWeight: '800', fontSize: '0.88rem' }}>அரசு மருத்துவமனை,</div>
+                    <div style={{ fontWeight: '800', fontSize: '0.88rem' }}>விருத்தாசலம்.</div>
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
-        </div>
-      ))}
+
+            {/* PAGE 2: QUOTATION ENCLOSURE FORM (விலைப் புள்ளி படிவம் / QUOTATION FORM) matching Reference Image */}
+            <div
+              data-pdf-page="true"
+              data-company-id={compId}
+              style={{
+                backgroundColor: '#ffffff',
+                border: '2.5px solid #0b3558',
+                borderRadius: '14px',
+                overflow: 'hidden',
+                fontFamily: "'Noto Sans Tamil', 'Latha', 'Segoe UI', sans-serif",
+                color: '#0f172a',
+                boxShadow: '0 4px 16px rgba(0,0,0,0.08)',
+              }}
+            >
+              {/* Header with TN Emblem + GOVERNMENT HOSPITAL, VIRUDHACHALAM + QUOTATION FORM Pill */}
+              <div
+                style={{
+                  backgroundColor: '#0b3558',
+                  background: 'linear-gradient(180deg, #072846 0%, #0e3d6b 100%)',
+                  color: '#ffffff',
+                  padding: '0.9rem 1.25rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '1rem',
+                  position: 'relative',
+                }}
+              >
+                <div
+                  style={{
+                    width: '62px',
+                    height: '62px',
+                    borderRadius: '31px',
+                    backgroundColor: '#ffffff',
+                    border: '2px solid #93c5fd',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '3px',
+                    flexShrink: 0,
+                  }}
+                >
+                  <img
+                    src="/tn-emblem.png"
+                    alt="TN Emblem"
+                    style={{ width: '52px', height: '52px', objectFit: 'contain' }}
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                </div>
+                <div style={{ textAlign: 'center', flex: 1 }}>
+                  <div style={{ fontSize: '1.35rem', fontWeight: '900', letterSpacing: '0.03em', color: '#ffffff' }}>
+                    GOVERNMENT HOSPITAL, VIRUDHACHALAM
+                  </div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#ffffff', marginTop: '2px' }}>
+                    அரசு மருத்துவமனை, விருத்தாசலம்
+                  </div>
+                  <div style={{ fontSize: '0.88rem', fontWeight: '800', color: '#e2e8f0', marginTop: '2px' }}>
+                    Cuddalore District / கடலூர் மாவட்டம்
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+                    <div
+                      style={{
+                        backgroundColor: '#dbeafe',
+                        color: '#0f172a',
+                        padding: '5px 32px',
+                        borderRadius: '999px',
+                        fontWeight: '900',
+                        fontSize: '1rem',
+                        border: '2px solid #93c5fd',
+                      }}
+                    >
+                      விலைப் புள்ளி படிவம் / QUOTATION FORM
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ padding: '1rem 1.35rem' }}>
+                {/* Instruction Box */}
+                <div
+                  style={{
+                    backgroundColor: '#f0f9ff',
+                    border: '1.5px solid #475569',
+                    borderRadius: '10px',
+                    padding: '0.65rem 1rem',
+                    textAlign: 'center',
+                    fontWeight: '900',
+                    fontSize: '0.86rem',
+                    lineHeight: 1.55,
+                    marginBottom: '0.85rem',
+                    color: '#0f172a',
+                  }}
+                >
+                  கீழ்கண்ட பொருட்களின் விவரங்கள் படிவத்தில் தங்களின் குறைந்தபட்ச விலைப் புள்ளியினை நிரப்பி, இந்த நகலினை
+                  எங்களிடம் குறித்த நாளுக்குள் கிடைக்குமாறு அனுப்பி வைக்க வேண்டும் என்பதை தெரிவித்துக் கொள்கிறோம்.
+                </div>
+
+                {/* COMPANY DETAILS Box */}
+                <div
+                  style={{
+                    border: '1.5px solid #334155',
+                    borderRadius: '10px',
+                    overflow: 'hidden',
+                    marginBottom: '0.85rem',
+                  }}
+                >
+                  <div
+                    style={{
+                      backgroundColor: '#bfdbfe',
+                      color: '#0f172a',
+                      padding: '6px 12px',
+                      textAlign: 'center',
+                      fontWeight: '900',
+                      fontSize: '0.94rem',
+                      borderBottom: '1.5px solid #334155',
+                    }}
+                  >
+                    நிறுவனத்தின் விவரங்கள் / COMPANY DETAILS
+                  </div>
+                  <div style={{ padding: '0.75rem 1.1rem', display: 'flex', flexDirection: 'column', gap: '0.45rem', fontSize: '0.83rem', fontWeight: '800' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '235px 16px 1fr', alignItems: 'baseline' }}>
+                      <span>நிறுவனம் பெயர் / Company Name</span>
+                      <span>:</span>
+                      <span style={{ borderBottom: '1.5px solid #1e293b', fontWeight: '900', color: '#0b3558', paddingBottom: '2px' }}>
+                        {companyName}
+                      </span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '235px 16px 1fr', alignItems: 'baseline' }}>
+                      <span>நிறுவனம் முகவரி / Company Address</span>
+                      <span>:</span>
+                      <span style={{ borderBottom: '1.5px solid #1e293b', fontWeight: '800', color: '#0f172a', paddingBottom: '2px' }}>
+                        {companyAddress}
+                      </span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '235px 16px 1fr', alignItems: 'baseline' }}>
+                      <span>மின்னஞ்சல் முகவரி (Email ID)</span>
+                      <span>:</span>
+                      <span style={{ borderBottom: '1.5px solid #1e293b', fontWeight: '800', color: '#0f172a', paddingBottom: '2px' }}>
+                        {companyEmail}
+                      </span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '235px 16px 1fr', alignItems: 'baseline' }}>
+                      <span>PAN நம்பர் / PAN Number</span>
+                      <span>:</span>
+                      <span style={{ borderBottom: '1.5px solid #1e293b', minHeight: '18px', paddingBottom: '2px' }}>
+                        {companyPan}
+                      </span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '235px 16px 1fr', alignItems: 'baseline' }}>
+                      <span>GSTIN நம்பர் / GSTIN Number</span>
+                      <span>:</span>
+                      <span style={{ borderBottom: '1.5px solid #1e293b', minHeight: '18px', paddingBottom: '2px' }}>
+                        {companyGstin}
+                      </span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '235px 16px 1fr', alignItems: 'baseline' }}>
+                      <span>தொலைபேசி எண் / Telephone Number</span>
+                      <span>:</span>
+                      <span style={{ borderBottom: '1.5px solid #1e293b', minHeight: '18px', paddingBottom: '2px' }}>
+                        {companyPhone}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3 Metadata Boxes: Quotation Ref. No. | Quotation Period | Last Date for Submission */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr 1fr',
+                    gap: '0.6rem',
+                    marginBottom: '0.85rem',
+                  }}
+                >
+                  <div
+                    style={{
+                      backgroundColor: '#f0f9ff',
+                      border: '1.5px solid #334155',
+                      borderRadius: '8px',
+                      padding: '0.55rem 0.75rem',
+                      fontSize: '0.8rem',
+                    }}
+                  >
+                    <div style={{ fontWeight: '800', color: '#0f172a' }}>
+                      விலைப் புள்ளி குறிப்பு எண் /
+                      <br />
+                      Quotation Ref. No.
+                    </div>
+                    <div
+                      style={{
+                        fontWeight: '900',
+                        color: '#0b3558',
+                        marginTop: '4px',
+                        borderBottom: '1.5px solid #1e293b',
+                        paddingBottom: '2px',
+                      }}
+                    >
+                      : {currentManualRecord.referenceNo}
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      backgroundColor: '#f0f9ff',
+                      border: '1.5px solid #334155',
+                      borderRadius: '8px',
+                      padding: '0.55rem 0.75rem',
+                      fontSize: '0.8rem',
+                    }}
+                  >
+                    <div style={{ fontWeight: '800', color: '#0f172a' }}>
+                      விலைப் புள்ளி காலம் /
+                      <br />
+                      Quotation Period
+                    </div>
+                    <div style={{ fontWeight: '900', color: '#0f172a', marginTop: '4px', fontSize: '0.86rem' }}>
+                      : {periodText}
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      backgroundColor: '#fdf2f8',
+                      border: '1.5px solid #334155',
+                      borderRadius: '8px',
+                      padding: '0.55rem 0.75rem',
+                      fontSize: '0.8rem',
+                    }}
+                  >
+                    <div style={{ fontWeight: '800', color: '#0f172a' }}>
+                      விலைப் புள்ளி சமர்ப்பிக்கும் இறுதி தேதி /
+                      <br />
+                      Last Date for Submission
+                    </div>
+                    <div style={{ fontWeight: '900', color: '#991b1b', marginTop: '4px', fontSize: '0.86rem' }}>
+                      : {lastDateText}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 5-Column Rate Quotation Table */}
+                <table
+                  style={{
+                    width: '100%',
+                    borderCollapse: 'collapse',
+                    fontSize: '0.82rem',
+                    marginBottom: '0.85rem',
+                    border: '1.5px solid #1e3a8a',
+                  }}
+                >
+                  <thead>
+                    <tr style={{ backgroundColor: '#bfdbfe', color: '#0f172a' }}>
+                      <th style={{ padding: '7px 6px', border: '1px solid #1e3a8a', width: '58px', textAlign: 'center', fontWeight: '900' }}>
+                        வரிசை எண்
+                        <br />
+                        S.No.
+                      </th>
+                      <th style={{ padding: '7px 10px', border: '1px solid #1e3a8a', textAlign: 'center', fontWeight: '900' }}>
+                        பொருளின் பெயர் /
+                        <br />
+                        Item Description
+                      </th>
+                      <th style={{ padding: '7px 8px', border: '1px solid #1e3a8a', width: '115px', textAlign: 'center', fontWeight: '900' }}>
+                        அளவு /
+                        <br />
+                        Size / Specification
+                      </th>
+                      <th style={{ padding: '7px 8px', border: '1px solid #1e3a8a', width: '125px', textAlign: 'center', fontWeight: '900' }}>
+                        தேவையான அளவு /
+                        <br />
+                        Required Quantity
+                      </th>
+                      <th style={{ padding: '7px 8px', border: '1px solid #1e3a8a', width: '165px', textAlign: 'center', fontWeight: '900' }}>
+                        குறைந்தபட்ச விலை
+                        <br />
+                        (ஒரு அலகு) (₹) /
+                        <br />
+                        Lowest Quoted Rate (per Unit) (₹)
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {itemsList.map((it, idx) => (
+                      <tr key={it.id || idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                        <td style={{ padding: '7px 8px', border: '1px solid #1e3a8a', textAlign: 'center', fontWeight: '900' }}>
+                          {idx + 1}
+                        </td>
+                        <td style={{ padding: '7px 10px', border: '1px solid #1e3a8a', fontWeight: '900' }}>
+                          {it.itemName}
+                        </td>
+                        <td style={{ padding: '7px 8px', border: '1px solid #1e3a8a', textAlign: 'center', fontWeight: '800' }}>
+                          {it.unit}
+                        </td>
+                        <td style={{ padding: '7px 8px', border: '1px solid #1e3a8a', textAlign: 'center', fontWeight: '900' }}>
+                          {it.requiredQty}
+                        </td>
+                        <td style={{ padding: '7px 10px', border: '1px solid #1e3a8a', textAlign: 'right', fontWeight: '800' }}>
+                          &nbsp;
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {/* Footer: Note, Date, Name, Designation, Signature of Authorized Person & Company Seal Box */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 190px',
+                    gap: '1rem',
+                    alignItems: 'end',
+                    marginTop: '0.5rem',
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '0.65rem' }}>
+                      <span style={{ fontWeight: '900', fontSize: '0.84rem', whiteSpace: 'nowrap' }}>குறிப்பு / Note :</span>
+                      <div
+                        style={{
+                          flex: 1,
+                          height: '34px',
+                          border: '1.5px solid #475569',
+                          borderRadius: '6px',
+                        }}
+                      />
+                    </div>
+                    <div style={{ fontSize: '0.84rem', fontWeight: '900', lineHeight: 2 }}>
+                      <div>தேதி / Date : ____ / ____ / ________</div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '12px', flexWrap: 'wrap' }}>
+                        <span>பெயர் / Name : ________________________</span>
+                        <span style={{ fontSize: '0.78rem', textAlign: 'center', lineHeight: 1.35 }}>
+                          அங்கீகரிக்கப்பட்ட நபரின் கையொப்பம் /
+                          <br />
+                          Signature of Authorized Person
+                        </span>
+                      </div>
+                      <div>பதவி / Designation : ___________________</div>
+                    </div>
+                  </div>
+
+                  <div style={{ textAlign: 'center' }}>
+                    <div style={{ fontWeight: '900', fontSize: '0.78rem', marginBottom: '4px', lineHeight: 1.3 }}>
+                      நிறுவனத்தின் முத்திரை /
+                      <br />
+                      Company Seal
+                    </div>
+                    <div
+                      style={{
+                        width: '155px',
+                        height: '82px',
+                        border: '1.8px solid #1e293b',
+                        borderRadius: '10px',
+                        margin: '0 auto',
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </React.Fragment>
+        );
+      })}
     </div>
   );
 
@@ -6472,32 +7316,166 @@ export default function ManualTenderDashboard({
             </div>
 
             {(currentManualRecord.companies || []).length > 0 && (
-              <button
-                type="button"
-                disabled={isTopHalfRedRoundLocked}
-                onClick={handleSaveCompanyListToSql}
-                style={{
-                  backgroundColor: isTopHalfRedRoundLocked ? '#94a3b8' : '#16a34a',
-                  color: '#ffffff',
-                  border: isTopHalfRedRoundLocked ? '1.5px solid #64748b' : '1.5px solid #15803d',
-                  borderRadius: '6px',
-                  padding: '3px 12px',
-                  fontWeight: '900',
-                  fontSize: '0.74rem',
-                  cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
-                  opacity: isTopHalfRedRoundLocked ? 0.65 : 1,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                }}
-              >
-                <Save size={13} />{' '}
-                {isTopHalfRedRoundLocked
-                  ? '✓ Saved & Locked in SQL'
-                  : 'Save Company List & Address to SQL'}
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  disabled={creatingDbBackup}
+                  onClick={async () => {
+                    setCreatingDbBackup(true);
+                    try {
+                      const res = await createQuotationDatabaseBackupInSql({
+                        referenceNo: currentManualRecord.referenceNo,
+                        backupLabel: 'MANUAL_VERIFIED_SNAPSHOT',
+                        createdBy: 'Tender Assistant',
+                      });
+                      const bks = await fetchQuotationDatabaseBackupsFromSql(currentManualRecord.referenceNo);
+                      if (Array.isArray(bks)) setQuotationDbBackupsList(bks);
+                      showToast(
+                        `✓ PostgreSQL Full Backup Created for ${currentManualRecord.referenceNo} (${res?.backup?.companiesCount || (currentManualRecord.companies || []).length} Companies, Letters & Email Logs)!`
+                      );
+                    } finally {
+                      setCreatingDbBackup(false);
+                    }
+                  }}
+                  style={{
+                    backgroundColor: '#0284c7',
+                    color: '#ffffff',
+                    border: '1.5px solid #0369a1',
+                    borderRadius: '6px',
+                    padding: '3px 10px',
+                    fontWeight: '900',
+                    fontSize: '0.73rem',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                >
+                  <Database size={12} /> {creatingDbBackup ? 'Backing up...' : 'Backup to PostgreSQL'}
+                </button>
+                <button
+                  type="button"
+                  disabled={restoringDbBackup}
+                  onClick={async () => {
+                    setRestoringDbBackup(true);
+                    try {
+                      const res = await restoreQuotationDatabaseBackupInSql({
+                        referenceNo: currentManualRecord.referenceNo,
+                        restoredBy: 'Tender Assistant',
+                      });
+                      if (res && res.restored) {
+                        const freshComps = await fetchQuotationCompaniesFromSql(currentManualRecord.referenceNo);
+                        if (Array.isArray(freshComps) && freshComps.length > 0) {
+                          updateCurrentManualRecord({ companies: freshComps });
+                        }
+                        showToast(
+                          `✓ Restored ${res.companiesCount || freshComps.length} Companies & Dispatch Data from PostgreSQL Backup (#${res.backupId})!`
+                        );
+                      } else {
+                        showToast('⚠️ No backup snapshot found for this Reference Number.');
+                      }
+                    } finally {
+                      setRestoringDbBackup(false);
+                    }
+                  }}
+                  style={{
+                    backgroundColor: '#4c1d95',
+                    color: '#ffffff',
+                    border: '1.5px solid #3b0764',
+                    borderRadius: '6px',
+                    padding: '3px 10px',
+                    fontWeight: '900',
+                    fontSize: '0.73rem',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                >
+                  <RotateCcw size={12} /> {restoringDbBackup ? 'Restoring...' : 'Restore Backup'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isTopHalfRedRoundLocked}
+                  onClick={handleSaveCompanyListToSql}
+                  style={{
+                    backgroundColor: isTopHalfRedRoundLocked ? '#94a3b8' : '#16a34a',
+                    color: '#ffffff',
+                    border: isTopHalfRedRoundLocked ? '1.5px solid #64748b' : '1.5px solid #15803d',
+                    borderRadius: '6px',
+                    padding: '3px 12px',
+                    fontWeight: '900',
+                    fontSize: '0.74rem',
+                    cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
+                    opacity: isTopHalfRedRoundLocked ? 0.65 : 1,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                  }}
+                >
+                  <Save size={13} />{' '}
+                  {isTopHalfRedRoundLocked
+                    ? '✓ Saved & Locked in SQL'
+                    : 'Save Company List & Address to SQL'}
+                </button>
+              </div>
             )}
           </div>
+
+          {/* ── REFERENCE NUMBER SUMMARY & POSTGRESQL BACKUP STATUS BAR ── */}
+          {(() => {
+            const comps = currentManualRecord.companies || [];
+            const totalReg = comps.length;
+            const totalGen = comps.filter((c) => c.generatedAt || c.letterNumber || c.name).length;
+            const totalDl = comps.filter((c) => c.downloadedAt || c.dispatchStatus === 'Downloaded' || c.dispatchStatus === 'Dispatched').length;
+            const totalSent = comps.filter((c) => c.emailStatus === 'Sent' || c.sentAt).length;
+            const totalFailed = comps.filter((c) => c.emailStatus === 'Failed' || c.errorMessage).length;
+            const latestBk = quotationDbBackupsList[0] || null;
+            return (
+              <div
+                style={{
+                  backgroundColor: '#f8fafc',
+                  border: '1.5px solid #cbd5e1',
+                  borderRadius: '8px',
+                  padding: '0.45rem 0.7rem',
+                  marginBottom: '0.55rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '0.5rem',
+                  fontSize: '0.73rem',
+                  fontWeight: '800',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ backgroundColor: '#dbeafe', color: '#1e3a8a', padding: '2px 8px', borderRadius: '6px', fontWeight: '900' }}>
+                    Registered Companies: {totalReg}
+                  </span>
+                  <span style={{ backgroundColor: '#e0f2fe', color: '#0369a1', padding: '2px 8px', borderRadius: '6px', fontWeight: '900' }}>
+                    Letters Generated: {totalGen}
+                  </span>
+                  <span style={{ backgroundColor: '#ede9fe', color: '#5b21b6', padding: '2px 8px', borderRadius: '6px', fontWeight: '900' }}>
+                    Downloaded: {totalDl}
+                  </span>
+                  <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: '6px', fontWeight: '900' }}>
+                    Email Sent: {totalSent}
+                  </span>
+                  {totalFailed > 0 && (
+                    <span style={{ backgroundColor: '#fee2e2', color: '#991b1b', padding: '2px 8px', borderRadius: '6px', fontWeight: '900' }}>
+                      Email Failed: {totalFailed}
+                    </span>
+                  )}
+                  <span style={{ backgroundColor: '#fef3c7', color: '#92400e', padding: '2px 8px', borderRadius: '6px', fontWeight: '900' }}>
+                    Period: {dynamicQuotationPeriodDisplay} • Last Date: {formatDotDate(currentManualRecord.lastDateForReceipt)}
+                  </span>
+                </div>
+                <div style={{ fontSize: '0.7rem', color: '#0f766e', fontWeight: '900' }}>
+                  🗄️ PostgreSQL Backup: {latestBk ? `✓ ${latestBk.backupStatus} (${latestBk.backupDateDisplay})` : '✓ Active Auto-Sync'}
+                </div>
+              </div>
+            );
+          })()}
 
           {(currentManualRecord.companies || []).length === 0 ? (
             <div
@@ -6641,51 +7619,161 @@ export default function ManualTenderDashboard({
                     />
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px', paddingTop: '12px' }}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedQuotationCompanyId(comp.id);
-                        setActivePreviewModal('QUOTATION_LETTER');
-                      }}
-                      title={`View Quotation Call Letter for ${comp.name}`}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', paddingTop: '6px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedQuotationCompanyId(comp.id);
+                          setActivePreviewModal('QUOTATION_LETTER');
+                        }}
+                        title={`View Quotation Call Letter + Rate Form for ${comp.name}`}
+                        style={{
+                          backgroundColor: '#9d174d',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '5px',
+                          padding: '4px 8px',
+                          fontSize: '0.72rem',
+                          fontWeight: '800',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        📄 Letter
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingPdf}
+                        onClick={() => handleDownloadSingleCompanyQuotationPdf(comp)}
+                        title={`Download Individual PDF for ${comp.name} ONLY`}
+                        style={{
+                          backgroundColor: '#1e3a8a',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '5px',
+                          padding: '4px 8px',
+                          fontSize: '0.72rem',
+                          fontWeight: '800',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        📥 PDF
+                      </button>
+                      <button
+                        type="button"
+                        disabled={sendingEmail || retryingEmailCompId === comp.id}
+                        onClick={() => handleRetryCompanyEmail(comp)}
+                        title={
+                          comp.emailStatus === 'Failed'
+                            ? `Retry Failed Email to ${comp.email}`
+                            : `Send Quotation Letter by Email to ${comp.email}`
+                        }
+                        style={{
+                          backgroundColor: comp.emailStatus === 'Failed' ? '#d97706' : '#15803d',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '5px',
+                          padding: '4px 8px',
+                          fontSize: '0.72rem',
+                          fontWeight: '800',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {retryingEmailCompId === comp.id
+                          ? 'Sending...'
+                          : comp.emailStatus === 'Failed'
+                          ? '↻ Retry Mail'
+                          : '✉️ Mail'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isTopHalfRedRoundLocked}
+                        onClick={() => handleRemoveCompany(comp.id, comp.name)}
+                        title={
+                          isTopHalfRedRoundLocked
+                            ? 'Locked (Editing Disabled)'
+                            : `Remove ${comp.name}`
+                        }
+                        style={{
+                          backgroundColor: isTopHalfRedRoundLocked ? '#94a3b8' : '#ef4444',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '5px',
+                          padding: '4px 8px',
+                          fontSize: '0.72rem',
+                          fontWeight: '900',
+                          cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
+                          opacity: isTopHalfRedRoundLocked ? 0.55 : 1,
+                        }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    {/* Permanent Dispatch & Email Status Strip */}
+                    <div
                       style={{
-                        backgroundColor: '#9d174d',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '5px',
-                        padding: '4px 8px',
-                        fontSize: '0.72rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        flexWrap: 'wrap',
+                        fontSize: '0.65rem',
                         fontWeight: '800',
-                        cursor: 'pointer',
-                        whiteSpace: 'nowrap',
                       }}
                     >
-                      📄 Letter
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isTopHalfRedRoundLocked}
-                      onClick={() => handleRemoveCompany(comp.id, comp.name)}
-                      title={
-                        isTopHalfRedRoundLocked
-                          ? 'Locked (Editing Disabled)'
-                          : `Remove ${comp.name}`
-                      }
-                      style={{
-                        backgroundColor: isTopHalfRedRoundLocked ? '#94a3b8' : '#ef4444',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '5px',
-                        padding: '4px 8px',
-                        fontSize: '0.72rem',
-                        fontWeight: '900',
-                        cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
-                        opacity: isTopHalfRedRoundLocked ? 0.55 : 1,
-                      }}
-                    >
-                      ✕
-                    </button>
+                      <span
+                        style={{
+                          backgroundColor: '#f1f5f9',
+                          color: '#334155',
+                          border: '1px solid #cbd5e1',
+                          padding: '1px 5px',
+                          borderRadius: '4px',
+                        }}
+                        title={`Letter No: ${comp.letterNumber || `${currentManualRecord.referenceNo}/${comp.companyId}`} | PDF: ${comp.pdfFilePath || ''}`}
+                      >
+                        #{comp.letterNumber || `${currentManualRecord.referenceNo}/${comp.companyId}`}
+                      </span>
+                      <span
+                        style={{
+                          backgroundColor:
+                            comp.dispatchStatus === 'Dispatched' || comp.downloadedAt ? '#ede9fe' : '#e0f2fe',
+                          color: comp.dispatchStatus === 'Dispatched' || comp.downloadedAt ? '#5b21b6' : '#0369a1',
+                          padding: '1px 5px',
+                          borderRadius: '4px',
+                        }}
+                      >
+                        {comp.dispatchStatus || 'Letter Generated'}
+                      </span>
+                      <span
+                        style={{
+                          backgroundColor:
+                            comp.emailStatus === 'Sent'
+                              ? '#dcfce7'
+                              : comp.emailStatus === 'Failed'
+                              ? '#fee2e2'
+                              : '#fef3c7',
+                          color:
+                            comp.emailStatus === 'Sent'
+                              ? '#166534'
+                              : comp.emailStatus === 'Failed'
+                              ? '#991b1b'
+                              : '#92400e',
+                          padding: '1px 5px',
+                          borderRadius: '4px',
+                        }}
+                        title={comp.errorMessage || (comp.sentAt ? `Sent at: ${comp.sentAt}` : 'Email Status')}
+                      >
+                        Mail: {comp.emailStatus || 'Pending'}
+                        {comp.retryCount > 0 ? ` (Retry #${comp.retryCount})` : ''}
+                      </span>
+                    </div>
+                    {comp.errorMessage && (
+                      <div style={{ fontSize: '0.64rem', color: '#dc2626', fontWeight: '800', maxWidth: '240px' }}>
+                        ⚠️ {comp.errorMessage}
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
@@ -7332,12 +8420,10 @@ export default function ManualTenderDashboard({
             <button
               type="button"
               disabled={downloadingPdf}
-              onClick={() => {
-                handleDownloadElementAsPdf(
-                  quotationLetterPrintRef,
-                  `Quotation_Request_Letter_${currentManualRecord.referenceNo.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`,
-                  'portrait'
-                );
+              onClick={async () => {
+                for (const comp of companiesForQuotationLetter) {
+                  await handleDownloadSingleCompanyQuotationPdf(comp);
+                }
                 dispatchIndividualQuotationLettersByEmail(companiesForQuotationLetter);
               }}
               style={{
@@ -8728,13 +9814,11 @@ export default function ManualTenderDashboard({
                 <button
                   type="button"
                   disabled={downloadingPdf}
-                  onClick={() => {
+                  onClick={async () => {
                     if (activePreviewModal === 'QUOTATION_LETTER') {
-                      handleDownloadElementAsPdf(
-                        quotationLetterPrintRef,
-                        `Quotation_Request_Letter_${currentManualRecord.referenceNo.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`,
-                        'portrait'
-                      );
+                      for (const comp of companiesForQuotationLetter) {
+                        await handleDownloadSingleCompanyQuotationPdf(comp);
+                      }
                     } else if (activePreviewModal === 'COMPARATIVE_STATEMENT') {
                       handleDownloadElementAsPdf(
                         comparativeStatementPrintRef,
