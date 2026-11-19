@@ -2374,14 +2374,19 @@ export default async function handler(req, res) {
             SELECT
               nb.bill_register_no, nb.received_date, nb.company_name_address, nb.invoice_no, nb.invoice_date,
               nb.amount, nb.supply_order_no, nb.supply_order_date, nb.supply_to, nb.stock_book_name, nb.stock_book_page_no,
-              'Pending', 'FORWARDED_TO_A1', COALESCE(nb.b1_received_at, CURRENT_TIMESTAMP), 'Billing Entry Staff'
+              COALESCE(nb.pending_paid, 'Pending'), 'FORWARDED_TO_A1', COALESCE(nb.b1_received_at, CURRENT_TIMESTAMP), 'Billing Entry Staff'
             FROM new_bill_details nb
             WHERE (
               UPPER(COALESCE(nb.current_stage, '')) IN ('A1', 'B1')
-              OR UPPER(COALESCE(nb.bill_status, '')) LIKE '%A1%'
-              OR UPPER(COALESCE(nb.bill_status, '')) LIKE '%B1%'
-              OR nb.b1_received_at IS NOT NULL
+              OR (
+                UPPER(COALESCE(nb.current_stage, '')) NOT IN ('REGISTERING', 'BILLING_ENTRY', 'RC', 'RECORD_CLERK', 'A2', 'A3', 'A4', 'CMCHIS', 'OS', 'JAO', 'PAID_CLOSED')
+                AND (
+                  UPPER(COALESCE(nb.bill_status, '')) LIKE '%A1%'
+                  OR UPPER(COALESCE(nb.bill_status, '')) LIKE '%B1%'
+                )
+              )
             )
+            AND UPPER(COALESCE(nb.bill_status, '')) NOT LIKE 'RETURNED%'
             AND NOT EXISTS (
               SELECT 1 FROM a1 WHERE UPPER(TRIM(a1.bill_register_no)) = UPPER(TRIM(nb.bill_register_no))
             )
@@ -2398,14 +2403,19 @@ export default async function handler(req, res) {
             SELECT
               nb.bill_register_no, nb.received_date, nb.company_name_address, nb.invoice_no, nb.invoice_date,
               nb.amount, nb.supply_order_no, nb.supply_order_date, nb.supply_to, nb.stock_book_name, nb.stock_book_page_no,
-              'Pending', 'FORWARDED_TO_A4', COALESCE(nb.cmchis_received_at, CURRENT_TIMESTAMP), 'Billing Entry Staff'
+              COALESCE(nb.pending_paid, 'Pending'), 'FORWARDED_TO_A4', COALESCE(nb.cmchis_received_at, CURRENT_TIMESTAMP), 'Billing Entry Staff'
             FROM new_bill_details nb
             WHERE (
               UPPER(COALESCE(nb.current_stage, '')) IN ('A4', 'B4', 'CMCHIS')
-              OR UPPER(COALESCE(nb.bill_status, '')) LIKE '%A4%'
-              OR UPPER(COALESCE(nb.bill_status, '')) LIKE '%CMCHIS%'
-              OR nb.cmchis_received_at IS NOT NULL
+              OR (
+                UPPER(COALESCE(nb.current_stage, '')) NOT IN ('REGISTERING', 'BILLING_ENTRY', 'RC', 'RECORD_CLERK', 'A1', 'A2', 'A3', 'OS', 'JAO', 'PAID_CLOSED')
+                AND (
+                  UPPER(COALESCE(nb.bill_status, '')) LIKE '%A4%'
+                  OR UPPER(COALESCE(nb.bill_status, '')) LIKE '%CMCHIS%'
+                )
+              )
             )
+            AND UPPER(COALESCE(nb.bill_status, '')) NOT LIKE 'RETURNED%'
             AND NOT EXISTS (
               SELECT 1 FROM a4 WHERE UPPER(TRIM(a4.bill_register_no)) = UPPER(TRIM(nb.bill_register_no))
             )
@@ -2423,22 +2433,26 @@ export default async function handler(req, res) {
             ORDER BY id ASC
           `),
           db.query(`
-            SELECT id, bill_register_no, received_date, company_name_address, invoice_no,
+            SELECT DISTINCT ON (UPPER(TRIM(bill_register_no)))
+                   id, bill_register_no, received_date, company_name_address, invoice_no,
                    invoice_date, amount, supply_order_no, supply_order_date, supply_to,
                    stock_book_name, stock_book_page_no, pending_paid, payment_mode, paid_invoice_amount,
                    bill_net_amount, paid_date, payment_cheque_token_no, batch_no, status,
                    forwarded_by, b1_received_at
             FROM a1
-            ORDER BY id DESC
+            WHERE bill_register_no IS NOT NULL AND TRIM(bill_register_no) <> ''
+            ORDER BY UPPER(TRIM(bill_register_no)), id DESC
           `),
           db.query(`
-            SELECT id, bill_register_no, received_date, company_name_address, invoice_no,
+            SELECT DISTINCT ON (UPPER(TRIM(bill_register_no)))
+                   id, bill_register_no, received_date, company_name_address, invoice_no,
                    invoice_date, amount, supply_order_no, supply_order_date, supply_to,
                    stock_book_name, stock_book_page_no, pending_paid, payment_mode, paid_invoice_amount,
                    bill_net_amount, paid_date, payment_cheque_token_no, batch_no, status,
                    forwarded_by, cmchis_received_at
             FROM a4
-            ORDER BY id DESC
+            WHERE bill_register_no IS NOT NULL AND TRIM(bill_register_no) <> ''
+            ORDER BY UPPER(TRIM(bill_register_no)), id DESC
           `),
           db.query(`
             SELECT id, bill_register_no, created_at, from_role, from_user_name, to_role, action, reasons, remarks
@@ -2466,11 +2480,17 @@ export default async function handler(req, res) {
           }
         });
 
+        const isActiveAssistantRow = (r) => {
+          if (!r) return false;
+          const st = String(r.status || '').toUpperCase();
+          return !st.startsWith('RETURNED') && !st.includes('PUSHBACK');
+        };
+
         const a1RegSet = new Set(
-          (a1Res.rows || []).map(r => String(r.bill_register_no || '').trim().toUpperCase()).filter(Boolean)
+          (a1Res.rows || []).filter(isActiveAssistantRow).map(r => String(r.bill_register_no || '').trim().toUpperCase()).filter(Boolean)
         );
         const a4RegSet = new Set(
-          (a4Res.rows || []).map(r => String(r.bill_register_no || '').trim().toUpperCase()).filter(Boolean)
+          (a4Res.rows || []).filter(isActiveAssistantRow).map(r => String(r.bill_register_no || '').trim().toUpperCase()).filter(Boolean)
         );
 
         const allMasterBills = (masterRes.rows || []).map(r => mapRowToBill(r, null, companyMap));
@@ -2480,6 +2500,9 @@ export default async function handler(req, res) {
           const st = String(b.billStatus || b.status || '').toUpperCase();
           const pp = String(b.pendingPaid || '').toUpperCase();
           if (pp === 'PAID' || st === 'PAID_CLOSED' || stg === 'PAID_CLOSED') return false;
+          if (st.startsWith('RETURNED_TO_BILLING_ENTRY') || stg === 'REGISTERING' || stg === 'BILLING_ENTRY') {
+            if (!a1RegSet.has(regU) && !a4RegSet.has(regU)) return true;
+          }
           const isForwarded =
             a1RegSet.has(regU) ||
             a4RegSet.has(regU) ||
@@ -2490,17 +2513,36 @@ export default async function handler(req, res) {
           return !isForwarded;
         });
 
-        const a1Bills = (a1Res.rows || []).map(r => mapRowToBill(r, 'A1', companyMap)).filter(b => {
+        const isPendingInAssistant = (b) => {
           const st = String(b.status || '').toUpperCase();
           const pp = String(b.pendingPaid || '').toUpperCase();
-          return st !== 'PAID_CLOSED' && pp !== 'PAID' && !st.includes('JAO');
-        });
+          if (st === 'PAID_CLOSED' || pp === 'PAID') return false;
+          if (
+            st.includes('JAO') ||
+            st.includes('FORWARDED_TO_OS') ||
+            st.includes('FORWARDED_TO_DISTRIBUTE') ||
+            st.includes('FORWARDED_TO_SUPERINTENDENT') ||
+            st.startsWith('RETURNED') ||
+            st.includes('PUSHBACK')
+          ) {
+            return false;
+          }
+          return true;
+        };
 
-        const a4Bills = (a4Res.rows || []).map(r => mapRowToBill(r, 'A4', companyMap)).filter(b => {
+        const isPaidInAssistant = (b) => {
           const st = String(b.status || '').toUpperCase();
           const pp = String(b.pendingPaid || '').toUpperCase();
-          return st !== 'PAID_CLOSED' && pp !== 'PAID' && !st.includes('JAO');
-        });
+          return st === 'PAID_CLOSED' || pp === 'PAID';
+        };
+
+        const a1Mapped = (a1Res.rows || []).map(r => mapRowToBill(r, 'A1', companyMap));
+        const a4Mapped = (a4Res.rows || []).map(r => mapRowToBill(r, 'A4', companyMap));
+
+        const a1Bills = a1Mapped.filter(isPendingInAssistant);
+        const a4Bills = a4Mapped.filter(isPendingInAssistant);
+        const a1PaidBills = a1Mapped.filter(isPaidInAssistant);
+        const a4PaidBills = a4Mapped.filter(isPaidInAssistant);
 
         return {
           success: true,
@@ -2510,12 +2552,16 @@ export default async function handler(req, res) {
             billingEntryPending: pendingBills.length,
             b1Received: a1Bills.length,
             cmchisReceived: a4Bills.length,
+            b1Paid: a1PaidBills.length,
+            cmchisPaid: a4PaidBills.length,
             permanentDataLoss: 0
           },
           allMasterBills,
           pendingBills,
           a1Bills,
           a4Bills,
+          a1PaidBills,
+          a4PaidBills,
           auditTrail: auditRes.rows || []
         };
       };
@@ -2755,6 +2801,170 @@ export default async function handler(req, res) {
             ...state,
             forwardedCount: fCount,
             confirmationMessage: `${fCount} BILLS FORWARDED SUCCESSFULLY – REMOVED FROM CURRENT DASHBOARD.`
+          });
+        }
+
+        if (['CREATE_BATCH', 'FORWARD_NEXT_LEVEL', 'PAID_ALL', 'PUSHBACK'].includes(action)) {
+          const rawIds = Array.isArray(body.ids) ? body.ids.map(x => Number(x)).filter(n => !isNaN(n) && n > 0) : [];
+          const rawRegNos = Array.isArray(body.regNos) ? body.regNos.map(x => String(x || '').trim().toUpperCase()).filter(Boolean) : [];
+          const srcRaw = String(body.sourceAssistant || body.assistantType || 'A4').toUpperCase();
+          const srcTbl = (srcRaw === 'CMCHIS' || srcRaw === 'A4' || srcRaw === 'B4') ? 'a4' : 'a1';
+          const srcStageCode = srcTbl === 'a4' ? 'A4' : 'A1';
+          const srcDisplay = srcTbl === 'a4' ? 'CMCHIS (Assistant-4)' : 'B1 (Assistant-1)';
+          const batchNo = body.batchNo ? String(body.batchNo).trim() : null;
+          const paymentMode = body.paymentMode ? String(body.paymentMode).trim() : null;
+          const paidDate = body.paidDate || body.operatingDate || null;
+          const paymentRef = body.paymentRef || body.paymentChequeTokenNo || null;
+          const reason = String(body.reason || `${action} from ${srcDisplay}`).trim();
+
+          if (rawIds.length === 0 && rawRegNos.length === 0 && !batchNo) {
+            return res.status(400).json({ success: false, message: 'No bills selected.' });
+          }
+
+          try {
+            await db.query('BEGIN');
+
+            // Resolve all matching bill_register_no values from the assistant table or master table
+            const matchedRes = await db.query(
+              `SELECT DISTINCT bill_register_no
+               FROM ${srcTbl}
+               WHERE (cardinality($1::bigint[]) > 0 AND id = ANY($1::bigint[]))
+                  OR (cardinality($2::text[]) > 0 AND UPPER(TRIM(bill_register_no)) = ANY($2::text[]))
+                  OR ($3::text IS NOT NULL AND $3::text <> '' AND UPPER(TRIM(COALESCE(batch_no, ''))) = UPPER(TRIM($3::text)))`,
+              [rawIds, rawRegNos, batchNo]
+            );
+            const targetRegSet = new Set(rawRegNos);
+            (matchedRes.rows || []).forEach(r => {
+              if (r.bill_register_no) targetRegSet.add(String(r.bill_register_no).trim().toUpperCase());
+            });
+            const targetRegs = Array.from(targetRegSet);
+
+            if (action === 'CREATE_BATCH') {
+              await db.query(
+                `UPDATE ${srcTbl}
+                 SET batch_no = COALESCE($1, batch_no),
+                     payment_mode = COALESCE($2, payment_mode),
+                     status = 'BATCH_COMPLETED',
+                     payment_cheque_token_no = COALESCE($3, payment_cheque_token_no)
+                 WHERE (cardinality($4::bigint[]) > 0 AND id = ANY($4::bigint[]))
+                    OR (cardinality($5::text[]) > 0 AND UPPER(TRIM(bill_register_no)) = ANY($5::text[]))`,
+                [batchNo, paymentMode, paymentRef, rawIds, targetRegs]
+              );
+              if (targetRegs.length > 0) {
+                await db.query(
+                  `UPDATE new_bill_details
+                   SET payment_mode = COALESCE($1, payment_mode),
+                       payment_cheque_token_no = COALESCE($2, payment_cheque_token_no),
+                       updated_at = CURRENT_TIMESTAMP
+                   WHERE UPPER(TRIM(bill_register_no)) = ANY($3::text[])`,
+                  [paymentMode, paymentRef, targetRegs]
+                );
+              }
+            } else if (action === 'FORWARD_NEXT_LEVEL') {
+              await db.query(
+                `UPDATE ${srcTbl}
+                 SET status = 'FORWARDED_TO_OS',
+                     batch_no = COALESCE($1, batch_no),
+                     payment_mode = COALESCE($2, payment_mode)
+                 WHERE (cardinality($3::bigint[]) > 0 AND id = ANY($3::bigint[]))
+                    OR (cardinality($4::text[]) > 0 AND UPPER(TRIM(bill_register_no)) = ANY($4::text[]))`,
+                [batchNo, paymentMode, rawIds, targetRegs]
+              );
+              if (targetRegs.length > 0) {
+                await db.query(
+                  `UPDATE new_bill_details
+                   SET current_stage = 'OS',
+                       bill_status = 'FORWARDED_TO_OS',
+                       updated_at = CURRENT_TIMESTAMP
+                   WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`,
+                  [targetRegs]
+                );
+              }
+            } else if (action === 'PAID_ALL') {
+              await db.query(
+                `UPDATE ${srcTbl}
+                 SET pending_paid = 'Paid',
+                     status = 'PAID_CLOSED',
+                     batch_no = COALESCE($1, batch_no),
+                     payment_mode = COALESCE($2, payment_mode),
+                     paid_date = COALESCE($3::date, CURRENT_DATE),
+                     payment_cheque_token_no = COALESCE($4, payment_cheque_token_no),
+                     paid_invoice_amount = COALESCE(paid_invoice_amount, amount),
+                     bill_net_amount = COALESCE(bill_net_amount, amount)
+                 WHERE (cardinality($5::bigint[]) > 0 AND id = ANY($5::bigint[]))
+                    OR (cardinality($6::text[]) > 0 AND UPPER(TRIM(bill_register_no)) = ANY($6::text[]))`,
+                [batchNo, paymentMode, paidDate, paymentRef, rawIds, targetRegs]
+              );
+              if (targetRegs.length > 0) {
+                await db.query(
+                  `UPDATE new_bill_details
+                   SET pending_paid = 'Paid',
+                       bill_status = 'PAID_CLOSED',
+                       current_stage = 'PAID_CLOSED',
+                       payment_mode = COALESCE($1, payment_mode),
+                       paid_date = COALESCE($2::date, CURRENT_DATE),
+                       payment_cheque_token_no = COALESCE($3, payment_cheque_token_no),
+                       paid_invoice_amount = COALESCE(paid_invoice_amount, amount),
+                       bill_net_amount = COALESCE(bill_net_amount, amount),
+                       updated_at = CURRENT_TIMESTAMP
+                   WHERE UPPER(TRIM(bill_register_no)) = ANY($4::text[])`,
+                  [paymentMode, paidDate, paymentRef, targetRegs]
+                );
+              }
+            } else if (action === 'PUSHBACK') {
+              const receivedCol = srcTbl === 'a4' ? 'cmchis_received_at' : 'b1_received_at';
+              await db.query(
+                `UPDATE ${srcTbl}
+                 SET status = 'RETURNED_TO_BILLING_ENTRY'
+                 WHERE (cardinality($1::bigint[]) > 0 AND id = ANY($1::bigint[]))
+                    OR (cardinality($2::text[]) > 0 AND UPPER(TRIM(bill_register_no)) = ANY($2::text[]))`,
+                [rawIds, targetRegs]
+              );
+              if (targetRegs.length > 0) {
+                await db.query(
+                  `UPDATE new_bill_details
+                   SET current_stage = 'REGISTERING',
+                       bill_status = 'RETURNED_TO_BILLING_ENTRY',
+                       ${receivedCol} = NULL,
+                       updated_at = CURRENT_TIMESTAMP
+                   WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`,
+                  [targetRegs]
+                );
+              }
+            }
+
+            // Record workflow history in bill_correction_audit_trails without deleting any database records
+            for (const regNo of targetRegs) {
+              try {
+                await db.query(
+                  `INSERT INTO bill_correction_audit_trails (
+                    bill_register_no, created_at, from_role, from_user_name, to_role, action, reasons, remarks
+                  ) VALUES (
+                    $1, CURRENT_TIMESTAMP, $2, $3, $4, $5, $6, $7
+                  )`,
+                  [
+                    regNo,
+                    srcStageCode,
+                    srcDisplay,
+                    action === 'PUSHBACK' ? 'BILLING_ENTRY' : (action === 'PAID_ALL' ? 'PAID_CLOSED' : 'OS'),
+                    action,
+                    reason,
+                    `${action} executed by ${srcDisplay}${batchNo ? ` (Batch: ${batchNo})` : ''}`
+                  ]
+                );
+              } catch (auditErr) {}
+            }
+
+            await db.query('COMMIT');
+          } catch (txErr) {
+            await db.query('ROLLBACK').catch(() => {});
+            throw txErr;
+          }
+
+          const state = await fetchSynchronizedBillState();
+          return res.status(200).json({
+            ...state,
+            confirmationMessage: 'The selected bill(s) have been updated.'
           });
         }
       }
