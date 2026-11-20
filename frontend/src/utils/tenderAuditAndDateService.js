@@ -959,14 +959,17 @@ export function formatDynamicQuotationPeriodDisplay({
   periodToDate = '',
   explicitDisplay = '',
 } = {}) {
-  const explicit = String(explicitDisplay || '').trim();
-  if (explicit && /\d{4}\s+to\s+.*\d{4}/i.test(explicit)) {
-    return explicit;
-  }
+  // 1. Explicit valid periodFromDate and periodToDate from PostgreSQL database / form take highest priority
   const fromParts = parseDatePartsForPeriod(periodFromDate);
   const toParts = parseDatePartsForPeriod(periodToDate);
   if (fromParts && toParts) {
     return `${FULL_MONTH_NAMES[fromParts.month - 1]} ${fromParts.year} to ${FULL_MONTH_NAMES[toParts.month - 1]} ${toParts.year}`;
+  }
+
+  // 2. Fallback to explicitDisplay if already formatted as "Month YYYY to Month YYYY"
+  const explicit = String(explicitDisplay || '').trim();
+  if (explicit && /\d{4}\s+to\s+.*\d{4}/i.test(explicit)) {
+    return explicit;
   }
   const fyMatch = String(financialYear || '2026-2027').match(/(\d{4})\D+(\d{4})/);
   const startYr = fyMatch ? parseInt(fyMatch[1], 10) : 2026;

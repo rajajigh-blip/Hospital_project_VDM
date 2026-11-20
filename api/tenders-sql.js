@@ -567,14 +567,17 @@ function buildQuotationPeriodDisplayServer({
   periodToDate,
   explicitDisplay,
 }) {
-  const explicit = String(explicitDisplay || '').trim();
-  if (explicit && /\d{4}\s+to\s+.*\d{4}/i.test(explicit)) {
-    return explicit;
-  }
+  // 1. Explicit valid periodFromDate and periodToDate from PostgreSQL database take highest priority
   const fromParts = parseDatePartsFlexible(periodFromDate);
   const toParts = parseDatePartsFlexible(periodToDate);
   if (fromParts && toParts) {
     return `${MONTH_NAMES_FULL[fromParts.month - 1]} ${fromParts.year} to ${MONTH_NAMES_FULL[toParts.month - 1]} ${toParts.year}`;
+  }
+
+  // 2. Fallback to explicitDisplay if provided
+  const explicit = String(explicitDisplay || '').trim();
+  if (explicit && /\d{4}\s+to\s+.*\d{4}/i.test(explicit)) {
+    return explicit;
   }
   const fyMatch = String(financialYear || '2026-2027').match(/(\d{4})\D+(\d{4})/);
   const startYr = fyMatch ? parseInt(fyMatch[1], 10) : 2026;

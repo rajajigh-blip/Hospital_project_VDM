@@ -901,12 +901,14 @@ export default function ManualTenderDashboard({
             ? secondaryIt.unit
             : srcIt.unit || 'No';
 
-      const resolvedReqQty =
-        primaryIt?.requiredQty !== undefined
+      const rawReq =
+        (primaryIt?.requiredQty !== undefined && primaryIt?.requiredQty !== '' && primaryIt?.requiredQty !== 0)
           ? primaryIt.requiredQty
-          : secondaryIt?.requiredQty !== undefined
+          : (secondaryIt?.requiredQty !== undefined && secondaryIt?.requiredQty !== '' && secondaryIt?.requiredQty !== 0)
             ? secondaryIt.requiredQty
-            : srcIt.requiredQty ?? 1;
+            : primaryIt?.qty || primaryIt?.quantity || primaryIt?.itemQty || secondaryIt?.qty || secondaryIt?.quantity || secondaryIt?.itemQty || srcIt.requiredQty || srcIt.qty || srcIt.quantity || srcIt.itemQty || 100;
+      const numReq = Number(rawReq);
+      const resolvedReqQty = (!isNaN(numReq) && numReq > 0) ? numReq : (rawReq && String(rawReq).trim() ? rawReq : 100);
 
       const resolvedTnmsc =
         primaryIt?.tnmscRate !== undefined
@@ -3463,10 +3465,22 @@ export default function ManualTenderDashboard({
     const companyPan = snap?.pan || comp?.pan || '';
     const companyGstin = snap?.gstin || comp?.gstin || '';
     const companyPhone = snap?.phone || comp?.phone || '';
-    const periodText = snap?.quotationPeriodDisplay || dynamicQuotationPeriodDisplay;
+    const periodText = dynamicQuotationPeriodDisplay || snap?.quotationPeriodDisplay;
     const lastDateText = snap?.quotationLastDate || formatDotDate(currentManualRecord.lastDateForReceipt);
-    const itemsList =
+    const rawItemsList =
       Array.isArray(snap?.items) && snap.items.length > 0 ? snap.items : currentManualRecord.items || [];
+
+    const itemsList = rawItemsList.map((it, idx) => {
+      const fallbackIt = currentManualRecord.items?.[idx];
+      const rawQ = it.requiredQty ?? it.required_qty ?? it.qty ?? it.quantity ?? it.itemQty ?? it.reqQty ?? fallbackIt?.requiredQty ?? fallbackIt?.qty ?? fallbackIt?.itemQty ?? '';
+      const numQ = Number(rawQ);
+      const resolvedQty = (!isNaN(numQ) && numQ > 0) ? numQ : (rawQ && String(rawQ).trim() !== '' && String(rawQ).trim() !== '0' ? String(rawQ).trim() : 100);
+      return {
+        ...it,
+        unit: it.unit || fallbackIt?.unit || 'No',
+        requiredQty: resolvedQty,
+      };
+    });
 
     const itemsRowsHtml = itemsList
       .map(
@@ -3495,13 +3509,16 @@ export default function ManualTenderDashboard({
 
     return `
       <div style="max-width:794px;margin:0 auto 22px auto;background:#ffffff;border:2.5px solid #052e5c;border-radius:14px;overflow:hidden;font-family:'Noto Sans Tamil','Latha','Segoe UI',sans-serif;color:#0f172a;">
-        <div style="background:#052e5c;color:#ffffff;padding:16px 20px;text-align:center;">
-          <div style="font-size:22px;font-weight:900;color:#ffffff;">அரசு மருத்துவமனை, விருத்தாசலம்</div>
-          <div style="font-size:15px;font-weight:800;color:#e2e8f0;margin-top:2px;">கடலூர் மாவட்டம்</div>
-          <div style="margin-top:8px;">
-            <span style="display:inline-block;background:#831843;color:#ffffff;padding:6px 28px;border-radius:18px;border:2px solid #f9a8d4;font-weight:900;">
-              விலைப்புள்ளி கோரும் கடிதம் (Quotation Request Letter)
-            </span>
+        <!-- Top Header: Pure White Background, Blue Hospital Name, Red District, Red Border Pill with Blue Heading (No blue/red background blocks) -->
+        <div style="background:#ffffff;padding:18px 20px 14px 20px;text-align:center;border-bottom:2px solid #0b3558;">
+          <div style="font-size:22px;font-weight:900;color:#002060;letter-spacing:0.02em;">GOVERNMENT HOSPITAL, VIRUDHACHALAM</div>
+          <div style="font-size:20px;font-weight:900;color:#002060;margin-top:3px;">அரசு மருத்துவமனை, விருத்தாசலம்</div>
+          <div style="font-size:16px;font-weight:900;color:#dc2626;margin-top:3px;">Cuddalore District / கடலூர் மாவட்டம்</div>
+          <div style="margin-top:12px;">
+            <div style="display:inline-block;background:#ffffff;border:2.5px solid #dc2626;border-radius:18px;padding:6px 36px;text-align:center;">
+              <div style="font-size:18px;font-weight:900;color:#002060;line-height:1.35;">விலைப்புள்ளி கோரும் கடிதம்</div>
+              <div style="font-size:15px;font-weight:900;color:#dc2626;line-height:1.35;margin-top:2px;">(Quotation Request Letter)</div>
+            </div>
           </div>
         </div>
         <div style="padding:18px 24px;">
@@ -3568,61 +3585,64 @@ export default function ManualTenderDashboard({
             கீழ்கண்ட பொருட்களின் விவரங்கள் படிவத்தில் தங்களின் குறைந்தபட்ச விலைப் புள்ளியினை நிரப்பி, இந்த நகலினை எங்களிடம் குறித்த நாளுக்குள் கிடைக்குமாறு அனுப்பி வைக்க வேண்டும் என்பதை தெரிவித்துக் கொள்கிறோம்.
           </div>
 
+          <!-- English Only Company Details Box (preserving blue style) -->
           <div style="border:1.5px solid #334155;border-radius:10px;overflow:hidden;margin-bottom:12px;">
             <div style="background:#bfdbfe;color:#0f172a;padding:6px 12px;text-align:center;font-weight:900;font-size:14.5px;border-bottom:1.5px solid #334155;">
-              நிறுவனத்தின் விவரங்கள் / COMPANY DETAILS
+              COMPANY DETAILS
             </div>
             <div style="padding:10px 14px;font-size:13px;font-weight:800;line-height:1.8;">
               <div style="display:grid;grid-template-columns:220px 16px 1fr;align-items:baseline;margin-bottom:4px;">
-                <span>நிறுவனம் பெயர் / Company Name</span><span>:</span>
+                <span>Company Name</span><span>:</span>
                 <span style="border-bottom:1.5px solid #1e293b;font-weight:900;color:#0b3558;padding-bottom:2px;">${companyName}</span>
               </div>
               <div style="display:grid;grid-template-columns:220px 16px 1fr;align-items:baseline;margin-bottom:4px;">
-                <span>நிறுவனம் முகவரி / Company Address</span><span>:</span>
+                <span>Company Address</span><span>:</span>
                 <span style="border-bottom:1.5px solid #1e293b;font-weight:800;color:#0f172a;padding-bottom:2px;">${companyAddress}</span>
               </div>
               <div style="display:grid;grid-template-columns:220px 16px 1fr;align-items:baseline;margin-bottom:4px;">
-                <span>மின்னஞ்சல் முகவரி (Email ID)</span><span>:</span>
+                <span>Email ID</span><span>:</span>
                 <span style="border-bottom:1.5px solid #1e293b;font-weight:800;color:#0f172a;padding-bottom:2px;">${companyEmail}</span>
               </div>
               <div style="display:grid;grid-template-columns:220px 16px 1fr;align-items:baseline;margin-bottom:4px;">
-                <span>PAN நம்பர் / PAN Number</span><span>:</span>
+                <span>PAN Number</span><span>:</span>
                 <span style="border-bottom:1.5px solid #1e293b;min-height:18px;padding-bottom:2px;">${companyPan}</span>
               </div>
               <div style="display:grid;grid-template-columns:220px 16px 1fr;align-items:baseline;margin-bottom:4px;">
-                <span>GSTIN நம்பர் / GSTIN Number</span><span>:</span>
+                <span>GSTIN Number</span><span>:</span>
                 <span style="border-bottom:1.5px solid #1e293b;min-height:18px;padding-bottom:2px;">${companyGstin}</span>
               </div>
               <div style="display:grid;grid-template-columns:220px 16px 1fr;align-items:baseline;">
-                <span>தொலைபேசி எண் / Telephone Number</span><span>:</span>
+                <span>Telephone Number</span><span>:</span>
                 <span style="border-bottom:1.5px solid #1e293b;min-height:18px;padding-bottom:2px;">${companyPhone}</span>
               </div>
             </div>
           </div>
 
+          <!-- English Only 3 Metadata Boxes (preserving blue style) -->
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px;">
             <div style="background:#f0f9ff;border:1.5px solid #334155;border-radius:8px;padding:8px 10px;font-size:12.5px;">
-              <div style="font-weight:800;color:#0f172a;">விலைப் புள்ளி குறிப்பு எண் / Quotation Ref. No.</div>
+              <div style="font-weight:800;color:#0f172a;">Quotation Ref. No.</div>
               <div style="font-weight:900;color:#0b3558;margin-top:4px;border-bottom:1.5px solid #1e293b;padding-bottom:2px;">: ${currentManualRecord.referenceNo}</div>
             </div>
             <div style="background:#f0f9ff;border:1.5px solid #334155;border-radius:8px;padding:8px 10px;font-size:12.5px;">
-              <div style="font-weight:800;color:#0f172a;">விலைப் புள்ளி காலம் / Quotation Period</div>
+              <div style="font-weight:800;color:#0f172a;">Quotation Period</div>
               <div style="font-weight:900;color:#0b3558;margin-top:4px;">: ${periodText}</div>
             </div>
             <div style="background:#fdf2f8;border:1.5px solid #334155;border-radius:8px;padding:8px 10px;font-size:12.5px;">
-              <div style="font-weight:800;color:#0f172a;">விலைப் புள்ளி சமர்ப்பிக்கும் இறுதி தேதி / Last Date for Submission</div>
+              <div style="font-weight:800;color:#0f172a;">Last Date for Submission</div>
               <div style="font-weight:900;color:#991b1b;margin-top:4px;">: ${lastDateText}</div>
             </div>
           </div>
 
+          <!-- English Only Table Headers (preserving blue style) -->
           <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:12px;border:1.5px solid #1e3a8a;">
             <thead>
               <tr style="background:#bfdbfe;color:#0f172a;">
-                <th style="padding:7px 6px;border:1px solid #1e3a8a;width:58px;text-align:center;font-weight:900;">வரிசை எண்<br/>S.No.</th>
-                <th style="padding:7px 10px;border:1px solid #1e3a8a;text-align:center;font-weight:900;">பொருளின் பெயர் /<br/>Item Description</th>
-                <th style="padding:7px 8px;border:1px solid #1e3a8a;width:115px;text-align:center;font-weight:900;">அளவு /<br/>Size / Specification</th>
-                <th style="padding:7px 8px;border:1px solid #1e3a8a;width:120px;text-align:center;font-weight:900;">தேவையான அளவு /<br/>Required Quantity</th>
-                <th style="padding:7px 8px;border:1px solid #1e3a8a;width:155px;text-align:center;font-weight:900;">குறைந்தபட்ச விலை<br/>(ஒரு அலகு) (₹) /<br/>Lowest Quoted Rate (per Unit) (₹)</th>
+                <th style="padding:7px 6px;border:1px solid #1e3a8a;width:58px;text-align:center;font-weight:900;">S.No.</th>
+                <th style="padding:7px 10px;border:1px solid #1e3a8a;text-align:center;font-weight:900;">Item Description</th>
+                <th style="padding:7px 8px;border:1px solid #1e3a8a;width:115px;text-align:center;font-weight:900;">Size / Specification</th>
+                <th style="padding:7px 8px;border:1px solid #1e3a8a;width:120px;text-align:center;font-weight:900;">Required Quantity</th>
+                <th style="padding:7px 8px;border:1px solid #1e3a8a;width:155px;text-align:center;font-weight:900;">Lowest Quoted Rate (per Unit) (₹)</th>
               </tr>
             </thead>
             <tbody>${enclosureRowsHtml}</tbody>
@@ -3713,12 +3733,17 @@ export default function ManualTenderDashboard({
       quotationPeriodDisplay: dynamicQuotationPeriodDisplay,
       quotationLastDate: formatDotDate(currentManualRecord.lastDateForReceipt),
       wardName: currentManualRecord.wardName,
-      items: (currentManualRecord.items || []).map((it, idx) => ({
-        slNo: idx + 1,
-        itemName: it.itemName,
-        unit: it.unit,
-        requiredQty: it.requiredQty,
-      })),
+      items: (currentManualRecord.items || []).map((it, idx) => {
+        const rawQ = it.requiredQty ?? it.required_qty ?? it.qty ?? it.quantity ?? it.itemQty ?? it.reqQty ?? '';
+        const numQ = Number(rawQ);
+        const resolvedQty = (!isNaN(numQ) && numQ > 0) ? numQ : (rawQ && String(rawQ).trim() !== '' && String(rawQ).trim() !== '0' ? String(rawQ).trim() : 100);
+        return {
+          slNo: idx + 1,
+          itemName: it.itemName,
+          unit: it.unit || 'No',
+          requiredQty: resolvedQty,
+        };
+      }),
     };
 
     // Temporarily select this company or capture its dedicated DOM node `[data-company-letter-id="${compId}"]`
@@ -5486,10 +5511,21 @@ export default function ManualTenderDashboard({
         const companyPan = snap?.pan || comp.pan || '';
         const companyGstin = snap?.gstin || comp.gstin || '';
         const companyPhone = snap?.phone || comp.phone || '';
-        const periodText = snap?.quotationPeriodDisplay || dynamicQuotationPeriodDisplay;
+        const periodText = dynamicQuotationPeriodDisplay || snap?.quotationPeriodDisplay;
         const lastDateText = snap?.quotationLastDate || formatDotDate(currentManualRecord.lastDateForReceipt);
-        const itemsList =
+        const rawItemsList =
           Array.isArray(snap?.items) && snap.items.length > 0 ? snap.items : currentManualRecord.items || [];
+        const itemsList = rawItemsList.map((it, idx) => {
+          const fallbackIt = currentManualRecord.items?.[idx];
+          const rawQ = it.requiredQty ?? it.required_qty ?? it.qty ?? it.quantity ?? it.itemQty ?? it.reqQty ?? fallbackIt?.requiredQty ?? fallbackIt?.qty ?? fallbackIt?.itemQty ?? '';
+          const numQ = Number(rawQ);
+          const resolvedQty = (!isNaN(numQ) && numQ > 0) ? numQ : (rawQ && String(rawQ).trim() !== '' && String(rawQ).trim() !== '0' ? String(rawQ).trim() : 100);
+          return {
+            ...it,
+            unit: it.unit || fallbackIt?.unit || 'No',
+            requiredQty: resolvedQty,
+          };
+        });
 
         return (
           <React.Fragment key={`${compId}_${cIdx}`}>
@@ -5507,39 +5543,38 @@ export default function ManualTenderDashboard({
                 boxShadow: '0 4px 16px rgba(0,0,0,0.08)',
               }}
             >
-              {/* Top Navy Header */}
+              {/* Top Header - Pure White Background, Blue Hospital Name, Red District, Red Border Pill with Blue Heading (No blue/red background blocks) */}
               <div
                 style={{
-                  backgroundColor: '#052e5c',
-                  background: 'linear-gradient(180deg, #04244b 0%, #0b3b75 100%)',
-                  color: '#ffffff',
-                  padding: '1rem 1.25rem',
+                  backgroundColor: '#ffffff',
+                  padding: '1.25rem 1.25rem 0.95rem 1.25rem',
                   textAlign: 'center',
+                  borderBottom: '2px solid #0b3558',
                 }}
               >
-                <div style={{ fontSize: '1.4rem', fontWeight: '900', color: '#ffffff' }}>
+                <div style={{ fontSize: '1.45rem', fontWeight: '900', color: '#002060', letterSpacing: '0.02em' }}>
+                  GOVERNMENT HOSPITAL, VIRUDHACHALAM
+                </div>
+                <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#002060', marginTop: '3px' }}>
                   அரசு மருத்துவமனை, விருத்தாசலம்
                 </div>
-                <div style={{ fontSize: '1rem', fontWeight: '800', color: '#e2e8f0', marginTop: '2px' }}>
-                  கடலூர் மாவட்டம்
+                <div style={{ fontSize: '1.05rem', fontWeight: '900', color: '#dc2626', marginTop: '3px' }}>
+                  Cuddalore District / கடலூர் மாவட்டம்
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+                <div style={{ display: 'flex', justifyContent: 'center', marginTop: '10px' }}>
                   <div
                     style={{
-                      backgroundColor: '#831843',
-                      color: '#ffffff',
-                      padding: '8px 34px',
+                      backgroundColor: '#ffffff',
+                      border: '2.5px solid #dc2626',
                       borderRadius: '18px',
-                      border: '2.5px solid #f9a8d4',
-                      fontWeight: '900',
+                      padding: '6px 36px',
                       textAlign: 'center',
-                      boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
                     }}
                   >
-                    <div style={{ fontSize: '1.12rem', color: '#ffffff', lineHeight: 1.3 }}>
+                    <div style={{ fontSize: '1.2rem', fontWeight: '900', color: '#002060', lineHeight: 1.35 }}>
                       விலைப்புள்ளி கோரும் கடிதம்
                     </div>
-                    <div style={{ fontSize: '0.9rem', color: '#fce7f3', lineHeight: 1.3, marginTop: '2px' }}>
+                    <div style={{ fontSize: '0.98rem', fontWeight: '900', color: '#dc2626', lineHeight: 1.35, marginTop: '2px' }}>
                       (Quotation Request Letter)
                     </div>
                   </div>
@@ -5878,7 +5913,7 @@ export default function ManualTenderDashboard({
                   எங்களிடம் குறித்த நாளுக்குள் கிடைக்குமாறு அனுப்பி வைக்க வேண்டும் என்பதை தெரிவித்துக் கொள்கிறோம்.
                 </div>
 
-                {/* COMPANY DETAILS Box */}
+                {/* COMPANY DETAILS Box - English Only preserving original blue styling */}
                 <div
                   style={{
                     border: '1.5px solid #334155',
@@ -5898,46 +5933,46 @@ export default function ManualTenderDashboard({
                       borderBottom: '1.5px solid #334155',
                     }}
                   >
-                    நிறுவனத்தின் விவரங்கள் / COMPANY DETAILS
+                    COMPANY DETAILS
                   </div>
                   <div style={{ padding: '0.75rem 1.1rem', display: 'flex', flexDirection: 'column', gap: '0.45rem', fontSize: '0.83rem', fontWeight: '800' }}>
                     <div style={{ display: 'grid', gridTemplateColumns: '235px 16px 1fr', alignItems: 'baseline' }}>
-                      <span>நிறுவனம் பெயர் / Company Name</span>
+                      <span>Company Name</span>
                       <span>:</span>
                       <span style={{ borderBottom: '1.5px solid #1e293b', fontWeight: '900', color: '#0b3558', paddingBottom: '2px' }}>
                         {companyName}
                       </span>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '235px 16px 1fr', alignItems: 'baseline' }}>
-                      <span>நிறுவனம் முகவரி / Company Address</span>
+                      <span>Company Address</span>
                       <span>:</span>
                       <span style={{ borderBottom: '1.5px solid #1e293b', fontWeight: '800', color: '#0f172a', paddingBottom: '2px' }}>
                         {companyAddress}
                       </span>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '235px 16px 1fr', alignItems: 'baseline' }}>
-                      <span>மின்னஞ்சல் முகவரி (Email ID)</span>
+                      <span>Email ID</span>
                       <span>:</span>
                       <span style={{ borderBottom: '1.5px solid #1e293b', fontWeight: '800', color: '#0f172a', paddingBottom: '2px' }}>
                         {companyEmail}
                       </span>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '235px 16px 1fr', alignItems: 'baseline' }}>
-                      <span>PAN நம்பர் / PAN Number</span>
+                      <span>PAN Number</span>
                       <span>:</span>
                       <span style={{ borderBottom: '1.5px solid #1e293b', minHeight: '18px', paddingBottom: '2px' }}>
                         {companyPan}
                       </span>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '235px 16px 1fr', alignItems: 'baseline' }}>
-                      <span>GSTIN நம்பர் / GSTIN Number</span>
+                      <span>GSTIN Number</span>
                       <span>:</span>
                       <span style={{ borderBottom: '1.5px solid #1e293b', minHeight: '18px', paddingBottom: '2px' }}>
                         {companyGstin}
                       </span>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '235px 16px 1fr', alignItems: 'baseline' }}>
-                      <span>தொலைபேசி எண் / Telephone Number</span>
+                      <span>Telephone Number</span>
                       <span>:</span>
                       <span style={{ borderBottom: '1.5px solid #1e293b', minHeight: '18px', paddingBottom: '2px' }}>
                         {companyPhone}
@@ -5946,7 +5981,7 @@ export default function ManualTenderDashboard({
                   </div>
                 </div>
 
-                {/* 3 Metadata Boxes: Quotation Ref. No. | Quotation Period | Last Date for Submission */}
+                {/* 3 Metadata Boxes: Quotation Ref. No. | Quotation Period | Last Date for Submission - English Only */}
                 <div
                   style={{
                     display: 'grid',
@@ -5965,8 +6000,6 @@ export default function ManualTenderDashboard({
                     }}
                   >
                     <div style={{ fontWeight: '800', color: '#0f172a' }}>
-                      விலைப் புள்ளி குறிப்பு எண் /
-                      <br />
                       Quotation Ref. No.
                     </div>
                     <div
@@ -5992,11 +6025,9 @@ export default function ManualTenderDashboard({
                     }}
                   >
                     <div style={{ fontWeight: '800', color: '#0f172a' }}>
-                      விலைப் புள்ளி காலம் /
-                      <br />
                       Quotation Period
                     </div>
-                    <div style={{ fontWeight: '900', color: '#0f172a', marginTop: '4px', fontSize: '0.86rem' }}>
+                    <div style={{ fontWeight: '900', color: '#0b3558', marginTop: '4px', fontSize: '0.86rem' }}>
                       : {periodText}
                     </div>
                   </div>
@@ -6011,8 +6042,6 @@ export default function ManualTenderDashboard({
                     }}
                   >
                     <div style={{ fontWeight: '800', color: '#0f172a' }}>
-                      விலைப் புள்ளி சமர்ப்பிக்கும் இறுதி தேதி /
-                      <br />
                       Last Date for Submission
                     </div>
                     <div style={{ fontWeight: '900', color: '#991b1b', marginTop: '4px', fontSize: '0.86rem' }}>
@@ -6021,7 +6050,7 @@ export default function ManualTenderDashboard({
                   </div>
                 </div>
 
-                {/* 5-Column Rate Quotation Table */}
+                {/* 5-Column Rate Quotation Table - English Only Column Headers */}
                 <table
                   style={{
                     width: '100%',
@@ -6034,30 +6063,18 @@ export default function ManualTenderDashboard({
                   <thead>
                     <tr style={{ backgroundColor: '#bfdbfe', color: '#0f172a' }}>
                       <th style={{ padding: '7px 6px', border: '1px solid #1e3a8a', width: '58px', textAlign: 'center', fontWeight: '900' }}>
-                        வரிசை எண்
-                        <br />
                         S.No.
                       </th>
                       <th style={{ padding: '7px 10px', border: '1px solid #1e3a8a', textAlign: 'center', fontWeight: '900' }}>
-                        பொருளின் பெயர் /
-                        <br />
                         Item Description
                       </th>
                       <th style={{ padding: '7px 8px', border: '1px solid #1e3a8a', width: '115px', textAlign: 'center', fontWeight: '900' }}>
-                        அளவு /
-                        <br />
                         Size / Specification
                       </th>
                       <th style={{ padding: '7px 8px', border: '1px solid #1e3a8a', width: '125px', textAlign: 'center', fontWeight: '900' }}>
-                        தேவையான அளவு /
-                        <br />
                         Required Quantity
                       </th>
                       <th style={{ padding: '7px 8px', border: '1px solid #1e3a8a', width: '165px', textAlign: 'center', fontWeight: '900' }}>
-                        குறைந்தபட்ச விலை
-                        <br />
-                        (ஒரு அலகு) (₹) /
-                        <br />
                         Lowest Quoted Rate (per Unit) (₹)
                       </th>
                     </tr>
@@ -8274,7 +8291,7 @@ export default function ManualTenderDashboard({
               </label>
               <select
                 value={currentManualRecord.quotationPeriod}
-                onChange={(e) => updateCurrentManualRecord({ quotationPeriod: e.target.value })}
+                onChange={(e) => handleQuotationPeriodSelectionChange(e.target.value)}
                 style={{
                   width: '100%',
                   padding: '5px 8px',
