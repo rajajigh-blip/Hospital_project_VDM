@@ -88,21 +88,15 @@ export const getDashboardReceivedDate = (bill, dashboardKey) => {
 };
 
 /**
- * Strict 3-tier sort:
- * 1. Received Date (Ascending)
- * 2. Company Name (Ascending A-Z)
- * 3. Invoice Number (Ascending)
+ * Strict sort by maximum Pending Days (Descending): 365 -> 244 -> 200 -> 100 days
+ * Consistent across Dashboard, PDF, and Excel.
  */
 export const sortReceivedBills = (bills, dashboardKey) => {
   return [...bills].sort((a, b) => {
-    // 1. Received Date Ascending
-    const dateA = toDateKey(getDashboardReceivedDate(a, dashboardKey));
-    const dateB = toDateKey(getDashboardReceivedDate(b, dashboardKey));
-    if (dateA && dateB) {
-      const cmpDate = dateA.localeCompare(dateB);
-      if (cmpDate !== 0) return cmpDate;
-    } else if (dateA && !dateB) return -1;
-    else if (!dateA && dateB) return 1;
+    // 1. Pending Days Descending (Highest days first)
+    const daysA = calculateNoOfDays(a);
+    const daysB = calculateNoOfDays(b);
+    if (daysB !== daysA) return daysB - daysA;
 
     // 2. Company Name Ascending (A to Z)
     const compA = (a.companyNameAndAddress || a.companyName || '').trim();
@@ -127,6 +121,8 @@ export default function ReceivedBillsSection({
 }) {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [brFromDate, setBrFromDate] = useState('');
+  const [brToDate, setBrToDate] = useState('');
   const [selectedCompany, setSelectedCompany] = useState('');
   const [isFilterActive, setIsFilterActive] = useState(false);
 
@@ -143,9 +139,17 @@ export default function ReceivedBillsSection({
   // Compute filtered & sorted bills
   const filteredAndSortedBills = useMemo(() => {
     let result = bills.filter(bill => {
+      // 1. Dashboard Received Date
       const recDate = toDateKey(getDashboardReceivedDate(bill, dashboardKey));
       if (fromDate && recDate && recDate < fromDate) return false;
       if (toDate && recDate && recDate > toDate) return false;
+
+      // 2. BR Date (Bill Register Date) Filter
+      const brDate = toDateKey(bill.billRegisterDate || bill.receivedDate || bill.entryDate);
+      if (brFromDate && brDate && brDate < brFromDate) return false;
+      if (brToDate && brDate && brDate > brToDate) return false;
+
+      // 3. Company
       if (selectedCompany) {
         const comp = (bill.companyNameAndAddress || bill.companyName || '').trim();
         if (comp !== selectedCompany) return false;
@@ -154,7 +158,7 @@ export default function ReceivedBillsSection({
     });
 
     return sortReceivedBills(result, dashboardKey);
-  }, [bills, dashboardKey, fromDate, toDate, selectedCompany]);
+  }, [bills, dashboardKey, fromDate, toDate, brFromDate, brToDate, selectedCompany]);
 
   const totalAmount = useMemo(() => {
     return filteredAndSortedBills.reduce((acc, b) => {
@@ -178,6 +182,8 @@ export default function ReceivedBillsSection({
   const handleClearFilter = () => {
     setFromDate('');
     setToDate('');
+    setBrFromDate('');
+    setBrToDate('');
     setSelectedCompany('');
     setIsFilterActive(false);
     if (onFilteredBillsChange) {
@@ -439,9 +445,50 @@ export default function ReceivedBillsSection({
         </div>
       </div>
 
-      {/* Right / Inline Filter Controls: From Date, To Date, Company, Filter, Clear, Print */}
+      {/* Right / Inline Filter Controls: From Date, To Date, BR Date, Company, Filter, Clear, Print */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-        {/* From Date */}
+        {/* BR Date Filter */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem', backgroundColor: '#fdf2f8', padding: '0.12rem 0.4rem', borderRadius: '4px', border: '1px solid #fbcfe8' }}>
+          <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#9d174d' }}>BR Date:</label>
+          <input
+            type="date"
+            value={brFromDate}
+            onChange={e => {
+              setBrFromDate(e.target.value);
+              if (!brToDate) setBrToDate(e.target.value);
+            }}
+            title="Filter by Bill Register Date (From)"
+            style={{
+              padding: '0.22rem 0.35rem',
+              fontSize: '0.76rem',
+              border: '1px solid #f472b6',
+              borderRadius: '4px',
+              outline: 'none',
+              backgroundColor: '#ffffff'
+            }}
+          />
+          {brFromDate && (
+            <>
+              <span style={{ fontSize: '0.72rem', color: '#9d174d', fontWeight: '700' }}>-</span>
+              <input
+                type="date"
+                value={brToDate}
+                onChange={e => setBrToDate(e.target.value)}
+                title="Filter by Bill Register Date (To)"
+                style={{
+                  padding: '0.22rem 0.35rem',
+                  fontSize: '0.76rem',
+                  border: '1px solid #f472b6',
+                  borderRadius: '4px',
+                  outline: 'none',
+                  backgroundColor: '#ffffff'
+                }}
+              />
+            </>
+          )}
+        </div>
+
+        {/* Received Date From */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
           <label style={{ fontSize: '0.74rem', fontWeight: '700', color: '#475569' }}>From:</label>
           <input
@@ -459,7 +506,7 @@ export default function ReceivedBillsSection({
           />
         </div>
 
-        {/* To Date */}
+        {/* Received Date To */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
           <label style={{ fontSize: '0.74rem', fontWeight: '700', color: '#475569' }}>To:</label>
           <input

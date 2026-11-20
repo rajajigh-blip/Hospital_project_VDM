@@ -49,6 +49,27 @@ const formatDateDot = (dateStr) => {
   return str;
 };
 
+const dmyToISO = (dmyStr) => {
+  if (!dmyStr) return '';
+  const str = String(dmyStr).trim();
+  const parts = str.split(/[-/.]/);
+  if (parts.length === 3) {
+    if (parts[0].length === 4) return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+    if (parts[2].length === 4) return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+  }
+  return '';
+};
+
+const isoToDMY = (isoStr) => {
+  if (!isoStr) return '';
+  const str = String(isoStr).trim();
+  const parts = str.split('-');
+  if (parts.length === 3 && parts[0].length === 4) {
+    return `${parts[2].padStart(2, '0')}-${parts[1].padStart(2, '0')}-${parts[0]}`;
+  }
+  return formatDateToDMY(str);
+};
+
 export const getBillUniqueKey = (b) => {
   if (!b) return null;
   const reg = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
@@ -505,9 +526,33 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [selectedSubHead, setSelectedSubHead] = useState('General');
   const [selectedDetailHead, setSelectedDetailHead] = useState('General');
 
+  // Sticky / Persistent BR Received Date (Manual entry, retained across submissions until changed)
+  const getStickyBrDate = () => {
+    try {
+      const saved = localStorage.getItem('ghvdm_last_chosen_br_date');
+      if (saved) {
+        const formatted = formatDateToDMY(saved.trim());
+        if (formatted && /^\d{2}-\d{2}-\d{4}$/.test(formatted)) {
+          return formatted;
+        }
+      }
+    } catch (e) {}
+    return getCurrentDateDMY();
+  };
+  const [stickyBrDate, setStickyBrDate] = useState(() => getStickyBrDate());
+
+  const handleStickyBrDateChange = (val) => {
+    const trimmed = String(val || '').trim();
+    setStickyBrDate(trimmed);
+    setFormData(prev => ({ ...prev, receivedDate: trimmed }));
+    try {
+      localStorage.setItem('ghvdm_last_chosen_br_date', trimmed);
+    } catch (e) {}
+  };
+
   const [formData, setFormData] = useState({
     billRegisterNo: '',
-    receivedDate: getCurrentDateDMY(),
+    receivedDate: getStickyBrDate(),
     companyName: '',
     address: '',
     invoiceNo: '',
@@ -2080,7 +2125,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
     try {
       const submitData = new FormData();
-      const effectiveReceivedDate = getCurrentDateDMY();
+      const effectiveReceivedDate = (formData.receivedDate && formData.receivedDate.trim())
+        ? formData.receivedDate.trim()
+        : (stickyBrDate || getCurrentDateDMY());
       
       submitData.append('billRegisterNo', finalBillNo);
 
@@ -2188,7 +2235,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
         setFormData({
           billRegisterNo: '',
-          receivedDate: getCurrentDateDMY(),
+          receivedDate: stickyBrDate || getCurrentDateDMY(),
           companyName: '',
           address: '',
           invoiceNo: '',
@@ -2240,7 +2287,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const handleReset = () => {
     setFormData({
       billRegisterNo: '',
-      receivedDate: getCurrentDateDMY(),
+      receivedDate: stickyBrDate || getCurrentDateDMY(),
       companyName: '',
       address: '',
       invoiceNo: '',
@@ -3326,27 +3373,56 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     <div className="bill-form-group">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
                         <label style={{ marginBottom: 0, fontWeight: '700' }}>
-                          Bill Received Date <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
+                          Bill Received Date (BR Date) <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
                         </label>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.78rem', fontWeight: '600', color: '#ef4444' }}>
-                          <Lock size={13} /> Auto Date (Locked)
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.76rem', fontWeight: '600', color: '#0369a1', backgroundColor: '#e0f2fe', padding: '0.15rem 0.45rem', borderRadius: '0.25rem' }}>
+                          📅 Sticky Date (Mouse Pick / Edit)
                         </span>
                       </div>
-                      <input 
-                        type="text" 
-                        tabIndex={-1}
-                        name="receivedDate" 
-                        value={getCurrentDateDMY()} 
-                        readOnly
-                        disabled
-                        style={{
-                          width: '100%',
-                          backgroundColor: '#f1f5f9',
-                          color: '#475569',
-                          fontWeight: '700',
-                          cursor: 'not-allowed'
-                        }}
-                      />
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <input 
+                          type="text" 
+                          tabIndex={-1}
+                          name="receivedDate" 
+                          value={formData.receivedDate || stickyBrDate || ''} 
+                          onChange={(e) => handleStickyBrDateChange(e.target.value)}
+                          onBlur={(e) => {
+                            const formatted = formatDateToDMY(e.target.value);
+                            if (formatted) handleStickyBrDateChange(formatted);
+                          }}
+                          placeholder="DD-MM-YYYY"
+                          title="Enter BR Received Date in DD-MM-YYYY format"
+                          style={{
+                            flex: 1,
+                            padding: '0.55rem 0.75rem',
+                            borderRadius: '0.375rem',
+                            border: '1px solid #cbd5e1',
+                            fontWeight: '700',
+                            color: '#1e293b',
+                            backgroundColor: '#ffffff'
+                          }}
+                        />
+                        <input 
+                          type="date"
+                          tabIndex={-1}
+                          value={dmyToISO(formData.receivedDate || stickyBrDate) || ''}
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              const dmy = isoToDMY(e.target.value);
+                              handleStickyBrDateChange(dmy);
+                            }
+                          }}
+                          title="Click to select BR Date via Date Picker"
+                          style={{
+                            padding: '0.5rem 0.6rem',
+                            borderRadius: '0.375rem',
+                            border: '1px solid #cbd5e1',
+                            backgroundColor: '#f8fafc',
+                            cursor: 'pointer',
+                            fontSize: '0.85rem'
+                          }}
+                        />
+                      </div>
                     </div>
 
                     {/* Field 1: Company Name */}
@@ -4637,17 +4713,38 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
                   <div className="bill-form-group">
                     <label style={{ fontWeight: '600', fontSize: '0.85rem', color: '#334155', marginBottom: '0.3rem', display: 'block' }}>
-                      Bill Received Date
+                      Bill Received Date (BR Date)
                     </label>
-                    <input
-                      type="text"
-                      name="receivedDate"
-                      value={editFormData.receivedDate}
-                      onChange={handleEditInputChange}
-                      onBlur={handleEditDateBlur}
-                      placeholder="DD-MM-YYYY"
-                      style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.875rem' }}
-                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <input
+                        type="text"
+                        name="receivedDate"
+                        value={editFormData.receivedDate}
+                        onChange={handleEditInputChange}
+                        onBlur={handleEditDateBlur}
+                        placeholder="DD-MM-YYYY"
+                        style={{ flex: 1, padding: '0.55rem 0.75rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.875rem' }}
+                      />
+                      <input
+                        type="date"
+                        value={dmyToISO(editFormData.receivedDate) || ''}
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            const dmy = isoToDMY(e.target.value);
+                            handleEditInputChange({ target: { name: 'receivedDate', value: dmy } });
+                          }
+                        }}
+                        title="Click to select BR Date via Date Picker"
+                        style={{
+                          padding: '0.5rem 0.6rem',
+                          borderRadius: '0.375rem',
+                          border: '1px solid #cbd5e1',
+                          backgroundColor: '#f8fafc',
+                          cursor: 'pointer',
+                          fontSize: '0.85rem'
+                        }}
+                      />
+                    </div>
                   </div>
                 </div>
 

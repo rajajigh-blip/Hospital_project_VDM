@@ -60,6 +60,7 @@ public class SecurityConfig {
                     "/api/assistant-access/**",
                     "/api/assistant-bills/**",
                     "/api/assistant-tables/**",
+                    "/api/assistant-db/**",
                     "/api/bill-register-access/**",
                     "/api/bill-section/**",
                     "/api/bill-section-officer/**",

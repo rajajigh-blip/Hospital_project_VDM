@@ -72,13 +72,18 @@ export const getBillSection = (b) => {
 };
 
 /**
- * Calculates No. of Days from received date (or invoice date) to today
+ * Calculates No. of Days Pending from invoice date (or bill register/received date) to today (or payment date if paid)
+ * Unified single source of truth across Dashboard, PDF, and Excel exports.
  */
 export const calculateNoOfDays = (billOrDate) => {
   if (!billOrDate) return 0;
   let targetDateStr = null;
+  let isPaid = false;
+  let paidDate = null;
   if (typeof billOrDate === 'object' && billOrDate !== null) {
-    targetDateStr = billOrDate.receivedDate || billOrDate.stock1ReceivedAt || billOrDate.stock2ReceivedAt || billOrDate.stock3ReceivedAt || billOrDate.stock4ReceivedAt || billOrDate.stock5ReceivedAt || billOrDate.stockReceivedAt || billOrDate.b1ReceivedAt || billOrDate.billSectionOfficerReceivedAt || billOrDate.invoiceDate || billOrDate.createdAt;
+    isPaid = billOrDate.pendingPaid === 'Paid' || billOrDate.pendingPaid === 'paid' || billOrDate.status === 'PAID_CLOSED';
+    paidDate = billOrDate.paidDate;
+    targetDateStr = billOrDate.invoiceDate || billOrDate.billRegisterDate || billOrDate.receivedDate || billOrDate.entryDate || billOrDate.createdAt;
   } else {
     targetDateStr = billOrDate;
   }
@@ -97,24 +102,60 @@ export const calculateNoOfDays = (billOrDate) => {
 
   if (!d || isNaN(d.getTime())) return 0;
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const endDate = isPaid && paidDate ? new Date(paidDate) : new Date();
+  endDate.setHours(0, 0, 0, 0);
   d.setHours(0, 0, 0, 0);
-  const diffTime = today.getTime() - d.getTime();
+  const diffTime = endDate.getTime() - d.getTime();
   const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
   return Math.max(0, diffDays);
 };
 
 /**
- * Sorts bills by company, batch, date, or amount
+ * Sorts bills by company, company with pending days descending, batch, date, or amount
  */
-export const sortBillsList = (billsList, sortBy = 'date') => {
+export const sortBillsList = (billsList, sortBy = 'company_pending_days') => {
   const copy = [...billsList];
-  if (sortBy === 'company') {
+  if (sortBy === 'company_pending_days' || sortBy === 'company') {
+    // 1. Group by Company
+    const compGroups = new Map();
+    copy.forEach(b => {
+      const rawComp = String(b.companyNameAndAddress || b.companyName || 'UNKNOWN').trim();
+      const compKey = formatCompanyName(rawComp);
+      if (!compGroups.has(compKey)) {
+        compGroups.set(compKey, []);
+      }
+      compGroups.get(compKey).push(b);
+    });
+
+    // 2. Sort companies alphabetically
+    const sortedCompKeys = Array.from(compGroups.keys()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+
+    // 3. Within each company: sort from highest Pending Days to lowest Pending Days (Descending)
+    const result = [];
+    sortedCompKeys.forEach(k => {
+      const groupBills = compGroups.get(k);
+      groupBills.sort((a, b) => {
+        const daysA = calculateNoOfDays(a);
+        const daysB = calculateNoOfDays(b);
+        if (daysB !== daysA) return daysB - daysA;
+        const dA = String(a.invoiceDate || a.receivedDate || '').trim();
+        const dB = String(b.invoiceDate || b.receivedDate || '').trim();
+        const cmpDate = dA.localeCompare(dB);
+        if (cmpDate !== 0) return cmpDate;
+        return String(a.invoiceNo || '').localeCompare(String(b.invoiceNo || ''), undefined, { numeric: true });
+      });
+      result.push(...groupBills);
+    });
+    return result;
+  }
+  if (sortBy === 'pending_days' || sortBy === 'days_pending') {
     return copy.sort((a, b) => {
-      const nameA = String(a.companyNameAndAddress || a.companyName || '').trim();
-      const nameB = String(b.companyNameAndAddress || b.companyName || '').trim();
-      return nameA.localeCompare(nameB, undefined, { sensitivity: 'base' });
+      const daysA = calculateNoOfDays(a);
+      const daysB = calculateNoOfDays(b);
+      if (daysB !== daysA) return daysB - daysA;
+      const dA = String(a.invoiceDate || a.receivedDate || '').trim();
+      const dB = String(b.invoiceDate || b.receivedDate || '').trim();
+      return dA.localeCompare(dB);
     });
   }
   if (sortBy === 'batch') {
@@ -282,9 +323,10 @@ export const deduplicateBillsList = (billsList = []) => {
 
 /**
  * Prepares standard rows with Running Total (Cumulative Sum)
+ * Default sorting: Company-wise grouping, and within each company from highest Pending Days to lowest Pending Days (Descending)
  */
 export const prepareStandardBillRows = (billsList, options = {}) => {
-  const { sortBy = 'date', section = 'ALL', allowDuplicates = false } = options;
+  const { sortBy = 'company_pending_days', section = 'ALL', allowDuplicates = false } = options;
 
   let filtered = allowDuplicates ? [...billsList] : deduplicateBillsList(billsList);
   if (section && section !== 'ALL') {
@@ -1207,7 +1249,23 @@ export const generateProceedingsPDF = (billsList, options = {}) => {
 // BATCH / DASHBOARD LIST EXCEL EXPORT (ALL 16 DISPLAYED COLUMNS + SELECTION + DASHBOARD)
 // ============================================================================
 export const exportBatchListToExcel = (billsList, options = {}) => {
-  const bills = Array.isArray(billsList) ? billsList : [];
+  const rawBills = Array.isArray(billsList) ? billsList : [];
+  
+  // Sort bills Company-wise, and within each company sort from highest Pending Days to lowest (Descending)
+  const sortedBills = [...rawBills].sort((a, b) => {
+    const rawCompA = a.companyName || (a.companyNameAndAddress ? String(a.companyNameAndAddress).split(',')[0].trim() : '') || a.supplierName || '';
+    const rawCompB = b.companyName || (b.companyNameAndAddress ? String(b.companyNameAndAddress).split(',')[0].trim() : '') || b.supplierName || '';
+    const compA = formatCompanyName(rawCompA);
+    const compB = formatCompanyName(rawCompB);
+    const cmp = compA.localeCompare(compB, undefined, { sensitivity: 'base' });
+    if (cmp !== 0) return cmp;
+    const daysA = calculateNoOfDays(a);
+    const daysB = calculateNoOfDays(b);
+    if (daysB !== daysA) return daysB - daysA;
+    return String(a.invoiceNo || '').localeCompare(String(b.invoiceNo || ''));
+  });
+
+  const bills = sortedBills;
   const selectedIdsSet = new Set(
     Array.isArray(options.selectedBillIds)
       ? options.selectedBillIds.map(id => String(id))
@@ -1252,20 +1310,8 @@ export const exportBatchListToExcel = (billsList, options = {}) => {
     const invDateFormatted = formatExportDateDMY(bill.invoiceDate || bill.billDate);
     const soDateFormatted = formatExportDateDMY(bill.supplyOrderDate || bill.soDate);
 
-    // Calculate No. of Days Pending
-    let pendingDays = '';
-    const statusUpper = String(bill.workflowState || bill.status || '').toUpperCase();
-    const isPaid = statusUpper === 'PAID' || statusUpper === 'PAID_CLOSED' || Boolean(bill.paidDate);
-    if (!isPaid) {
-      const parsedRec = parseBillExportDate(bill.receivedDate || bill.invoiceDate);
-      if (parsedRec) {
-        parsedRec.setHours(0, 0, 0, 0);
-        const diff = Math.floor((today.getTime() - parsedRec.getTime()) / (1000 * 60 * 60 * 24));
-        pendingDays = diff >= 0 ? diff : 0;
-      }
-    } else {
-      pendingDays = 0;
-    }
+    // Unified No. of Days Pending Calculation
+    const pendingDays = calculateNoOfDays(bill);
 
     const rawBatchOrStatus = options.batchNo || bill.batchNo || bill.batch_no || bill.workflowState || bill.status || 'Pending';
     const statusOrBatch = cleanBatchNumberValue(rawBatchOrStatus) || String(rawBatchOrStatus);

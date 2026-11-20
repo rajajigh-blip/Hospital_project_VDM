@@ -59,6 +59,7 @@ const fetchWithTimeout = async (url, options = {}, timeoutMs = 12000) => {
 
 export default function BillingDbBackupView({ 
   onBack, 
+  assistantType = 'CMCHIS',
   jaoBills = [], 
   jaoPaidBills = [], 
   jaoDeletedBills = [],
@@ -66,12 +67,32 @@ export default function BillingDbBackupView({
 }) {
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState('');
+  const [dbStatus, setDbStatus] = useState(null);
+  const [restoring, setRestoring] = useState(false);
   const [newBills, setNewBills] = useState(() => (Array.isArray(jaoBills) && jaoBills.length > 0 ? jaoBills : []));
   const [paidBills, setPaidBills] = useState(() => (Array.isArray(jaoPaidBills) && jaoPaidBills.length > 0 ? jaoPaidBills : []));
   const [deletedBills, setDeletedBills] = useState(() => (Array.isArray(jaoDeletedBills) && jaoDeletedBills.length > 0 ? jaoDeletedBills : []));
   const [pipelineStats, setPipelineStats] = useState(jaoStats);
   const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
   const [lastBackupTime, setLastBackupTime] = useState(null);
+
+  // Fetch independent assistant database status from PostgreSQL backend
+  useEffect(() => {
+    let isMounted = true;
+    const fetchDbStatus = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/assistant-db/${assistantType}/status`);
+        if (res.ok && isMounted) {
+          const data = await res.json();
+          setDbStatus(data);
+        }
+      } catch (e) {
+        console.warn('Could not fetch assistant db status:', e);
+      }
+    };
+    fetchDbStatus();
+    return () => { isMounted = false; };
+  }, [assistantType]);
 
   // Filters for preview table
   const [searchQuery, setSearchQuery] = useState('');
@@ -296,10 +317,26 @@ export default function BillingDbBackupView({
   }, [newBills]);
 
   // 1. Download SQL Backup (.sql)
-  const handleDownloadSQL = () => {
+  const handleDownloadSQL = async () => {
     setDownloading('sql');
     try {
       const timestamp = getTimestampString();
+      try {
+        const token = localStorage.getItem('jwtToken') || localStorage.getItem('assistantToken') || '';
+        const res = await fetch(`${API_BASE_URL}/api/assistant-db/${assistantType}/backup/sql`, {
+          headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+        });
+        if (res.ok) {
+          const blob = await res.blob();
+          triggerDownload(blob, `${assistantType.toLowerCase()}_database_backup_${timestamp}.sql`);
+          setLastBackupTime(new Date().toLocaleTimeString('en-IN'));
+          setStatusMsg({ type: 'success', text: `${assistantType} SQL database backup generated successfully from PostgreSQL.` });
+          return;
+        }
+      } catch (backendErr) {
+        console.warn('Backend SQL endpoint not reached, falling back to local SQL generation:', backendErr);
+      }
+
       const billsToExport = newBills.length > 0 ? newBills : (Array.isArray(jaoBills) && jaoBills.length > 0 ? jaoBills : []);
       const paidToExport = paidBills.length > 0 ? paidBills : (Array.isArray(jaoPaidBills) && jaoPaidBills.length > 0 ? jaoPaidBills : []);
       const deletedToExport = deletedBills.length > 0 ? deletedBills : (Array.isArray(jaoDeletedBills) && jaoDeletedBills.length > 0 ? jaoDeletedBills : []);
@@ -409,10 +446,28 @@ export default function BillingDbBackupView({
   };
 
   // 2. Download JSON Backup (.json)
-  const handleDownloadJSON = () => {
+  const handleDownloadJSON = async () => {
     setDownloading('json');
     try {
       const timestamp = getTimestampString();
+      try {
+        const token = localStorage.getItem('jwtToken') || localStorage.getItem('assistantToken') || '';
+        const res = await fetch(`${API_BASE_URL}/api/assistant-db/${assistantType}/backup/json`, {
+          headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const jsonStr = JSON.stringify(data, null, 2);
+          const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8;' });
+          triggerDownload(blob, `${assistantType.toLowerCase()}_database_backup_${timestamp}.json`);
+          setLastBackupTime(new Date().toLocaleTimeString('en-IN'));
+          setStatusMsg({ type: 'success', text: `${assistantType} JSON database backup downloaded successfully from PostgreSQL.` });
+          return;
+        }
+      } catch (backendErr) {
+        console.warn('Backend JSON endpoint not reached, falling back to local JSON generation:', backendErr);
+      }
+
       const billsToExport = newBills.length > 0 ? newBills : (Array.isArray(jaoBills) && jaoBills.length > 0 ? jaoBills : []);
       const paidToExport = paidBills.length > 0 ? paidBills : (Array.isArray(jaoPaidBills) && jaoPaidBills.length > 0 ? jaoPaidBills : []);
       const deletedToExport = deletedBills.length > 0 ? deletedBills : (Array.isArray(jaoDeletedBills) && jaoDeletedBills.length > 0 ? jaoDeletedBills : []);
