@@ -152,7 +152,8 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     gbmId: '',
     phoneNumber: '',
     bankAccountNumber: '',
-    ifscCode: ''
+    ifscCode: '',
+    bankName: ''
   });
 
   const [isEditing, setIsEditing] = useState(false);
@@ -274,15 +275,73 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     return checkCompanyDuplicateClient(formData.name, companies, formData.id);
   }, [formData.name, companies, formData.id]);
 
+  const normalizeStrictField = (v) => String(v || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.name || !formData.name.trim()) {
-      setError("Company Name is required.");
+      setError("Company Name is mandatory (கட்டாயம்).");
+      return;
+    }
+    if (!formData.address || !formData.address.trim()) {
+      setError("Full Company Address is mandatory (முழு முகவரி கட்டாயம்).");
+      return;
+    }
+    if (!formData.gstNumber || !formData.gstNumber.trim()) {
+      setError("GST Number is mandatory (GST எண் கட்டாயம்).");
+      return;
+    }
+    if (!formData.bankAccountNumber || !formData.bankAccountNumber.trim()) {
+      setError("Bank Account Number is mandatory (வங்கி கணக்கு எண் கட்டாயம்).");
+      return;
+    }
+    if (!formData.ifscCode || !formData.ifscCode.trim()) {
+      setError("IFSC Code is mandatory (IFSC குறியீடு கட்டாயம்).");
+      return;
+    }
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(formData.ifscCode.trim().toUpperCase())) {
+      setError(`Invalid IFSC Code "${formData.ifscCode.trim().toUpperCase()}" — Must be 11 characters (e.g. SBIN0001234).`);
+      return;
+    }
+    if (!formData.bankName || !formData.bankName.trim()) {
+      setError("Bank Name is mandatory (வங்கி பெயர் கட்டாயம்).");
       return;
     }
     if (!formData.gbmId || !formData.gbmId.trim()) {
       setError("GBM ID is required for company registration.");
       return;
+    }
+
+    // Strict No-Duplicate validation for Company Code, GST Number, and Bank Account Number
+    const normCode = normalizeStrictField(formData.companyCode);
+    const normGst = normalizeStrictField(formData.gstNumber);
+    const normBank = normalizeStrictField(formData.bankAccountNumber);
+    const currentEditId = formData.id != null ? String(formData.id) : null;
+
+    for (const c of (Array.isArray(companies) ? companies : [])) {
+      if (!c) continue;
+      const cId = c.id != null ? String(c.id) : (c.companyId != null ? String(c.companyId) : null);
+      if (currentEditId && cId && cId === currentEditId) continue;
+
+      if (normCode) {
+        const existingCode = normalizeStrictField(c.companyCode || formatCompanyCode(c));
+        if (existingCode && existingCode === normCode) {
+          setError(`Duplicate Company Code: "${formData.companyCode.trim().toUpperCase()}" is already assigned to "${c.name}". Each company must have a unique Company Code.`);
+          return;
+        }
+      }
+
+      const existingGst = normalizeStrictField(c.gstNumber);
+      if (normGst && existingGst && existingGst === normGst) {
+        setError(`Duplicate GST Number: "${formData.gstNumber.trim().toUpperCase()}" already exists for "${c.name}" (${c.companyCode || formatCompanyCode(c)}). Duplicate GST Numbers are not allowed.`);
+        return;
+      }
+
+      const existingBank = normalizeStrictField(c.bankAccountNumber);
+      if (normBank && existingBank && existingBank === normBank) {
+        setError(`Duplicate Bank Account Number: "${formData.bankAccountNumber.trim()}" already exists for "${c.name}" (${c.companyCode || formatCompanyCode(c)}). Duplicate Bank Details are not allowed.`);
+        return;
+      }
     }
 
     setLoading(true);
@@ -300,6 +359,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
         phoneNumber: (formData.phoneNumber || '').trim(),
         bankAccountNumber: (formData.bankAccountNumber || '').trim(),
         ifscCode: (formData.ifscCode || '').trim().toUpperCase(),
+        bankName: (formData.bankName || '').trim().toUpperCase(),
         companyCode: formData.companyCode || (formData.id ? formatCompanyCode(formData.id) : undefined)
       };
 
@@ -471,7 +531,8 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       gbmId: normalized.gbmId || '',
       phoneNumber: normalized.phoneNumber || '',
       bankAccountNumber: normalized.bankAccountNumber || '',
-      ifscCode: normalized.ifscCode || ''
+      ifscCode: normalized.ifscCode || '',
+      bankName: normalized.bankName || ''
     });
     setIsEditing(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1034,7 +1095,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
               </div>
             </div>
 
-            <div style={{ marginBottom: '2rem' }}>
+            <div style={{ marginBottom: '1.25rem' }}>
               <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>
                 IFSC Code <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
               </label>
@@ -1046,6 +1107,23 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                   value={formData.ifscCode}
                   onChange={handleInputChange}
                   placeholder="E.G. SBIN0001234"
+                  style={{ width: '100%', padding: '0.75rem 0.75rem 0.75rem 2.5rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', fontSize: '0.95rem' }}
+                />
+              </div>
+            </div>
+
+            <div style={{ marginBottom: '2rem' }}>
+              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>
+                Bank Name <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
+              </label>
+              <div style={{ position: 'relative' }}>
+                <Building size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                <input 
+                  type="text" 
+                  name="bankName"
+                  value={formData.bankName || ''}
+                  onChange={handleInputChange}
+                  placeholder="E.G. STATE BANK OF INDIA"
                   style={{ width: '100%', padding: '0.75rem 0.75rem 0.75rem 2.5rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', fontSize: '0.95rem' }}
                 />
               </div>

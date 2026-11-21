@@ -573,6 +573,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [formData, setFormData] = useState({
     billRegisterNo: '',
     receivedDate: getStickyBrDate(),
+    companyCode: '',
     companyName: '',
     address: '',
     invoiceNo: '',
@@ -588,8 +589,57 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     companyGst: '',
     companyPhone: '',
     companyBank: '',
-    companyIfsc: ''
+    companyIfsc: '',
+    companyBankName: ''
   });
+
+  // Helper: Canonical Company Code & Master lookup for Company Code-Based Duplicate Validation
+  const getMasterCompanyCode = (comp) => {
+    if (!comp) return '';
+    if (comp.companyCode && String(comp.companyCode).trim()) return String(comp.companyCode).trim().toUpperCase();
+    if (comp.code && String(comp.code).trim()) return String(comp.code).trim().toUpperCase();
+    const idVal = comp.id ?? comp.companyId;
+    if (idVal != null && String(idVal).trim() !== '') {
+      const n = Number(idVal);
+      return !isNaN(n) && n > 0 ? `COMP-${String(n).padStart(4, '0')}` : `COMP-${String(idVal).trim().toUpperCase()}`;
+    }
+    return '';
+  };
+
+  const normalizeCompanyCodeKey = (code) => {
+    const upper = String(code || '').trim().toUpperCase();
+    if (!upper) return '';
+    const stripped = upper.replace(/^COMP-0*/, '').replace(/^0+/, '');
+    if (stripped && /^\d+$/.test(stripped)) return stripped;
+    return upper.replace(/[^A-Z0-9]/g, '');
+  };
+
+  const resolveCompanyMasterForBill = (billObj, companyListOverride) => {
+    const list = Array.isArray(companyListOverride) ? companyListOverride : (Array.isArray(dbCompanyList) ? dbCompanyList : []);
+    if (!billObj) return { companyCode: '', companyName: '', gstNumber: '', bankAccountNumber: '', ifscCode: '', address: '' };
+    const rawCode = String(billObj.companyCode || '').trim().toUpperCase();
+    const rawName = String(billObj.companyName || (billObj.companyNameAndAddress ? billObj.companyNameAndAddress.split(',')[0] : '') || '').trim();
+    const normCode = normalizeCompanyCodeKey(rawCode);
+    const normName = rawName.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+    let matched = null;
+    if (normCode) {
+      matched = list.find(c => c && normalizeCompanyCodeKey(getMasterCompanyCode(c)) === normCode);
+    }
+    if (!matched && normName) {
+      matched = list.find(c => c && c.name && String(c.name).split(',')[0].trim().toUpperCase().replace(/[^A-Z0-9]/g, '') === normName);
+    }
+
+    return {
+      companyCode: rawCode || (matched ? getMasterCompanyCode(matched) : ''),
+      companyName: (matched?.name || rawName || '').trim().toUpperCase(),
+      gstNumber: (billObj.gstNumber || billObj.companyGst || matched?.gstNumber || '').trim().toUpperCase(),
+      bankAccountNumber: (billObj.bankAccountNumber || billObj.companyBank || matched?.bankAccountNumber || '').trim(),
+      ifscCode: (billObj.ifscCode || billObj.companyIfsc || matched?.ifscCode || '').trim().toUpperCase(),
+      bankName: (billObj.bankName || billObj.companyBankName || matched?.bankName || '').trim().toUpperCase(),
+      address: (billObj.address || matched?.address || (billObj.companyNameAndAddress && billObj.companyNameAndAddress.includes(',') ? billObj.companyNameAndAddress.split(',').slice(1).join(',').trim() : '') || '').trim().toUpperCase()
+    };
+  };
 
 
   const [invoiceFile, setInvoiceFile] = useState(null);
@@ -780,7 +830,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     })();
 
     const statusRdDate = formatStatusRdDate(b);
-    return m(b.billRegisterNo) || m(b.invoiceNo) || m(b.supplyOrderNo) || m(statusRdDate) || companyMatch;
+    const compMaster = resolveCompanyMasterForBill(b);
+    return m(b.billRegisterNo) || m(b.invoiceNo) || m(b.supplyOrderNo) || m(statusRdDate) || m(compMaster.companyCode) || m(compMaster.gstNumber) || companyMatch;
   });
 
   const totalBillsAmount = filteredBills.reduce((sum, b) => sum + (parseFloat(b.amount) || 0), 0);
@@ -798,9 +849,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     };
   });
 
-  const filteredCompanies = (Array.isArray(dbCompanyList) ? dbCompanyList : []).filter(company => 
-    company && company.name && company.name.toLowerCase().includes((searchTerm || '').toLowerCase())
-  );
+  const filteredCompanies = (Array.isArray(dbCompanyList) ? dbCompanyList : []).filter(company => {
+    if (!company || !company.name) return false;
+    const q = (searchTerm || '').trim().toLowerCase();
+    if (!q) return true;
+    const codeStr = getMasterCompanyCode(company).toLowerCase();
+    const gstStr = String(company.gstNumber || '').toLowerCase();
+    return company.name.toLowerCase().includes(q) || codeStr.includes(q) || gstStr.includes(q);
+  });
 
   const getSelectedCompanyPendingAmount = () => {
     if (!formData.companyName) return 0;
@@ -901,11 +957,22 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     });
   };
 
+  const allFilteredSelected = filteredBills.length > 0 && filteredBills.every(b => selectedBills.has(b.id));
+
   const toggleSelectAll = () => {
-    if (selectedBills.size === filteredBills.length && filteredBills.length > 0) {
-      setSelectedBills(new Set());
+    if (filteredBills.length === 0) return;
+    if (allFilteredSelected) {
+      setSelectedBills(prev => {
+        const next = new Set(prev);
+        filteredBills.forEach(b => next.delete(b.id));
+        return next;
+      });
     } else {
-      setSelectedBills(new Set(filteredBills.map(b => b.id)));
+      setSelectedBills(prev => {
+        const next = new Set(prev);
+        filteredBills.forEach(b => next.add(b.id));
+        return next;
+      });
     }
   };
 
@@ -918,22 +985,92 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
     setBulkForwarding(true);
     const selectedIdsArr = Array.from(selectedBills);
-    const forwardedIds = new Set(selectedIdsArr.map(String));
+    const forwardedIdsRaw = new Set(selectedIdsArr.map(String));
     const pool = [...(bills || []), ...(allBills || [])];
     const seenMap = new Map();
     pool.forEach(b => {
-      if (b && forwardedIds.has(String(b.id)) && !seenMap.has(String(b.id))) {
+      if (b && forwardedIdsRaw.has(String(b.id)) && !seenMap.has(String(b.id))) {
         seenMap.set(String(b.id), b);
       }
     });
     // Prevent duplicate forwarding of already-forwarded bills
-    const selectedBillObjs = Array.from(seenMap.values()).filter(b => !isBillForwardedOrCompleted(b, forwardedRegNosSet));
-    if (selectedBillObjs.length === 0) {
+    const candidateBills = Array.from(seenMap.values()).filter(b => !isBillForwardedOrCompleted(b, forwardedRegNosSet));
+    if (candidateBills.length === 0) {
       setBulkForwarding(false);
       setSelectedBills(new Set());
-      setError('Selected bills have already been forwarded to B1 Assistant.');
+      setError('Selected bills have already been forwarded.');
       return;
     }
+
+    // Requirement 6C: Forward Validation — Company Code + Invoice / Voucher Number Duplicate Check
+    // Block ONLY duplicate bills; allow valid bills to be forwarded.
+    const latestScope = await fetchLiveScopeBills();
+    const blockedDuplicates = [];
+    const validBillsToForward = [];
+    const batchSeenKeySet = new Set();
+
+    for (const rawBill of candidateBills) {
+      const compInfo = resolveCompanyMasterForBill(rawBill);
+      const enrichedBill = {
+        ...rawBill,
+        companyCode: compInfo.companyCode || rawBill.companyCode || '',
+        companyName: compInfo.companyName || rawBill.companyName || '',
+        gstNumber: compInfo.gstNumber || rawBill.gstNumber || rawBill.companyGst || '',
+        bankAccountNumber: compInfo.bankAccountNumber || rawBill.bankAccountNumber || rawBill.companyBank || '',
+        ifscCode: compInfo.ifscCode || rawBill.ifscCode || rawBill.companyIfsc || '',
+        address: compInfo.address || rawBill.address || ''
+      };
+
+      const normCode = normalizeCompanyCodeKey(enrichedBill.companyCode);
+      const normInv = normalizeInvForDup(enrichedBill.invoiceNo || enrichedBill.voucherNo);
+      const normComp = normalizeCompForDup(enrichedBill.companyName);
+      const dedupKey = `${normCode || normComp}::${normInv}`;
+
+      if (normInv && batchSeenKeySet.has(dedupKey)) {
+        blockedDuplicates.push({
+          bill: enrichedBill,
+          reason: `Duplicate within selected batch (Company Code: ${enrichedBill.companyCode || 'N/A'}, Invoice: ${enrichedBill.invoiceNo})`
+        });
+        continue;
+      }
+
+      const dupScopeMatch = normInv ? (latestScope || []).find(sb => {
+        const sbComp = resolveCompanyMasterForBill(sb);
+        const sbCode = normalizeCompanyCodeKey(sb.companyCode || sbComp.companyCode);
+        const sbInv = normalizeInvForDup(sb.invoiceNo || sb.voucherNo);
+        if (!sbInv || sbInv !== normInv) return false;
+        // Step 1: Company Code match (primary)
+        if (normCode && sbCode) {
+          return normCode === sbCode;
+        }
+        // Fallback only if legacy record has no company code
+        const sbNameNorm = normalizeCompForDup(sb.companyName || sbComp.companyName);
+        return Boolean(normComp && sbNameNorm && normComp === sbNameNorm);
+      }) : null;
+
+      if (dupScopeMatch) {
+        const scopeLabel = dupScopeMatch.dashboardScope === 'CMCHIS' ? 'CMCHIS Dashboard' : 'B1 Assistant-1 Dashboard';
+        blockedDuplicates.push({
+          bill: enrichedBill,
+          reason: `Already exists in ${scopeLabel} [${dupScopeMatch.currentStatus || 'Pending'}] (${dupScopeMatch.billRegisterNo || 'Existing'}) — Company Code: ${enrichedBill.companyCode || 'N/A'}, Invoice: ${enrichedBill.invoiceNo}`
+        });
+        continue;
+      }
+
+      if (normInv) batchSeenKeySet.add(dedupKey);
+      validBillsToForward.push(enrichedBill);
+    }
+
+    if (validBillsToForward.length === 0) {
+      setBulkForwarding(false);
+      const blockedSummary = blockedDuplicates.map(d => `• ${d.bill.billRegisterNo || d.bill.invoiceNo}: ${d.reason}`).join('\n');
+      setError(`Forward Blocked: All ${blockedDuplicates.length} selected bill(s) are Duplicate Invoices (Company Code + Invoice No).`);
+      alert(`⛔ Forward Blocked — Duplicate Invoice(s) Detected!\n\n${blockedSummary}`);
+      return;
+    }
+
+    const selectedBillObjs = validBillsToForward;
+    const forwardedIds = new Set(selectedBillObjs.map(b => String(b.id)));
     const numericIds = selectedBillObjs.map(b => Number(b.id)).filter(n => !isNaN(n) && n > 0);
     const selectedRegNos = selectedBillObjs.map(b => b.billRegisterNo ? String(b.billRegisterNo).trim() : '').filter(Boolean);
 
@@ -1051,10 +1188,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           localStorage.setItem(otherDirectKey, JSON.stringify(cleanedOther));
         }
 
-        // Record forwarded IDs & RegNos so Billing Entry Pending list hides ONLY the forwarded bills immediately
+        // Record forwarded IDs & RegNos so Billing Entry Pending list hides ONLY the valid forwarded bills immediately
         const rawFwdIds = JSON.parse(localStorage.getItem('hospital_direct_forwarded_ids') || '[]');
         const fwdSet = new Set(Array.isArray(rawFwdIds) ? rawFwdIds.map(x => String(x).trim().toUpperCase()) : []);
-        selectedIdsArr.forEach(id => fwdSet.add(String(id).trim().toUpperCase()));
+        Array.from(forwardedIds).forEach(id => fwdSet.add(String(id).trim().toUpperCase()));
         selectedRegNos.forEach(r => fwdSet.add(r.toUpperCase()));
         localStorage.setItem('hospital_direct_forwarded_ids', JSON.stringify(Array.from(fwdSet)));
         setForwardedRegNosSet(new Set(fwdSet));
@@ -1103,8 +1240,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       });
       setSelectedBills(new Set());
       setBulkStockOfficer('');
-      setError('');
-      setSuccessMsg(`${forwardedCount} BILLS FORWARDED SUCCESSFULLY – REMOVED FROM CURRENT DASHBOARD.`);
+      if (blockedDuplicates.length > 0) {
+        const blockedSummary = blockedDuplicates.map(d => `• ${d.bill.billRegisterNo || d.bill.invoiceNo}: ${d.reason}`).join('\n');
+        setError(`${blockedDuplicates.length} duplicate bill(s) were BLOCKED from forwarding. ${forwardedCount} valid bill(s) forwarded to ${targetDisplayName}.`);
+        setSuccessMsg(`${forwardedCount} VALID BILL(S) FORWARDED TO ${targetDisplayName}. (${blockedDuplicates.length} DUPLICATE BILL(S) BLOCKED)`);
+        alert(`✅ ${forwardedCount} valid bill(s) forwarded to ${targetDisplayName}.\n\n⛔ ${blockedDuplicates.length} Duplicate Bill(s) BLOCKED:\n${blockedSummary}`);
+      } else {
+        setError('');
+        setSuccessMsg(`${forwardedCount} BILLS FORWARDED SUCCESSFULLY TO ${targetDisplayName} – REMOVED FROM CURRENT DASHBOARD.`);
+      }
       if (backendOk) await fetchBills();
     } catch (err) {
       console.error(err);
@@ -1870,22 +2014,25 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         companyBlurTimeoutRef.current = null;
       }
       const cName = String(company.name || '').trim().toUpperCase();
+      const cCode = getMasterCompanyCode(company);
       setSearchTerm(String(company.name || ''));
       setShowCompanyDropdown(false);
       setCompanyValidationError('');
       
       setFormData(prev => ({
         ...prev,
+        companyCode: cCode,
         companyName: cName,
         address: String(company.address || '').toUpperCase(),
         companyGst: String(company.gstNumber || '').toUpperCase(),
         companyPhone: String(company.phoneNumber || ''),
         companyBank: String(company.bankAccountNumber || ''),
-        companyIfsc: String(company.ifscCode || '').toUpperCase()
+        companyIfsc: String(company.ifscCode || '').toUpperCase(),
+        companyBankName: String(company.bankName || '').toUpperCase()
       }));
 
       if (formData && formData.invoiceNo) {
-        checkInvoiceDuplicate(formData.invoiceNo, cName);
+        checkInvoiceDuplicate(formData.invoiceNo, cName, cCode);
       }
 
       // ⚡ Move focus to 2. Invoice Date
@@ -2035,27 +2182,31 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     supplyOrderInputRef.current.click();
   };
 
-  const checkInvoiceDuplicate = async (invoiceNo, companyName) => {
+  const checkInvoiceDuplicate = async (invoiceNo, companyName, companyCodeOverride) => {
     if (!invoiceNo || invoiceNo.trim() === '') {
       setInvoiceDuplicateWarning('');
       setDuplicateInvoiceDetails(null);
       return;
     }
     try {
+      const resolvedCode = companyCodeOverride || formData.companyCode || resolveCompanyMasterForBill({ companyName }).companyCode || '';
       const params = new URLSearchParams({ invoiceNo: invoiceNo.trim() });
+      if (resolvedCode) params.append('companyCode', resolvedCode.trim());
       if (companyName) params.append('companyName', companyName.trim());
-      // Scope restricted strictly to B1 Assistant-1 and CMCHIS Live Paid and Pending Lists
+      // Company Code + Invoice/Voucher Number validation across B1 & CMCHIS Live Paid and Pending Lists
       const res = await fetch(`${API_BASE_URL}/api/assistant-db/check-duplicate?${params}`);
       const data = await res.json();
       if (data.duplicate) {
         const scopeLabel = data.dashboardScope === 'CMCHIS' ? 'CMCHIS Dashboard' : 'B1 Assistant-1 Dashboard';
         const statusLabel = data.currentStatus === 'Paid' ? 'Paid List' : 'Pending List';
-        setInvoiceDuplicateWarning(`WARNING: This Invoice No already exists in ${scopeLabel} (${statusLabel}).`);
+        const codeTag = data.companyCode || resolvedCode ? ` [Code: ${data.companyCode || resolvedCode}]` : '';
+        setInvoiceDuplicateWarning(`WARNING: Duplicate Invoice No detected for this Company Code${codeTag} in ${scopeLabel} (${statusLabel}).`);
         setDuplicateInvoiceDetails({
           invoiceNo: data.invoiceNo,
           invoiceDate: data.invoiceDate || data.billEntryDate,
           amount: data.amount,
           billRegisterNo: data.existingBillReferenceNo || data.billRegisterNo,
+          companyCode: data.companyCode || resolvedCode,
           companyName: data.supplierName || data.companyName,
           currentStatus: data.currentStatus || 'Pending',
           dashboardScope: data.dashboardScope || 'B1',
@@ -2122,9 +2273,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       return;
     }
 
-    // Live scope duplicate check against B1 & CMCHIS live pending and paid lists right before submitting
+    // Live scope duplicate check (Company Code + Invoice/Voucher No) against B1 & CMCHIS live pending and paid lists right before submitting
     try {
+      const resolvedMasterCode = getMasterCompanyCode(matchedMasterComp) || formData.companyCode || '';
       const params = new URLSearchParams({ invoiceNo: formData.invoiceNo.trim() });
+      if (resolvedMasterCode) params.append('companyCode', resolvedMasterCode);
       if (formData.companyName) params.append('companyName', formData.companyName.trim());
       const dupRes = await fetch(`${API_BASE_URL}/api/assistant-db/check-duplicate?${params}`);
       const dupData = await dupRes.json();
@@ -2132,13 +2285,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         const scopeLabel = dupData.dashboardScope === 'CMCHIS' ? 'CMCHIS Dashboard' : 'B1 Assistant-1 Dashboard';
         const statusLabel = dupData.currentStatus === 'Paid' ? 'Paid List' : 'Pending List';
         const existingRef = dupData.existingBillReferenceNo || dupData.billRegisterNo || 'Existing Record';
-        setError(`Cannot save: Invoice No "${dupData.invoiceNo}" already exists for this supplier in ${scopeLabel} [${statusLabel}] (${existingRef}).`);
-        setInvoiceDuplicateWarning(`WARNING: This Invoice No already exists in ${scopeLabel} (${statusLabel}).`);
+        setError(`Cannot save: Duplicate Invoice No "${dupData.invoiceNo}" for Company Code "${resolvedMasterCode || dupData.companyCode || 'N/A'}" already exists in ${scopeLabel} [${statusLabel}] (${existingRef}).`);
+        setInvoiceDuplicateWarning(`WARNING: Duplicate Invoice No detected for Company Code ${resolvedMasterCode || dupData.companyCode || ''} in ${scopeLabel} (${statusLabel}).`);
         setDuplicateInvoiceDetails({
           invoiceNo: dupData.invoiceNo,
           invoiceDate: dupData.invoiceDate || dupData.billEntryDate,
           amount: dupData.amount,
           billRegisterNo: existingRef,
+          companyCode: dupData.companyCode || resolvedMasterCode,
           companyName: dupData.supplierName || dupData.companyName,
           currentStatus: dupData.currentStatus || 'Pending',
           dashboardScope: dupData.dashboardScope || 'B1',
@@ -2364,30 +2518,30 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const ws = workbook.addWorksheet('Bulk_Bills_Template');
       const wsCompanies = workbook.addWorksheet('Registered_Companies');
 
-      // 1. Populate Registered_Companies sheet
+      // 1. Populate Registered_Companies sheet (Centralised Company Master reference)
       wsCompanies.columns = [
-        { header: '# ID', key: 'id', width: 10 },
+        { header: 'Company Code', key: 'companyCode', width: 16 },
         { header: 'Company Name', key: 'name', width: 35 },
-        { header: 'Full Address', key: 'address', width: 45 },
         { header: 'GST Number', key: 'gst', width: 22 },
-        { header: 'Phone Number', key: 'phone', width: 20 },
-        { header: 'Bank Account Number', key: 'bank', width: 25 },
-        { header: 'IFSC Code', key: 'ifsc', width: 18 }
+        { header: 'Bank Account Number', key: 'bank', width: 24 },
+        { header: 'IFSC Code', key: 'ifsc', width: 16 },
+        { header: 'Bank Name', key: 'bankName', width: 26 },
+        { header: 'Full Company Address', key: 'address', width: 45 }
       ];
 
       const companiesList = (Array.isArray(dbCompanyList) && dbCompanyList.length > 0) ? dbCompanyList : [
-        { id: 1, name: 'SRI RAJAIYAN AGENCIE', address: 'SRI RAJAIYAN AGENCIES, Trichy - 02', gstNumber: '33AAAAA0000A1Z5', phoneNumber: '9876543210', bankAccountNumber: '123456789012', ifscCode: 'SBIN0001234' }
+        { id: 956, companyCode: 'COMP-0956', name: 'MEDI GLOBE SYSTEMS', address: 'PONDICHERRY', gstNumber: '33AAAAA0000A1Z5', bankAccountNumber: '123456789012', ifscCode: 'SBIN0001234', bankName: 'STATE BANK OF INDIA' }
       ];
 
-      companiesList.forEach((c, idx) => {
+      companiesList.forEach((c) => {
         wsCompanies.addRow({
-          id: c.id || (idx + 1),
+          companyCode: getMasterCompanyCode(c),
           name: (c.name || '').trim().toUpperCase(),
-          address: (c.address || '').trim().toUpperCase(),
           gst: (c.gstNumber || '').trim().toUpperCase(),
-          phone: c.phoneNumber || '',
-          bank: c.bankAccountNumber || '',
-          ifsc: (c.ifscCode || '').trim().toUpperCase()
+          bank: (c.bankAccountNumber || '').trim(),
+          ifsc: (c.ifscCode || '').trim().toUpperCase(),
+          bankName: (c.bankName || '').trim().toUpperCase(),
+          address: (c.address || '').trim().toUpperCase()
         });
       });
 
@@ -2398,26 +2552,19 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       compHeaderRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       compHeaderRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
 
-      // 2. Setup Main Template Columns
+      // 2. Setup Official 11 Mandatory Bulk Excel Template Columns
       ws.columns = [
-        { header: 'Bill Register No', key: 'billRegisterNo', width: 18 },
-        { header: 'Received Date', key: 'receivedDate', width: 15 },
-        { header: 'Company Name', key: 'companyName', width: 34 },
-        { header: 'Address', key: 'address', width: 38 },
-        { header: 'Invoice No', key: 'invoiceNo', width: 18 },
-        { header: 'Invoice Date', key: 'invoiceDate', width: 15 },
-        { header: 'Amount', key: 'amount', width: 15 },
-        { header: 'Supply Order No', key: 'supplyOrderNo', width: 18 },
-        { header: 'Supply Order Date', key: 'supplyOrderDate', width: 18 },
-        { header: 'Supply To', key: 'supplyTo', width: 25 },
-        { header: 'Expenditure Head', key: 'expenditureHead', width: 20 },
-        { header: 'Sub Head', key: 'subHead', width: 20 },
-        { header: 'Detail Head', key: 'detailHead', width: 20 },
-        { header: 'Forward To', key: 'forwardTo', width: 35 },
-        { header: 'GST Number', key: 'gstNumber', width: 20 },
-        { header: 'Phone Number', key: 'phoneNumber', width: 18 },
-        { header: 'Bank Account Number', key: 'bankAccountNumber', width: 24 },
-        { header: 'IFSC Code', key: 'ifscCode', width: 16 }
+        { header: 'Company Code *', key: 'companyCode', width: 18 },
+        { header: 'Company Name *', key: 'companyName', width: 34 },
+        { header: 'GST Number *', key: 'gstNumber', width: 22 },
+        { header: 'Bank Account Number *', key: 'bankAccountNumber', width: 24 },
+        { header: 'IFSC Code *', key: 'ifscCode', width: 16 },
+        { header: 'Bank Name', key: 'bankName', width: 26 },
+        { header: 'Full Company Address *', key: 'address', width: 42 },
+        { header: 'Bill Received Date *', key: 'receivedDate', width: 18 },
+        { header: 'Invoice / Voucher Number *', key: 'invoiceNo', width: 24 },
+        { header: 'Invoice Date *', key: 'invoiceDate', width: 16 },
+        { header: 'Invoice Amount (₹) *', key: 'amount', width: 20 }
       ];
 
       // Style Header row of Bulk_Bills_Template
@@ -2425,48 +2572,49 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       templateHeaderRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       templateHeaderRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4F46E5' } };
 
-      // 3. Add 8 Sample Rows (Bill Register No. & Received Date auto-generated; Invoice Date DD-MM-YYYY; Invoice No YYYY-NO; Amount rounded to whole Rupees)
-      const defaultCompanyName = companiesList[0]?.name || 'SRI RAJAIYAN AGENCIE';
-      const defaultAddress = companiesList[0]?.address || 'SRI RAJAIYAN AGENCIES, Trichy - 02';
-      const sampleAmounts = [3900, 4950.50, 1825.49, 2744, 3000, 4960, 2700.75, 4900];
+      // 3. Add Sample Rows using first registered company from Company Master
+      const firstComp = companiesList[0] || {};
+      const defaultCompanyCode = getMasterCompanyCode(firstComp) || 'COMP-0001';
+      const defaultCompanyName = (firstComp.name || 'SRI RAJAIYAN AGENCIES').trim().toUpperCase();
+      const defaultGst = (firstComp.gstNumber || '33AAAAA0000A1Z5').trim().toUpperCase();
+      const defaultBank = (firstComp.bankAccountNumber || '123456789012').trim();
+      const defaultIfsc = (firstComp.ifscCode || 'SBIN0001234').trim().toUpperCase();
+      const defaultBankName = (firstComp.bankName || 'STATE BANK OF INDIA').trim().toUpperCase();
+      const defaultAddress = (firstComp.address || 'TRICHY - 02').trim().toUpperCase();
+      const sampleAmounts = [3900, 4950, 1825, 2744, 3000];
       const sampleYear = new Date().getFullYear();
       const todayDMY = getCurrentDateDMY();
 
-      ws.getColumn('E').numFmt = '@';
-      ws.getColumn('F').numFmt = '@';
+      ws.getColumn('D').numFmt = '@';
+      ws.getColumn('H').numFmt = '@';
+      ws.getColumn('I').numFmt = '@';
+      ws.getColumn('J').numFmt = '@';
 
-      for (let i = 1; i <= 8; i++) {
+      for (let i = 1; i <= 5; i++) {
         ws.addRow({
-          billRegisterNo: '',
-          receivedDate: '',
+          companyCode: defaultCompanyCode,
           companyName: defaultCompanyName,
+          gstNumber: defaultGst,
+          bankAccountNumber: defaultBank,
+          ifscCode: defaultIfsc,
+          bankName: defaultBankName,
           address: defaultAddress,
+          receivedDate: todayDMY,
           invoiceNo: `${sampleYear}-${123 + i}`,
           invoiceDate: todayDMY,
-          amount: sampleAmounts[i - 1] || 3900,
-          supplyOrderNo: '-',
-          supplyOrderDate: '-',
-          supplyTo: 'Central Medical Store',
-          expenditureHead: 'General',
-          subHead: 'General',
-          detailHead: 'General',
-          forwardTo: 'ROUTE–2:Stock Officer-1,ROUTE–2: Bill Section Officer',
-          gstNumber: '-',
-          phoneNumber: '-',
-          bankAccountNumber: '-',
-          ifscCode: '-'
+          amount: sampleAmounts[i - 1] || 3900
         });
       }
 
-      // 4. Set Native Excel Dropdown Data Validation for Column C (Company Name) across rows 2 to 500
+      // 4. Set Native Excel Dropdown Data Validation for Column B (Company Name *) across rows 2 to 500
       for (let r = 2; r <= 500; r++) {
-        ws.getCell(`C${r}`).dataValidation = {
+        ws.getCell(`B${r}`).dataValidation = {
           type: 'list',
           allowBlank: true,
           formulae: [`Registered_Companies!$B$2:$B$${lastCompanyRow}`],
           showErrorMessage: true,
-          errorTitle: 'Selective Company Only',
-          error: 'No direct free typing allowed. Please select from dropdown list or copy-paste an existing company from Master List.'
+          errorTitle: 'Registered Company Only',
+          error: 'Please select a registered company from the Master List dropdown.'
         };
       }
 
@@ -2476,7 +2624,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'Bulk_Bill_Entry_Template_18_Columns.xlsx';
+      a.download = 'Bulk_Bill_Entry_Template_Company_Master.xlsx';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -2665,9 +2813,13 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   };
 
   const normalizeCompForDup = (s) => String(s || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  // Requirement 5: Financial Year must NOT be considered — strip leading YYYY- / YYYY| prefix so Same Company Code + Same Invoice No is blocked across ALL financial years
   const normalizeInvForDup = (s) => {
     if (!s) return '';
-    return String(s).trim().toUpperCase().replace(/\s*[|/]\s*/g, '-').replace(/\s+/g, '').replace(/[^A-Z0-9]/g, '');
+    let cleaned = String(s).trim().toUpperCase().replace(/\s*[|/]\s*/g, '-').replace(/\s+/g, '');
+    const strippedYear = cleaned.replace(/^(19|20)\d{2}-+/, '');
+    if (strippedYear) cleaned = strippedYear;
+    return cleaned.replace(/[^A-Z0-9]/g, '');
   };
 
   const validateBulkRows = (rawJson, customScopeBills) => {
@@ -2695,13 +2847,20 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     const normalizeBaseSupplierName = (s) => String(s || '').split(',')[0].trim().replace(/\s+/g, ' ').toUpperCase();
 
     rawJson.forEach((row, index) => {
-      const companyName = colVal(row, 'Company Name', 'CompanyName', 'company_name', 'Company', 'Firm Name', 'Firm', 'Supplier', 'Vendor', 'Name of Company', 'Company Name and Address', 'Company Name & Address');
-      const invoiceDateCell = colRawVal(row, 'Invoice Date', 'InvoiceDate', 'invoice_date', 'Bill Date', 'Inv Date', 'Invoice_Date');
-      const invoiceNoRaw = colVal(row, 'Invoice No.', 'Invoice No', 'Invoice Number', 'InvoiceNo', 'invoice_no', 'Inv No', 'Inv No.', 'Inv. No.', 'Invoice_No', 'Invoice');
-      const amtStr = colVal(row, 'Invoice Amount (₹)', 'Invoice Amount', 'Amount (₹)', 'Amount', 'amount', 'Amount (Rs)', 'Net Amount', 'Total Amount', 'Bill Amount', 'Amount (Rs.)', 'Amt', 'Total');
+      const companyCodeRaw = colVal(row, 'Company Code *', 'Company Code', 'CompanyCode', 'company_code', 'Code', 'Company ID', 'CompanyID');
+      const companyName = colVal(row, 'Company Name *', 'Company Name', 'CompanyName', 'company_name', 'Company', 'Firm Name', 'Firm', 'Supplier', 'Vendor', 'Name of Company', 'Company Name and Address', 'Company Name & Address');
+      const receivedDateCell = colRawVal(row, 'Bill Received Date *', 'Bill Received Date', 'Received Date', 'ReceivedDate', 'received_date', 'BR Date');
+      const invoiceDateCell = colRawVal(row, 'Invoice Date *', 'Invoice Date', 'InvoiceDate', 'invoice_date', 'Bill Date', 'Inv Date', 'Invoice_Date');
+      const invoiceNoRaw = colVal(row, 'Invoice / Voucher Number *', 'Invoice / Voucher Number', 'Invoice No.', 'Invoice No', 'Invoice Number', 'InvoiceNo', 'invoice_no', 'Inv No', 'Inv No.', 'Inv. No.', 'Invoice_No', 'Invoice', 'Voucher No', 'Voucher Number');
+      const amtStr = colVal(row, 'Invoice Amount (₹) *', 'Invoice Amount (₹)', 'Invoice Amount', 'Amount (₹)', 'Amount', 'amount', 'Amount (Rs)', 'Net Amount', 'Total Amount', 'Bill Amount', 'Amount (Rs.)', 'Amt', 'Total');
+      const gstInputRaw = colVal(row, 'GST Number *', 'GST Number', 'GSTNumber', 'gst_number', 'GST');
+      const bankInputRaw = colVal(row, 'Bank Account Number *', 'Bank Account Number', 'BankAccountNumber', 'bank_account_number', 'AccountNo');
+      const ifscInputRaw = colVal(row, 'IFSC Code *', 'IFSC Code', 'IFSCCode', 'ifsc_code', 'IFSC');
+      const bankNameInputRaw = colVal(row, 'Bank Name *', 'Bank Name', 'BankName', 'bank_name');
+      const addressInputRaw = colVal(row, 'Full Company Address *', 'Full Company Address', 'Address', 'address', 'addr', 'Company Address', 'Supplier Address', 'Location');
 
       // Skip trailing/completely empty template rows where all mandatory input columns are empty
-      if (!companyName && !invoiceDateCell && !invoiceNoRaw && !amtStr) {
+      if (!companyCodeRaw && !companyName && !invoiceDateCell && !invoiceNoRaw && !amtStr) {
         return;
       }
 
@@ -2709,18 +2868,64 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const errors = [];
       let duplicateBillDetails = null;
 
-      // 3. Company Name – Mandatory & must match Registered Company Master (matches full name or base supplier name before comma)
-      const matchedCompany = (Array.isArray(dbCompanyList) ? dbCompanyList : []).find(
-        c => c && c.name && (
-          normalizeCompanyName(c.name) === normalizeCompanyName(companyName) ||
-          normalizeBaseSupplierName(c.name) === normalizeBaseSupplierName(companyName)
-        )
-      );
-      if (!companyName) {
-        errors.push('Company Name is mandatory');
+      // Excel Validation Rules:
+      // 1 & 2. Company Code & Company Name must match Registered Company Master
+      const normInputCode = normalizeCompanyCodeKey(companyCodeRaw);
+      const matchedByCode = normInputCode
+        ? (Array.isArray(dbCompanyList) ? dbCompanyList : []).find(c => c && normalizeCompanyCodeKey(getMasterCompanyCode(c)) === normInputCode)
+        : null;
+      const matchedByName = companyName
+        ? (Array.isArray(dbCompanyList) ? dbCompanyList : []).find(
+            c => c && c.name && (
+              normalizeCompanyName(c.name) === normalizeCompanyName(companyName) ||
+              normalizeBaseSupplierName(c.name) === normalizeBaseSupplierName(companyName)
+            )
+          )
+        : null;
+      const matchedCompany = matchedByCode || matchedByName;
+
+      if (!companyName && !companyCodeRaw) {
+        errors.push('Company Code & Company Name are mandatory');
+      } else if (companyCodeRaw && !matchedByCode) {
+        errors.push(`Company Code "${companyCodeRaw}" does not match Registered Company Master`);
       } else if (!matchedCompany) {
-        errors.push(`Company Name "${companyName}" does not match Registered Company Master`);
+        errors.push(`Company "${companyCodeRaw || companyName}" does not match Registered Company Master`);
       }
+
+      // 3. GST Number & Bank Account Number validation against Registered Company Master
+      const cleanExcelVal = (v) => {
+        const s = String(v || '').trim();
+        return (s === '-' || s.toUpperCase() === 'NIL') ? '' : s;
+      };
+      const excelGst = cleanExcelVal(gstInputRaw).toUpperCase();
+      const excelBank = cleanExcelVal(bankInputRaw);
+      const excelIfsc = cleanExcelVal(ifscInputRaw).toUpperCase();
+      const excelBankName = cleanExcelVal(bankNameInputRaw).toUpperCase();
+
+      if (matchedCompany) {
+        const regGst = cleanExcelVal(matchedCompany.gstNumber).toUpperCase();
+        const regBank = cleanExcelVal(matchedCompany.bankAccountNumber);
+        const regIfsc = cleanExcelVal(matchedCompany.ifscCode).toUpperCase();
+        if (excelGst && regGst && excelGst.replace(/[^A-Z0-9]/g, '') !== regGst.replace(/[^A-Z0-9]/g, '')) {
+          errors.push(`GST Number "${excelGst}" does not match Registered Company Master GST "${regGst}"`);
+        }
+        if (excelBank && regBank && excelBank.replace(/[^A-Z0-9]/g, '') !== regBank.replace(/[^A-Z0-9]/g, '')) {
+          errors.push(`Bank Account Number "${excelBank}" does not match Registered Company Master Bank Account`);
+        }
+        if (excelIfsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(excelIfsc)) {
+          errors.push(`Invalid IFSC Code "${excelIfsc}" (Expected 11-character IFSC, e.g. SBIN0001234)`);
+        } else if (excelIfsc && regIfsc && excelIfsc !== regIfsc) {
+          errors.push(`IFSC Code "${excelIfsc}" does not match Registered Company Master IFSC "${regIfsc}"`);
+        }
+      } else if (excelIfsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(excelIfsc)) {
+        errors.push(`Invalid IFSC Code "${excelIfsc}" (Expected 11-character IFSC, e.g. SBIN0001234)`);
+      }
+
+      const resolvedCompanyCode = matchedCompany ? getMasterCompanyCode(matchedCompany) : (companyCodeRaw ? companyCodeRaw.trim().toUpperCase() : '');
+      const resolvedCodeKey = normalizeCompanyCodeKey(resolvedCompanyCode);
+      const rowRecDateCheck = receivedDateCell ? validateStrictDMYDate(receivedDateCell) : { valid: false, rawStr: '' };
+      const effectiveRowRecDateDMY = rowRecDateCheck.valid ? rowRecDateCheck.dmy : dashboardReceivedDateDMY;
+      const effectiveRowRecDateISO = rowRecDateCheck.valid ? rowRecDateCheck.iso : dashboardReceivedDateISO;
 
       // 4. Invoice Date – Mandatory (DD-MM-YYYY; reject invalid date formats)
       const invDateCheck = validateStrictDMYDate(invoiceDateCell);
@@ -2743,29 +2948,36 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       } else {
         const normInv = normalizeInvForDup(cleanInvoiceNo);
         const normComp = normalizeCompForDup(matchedCompany ? matchedCompany.name : companyName);
-        const fileKey = `${normComp}::${normInv}`;
+        // Validation Sequence: Step 1 = Company Code, Step 2 = Invoice / Voucher Number
+        const fileKey = `${resolvedCodeKey || normComp}::${normInv}`;
 
         if (seenFileInvoiceRows.has(fileKey)) {
-          errors.push(`Duplicate Invoice No. "${cleanInvoiceNo}" in uploaded file (matches Row ${seenFileInvoiceRows.get(fileKey)})`);
+          errors.push(`Duplicate Invoice No. "${cleanInvoiceNo}" for Company Code "${resolvedCompanyCode || 'N/A'}" in uploaded file (matches Row ${seenFileInvoiceRows.get(fileKey)})`);
         } else {
           seenFileInvoiceRows.set(fileKey, rowNum);
 
-          // Strictly search only B1 and CMCHIS Live Paid and Pending Lists
+          // Strictly search B1 and CMCHIS Live Paid and Pending Lists by Company Code + Invoice/Voucher Number
           const dupScopeBill = currentScope.find(b => {
-            const bInv = normalizeInvForDup(b.invoiceNo);
+            const bInv = normalizeInvForDup(b.invoiceNo || b.voucherNo);
             if (!bInv || bInv !== normInv) return false;
-            const bComp = normalizeCompForDup(b.companyName);
-            if (!bComp || !normComp) return true;
-            return bComp === normComp || bComp.includes(normComp) || normComp.includes(bComp);
+            const bCompInfo = resolveCompanyMasterForBill(b);
+            const bCodeKey = normalizeCompanyCodeKey(b.companyCode || bCompInfo.companyCode);
+            if (resolvedCodeKey && bCodeKey) {
+              // Strictly compare Company Code — different Company Code with same Invoice No is ALLOWED
+              return resolvedCodeKey === bCodeKey;
+            }
+            const bComp = normalizeCompForDup(b.companyName || bCompInfo.companyName);
+            return Boolean(normComp && bComp && normComp === bComp);
           });
 
           if (dupScopeBill) {
             const existingRef = dupScopeBill.billRegisterNo || 'Existing Bill';
             const scopeName = dupScopeBill.dashboardScope || (dupScopeBill.currentStage === 'A4' || String(dupScopeBill.batchNo || '').includes('CMCHIS') ? 'CMCHIS' : 'B1');
             const currentStatus = dupScopeBill.currentStatus || (dupScopeBill.paidDate || dupScopeBill.billStatus === 'PAID_CLOSED' ? 'Paid' : 'Pending');
-            errors.push(`Duplicate Invoice No. "${cleanInvoiceNo}" already exists in Registered Bills (${existingRef})`);
+            errors.push(`Duplicate Invoice No. "${cleanInvoiceNo}" (Company Code: ${resolvedCompanyCode || 'N/A'}) already exists in ${scopeName} [${currentStatus}] (${existingRef})`);
             duplicateBillDetails = {
               existingBillReferenceNo: existingRef,
+              companyCode: resolvedCompanyCode || dupScopeBill.companyCode || '',
               supplierName: dupScopeBill.companyName || (matchedCompany ? matchedCompany.name : companyName),
               invoiceNo: dupScopeBill.invoiceNo || cleanInvoiceNo,
               currentStatus: currentStatus,
@@ -2797,7 +3009,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         invoiceDate: invDateCheck.valid ? invDateCheck.dmy : dashboardReceivedDateDMY
       });
 
-      const addressInput = colVal(row, 'Address', 'address', 'addr', 'Company Address', 'Supplier Address', 'Location');
+      const addressInput = addressInputRaw || '';
       const finalCompanyName = matchedCompany ? matchedCompany.name.trim().toUpperCase() : companyName.trim().toUpperCase();
       const finalAddress = (matchedCompany && matchedCompany.address) || addressInput || '';
 
@@ -2816,10 +3028,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const bankAccountNumber = colVal(row, 'Bank Account Number', 'BankAccountNumber', 'bank_account_number', 'AccountNo');
       const ifscCode = colVal(row, 'IFSC Code', 'IFSCCode', 'ifsc_code', 'IFSC');
 
-      const finalGst = (matchedCompany && matchedCompany.gstNumber) || gstNumber;
+      const finalGst = (matchedCompany && matchedCompany.gstNumber) || excelGst || gstNumber;
       const finalPhone = (matchedCompany && matchedCompany.phoneNumber) || phoneNumber;
-      const finalBank = (matchedCompany && matchedCompany.bankAccountNumber) || bankAccountNumber;
-      const finalIfsc = (matchedCompany && matchedCompany.ifscCode) || ifscCode;
+      const finalBank = (matchedCompany && matchedCompany.bankAccountNumber) || excelBank || bankAccountNumber;
+      const finalIfsc = (matchedCompany && matchedCompany.ifscCode) || excelIfsc || ifscCode;
+      const finalBankName = (matchedCompany && matchedCompany.bankName) || excelBankName || '';
 
       const isValid = errors.length === 0;
       if (isValid) {
@@ -2834,11 +3047,13 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         errors,
         duplicateBillDetails,
         uploadedAmount: amtCheck.uploadedNumeric,
-        receivedDateDMY: dashboardReceivedDateDMY,
+        receivedDateDMY: effectiveRowRecDateDMY,
         invoiceDateDMY: invDateCheck.valid ? invDateCheck.dmy : (invDateCheck.rawStr || '—'),
         data: {
           billRegisterNo: autoRegNo,
-          receivedDate: dashboardReceivedDateISO,
+          receivedDate: effectiveRowRecDateISO,
+          companyId: matchedCompany?.id || null,
+          companyCode: resolvedCompanyCode,
           companyName: finalCompanyName,
           address: finalAddress,
           companyNameAndAddress: [finalCompanyName, finalAddress].filter(Boolean).join(', '),
@@ -2853,10 +3068,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           detailHead,
           billForwardTo: forwardTo,
           targetStockOfficer: forwardTo,
+          gstNumber: finalGst === '-' ? '' : finalGst,
+          bankAccountNumber: finalBank === '-' ? '' : finalBank,
+          ifscCode: finalIfsc === '-' ? '' : finalIfsc,
+          bankName: finalBankName === '-' ? '' : finalBankName,
           companyGst: finalGst === '-' ? '' : finalGst,
           companyPhone: finalPhone === '-' ? '' : finalPhone,
           companyBank: finalBank === '-' ? '' : finalBank,
-          companyIfsc: finalIfsc === '-' ? '' : finalIfsc
+          companyIfsc: finalIfsc === '-' ? '' : finalIfsc,
+          companyBankName: finalBankName === '-' ? '' : finalBankName
         }
       });
     });
@@ -3019,19 +3239,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const handleBulkSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
 
-    // All mandatory fields must be validated before the Bulk Upload is confirmed and saved
+    // Requirement 4.7: Valid rows must be allowed to proceed without blocking the entire Excel upload
     if (!validationSummary || validationSummary.totalRecords === 0) {
       setError("No records found to upload. Please choose a valid Excel / CSV file.");
       return;
     }
-    if (validationSummary.errorRecords > 0) {
-      setError(`Please resolve all ${validationSummary.errorRecords} validation error(s) in your Excel / CSV file before confirming and saving.`);
-      return;
-    }
 
     const validRowsToSubmit = validatedRows.filter(r => r.isValid);
+    const skippedInvalidCount = validatedRows.length - validRowsToSubmit.length;
     if (validRowsToSubmit.length === 0) {
-      setError("No valid records found to import. Please review and fix errors in your file.");
+      setError(`No valid records found to submit (${skippedInvalidCount} invalid row(s)). Please review the rejection reasons.`);
       return;
     }
 
@@ -3039,24 +3256,30 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     setError('');
     setSuccessMsg('');
 
-    // Re-validate against live B1 & CMCHIS Pending/Paid Lists right before Final Save
+    // Re-validate against live B1 & CMCHIS Pending/Paid Lists right before Final Save (Company Code + Invoice No)
     try {
       const latestScope = await fetchLiveScopeBills();
       for (const row of validRowsToSubmit) {
         const rInv = normalizeInvForDup(row.data.invoiceNo);
+        const rCode = normalizeCompanyCodeKey(row.data.companyCode);
         const rComp = normalizeCompForDup(row.data.companyName);
         const dup = (latestScope || []).find(b => {
-          const bInv = normalizeInvForDup(b.invoiceNo);
+          const bInv = normalizeInvForDup(b.invoiceNo || b.voucherNo);
           if (!bInv || bInv !== rInv) return false;
-          const bComp = normalizeCompForDup(b.companyName);
-          return !bComp || !rComp || bComp === rComp || bComp.includes(rComp) || rComp.includes(bComp);
+          const bCompInfo = resolveCompanyMasterForBill(b);
+          const bCode = normalizeCompanyCodeKey(b.companyCode || bCompInfo.companyCode);
+          if (rCode && bCode) {
+            return rCode === bCode;
+          }
+          const bComp = normalizeCompForDup(b.companyName || bCompInfo.companyName);
+          return Boolean(rComp && bComp && rComp === bComp);
         });
         if (dup) {
           setIsSubmitting(false);
           const ref = dup.billRegisterNo || 'Existing Bill';
           const scope = dup.dashboardScope === 'CMCHIS' ? 'CMCHIS Dashboard' : 'B1 Assistant-1 Dashboard';
           const st = dup.currentStatus || 'Pending';
-          setError(`Final Save Blocked: Duplicate Invoice No. "${row.data.invoiceNo}" for "${row.data.companyName}" already exists in ${scope} [${st} List] (${ref}).`);
+          setError(`Final Save Blocked: Duplicate Invoice No. "${row.data.invoiceNo}" for Company Code "${row.data.companyCode || 'N/A'}" (${row.data.companyName}) already exists in ${scope} [${st} List] (${ref}).`);
           const recheck = validateBulkRows(bulkData, latestScope);
           setValidatedRows(recheck.validatedRows);
           setValidationSummary(recheck.validationSummary);
@@ -3579,7 +3802,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                 >
                                   <div style={{ fontWeight: '700', color: '#1e293b' }}>{company.id}. {company.name}</div>
                                   {company.address && <div style={{ fontSize: '0.75rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{company.address}</div>}
-                                  {company.gstNumber && <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>GST: {company.gstNumber} | Ph: {company.phoneNumber || '-'}</div>}
+                                  {company.gstNumber && <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Code: {getMasterCompanyCode(company)} | GST: {company.gstNumber} | Ph: {company.phoneNumber || '-'}</div>}
                                 </div>
                               ))
                           ) : (
@@ -3597,6 +3820,113 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           )}
                         </div>
                       )}
+                    </div>
+
+                    {/* Auto-Fetched Mandatory Company Details (from Centralised Company Master) */}
+                    <div style={{
+                      backgroundColor: formData.companyName ? '#f8fafc' : '#f1f5f9',
+                      border: formData.companyName ? '1.5px solid #c7d2fe' : '1px dashed #cbd5e1',
+                      borderRadius: '0.5rem',
+                      padding: '0.65rem 0.75rem',
+                      marginBottom: '0.85rem',
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr',
+                      gap: '0.5rem'
+                    }}>
+                      <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.1rem' }}>
+                        <span style={{ fontSize: '0.75rem', fontWeight: '800', color: '#3730a3', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                          Company Details (Auto-Fetched)
+                        </span>
+                        {formData.companyCode && (
+                          <span style={{ fontSize: '0.72rem', fontWeight: '800', color: '#047857', backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', padding: '0.1rem 0.4rem', borderRadius: '0.25rem' }}>
+                            ✓ Master Linked
+                          </span>
+                        )}
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
+                          Company Code <span style={{ color: '#dc2626' }}>*</span>
+                        </label>
+                        <input
+                          type="text"
+                          tabIndex={-1}
+                          readOnly
+                          value={formData.companyCode || ''}
+                          placeholder="Auto-fetched"
+                          style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', fontWeight: '800', fontFamily: 'monospace', color: '#3730a3', backgroundColor: '#eef2ff', border: '1px solid #c7d2fe', borderRadius: '0.3rem' }}
+                        />
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
+                          GST Number <span style={{ color: '#dc2626' }}>*</span>
+                        </label>
+                        <input
+                          type="text"
+                          tabIndex={-1}
+                          readOnly
+                          value={formData.companyGst || ''}
+                          placeholder="Auto-fetched"
+                          style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', fontWeight: '700', fontFamily: 'monospace', color: '#0f766e', backgroundColor: '#f0fdfa', border: '1px solid #99f6e4', borderRadius: '0.3rem' }}
+                        />
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
+                          Bank Account Number <span style={{ color: '#dc2626' }}>*</span>
+                        </label>
+                        <input
+                          type="text"
+                          tabIndex={-1}
+                          readOnly
+                          value={formData.companyBank || ''}
+                          placeholder="Auto-fetched"
+                          style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', fontFamily: 'monospace', color: '#1e293b', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '0.3rem' }}
+                        />
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
+                          IFSC Code <span style={{ color: '#dc2626' }}>*</span>
+                        </label>
+                        <input
+                          type="text"
+                          tabIndex={-1}
+                          readOnly
+                          value={formData.companyIfsc || ''}
+                          placeholder="Auto-fetched"
+                          style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', fontFamily: 'monospace', color: '#1e293b', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '0.3rem' }}
+                        />
+                      </div>
+
+                      <div style={{ gridColumn: '1 / -1' }}>
+                        <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
+                          Bank Name <span style={{ color: '#dc2626' }}>*</span>
+                        </label>
+                        <input
+                          type="text"
+                          tabIndex={-1}
+                          readOnly
+                          value={formData.companyBankName || ''}
+                          placeholder="Auto-fetched from Company Master"
+                          style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', color: '#1e293b', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '0.3rem' }}
+                        />
+                      </div>
+
+                      <div style={{ gridColumn: '1 / -1' }}>
+                        <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
+                          Full Company Address <span style={{ color: '#dc2626' }}>*</span>
+                        </label>
+                        <input
+                          type="text"
+                          tabIndex={-1}
+                          readOnly
+                          value={formData.address || ''}
+                          placeholder="Auto-fetched from Company Master"
+                          style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', color: '#334155', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '0.3rem' }}
+                        />
+                      </div>
                     </div>
 
                     {/* Field 2: Invoice Date */}
@@ -4442,21 +4772,21 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           </div>
                         )}
 
-                        {/* Step 8: Action Buttons */}
+                        {/* Step 8: Action Buttons — Valid rows proceed without blocking entire Excel upload */}
                         <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.15rem' }}>
                           <button 
                             type="button" 
                             onClick={handleBulkSubmit}
-                            disabled={isSubmitting || !validationSummary || validationSummary.validRecords === 0 || validationSummary.errorRecords > 0}
+                            disabled={isSubmitting || !validationSummary || validationSummary.validRecords === 0}
                             className="btn btn-primary btn-large"
                             style={{ 
                               flex: 1,
                               padding: '0.75rem 1.25rem',
                               fontSize: '0.92rem',
                               fontWeight: '800',
-                              backgroundColor: (validationSummary && validationSummary.validRecords > 0 && validationSummary.errorRecords === 0) ? '#16a34a' : '#4f46e5',
-                              opacity: (isSubmitting || !validationSummary || validationSummary.validRecords === 0 || validationSummary.errorRecords > 0) ? 0.6 : 1,
-                              cursor: (isSubmitting || !validationSummary || validationSummary.validRecords === 0 || validationSummary.errorRecords > 0) ? 'not-allowed' : 'pointer',
+                              backgroundColor: (validationSummary && validationSummary.validRecords > 0) ? '#16a34a' : '#4f46e5',
+                              opacity: (isSubmitting || !validationSummary || validationSummary.validRecords === 0) ? 0.6 : 1,
+                              cursor: (isSubmitting || !validationSummary || validationSummary.validRecords === 0) ? 'not-allowed' : 'pointer',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -4467,16 +4797,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             {isSubmitting ? (
                               <>
                                 <RefreshCw size={16} className="spin-animation" />
-                                {uploadProgress ? `Creating Bills (${uploadProgress.percent}%)...` : 'Submitting & Creating Bills...'}
+                                {uploadProgress ? `Creating Bills (${uploadProgress.percent}%)...` : 'Submitting Valid Bills...'}
                               </>
                             ) : (
                               <>
                                 <CheckCircle2 size={17} />
-                                {validationSummary && validationSummary.errorRecords > 0
-                                  ? `Step 8: Fix ${validationSummary.errorRecords} Invalid Record(s) Before Submit`
+                                {validationSummary && validationSummary.validRecords > 0 && validationSummary.errorRecords > 0
+                                  ? `Submit ${validationSummary.validRecords} Valid Bills (Skip ${validationSummary.errorRecords} Invalid)`
                                   : (validationSummary && validationSummary.validRecords > 0
-                                      ? `Step 8: Submit & Create ${validationSummary.validRecords} Bills`
-                                      : 'Step 8: Submit & Create Bills')}
+                                      ? `Step 8: Submit & Create ${validationSummary.validRecords} Valid Bills`
+                                      : 'Step 8: Submit Valid Bills')}
                               </>
                             )}
                           </button>
@@ -4576,21 +4906,31 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 </div>
 
                 {/* Filter and Stats Bar */}
-                <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1rem', alignItems: 'center', flexShrink: 0 }}>
-                  <div style={{ position: 'relative', flexGrow: 1 }}>
+                <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '0.75rem', alignItems: 'center', flexShrink: 0, flexWrap: 'wrap' }}>
+                  <div style={{ position: 'relative', flexGrow: 1, minWidth: '240px' }}>
                     <Search style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} size={16} />
                     <input 
                       type="text"
-                      placeholder="Search company, register no, invoice no..."
+                      placeholder="Filter by company code, company name, GST, register no, invoice no..."
                       value={billSearchTerm}
                       onChange={(e) => setBillSearchTerm(e.target.value)}
-                      style={{ width: '100%', padding: '0.45rem 0.75rem 0.45rem 2.25rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.85rem' }}
+                      style={{ width: '100%', padding: '0.45rem 2rem 0.45rem 2.25rem', borderRadius: '0.375rem', border: '1.5px solid #cbd5e1', fontSize: '0.85rem' }}
                     />
+                    {billSearchTerm && (
+                      <button
+                        type="button"
+                        onClick={() => setBillSearchTerm('')}
+                        title="Clear filter"
+                        style={{ position: 'absolute', right: '0.5rem', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', fontWeight: '700', fontSize: '0.85rem' }}
+                      >
+                        ✕
+                      </button>
+                    )}
                   </div>
                 </div>
 
                 {/* Stats Row */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem', marginBottom: '1rem', fontSize: '0.82rem', flexShrink: 0 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem', marginBottom: '0.85rem', fontSize: '0.82rem', flexShrink: 0 }}>
                   <div style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', padding: '0.4rem 0.65rem', borderRadius: '0.35rem', color: '#334155', fontWeight: '600' }}>
                     Total Uploaded Bills: <strong style={{ color: '#0f172a' }}>{allBills.length}</strong>
                   </div>
@@ -4602,6 +4942,58 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                   </div>
                   <div style={{ backgroundColor: '#eef2ff', border: '1px solid #c7d2fe', padding: '0.4rem 0.65rem', borderRadius: '0.35rem', color: '#4f46e5', fontWeight: '600' }}>
                     Total Amount: <strong style={{ color: '#3730a3' }}>₹{totalBillsAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                  </div>
+                </div>
+
+                {/* Always-Visible Select All / Deselect All Bar (Linked to Filter Option for Single & Bulk Bills) */}
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '0.65rem',
+                  padding: '0.55rem 0.85rem',
+                  marginBottom: '0.75rem',
+                  backgroundColor: allFilteredSelected ? '#eef2ff' : '#f8fafc',
+                  border: allFilteredSelected ? '1.5px solid #6366f1' : '1.5px solid #cbd5e1',
+                  borderRadius: '0.5rem',
+                  flexShrink: 0
+                }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem', cursor: filteredBills.length > 0 ? 'pointer' : 'not-allowed', fontWeight: '800', fontSize: '0.88rem', color: '#1e293b', userSelect: 'none', margin: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={allFilteredSelected}
+                      disabled={filteredBills.length === 0}
+                      onChange={toggleSelectAll}
+                      style={{ width: '18px', height: '18px', cursor: filteredBills.length > 0 ? 'pointer' : 'not-allowed', accentColor: '#4f46e5' }}
+                    />
+                    <span>
+                      {billSearchTerm.trim()
+                        ? `Select All Filtered (${filteredBills.length})`
+                        : `Select All (${filteredBills.length})`}
+                    </span>
+                  </label>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    {selectedBills.size > 0 && (
+                      <>
+                        <span style={{ backgroundColor: '#4f46e5', color: '#ffffff', padding: '0.22rem 0.65rem', borderRadius: '9999px', fontSize: '0.78rem', fontWeight: '800' }}>
+                          ✓ {selectedBills.size} Selected
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBills(new Set())}
+                          style={{ backgroundColor: '#ffffff', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '0.35rem', padding: '0.22rem 0.6rem', fontSize: '0.76rem', fontWeight: '700', cursor: 'pointer' }}
+                        >
+                          Deselect All
+                        </button>
+                      </>
+                    )}
+                    {billSearchTerm.trim() && (
+                      <span style={{ backgroundColor: '#fef3c7', color: '#92400e', border: '1px solid #fde68a', padding: '0.2rem 0.55rem', borderRadius: '0.35rem', fontSize: '0.75rem', fontWeight: '700' }}>
+                        Filter Active: "{billSearchTerm.trim()}"
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -4702,20 +5094,23 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 {/* Table Container */}
                 <div className="master-table-container">
                   <table className="master-table">
-                    <thead>
+                    <thead style={{ position: 'sticky', top: 0, zIndex: 5, backgroundColor: '#f8fafc' }}>
                       <tr>
-                        <th style={{ width: '40px', padding: '0.5rem', textAlign: 'center' }}>
+                        <th style={{ width: '40px', padding: '0.5rem', textAlign: 'center', backgroundColor: '#f8fafc' }}>
                           <input 
                             type="checkbox" 
-                            checked={filteredBills.length > 0 && selectedBills.size === filteredBills.length} 
+                            checked={allFilteredSelected} 
                             onChange={toggleSelectAll} 
+                            title="Select / Deselect All Filtered Bills"
                             style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#4f46e5' }} 
                           />
                         </th>
                         <th>Sl.No</th>
                         <th>Bill Reg No</th>
                         <th>Status-Rd Date</th>
+                        <th>Company Code</th>
                         <th>Company Name</th>
+                        <th>GST Number</th>
                         <th>Address</th>
                         <th>Invoice No</th>
                         <th>Invoice Date</th>
@@ -4727,22 +5122,23 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     <tbody>
                       {loadingBills ? (
                         <tr>
-                          <td colSpan="11" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="13" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             Loading registered bills...
                           </td>
                         </tr>
                       ) : billsWithRunningTotal.length === 0 ? (
                         <tr>
-                          <td colSpan="11" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                          <td colSpan="13" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                             No registered bills found.
                           </td>
                         </tr>
                       ) : (
                         billsWithRunningTotal.map((b, index) => {
                           const isChecked = selectedBills.has(b.id);
+                          const compMaster = resolveCompanyMasterForBill(b);
                           const parts = b.companyNameAndAddress ? b.companyNameAndAddress.split(', ') : [''];
-                          const compName = b.companyName || parts[0] || '—';
-                          const compAddr = parts.length > 1 ? parts.slice(1).join(', ') : (b.companyNameAndAddress || '—');
+                          const compName = compMaster.companyName || b.companyName || parts[0] || '—';
+                          const compAddr = compMaster.address || (parts.length > 1 ? parts.slice(1).join(', ') : (b.companyNameAndAddress || '—'));
                           const invDate = formatDateToDMY(b.invoiceDate) || b.invoiceDate || '—';
                           const statusRdDate = formatStatusRdDate(b);
 
@@ -4770,8 +5166,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                   {statusRdDate}
                                 </span>
                               </td>
+                              <td style={{ whiteSpace: 'nowrap' }}>
+                                <span style={{ padding: '0.18rem 0.5rem', borderRadius: '0.3rem', fontSize: '0.78rem', fontWeight: '800', backgroundColor: '#eef2ff', color: '#3730a3', border: '1px solid #c7d2fe', fontFamily: 'monospace' }}>
+                                  {compMaster.companyCode || '—'}
+                                </span>
+                              </td>
                               <td style={{ fontWeight: '600', color: '#1e293b' }}>
                                 {compName}
+                              </td>
+                              <td style={{ fontSize: '0.8rem', fontFamily: 'monospace', fontWeight: '700', color: '#0f766e', whiteSpace: 'nowrap' }}>
+                                {compMaster.gstNumber || '—'}
                               </td>
                               <td style={{ color: '#475569', maxWidth: '220px' }}>
                                 {compAddr}

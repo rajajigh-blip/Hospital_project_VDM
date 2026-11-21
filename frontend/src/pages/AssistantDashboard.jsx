@@ -16,6 +16,7 @@ import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName
 import JaoSectionDashboard from '../components/dashboard/JaoSectionDashboard';
 import SuperintendentSectionDashboard from '../components/dashboard/SuperintendentSectionDashboard';
 import CompanyWiseBillReportModal from '../components/CompanyWiseBillReportModal';
+import { fetchMasterCompanies, formatCompanyCode } from '../utils/companyMasterIntegration';
 import './StockDashboard.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
@@ -806,6 +807,66 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [currentPage, setCurrentPage] = useState(1);
   const [batchStatusFilter, setBatchStatusFilter] = useState('ALL');
   const [viewingBillDetail, setViewingBillDetail] = useState(null);
+  const [masterCompanyList, setMasterCompanyList] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    const loadMasterCompanies = async () => {
+      try {
+        const list = await fetchMasterCompanies(API_BASE_URL);
+        if (active && Array.isArray(list)) {
+          setMasterCompanyList(list);
+        }
+      } catch (e) {}
+    };
+    loadMasterCompanies();
+
+    let compChannel;
+    try {
+      compChannel = new BroadcastChannel('hospital_company_sync');
+      compChannel.onmessage = (msg) => {
+        if (msg?.data && (msg.data.type === 'COMPANIES_UPDATED' || msg.data.type === 'COMPANY_APPROVED')) {
+          loadMasterCompanies();
+        }
+      };
+    } catch (e) {}
+
+    return () => {
+      active = false;
+      if (compChannel) compChannel.close();
+    };
+  }, []);
+
+  const resolveBillCompanyMaster = useCallback((bill) => {
+    if (!bill) return { companyCode: '—', companyName: '—', gstNumber: '—', bankAccountNumber: '—', ifscCode: '—', address: '—' };
+    const rawCode = String(bill.companyCode || '').trim().toUpperCase();
+    const rawName = String(bill.cleanCompanyName || bill.companyName || (bill.companyNameAndAddress ? bill.companyNameAndAddress.split(',')[0] : '') || '').trim();
+    const normCode = rawCode.replace(/^COMP-0*/, '').replace(/^0+/, '').replace(/[^A-Z0-9]/g, '');
+    const normName = rawName.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+    let matched = null;
+    if (normCode) {
+      matched = masterCompanyList.find(c => {
+        if (!c) return false;
+        const cc = String(c.companyCode || formatCompanyCode(c) || '').trim().toUpperCase().replace(/^COMP-0*/, '').replace(/^0+/, '').replace(/[^A-Z0-9]/g, '');
+        return cc && cc === normCode;
+      });
+    }
+    if (!matched && normName) {
+      matched = masterCompanyList.find(c => c && c.name && String(c.name).split(',')[0].trim().toUpperCase().replace(/[^A-Z0-9]/g, '') === normName);
+    }
+
+    const fallbackAddr = bill.cleanCompanyAddress || bill.address || (bill.companyNameAndAddress && bill.companyNameAndAddress.includes(',') ? bill.companyNameAndAddress.split(',').slice(1).join(',').trim() : '');
+    return {
+      companyCode: rawCode || (matched ? (matched.companyCode || formatCompanyCode(matched)) : '—'),
+      companyName: (matched?.name || rawName || '—').trim(),
+      gstNumber: (bill.gstNumber || bill.companyGst || matched?.gstNumber || '—').trim().toUpperCase() || '—',
+      bankAccountNumber: (bill.bankAccountNumber || bill.companyBank || matched?.bankAccountNumber || '—').trim() || '—',
+      ifscCode: (bill.ifscCode || bill.companyIfsc || matched?.ifscCode || '—').trim().toUpperCase() || '—',
+      bankName: (bill.bankName || bill.companyBankName || matched?.bankName || '—').trim().toUpperCase() || '—',
+      address: (matched?.address || fallbackAddr || '—').trim() || '—'
+    };
+  }, [masterCompanyList]);
 
   const isFetchingBillsRef = useRef(false);
   const billsCountRef = useRef(0);
@@ -10437,7 +10498,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem' }}>3. Bill Status</th>
                       <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem' }}>4. Received Status</th>
                       <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem' }}>5. Received Date</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#3730a3', backgroundColor: '#eef2ff', fontWeight: '800', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>Company Code</th>
                       <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem' }}>6. Company Name</th>
+                      <th style={{ padding: '0.75rem 0.65rem', color: '#0f766e', backgroundColor: '#f0fdfa', fontWeight: '800', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>GST Number</th>
                       <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem' }}>7. Company Address</th>
                       <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem' }}>8. Invoice Number</th>
                       <th style={{ padding: '0.75rem 0.65rem', color: '#0f172a', fontWeight: '800', fontSize: '0.82rem' }}>9. Invoice Date</th>
@@ -10469,7 +10532,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                   <tbody>
                     {masterTableFilteredRowsWithRunningTotal.length === 0 ? (
                       <tr>
-                        <td colSpan="15" style={{ padding: '3rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
+                        <td colSpan="17" style={{ padding: '3rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
                           No bill records found in the Master Table.
                         </td>
                       </tr>
@@ -10480,6 +10543,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                           : null;
                         const recDateDisplay = formatDateDisplay(getDashboardReceivedDate(bill, assistantType)) || bill.receivedDate || '—';
                         const isRowSelected = selectedBills.has(bill.id);
+                        const compMaster = resolveBillCompanyMaster(bill);
 
                         return (
                           <tr
@@ -10553,14 +10617,26 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               {recDateDisplay}
                             </td>
 
+                            {/* Company Code (Master Reference ID) */}
+                            <td style={{ padding: '0.65rem', whiteSpace: 'nowrap' }}>
+                              <span style={{ padding: '0.18rem 0.5rem', borderRadius: '0.3rem', fontSize: '0.78rem', fontWeight: '800', backgroundColor: '#eef2ff', color: '#3730a3', border: '1px solid #c7d2fe', fontFamily: 'monospace' }}>
+                                {compMaster.companyCode}
+                              </span>
+                            </td>
+
                             {/* 6. Company Name */}
                             <td style={{ padding: '0.65rem', fontWeight: '700', color: '#0f172a', maxWidth: '200px' }}>
-                              {bill.cleanCompanyName}
+                              {compMaster.companyName !== '—' ? compMaster.companyName : bill.cleanCompanyName}
+                            </td>
+
+                            {/* GST Number (Company Master) */}
+                            <td style={{ padding: '0.65rem', whiteSpace: 'nowrap', fontFamily: 'monospace', fontWeight: '700', fontSize: '0.8rem', color: '#0f766e' }}>
+                              {compMaster.gstNumber}
                             </td>
 
                             {/* 7. Company Address */}
                             <td style={{ padding: '0.65rem', color: '#475569', maxWidth: '220px' }}>
-                              {bill.cleanCompanyAddress}
+                              {compMaster.address !== '—' ? compMaster.address : bill.cleanCompanyAddress}
                             </td>
 
                             {/* 8. Invoice Number */}
@@ -11596,7 +11672,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         ? `Received Date (${dashInfo.userType || assistantType})`
                         : 'Bill Received Date'}
                     </th>
+                    <th style={{ padding: '0.75rem', color: '#3730a3', backgroundColor: '#eef2ff', fontWeight: '700', fontSize: '0.85rem', whiteSpace: 'nowrap' }}>Company Code</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Company Name</th>
+                    <th style={{ padding: '0.75rem', color: '#0f766e', backgroundColor: '#f0fdfa', fontWeight: '700', fontSize: '0.85rem', whiteSpace: 'nowrap' }}>GST Number</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Invoice No</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Invoice Date</th>
                     <th style={{ padding: '0.75rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '600', fontSize: '0.85rem' }}>Invoice Amount (₹)</th>
@@ -11624,13 +11702,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <tbody>
                   {paginatedBillsWithStats.length === 0 ? (
                     <tr>
-                      <td colSpan={assistantType !== 'RC' ? 23 : 17} style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
+                      <td colSpan={assistantType !== 'RC' ? 25 : 19} style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
                         No matching bills found for the selected search or filter.
                       </td>
                     </tr>
                   ) : paginatedBillsWithStats.map((bill, index) => {
+                    const compMaster = resolveBillCompanyMaster(bill);
                     const parts = bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ') : [''];
-                    const cName = parts[0] || '-';
+                    const cName = compMaster.companyName !== '—' ? compMaster.companyName : (parts[0] || '-');
 
                     const bBatchNo = (bill.batchNo && String(bill.batchNo).trim()) 
                       ? formatBatchNumber(String(bill.batchNo).trim()) 
@@ -11660,7 +11739,15 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <td style={{ padding: '0.75rem', whiteSpace: 'nowrap', fontWeight: '600', color: '#1e40af' }}>
                         {getDashboardReceivedDateDMY(bill, assistantType)}
                       </td>
-                      <td style={{ padding: '0.75rem', maxWidth: '160px' }}>{cName?.length > 25 ? cName.substring(0, 25) + '...' : cName}</td>
+                      <td style={{ padding: '0.75rem', whiteSpace: 'nowrap' }}>
+                        <span style={{ padding: '0.18rem 0.5rem', borderRadius: '0.3rem', fontSize: '0.78rem', fontWeight: '800', backgroundColor: '#eef2ff', color: '#3730a3', border: '1px solid #c7d2fe', fontFamily: 'monospace' }}>
+                          {compMaster.companyCode}
+                        </span>
+                      </td>
+                      <td style={{ padding: '0.75rem', maxWidth: '160px' }} title={cName}>{cName?.length > 25 ? cName.substring(0, 25) + '...' : cName}</td>
+                      <td style={{ padding: '0.75rem', whiteSpace: 'nowrap', fontFamily: 'monospace', fontWeight: '700', fontSize: '0.8rem', color: '#0f766e' }}>
+                        {compMaster.gstNumber}
+                      </td>
                       <td style={{ padding: '0.75rem' }}>{bill.invoiceNo}</td>
                       <td style={{ padding: '0.75rem', whiteSpace: 'nowrap' }}>{bill.invoiceDate}</td>
                       <td style={{ padding: '0.75rem', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>
@@ -11879,17 +11966,28 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     <X size={18} />
                   </button>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', fontSize: '0.86rem', color: '#334155' }}>
-                  <div><strong>Bill Register No:</strong> {formatBillRegisterNo(viewingBillDetail.billRegisterNo, viewingBillDetail.receivedDate, viewingBillDetail.invoiceDate, viewingBillDetail.id)}</div>
-                  <div><strong>Received Date:</strong> {formatDateDisplay(getDashboardReceivedDate(viewingBillDetail, assistantType))}</div>
-                  <div style={{ gridSpan: '2', gridColumn: '1 / -1' }}><strong>Company:</strong> {viewingBillDetail.companyNameAndAddress || viewingBillDetail.companyName || '—'}</div>
-                  <div><strong>Invoice No:</strong> {viewingBillDetail.invoiceNo || '—'}</div>
-                  <div><strong>Invoice Date:</strong> {viewingBillDetail.invoiceDate || '—'}</div>
-                  <div><strong>Amount:</strong> {formatCurrency(viewingBillDetail.amount)}</div>
-                  <div><strong>Status:</strong> {viewingBillDetail.pendingPaid || 'Pending'}</div>
-                  <div><strong>Sub Head:</strong> {getSubHead(viewingBillDetail)}</div>
-                  <div><strong>Detail Head:</strong> {getDetailHead(viewingBillDetail)}</div>
-                </div>
+                {(() => {
+                  const compInfo = resolveBillCompanyMaster(viewingBillDetail);
+                  return (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', fontSize: '0.86rem', color: '#334155' }}>
+                      <div><strong>Bill Register No:</strong> {formatBillRegisterNo(viewingBillDetail.billRegisterNo, viewingBillDetail.receivedDate, viewingBillDetail.invoiceDate, viewingBillDetail.id)}</div>
+                      <div><strong>Received Date:</strong> {formatDateDisplay(getDashboardReceivedDate(viewingBillDetail, assistantType))}</div>
+                      <div><strong>Company Code:</strong> <span style={{ fontFamily: 'monospace', fontWeight: '800', color: '#3730a3' }}>{compInfo.companyCode}</span></div>
+                      <div><strong>GST Number:</strong> <span style={{ fontFamily: 'monospace', fontWeight: '700', color: '#0f766e' }}>{compInfo.gstNumber}</span></div>
+                      <div style={{ gridColumn: '1 / -1' }}><strong>Company Name:</strong> {compInfo.companyName}</div>
+                      <div style={{ gridColumn: '1 / -1' }}><strong>Full Address:</strong> {compInfo.address}</div>
+                      <div><strong>Bank Account No:</strong> {compInfo.bankAccountNumber}</div>
+                      <div><strong>IFSC Code:</strong> {compInfo.ifscCode}</div>
+                      <div style={{ gridColumn: '1 / -1' }}><strong>Bank Name:</strong> {compInfo.bankName}</div>
+                      <div><strong>Invoice No:</strong> {viewingBillDetail.invoiceNo || '—'}</div>
+                      <div><strong>Invoice Date:</strong> {viewingBillDetail.invoiceDate || '—'}</div>
+                      <div><strong>Amount:</strong> {formatCurrency(viewingBillDetail.amount)}</div>
+                      <div><strong>Status:</strong> {viewingBillDetail.pendingPaid || 'Pending'}</div>
+                      <div><strong>Sub Head:</strong> {getSubHead(viewingBillDetail)}</div>
+                      <div><strong>Detail Head:</strong> {getDetailHead(viewingBillDetail)}</div>
+                    </div>
+                  );
+                })()}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.25rem' }}>
                   <button
                     type="button"

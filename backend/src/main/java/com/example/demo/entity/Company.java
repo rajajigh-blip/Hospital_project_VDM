@@ -85,6 +85,10 @@ public class Company {
     @JsonAlias({"ifsc_code"})
     private String ifscCode;
 
+    @Column(name = "bank_name")
+    @JsonAlias({"bank_name", "bankName"})
+    private String bankName;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
@@ -302,6 +306,14 @@ public class Company {
 
     public void setIfscCode(String ifscCode) {
         this.ifscCode = ifscCode;
+    }
+
+    public String getBankName() {
+        return bankName;
+    }
+
+    public void setBankName(String bankName) {
+        this.bankName = bankName;
     }
 
     public LocalDateTime getCreatedAt() {

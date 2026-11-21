@@ -285,6 +285,65 @@ public class CompanyController {
         ));
     }
 
+    private String normalizeStrictKey(String val) {
+        if (val == null) return "";
+        return val.trim().toUpperCase().replaceAll("[^A-Z0-9]", "");
+    }
+
+    private String validateCompanyMandatoryAndUnique(Company company, List<Company> allCompanies, Long excludeId) {
+        if (company.getName() == null || company.getName().trim().isEmpty()) {
+            return "Company Name is mandatory (கட்டாயம்).";
+        }
+        if (company.getAddress() == null || company.getAddress().trim().isEmpty()) {
+            return "Full Company Address is mandatory (முழு முகவரி கட்டாயம்).";
+        }
+        if (company.getGstNumber() == null || company.getGstNumber().trim().isEmpty()) {
+            return "GST Number is mandatory (GST எண் கட்டாயம்).";
+        }
+        if (company.getBankAccountNumber() == null || company.getBankAccountNumber().trim().isEmpty()) {
+            return "Bank Account Number is mandatory (வங்கி கணக்கு எண் கட்டாயம்).";
+        }
+        if (company.getIfscCode() == null || company.getIfscCode().trim().isEmpty()) {
+            return "IFSC Code is mandatory (IFSC குறியீடு கட்டாயம்).";
+        }
+        if (!company.getIfscCode().trim().toUpperCase().matches("^[A-Z]{4}0[A-Z0-9]{6}$")) {
+            return "Invalid IFSC Code format: \"" + company.getIfscCode().trim().toUpperCase() + "\". Expected 11-character IFSC (e.g. SBIN0001234).";
+        }
+        if (company.getBankName() == null || company.getBankName().trim().isEmpty()) {
+            return "Bank Name is mandatory (வங்கி பெயர் கட்டாயம்).";
+        }
+
+        String normCode = normalizeStrictKey(company.getCompanyCode());
+        String normGst = normalizeStrictKey(company.getGstNumber());
+        String normBank = normalizeStrictKey(company.getBankAccountNumber());
+
+        for (Company existing : allCompanies) {
+            if (existing == null) continue;
+            if (excludeId != null && existing.getId() != null && existing.getId().equals(excludeId)) continue;
+
+            if (!normCode.isEmpty()) {
+                String exCode = normalizeStrictKey(formatCompanyCode(existing));
+                if (normCode.equals(exCode)) {
+                    return "Duplicate Company Code detected: \"" + company.getCompanyCode().trim().toUpperCase()
+                        + "\" is already assigned to \"" + existing.getName() + "\". Each company must have a unique Company Code.";
+                }
+            }
+
+            String exGst = normalizeStrictKey(existing.getGstNumber());
+            if (!normGst.isEmpty() && normGst.equals(exGst)) {
+                return "Duplicate GST Number detected: \"" + company.getGstNumber().trim().toUpperCase()
+                    + "\" already exists for \"" + existing.getName() + "\" (" + formatCompanyCode(existing) + "). Duplicate GST Numbers are not allowed.";
+            }
+
+            String exBank = normalizeStrictKey(existing.getBankAccountNumber());
+            if (!normBank.isEmpty() && normBank.equals(exBank)) {
+                return "Duplicate Bank Account Number detected: \"" + company.getBankAccountNumber().trim()
+                    + "\" already exists for \"" + existing.getName() + "\" (" + formatCompanyCode(existing) + "). Duplicate Bank Details are not allowed.";
+            }
+        }
+        return null;
+    }
+
     @PostMapping
     public ResponseEntity<?> saveCompany(@RequestBody Company company) {
         if (company.getName() == null || company.getName().trim().isEmpty()) {
@@ -293,6 +352,11 @@ public class CompanyController {
 
         String trimmedName = company.getName().trim().toUpperCase();
         List<Company> allCompanies = companyRepository.findAll();
+
+        String validationError = validateCompanyMandatoryAndUnique(company, allCompanies, company.getId());
+        if (validationError != null) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", validationError));
+        }
 
         // If editing an existing company (id is present)
         if (company.getId() != null) {
@@ -304,6 +368,9 @@ public class CompanyController {
                 boolean emailChanged = !prevEmail.equalsIgnoreCase(nextEmail);
 
                 existing.setName(trimmedName);
+                if (company.getCompanyCode() != null && !company.getCompanyCode().isBlank()) {
+                    existing.setCompanyCode(company.getCompanyCode().trim().toUpperCase());
+                }
                 if (company.getAddress() != null) existing.setAddress(company.getAddress().trim().toUpperCase());
                 if (company.getGstNumber() != null) existing.setGstNumber(company.getGstNumber().trim().toUpperCase());
                 if (company.getPhoneNumber() != null) existing.setPhoneNumber(company.getPhoneNumber().trim());
@@ -329,6 +396,7 @@ public class CompanyController {
                 }
                 if (company.getBankAccountNumber() != null) existing.setBankAccountNumber(company.getBankAccountNumber().trim());
                 if (company.getIfscCode() != null) existing.setIfscCode(company.getIfscCode().trim().toUpperCase());
+                if (company.getBankName() != null) existing.setBankName(company.getBankName().trim().toUpperCase());
                 if (existing.getCompanyCode() == null || existing.getCompanyCode().isBlank()) {
                     existing.setCompanyCode(String.format("COMP-%04d", existing.getId()));
                 }
@@ -396,11 +464,12 @@ public class CompanyController {
         company.setOtpAttemptCount(0);
         if (company.getBankAccountNumber() != null) company.setBankAccountNumber(company.getBankAccountNumber().trim());
         if (company.getIfscCode() != null) company.setIfscCode(company.getIfscCode().trim().toUpperCase());
+        if (company.getBankName() != null) company.setBankName(company.getBankName().trim().toUpperCase());
         company.setCreatedAt(LocalDateTime.now());
         company.setUpdatedAt(LocalDateTime.now());
 
         Company savedCompany = companyRepository.save(company);
-        if (savedCompany.getCompanyCode() == null || savedCompany.getCompanyCode().isBlank() || !savedCompany.getCompanyCode().startsWith("COMP-")) {
+        if (savedCompany.getCompanyCode() == null || savedCompany.getCompanyCode().isBlank()) {
             savedCompany.setCompanyCode(String.format("COMP-%04d", savedCompany.getId()));
             savedCompany = companyRepository.save(savedCompany);
         }
@@ -420,9 +489,29 @@ public class CompanyController {
             return ResponseEntity.status(404).body(Map.of("success", false, "message", "Company not found"));
         }
         Company existing = opt.get();
+        List<Company> allCompanies = companyRepository.findAll();
+
+        Company toValidate = new Company();
+        toValidate.setId(id);
+        toValidate.setCompanyCode(company.getCompanyCode() != null && !company.getCompanyCode().isBlank() ? company.getCompanyCode().trim().toUpperCase() : existing.getCompanyCode());
+        toValidate.setName(company.getName() != null && !company.getName().trim().isEmpty() ? company.getName().trim().toUpperCase() : existing.getName());
+        toValidate.setAddress(company.getAddress() != null ? company.getAddress().trim().toUpperCase() : existing.getAddress());
+        toValidate.setGstNumber(company.getGstNumber() != null ? company.getGstNumber().trim().toUpperCase() : existing.getGstNumber());
+        toValidate.setBankAccountNumber(company.getBankAccountNumber() != null ? company.getBankAccountNumber().trim() : existing.getBankAccountNumber());
+        toValidate.setIfscCode(company.getIfscCode() != null ? company.getIfscCode().trim().toUpperCase() : existing.getIfscCode());
+        toValidate.setBankName(company.getBankName() != null ? company.getBankName().trim().toUpperCase() : existing.getBankName());
+        String validationError = validateCompanyMandatoryAndUnique(toValidate, allCompanies, id);
+        if (validationError != null) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", validationError));
+        }
+
         String prevEmail = existing.getEmailId() != null ? existing.getEmailId().trim().toLowerCase() : "";
         String nextEmail = company.getEmailId() != null ? company.getEmailId().trim().toLowerCase() : prevEmail;
         boolean emailChanged = !prevEmail.equalsIgnoreCase(nextEmail);
+
+        if (company.getCompanyCode() != null && !company.getCompanyCode().isBlank()) {
+            existing.setCompanyCode(company.getCompanyCode().trim().toUpperCase());
+        }
 
         if (company.getName() != null && !company.getName().trim().isEmpty()) {
             existing.setName(company.getName().trim().toUpperCase());
@@ -452,6 +541,7 @@ public class CompanyController {
         }
         if (company.getBankAccountNumber() != null) existing.setBankAccountNumber(company.getBankAccountNumber().trim());
         if (company.getIfscCode() != null) existing.setIfscCode(company.getIfscCode().trim().toUpperCase());
+        if (company.getBankName() != null) existing.setBankName(company.getBankName().trim().toUpperCase());
         if (existing.getCompanyCode() == null || existing.getCompanyCode().isBlank()) {
             existing.setCompanyCode(String.format("COMP-%04d", existing.getId()));
         }

@@ -82,6 +82,15 @@ public class NewBillDetailController {
     public ResponseEntity<?> createBillDetail(
             @RequestParam("billRegisterNo") String billRegisterNo,
             @RequestParam(value = "receivedDate", required = false) String receivedDate,
+            @RequestParam(value = "companyCode", required = false) String companyCode,
+            @RequestParam(value = "companyGst", required = false) String companyGst,
+            @RequestParam(value = "gstNumber", required = false) String gstNumber,
+            @RequestParam(value = "companyBank", required = false) String companyBank,
+            @RequestParam(value = "bankAccountNumber", required = false) String bankAccountNumber,
+            @RequestParam(value = "companyIfsc", required = false) String companyIfsc,
+            @RequestParam(value = "ifscCode", required = false) String ifscCode,
+            @RequestParam(value = "companyBankName", required = false) String companyBankName,
+            @RequestParam(value = "bankName", required = false) String bankName,
             @RequestParam(value = "companyNameAndAddress", required = false) String companyNameAndAddress,
             @RequestParam(value = "invoiceNo", required = false) String invoiceNo,
             @RequestParam(value = "invoiceSubNo", required = false) String invoiceSubNo,
@@ -100,6 +109,15 @@ public class NewBillDetailController {
             NewBillDetail bill = new NewBillDetail();
             bill.setBillRegisterNo(billRegisterNo);
             if (receivedDate != null && !receivedDate.isEmpty()) bill.setReceivedDate(parseDateSafe(receivedDate));
+            if (companyCode != null && !companyCode.isBlank()) bill.setCompanyCode(companyCode.trim().toUpperCase());
+            String resolvedGst = (gstNumber != null && !gstNumber.isBlank()) ? gstNumber : companyGst;
+            if (resolvedGst != null && !resolvedGst.isBlank()) bill.setGstNumber(resolvedGst.trim().toUpperCase());
+            String resolvedBank = (bankAccountNumber != null && !bankAccountNumber.isBlank()) ? bankAccountNumber : companyBank;
+            if (resolvedBank != null && !resolvedBank.isBlank()) bill.setBankAccountNumber(resolvedBank.trim());
+            String resolvedIfsc = (ifscCode != null && !ifscCode.isBlank()) ? ifscCode : companyIfsc;
+            if (resolvedIfsc != null && !resolvedIfsc.isBlank()) bill.setIfscCode(resolvedIfsc.trim().toUpperCase());
+            String resolvedBankName = (bankName != null && !bankName.isBlank()) ? bankName : companyBankName;
+            if (resolvedBankName != null && !resolvedBankName.isBlank()) bill.setBankName(resolvedBankName.trim().toUpperCase());
             bill.setCompanyNameAndAddress(companyNameAndAddress);
             bill.setInvoiceNo(invoiceNo);
             if (invoiceSubNo != null && !invoiceSubNo.trim().isEmpty()) bill.setInvoiceSubNo(invoiceSubNo.trim());
@@ -150,6 +168,25 @@ public class NewBillDetailController {
                     throw new IllegalArgumentException("Row " + rowIdx + ": Company Name is mandatory.");
                 }
                 b.setCompanyNameAndAddress(compAndAddr);
+                if (map.get("companyCode") != null && !map.get("companyCode").toString().isBlank()) {
+                    b.setCompanyCode(map.get("companyCode").toString().trim().toUpperCase());
+                }
+                Object gstObj = map.get("gstNumber") != null ? map.get("gstNumber") : map.get("companyGst");
+                if (gstObj != null && !gstObj.toString().isBlank()) {
+                    b.setGstNumber(gstObj.toString().trim().toUpperCase());
+                }
+                Object bankObj = map.get("bankAccountNumber") != null ? map.get("bankAccountNumber") : map.get("companyBank");
+                if (bankObj != null && !bankObj.toString().isBlank()) {
+                    b.setBankAccountNumber(bankObj.toString().trim());
+                }
+                Object ifscObj = map.get("ifscCode") != null ? map.get("ifscCode") : map.get("companyIfsc");
+                if (ifscObj != null && !ifscObj.toString().isBlank()) {
+                    b.setIfscCode(ifscObj.toString().trim().toUpperCase());
+                }
+                Object bankNameObj = map.get("bankName") != null ? map.get("bankName") : map.get("companyBankName");
+                if (bankNameObj != null && !bankNameObj.toString().isBlank()) {
+                    b.setBankName(bankNameObj.toString().trim().toUpperCase());
+                }
 
                 String invNo = map.get("invoiceNo") != null ? map.get("invoiceNo").toString().trim() : "";
                 invNo = invNo.replaceAll("\\s*[|/]\\s*", "-").replaceAll("\\s+", "");

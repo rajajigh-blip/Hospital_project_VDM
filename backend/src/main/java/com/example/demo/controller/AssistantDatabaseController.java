@@ -27,9 +27,10 @@ public class AssistantDatabaseController {
 
     @GetMapping("/check-duplicate")
     public ResponseEntity<Map<String, Object>> checkDuplicate(
+            @RequestParam(required = false, defaultValue = "") String companyCode,
             @RequestParam(required = false, defaultValue = "") String companyName,
             @RequestParam String invoiceNo) {
-        return ResponseEntity.ok(assistantDatabaseService.checkDuplicate(companyName, invoiceNo));
+        return ResponseEntity.ok(assistantDatabaseService.checkDuplicate(companyCode, companyName, invoiceNo));
     }
 
     @GetMapping("/{assistantType}/status")

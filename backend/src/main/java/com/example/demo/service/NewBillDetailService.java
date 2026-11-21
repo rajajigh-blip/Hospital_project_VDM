@@ -964,22 +964,71 @@ public class NewBillDetailService {
         return "";
     }
 
-    private boolean checkDuplicateExists(String invoiceNo, String companyName, Long excludeId) {
-        if (invoiceNo == null || invoiceNo.isBlank()) return false;
-        List<NewBillDetail> sameInvoiceBills = repository.findByInvoiceNoIgnoreCase(invoiceNo.trim());
-        if (sameInvoiceBills.isEmpty()) return false;
-        
-        if (companyName == null || companyName.isBlank()) {
-            return sameInvoiceBills.stream()
-                .anyMatch(b -> excludeId == null || !b.getId().equals(excludeId));
+    private static String normalizeCompanyCodeKey(String code) {
+        if (code == null) return "";
+        String upper = code.trim().toUpperCase();
+        if (upper.isEmpty()) return "";
+        String stripped = upper.replaceFirst("^COMP-0*", "").replaceFirst("^0+", "");
+        if (!stripped.isEmpty() && stripped.matches("\\d+")) {
+            return stripped;
         }
-        
+        return upper.replaceAll("[^A-Z0-9]", "");
+    }
+
+    private String resolveBillCompanyCode(String companyCode, String companyName) {
+        if (companyCode != null && !companyCode.isBlank()) {
+            return normalizeCompanyCodeKey(companyCode);
+        }
+        if (companyName == null || companyName.isBlank()) return "";
+        String baseName = companyName.split(",")[0].trim();
+        try {
+            Company found = companyRepository.findByNameIgnoreCase(baseName);
+            if (found != null) {
+                String code = (found.getCompanyCode() != null && !found.getCompanyCode().isBlank())
+                        ? found.getCompanyCode()
+                        : (found.getId() != null ? String.valueOf(found.getId()) : "");
+                return normalizeCompanyCodeKey(code);
+            }
+        } catch (Exception ignored) {}
+        return "";
+    }
+
+    private static String normalizeInvoiceCoreAcrossYears(String invoiceNo) {
+        if (invoiceNo == null) return "";
+        String cleaned = invoiceNo.trim().toUpperCase().replaceAll("\\s*[|/]\\s*", "-").replaceAll("\\s+", "");
+        if (cleaned.isEmpty()) return "";
+        String strippedYear = cleaned.replaceFirst("^(19|20)\\d{2}[-]+", "");
+        if (!strippedYear.isEmpty()) cleaned = strippedYear;
+        return cleaned.replaceAll("[^A-Z0-9]", "");
+    }
+
+    private boolean checkDuplicateExists(String invoiceNo, String companyCode, String companyName, Long excludeId) {
+        if (invoiceNo == null || invoiceNo.isBlank()) return false;
+        String inputInvCore = normalizeInvoiceCoreAcrossYears(invoiceNo);
+        if (inputInvCore.isEmpty()) return false;
+        List<NewBillDetail> allBills = repository.findAll();
+        if (allBills.isEmpty()) return false;
+
+        String inputCode = resolveBillCompanyCode(companyCode, companyName);
         String inputCore = getCoreCompanyName(companyName);
-        if (inputCore.isBlank()) return false;
-        
-        return sameInvoiceBills.stream()
-            .anyMatch(b -> (excludeId == null || !b.getId().equals(excludeId)) &&
-                           getCoreCompanyName(b.getCompanyNameAndAddress()).equalsIgnoreCase(inputCore));
+
+        return allBills.stream().anyMatch(b -> {
+            if (excludeId != null && b.getId() != null && b.getId().equals(excludeId)) return false;
+            String billInvCore = normalizeInvoiceCoreAcrossYears(b.getInvoiceNo());
+            if (!inputInvCore.equals(billInvCore)) return false;
+            String billCode = resolveBillCompanyCode(b.getCompanyCode(), b.getCompanyNameAndAddress());
+            // Step 1: Company Code comparison (primary — Financial Year NOT considered)
+            if (!inputCode.isEmpty() && !billCode.isEmpty()) {
+                return inputCode.equals(billCode);
+            }
+            // Fallback for legacy records without Company Code
+            if (inputCore.isBlank()) return false;
+            return getCoreCompanyName(b.getCompanyNameAndAddress()).equalsIgnoreCase(inputCore);
+        });
+    }
+
+    private boolean checkDuplicateExists(String invoiceNo, String companyName, Long excludeId) {
+        return checkDuplicateExists(invoiceNo, null, companyName, excludeId);
     }
 
     // ── Check if an invoice number is a duplicate for a given company ──────────
@@ -1113,9 +1162,9 @@ public class NewBillDetailService {
             if (payload.containsKey("supplyTo"))
                 bill.setSupplyTo(payload.get("supplyTo") != null ? payload.get("supplyTo").toString() : null);
 
-            // ── Duplicate invoice check excluding this bill ID ────────────────
-            if (checkDuplicateExists(bill.getInvoiceNo(), bill.getCompanyNameAndAddress(), id)) {
-                throw new RuntimeException("DUPLICATE INVOICE ERROR: This Invoice Number already exists for the selected company! / நகல் விலைப்பட்டியல் பிழை: இந்த விலைப்பட்டியல் எண் ஏற்கனவே இந்த நிறுவனத்திற்குப் பதிவாகியுள்ளது!");
+            // ── Duplicate invoice check excluding this bill ID (Company Code + Invoice No) ──
+            if (checkDuplicateExists(bill.getInvoiceNo(), bill.getCompanyCode(), bill.getCompanyNameAndAddress(), id)) {
+                throw new RuntimeException("DUPLICATE INVOICE ERROR: This Invoice Number already exists for the selected company code! / நகல் விலைப்பட்டியல் பிழை: இந்த விலைப்பட்டியல் எண் ஏற்கனவே இந்த நிறுவனத்திற்குப் பதிவாகியுள்ளது!");
             }
 
             bill.setUpdatedAt(LocalDateTime.now());
