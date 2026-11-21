@@ -781,8 +781,8 @@ public class AssistantDatabaseService {
         if (code == null) return "";
         String upper = code.trim().toUpperCase();
         if (upper.isEmpty()) return "";
-        // Normalize "956", "COMP-0956", "COMP-956" to a consistent canonical comparison key
-        String stripped = upper.replaceFirst("^COMP-0*", "").replaceFirst("^0+", "");
+        // Normalize "956", "C0956", "COMP-0956", "COMP-956" to a consistent canonical comparison key
+        String stripped = upper.replaceFirst("^(COMP-|C)0*", "").replaceFirst("^0+", "");
         if (!stripped.isEmpty() && stripped.matches("\\d+")) {
             return stripped;
         }

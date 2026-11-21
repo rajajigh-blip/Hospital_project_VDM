@@ -604,12 +604,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   // Helper: Canonical Company Code & Master lookup for Company Code-Based Duplicate Validation
   const getMasterCompanyCode = (comp) => {
     if (!comp) return '';
-    if (comp.companyCode && String(comp.companyCode).trim()) return String(comp.companyCode).trim().toUpperCase();
-    if (comp.code && String(comp.code).trim()) return String(comp.code).trim().toUpperCase();
+    if (comp.companyCode && String(comp.companyCode).trim()) {
+      return String(comp.companyCode).trim().toUpperCase().replace(/^COMP-/, 'C');
+    }
+    if (comp.code && String(comp.code).trim()) {
+      return String(comp.code).trim().toUpperCase().replace(/^COMP-/, 'C');
+    }
     const idVal = comp.id ?? comp.companyId;
     if (idVal != null && String(idVal).trim() !== '') {
       const n = Number(idVal);
-      return !isNaN(n) && n > 0 ? `COMP-${String(n).padStart(4, '0')}` : `COMP-${String(idVal).trim().toUpperCase()}`;
+      return !isNaN(n) && n > 0 ? `C${String(n).padStart(4, '0')}` : `C${String(idVal).trim().toUpperCase().replace(/^COMP-/, '')}`;
     }
     return '';
   };
@@ -2433,7 +2437,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         billRegisterNo: finalBillNo,
         receivedDate: toIsoDate(effectiveReceivedDate),
         companyId: matchedMasterComp?.id || null,
-        companyCode: matchedMasterComp?.companyCode || (matchedMasterComp?.id ? `COMP-${String(matchedMasterComp.id).padStart(4, '0')}` : null),
+        companyCode: matchedMasterComp ? getMasterCompanyCode(matchedMasterComp) : null,
         companyName: canonicalCompName,
         address: canonicalCompAddress,
         companyNameAndAddress: combinedCompanyDetails,
@@ -2594,7 +2598,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       ];
 
       const companiesList = (Array.isArray(dbCompanyList) && dbCompanyList.length > 0) ? dbCompanyList : [
-        { id: 956, companyCode: 'COMP-0956', name: 'MEDI GLOBE SYSTEMS', address: 'PONDICHERRY', gstNumber: '33AAAAA0000A1Z5', bankAccountNumber: '123456789012', ifscCode: 'SBIN0001234', bankName: 'STATE BANK OF INDIA' }
+        { id: 956, companyCode: 'C0956', name: 'MEDI GLOBE SYSTEMS', address: 'PONDICHERRY', gstNumber: '33AAAAA0000A1Z5', bankAccountNumber: '123456789012', ifscCode: 'SBIN0001234', bankName: 'STATE BANK OF INDIA' }
       ];
 
       companiesList.forEach((c) => {
@@ -2638,7 +2642,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
       // 3. Add Sample Rows using first registered company from Company Master
       const firstComp = companiesList[0] || {};
-      const defaultCompanyCode = getMasterCompanyCode(firstComp) || 'COMP-0001';
+      const defaultCompanyCode = getMasterCompanyCode(firstComp) || 'C0001';
       const defaultCompanyName = (firstComp.name || 'SRI RAJAIYAN AGENCIES').trim().toUpperCase();
       const defaultGst = (firstComp.gstNumber || '33AAAAA0000A1Z5').trim().toUpperCase();
       const defaultBank = (firstComp.bankAccountNumber || '123456789012').trim();

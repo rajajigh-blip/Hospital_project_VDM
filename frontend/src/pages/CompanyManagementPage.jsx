@@ -637,7 +637,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
               🏢 Company Management & Selective E-Tender Onboarding
             </h1>
             <p style={{ margin: '0.35rem 0 0', color: '#cbd5e1', fontSize: '0.9rem' }}>
-              Search by Name, Unique Company Code (`COMP-XXXX`), GST, Gmail ID, or Phone • Edit Master Details • Selectively Onboard to E-Tender
+              Search by Name, Unique Company Code (`CXXXX`), GST, Gmail ID, or Phone • Edit Master Details • Selectively Onboard to E-Tender
             </p>
           </div>
 
@@ -987,7 +987,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                 >
                   <option value="ALL">All Search Parameters</option>
                   <option value="NAME">Company Name</option>
-                  <option value="CODE">Company Code (COMP-XXXX)</option>
+                  <option value="CODE">Company Code (CXXXX)</option>
                   <option value="GST">GST Number</option>
                   <option value="EMAIL">Gmail ID / Email ID</option>
                   <option value="PHONE">Phone Number</option>
@@ -999,7 +999,7 @@ const CompanyManagementPage = ({ embedded = false, onBack }) => {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search by Company Name, Code (COMP-0001), GST Number, Gmail ID, or Phone Number..."
+                    placeholder="Search by Company Name, Code (C0001), GST Number, Gmail ID, or Phone Number..."
                     style={{ width: '100%', padding: '0.65rem 2.2rem 0.65rem 2.5rem', borderRadius: '0.5rem', border: '1.5px solid #93c5fd', fontSize: '0.9rem' }}
                   />
                   {searchQuery && (

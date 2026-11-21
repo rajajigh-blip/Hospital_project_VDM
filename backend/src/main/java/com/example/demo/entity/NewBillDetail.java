@@ -223,8 +223,28 @@ public class NewBillDetail {
     public LocalDate getReceivedDate() { return receivedDate; }
     public void setReceivedDate(LocalDate receivedDate) { this.receivedDate = receivedDate; }
 
-    public String getCompanyCode() { return companyCode; }
-    public void setCompanyCode(String companyCode) { this.companyCode = companyCode; }
+    public String getCompanyCode() {
+        if (companyCode != null) {
+            String trimmed = companyCode.trim().toUpperCase();
+            if (trimmed.startsWith("COMP-")) {
+                return "C" + trimmed.substring(5);
+            }
+            return trimmed;
+        }
+        return companyCode;
+    }
+    public void setCompanyCode(String companyCode) {
+        if (companyCode != null) {
+            String trimmed = companyCode.trim().toUpperCase();
+            if (trimmed.startsWith("COMP-")) {
+                this.companyCode = "C" + trimmed.substring(5);
+                return;
+            }
+            this.companyCode = trimmed;
+            return;
+        }
+        this.companyCode = companyCode;
+    }
 
     public String getGstNumber() { return gstNumber; }
     public void setGstNumber(String gstNumber) { this.gstNumber = gstNumber; }

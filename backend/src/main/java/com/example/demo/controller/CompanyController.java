@@ -83,10 +83,14 @@ public class CompanyController {
     private String formatCompanyCode(Company c) {
         if (c == null) return "";
         if (c.getCompanyCode() != null && !c.getCompanyCode().isBlank()) {
-            return c.getCompanyCode().trim().toUpperCase();
+            String trimmed = c.getCompanyCode().trim().toUpperCase();
+            if (trimmed.startsWith("COMP-")) {
+                return "C" + trimmed.substring(5);
+            }
+            return trimmed;
         }
         if (c.getId() != null) {
-            return String.format("COMP-%04d", c.getId());
+            return String.format("C%04d", c.getId());
         }
         return "";
     }
@@ -398,7 +402,7 @@ public class CompanyController {
                 if (company.getIfscCode() != null) existing.setIfscCode(company.getIfscCode().trim().toUpperCase());
                 if (company.getBankName() != null) existing.setBankName(company.getBankName().trim().toUpperCase());
                 if (existing.getCompanyCode() == null || existing.getCompanyCode().isBlank()) {
-                    existing.setCompanyCode(String.format("COMP-%04d", existing.getId()));
+                    existing.setCompanyCode(String.format("C%04d", existing.getId()));
                 }
                 existing.setUpdatedAt(LocalDateTime.now());
                 Company saved = companyRepository.save(existing);
@@ -470,7 +474,7 @@ public class CompanyController {
 
         Company savedCompany = companyRepository.save(company);
         if (savedCompany.getCompanyCode() == null || savedCompany.getCompanyCode().isBlank()) {
-            savedCompany.setCompanyCode(String.format("COMP-%04d", savedCompany.getId()));
+            savedCompany.setCompanyCode(String.format("C%04d", savedCompany.getId()));
             savedCompany = companyRepository.save(savedCompany);
         }
 
@@ -543,7 +547,7 @@ public class CompanyController {
         if (company.getIfscCode() != null) existing.setIfscCode(company.getIfscCode().trim().toUpperCase());
         if (company.getBankName() != null) existing.setBankName(company.getBankName().trim().toUpperCase());
         if (existing.getCompanyCode() == null || existing.getCompanyCode().isBlank()) {
-            existing.setCompanyCode(String.format("COMP-%04d", existing.getId()));
+            existing.setCompanyCode(String.format("C%04d", existing.getId()));
         }
         existing.setUpdatedAt(LocalDateTime.now());
         Company saved = companyRepository.save(existing);
@@ -738,7 +742,7 @@ public class CompanyController {
                 req.getIfscCode()
             );
             Company savedComp = companyRepository.save(newComp);
-            savedComp.setCompanyCode(String.format("COMP-%04d", savedComp.getId()));
+            savedComp.setCompanyCode(String.format("C%04d", savedComp.getId()));
             companyRepository.save(savedComp);
         } else {
             if (req.getAddress() != null && !req.getAddress().isBlank()) existing.setAddress(req.getAddress());
@@ -748,7 +752,7 @@ public class CompanyController {
             if (req.getBankAccountNumber() != null && !req.getBankAccountNumber().isBlank()) existing.setBankAccountNumber(req.getBankAccountNumber());
             if (req.getIfscCode() != null && !req.getIfscCode().isBlank()) existing.setIfscCode(req.getIfscCode());
             if (existing.getCompanyCode() == null || existing.getCompanyCode().isBlank()) {
-                existing.setCompanyCode(String.format("COMP-%04d", existing.getId()));
+                existing.setCompanyCode(String.format("C%04d", existing.getId()));
             }
             existing.setUpdatedAt(LocalDateTime.now());
             companyRepository.save(existing);
@@ -846,7 +850,7 @@ public class CompanyController {
             List<Company> savedList = companyRepository.saveAll(toSave);
             for (Company sc : savedList) {
                 if (sc.getId() != null) {
-                    sc.setCompanyCode(String.format("COMP-%04d", sc.getId()));
+                    sc.setCompanyCode(String.format("C%04d", sc.getId()));
                 }
             }
             companyRepository.saveAll(savedList);
@@ -911,7 +915,7 @@ public class CompanyController {
             List<Company> savedList = companyRepository.saveAll(toSave);
             for (Company sc : savedList) {
                 if (sc.getId() != null) {
-                    sc.setCompanyCode(String.format("COMP-%04d", sc.getId()));
+                    sc.setCompanyCode(String.format("C%04d", sc.getId()));
                 }
             }
             companyRepository.saveAll(savedList);
@@ -936,8 +940,8 @@ public class CompanyController {
         dto.put("id", comp != null ? comp.getId() : mapping.getCompanyId());
         dto.put("companyId", comp != null ? comp.getId() : mapping.getCompanyId());
         dto.put("company_id", comp != null ? comp.getId() : mapping.getCompanyId());
-        dto.put("companyCode", comp != null ? formatCompanyCode(comp) : (mapping.getCompanyCode() != null ? mapping.getCompanyCode() : String.format("COMP-%04d", mapping.getCompanyId())));
-        dto.put("code", comp != null ? formatCompanyCode(comp) : (mapping.getCompanyCode() != null ? mapping.getCompanyCode() : String.format("COMP-%04d", mapping.getCompanyId())));
+        dto.put("companyCode", comp != null ? formatCompanyCode(comp) : (mapping.getCompanyCode() != null ? mapping.getCompanyCode() : String.format("C%04d", mapping.getCompanyId())));
+        dto.put("code", comp != null ? formatCompanyCode(comp) : (mapping.getCompanyCode() != null ? mapping.getCompanyCode() : String.format("C%04d", mapping.getCompanyId())));
         dto.put("name", comp != null && comp.getName() != null ? comp.getName() : "");
         dto.put("companyName", comp != null && comp.getName() != null ? comp.getName() : "");
         dto.put("address", comp != null && comp.getAddress() != null ? comp.getAddress() : "");

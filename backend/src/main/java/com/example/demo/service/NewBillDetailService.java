@@ -968,7 +968,7 @@ public class NewBillDetailService {
         if (code == null) return "";
         String upper = code.trim().toUpperCase();
         if (upper.isEmpty()) return "";
-        String stripped = upper.replaceFirst("^COMP-0*", "").replaceFirst("^0+", "");
+        String stripped = upper.replaceFirst("^(COMP-|C)0*", "").replaceFirst("^0+", "");
         if (!stripped.isEmpty() && stripped.matches("\\d+")) {
             return stripped;
         }

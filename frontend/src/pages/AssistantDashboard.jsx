@@ -841,14 +841,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     if (!bill) return { companyCode: '—', companyName: '—', gstNumber: '—', bankAccountNumber: '—', ifscCode: '—', address: '—' };
     const rawCode = String(bill.companyCode || '').trim().toUpperCase();
     const rawName = String(bill.cleanCompanyName || bill.companyName || (bill.companyNameAndAddress ? bill.companyNameAndAddress.split(',')[0] : '') || '').trim();
-    const normCode = rawCode.replace(/^COMP-0*/, '').replace(/^0+/, '').replace(/[^A-Z0-9]/g, '');
+    const normCode = rawCode.replace(/^(COMP-|C)0*/, '').replace(/^0+/, '').replace(/[^A-Z0-9]/g, '');
     const normName = rawName.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
     let matched = null;
     if (normCode) {
       matched = masterCompanyList.find(c => {
         if (!c) return false;
-        const cc = String(c.companyCode || formatCompanyCode(c) || '').trim().toUpperCase().replace(/^COMP-0*/, '').replace(/^0+/, '').replace(/[^A-Z0-9]/g, '');
+        const cc = String(c.companyCode || formatCompanyCode(c) || '').trim().toUpperCase().replace(/^(COMP-|C)0*/, '').replace(/^0+/, '').replace(/[^A-Z0-9]/g, '');
         return cc && cc === normCode;
       });
     }
@@ -858,7 +858,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
     const fallbackAddr = bill.cleanCompanyAddress || bill.address || (bill.companyNameAndAddress && bill.companyNameAndAddress.includes(',') ? bill.companyNameAndAddress.split(',').slice(1).join(',').trim() : '');
     return {
-      companyCode: rawCode || (matched ? (matched.companyCode || formatCompanyCode(matched)) : '—'),
+      companyCode: rawCode ? formatCompanyCode(rawCode) : (matched ? formatCompanyCode(matched) : '—'),
       companyName: (matched?.name || rawName || '—').trim(),
       gstNumber: (bill.gstNumber || bill.companyGst || matched?.gstNumber || '—').trim().toUpperCase() || '—',
       bankAccountNumber: (bill.bankAccountNumber || bill.companyBank || matched?.bankAccountNumber || '—').trim() || '—',

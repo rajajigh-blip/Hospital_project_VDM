@@ -3495,7 +3495,7 @@ export default async function handler(req, res) {
           if (k && !companyMap.has(k)) {
             companyMap.set(k, {
               id: Number(c.id),
-              companyCode: c.company_code || `COMP-${String(c.id).padStart(4, '0')}`,
+              companyCode: c.company_code ? String(c.company_code).trim().toUpperCase().replace(/^COMP-/, 'C') : `C${String(c.id).padStart(4, '0')}`,
               name: String(c.name || '').split(',')[0].trim().toUpperCase(),
               address: String(c.address || '').trim().toUpperCase()
             });

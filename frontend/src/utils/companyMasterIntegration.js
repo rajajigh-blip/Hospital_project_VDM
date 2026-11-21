@@ -37,32 +37,42 @@ export const deleteLocalCompanyRecord = (idOrIds) => {
 };
 
 export const formatCompanyCode = (companyOrId) => {
-  if (companyOrId === undefined || companyOrId === null || companyOrId === '') return 'COMP-0000';
-  if (typeof companyOrId === 'number' || typeof companyOrId === 'string') {
-    const str = String(companyOrId).trim().toUpperCase();
-    if (str.startsWith('COMP-')) return str;
-    const num = Number(str);
-    if (!isNaN(num) && num > 0) {
-      return `COMP-${String(num).padStart(4, '0')}`;
+  const normalizeStr = (val) => {
+    const s = String(val || '').trim().toUpperCase();
+    if (!s) return '';
+    if (s.startsWith('COMP-')) {
+      const rest = s.slice(5);
+      const num = Number(rest);
+      if (!isNaN(num) && num > 0) return `C${String(num).padStart(4, '0')}`;
+      return `C${rest}`;
     }
-    return `COMP-${str}`;
+    if (/^C\d+$/.test(s)) {
+      const num = Number(s.slice(1));
+      if (!isNaN(num) && num > 0) return `C${String(num).padStart(4, '0')}`;
+      return s;
+    }
+    const num = Number(s);
+    if (!isNaN(num) && num > 0) {
+      return `C${String(num).padStart(4, '0')}`;
+    }
+    return s.startsWith('C') ? s : `C${s}`;
+  };
+  if (companyOrId === undefined || companyOrId === null || companyOrId === '') return 'C0000';
+  if (typeof companyOrId === 'number' || typeof companyOrId === 'string') {
+    return normalizeStr(companyOrId) || 'C0000';
   }
   const company = companyOrId;
   if (company.companyCode && String(company.companyCode).trim() !== '') {
-    return String(company.companyCode).trim().toUpperCase();
+    return normalizeStr(company.companyCode) || 'C0000';
   }
-  if (company.code && String(company.code).trim() !== '' && String(company.code).toUpperCase().startsWith('COMP-')) {
-    return String(company.code).trim().toUpperCase();
+  if (company.code && String(company.code).trim() !== '' && /^(COMP-|C\d)/i.test(String(company.code).trim())) {
+    return normalizeStr(company.code) || 'C0000';
   }
   const rawId = company.companyId ?? company.id;
   if (rawId !== undefined && rawId !== null && String(rawId).trim() !== '') {
-    const num = Number(rawId);
-    if (!isNaN(num) && num > 0) {
-      return `COMP-${String(num).padStart(4, '0')}`;
-    }
-    return `COMP-${String(rawId).trim().toUpperCase()}`;
+    return normalizeStr(rawId) || 'C0000';
   }
-  return 'COMP-0000';
+  return 'C0000';
 };
 
 export const getLocalCompanyOverrides = () => {
@@ -173,7 +183,7 @@ export const normalizeMasterCompany = (raw) => {
   const ov = (idKey && overrides[idKey]) || (nameKey && overrides[nameKey]) || {};
 
   const emailId = (raw.emailId || raw.email || ov.emailId || '').trim().toLowerCase();
-  const companyCode = raw.companyCode || ov.companyCode || formatCompanyCode(raw);
+  const companyCode = formatCompanyCode(raw.companyCode || ov.companyCode || raw);
   const gstNumber = (raw.gstNumber || raw.gstin || ov.gstNumber || '').trim().toUpperCase();
   const gbmId = (raw.gbmId || ov.gbmId || '').trim().toUpperCase();
   const phoneNumber = (raw.phoneNumber || raw.phone || ov.phoneNumber || '').trim();
@@ -326,7 +336,7 @@ export const fetchMasterCompanies = async (arg = '') => {
 export const buildEtenderVendorObject = (masterComp, mapping = {}) => {
   const norm = normalizeMasterCompany(masterComp || mapping);
   const compId = norm?.id ?? mapping.companyId;
-  const code = norm?.companyCode || mapping.companyCode || formatCompanyCode({ id: compId });
+  const code = formatCompanyCode(norm?.companyCode || mapping.companyCode || { id: compId });
   const email = (norm?.emailId || mapping.emailId || mapping.email || '').trim().toLowerCase();
   const gstin = (norm?.gstNumber || mapping.gstNumber || mapping.gstin || '').trim().toUpperCase();
   const phone = (norm?.phoneNumber || mapping.phoneNumber || mapping.phone || '').trim();
@@ -697,7 +707,7 @@ const syncRequirementCompaniesInTendersStorage = (refNo, linkedCompanies = [], i
         return {
           companyId: c.vendorId || `comp-${c.id}`,
           masterId: c.id,
-          companyCode: c.companyCode || formatCompanyCode(c),
+          companyCode: formatCompanyCode(c.companyCode || c),
           companyName: c.name,
           email: c.emailId || c.email || '',
           quotationNo: `Q-${101 + idx}`,

@@ -13249,7 +13249,7 @@ export default function ETenderSystemPage() {
                         🔍 Selective Onboarding from Billing Register Company Master ({billingMasterCompanies.length} Master Records)
                       </h3>
                       <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: '#0f766e', fontWeight: '600' }}>
-                        Billing Register companies are not automatically synced. Search by Name, Company Code (`COMP-XXXX`), GST, Gmail ID, or Phone and confirm to add to E-Tender.
+                        Billing Register companies are not automatically synced. Search by Name, Company Code (`CXXXX`), GST, Gmail ID, or Phone and confirm to add to E-Tender.
                       </p>
                     </div>
                     <div style={{ position: 'relative', minWidth: '320px', flex: 1, maxWidth: '460px' }}>
@@ -13258,7 +13258,7 @@ export default function ETenderSystemPage() {
                         type="text"
                         value={masterSearchInput}
                         onChange={(e) => setMasterSearchInput(e.target.value)}
-                        placeholder="Search Master by Name, Code (COMP-0001), GST, Gmail ID, or Phone..."
+                        placeholder="Search Master by Name, Code (C0001), GST, Gmail ID, or Phone..."
                         style={{
                           width: '100%',
                           padding: '0.55rem 0.75rem 0.55rem 2.1rem',
@@ -13692,7 +13692,7 @@ export default function ETenderSystemPage() {
                         />
                         <input
                           type="text"
-                          placeholder="Search name, code (COMP-XXXX), GST, Gmail or mobile..."
+                          placeholder="Search name, code (CXXXX), GST, Gmail or mobile..."
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
                           style={{

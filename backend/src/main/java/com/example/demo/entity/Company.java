@@ -162,12 +162,28 @@ public class Company {
 
     public String getCompanyCode() {
         if ((companyCode == null || companyCode.isBlank()) && id != null) {
-            return String.format("COMP-%04d", id);
+            return String.format("C%04d", id);
+        }
+        if (companyCode != null) {
+            String trimmed = companyCode.trim().toUpperCase();
+            if (trimmed.startsWith("COMP-")) {
+                return "C" + trimmed.substring(5);
+            }
+            return trimmed;
         }
         return companyCode;
     }
 
     public void setCompanyCode(String companyCode) {
+        if (companyCode != null) {
+            String trimmed = companyCode.trim().toUpperCase();
+            if (trimmed.startsWith("COMP-")) {
+                this.companyCode = "C" + trimmed.substring(5);
+                return;
+            }
+            this.companyCode = trimmed;
+            return;
+        }
         this.companyCode = companyCode;
     }
 

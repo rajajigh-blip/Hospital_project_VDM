@@ -82,10 +82,10 @@ export function buildCompanyWiseGroupedData(billsList = [], masterCompanies = []
   sortedMaster.forEach((mc) => {
     if (!mc || !mc.name) return;
     const cId = mc.companyCode
-      ? String(mc.companyCode).trim().toUpperCase()
+      ? String(mc.companyCode).trim().toUpperCase().replace(/^COMP-/, 'C')
       : mc.id != null
-        ? `COMP-${String(mc.id).padStart(4, '0')}`
-        : `COMP-${normalizeCompanyLookupKey(mc.name).slice(0, 12)}`;
+        ? `C${String(mc.id).padStart(4, '0')}`
+        : `C${normalizeCompanyLookupKey(mc.name).slice(0, 12)}`;
     const rawName = String(mc.name).trim().toUpperCase();
     const baseName = rawName.split(',')[0].trim();
     const normFull = normalizeCompanyLookupKey(rawName);
@@ -118,7 +118,7 @@ export function buildCompanyWiseGroupedData(billsList = [], masterCompanies = []
 
     const companyId = matchedMaster
       ? matchedMaster.companyId
-      : `COMP-${norm || 'UNKNOWN'}`;
+      : `C${norm || 'UNKNOWN'}`;
     const canonicalCompanyName = matchedMaster
       ? matchedMaster.companyName
       : rawName;
