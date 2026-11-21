@@ -599,7 +599,6 @@ const FILTER_COLUMNS = [
   'BR Date',
   'Received Date',
   'Company Name',
-  'Address',
   'Invoice No',
   'Invoice Date',
   'Amount',
@@ -3168,27 +3167,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   };
 
   const handleExportExcel = () => {
-    const baseList = showBatchEntryOnly && batchEntryBillIds.size > 0
-      ? (bills || []).filter(b => batchEntryBillIds.has(b.id))
-      : (filteredBills && filteredBills.length > 0 ? filteredBills : bills);
-    const enrichedList = (baseList || []).map(b => {
-      const parts = b.companyNameAndAddress ? String(b.companyNameAndAddress).split(', ') : [''];
-      const cName = b.companyName || parts[0] || '—';
-      const cAddr = b.companyAddress || b.address || (parts.length > 1 ? parts.slice(1).join(', ') : '—');
-      return {
-        ...b,
-        companyName: cName,
-        companyAddress: cAddr,
-        subHead: b.subHead || getSubHead(b),
-        detailHead: b.detailHead || getDetailHead(b),
-        receivedDate: getDashboardReceivedDate(b, assistantType) || b.receivedDate,
-        dashboardName: getDashboardDisplayName(assistantType)
-      };
-    });
-    exportBatchListToExcel(enrichedList, {
-      selectedBillIds: Array.from(selectedBills),
-      dashboardName: getDashboardDisplayName(assistantType),
-      filename: `${getDashboardDisplayName(assistantType).replace(/[^a-zA-Z0-9_-]/g, '_')}_Batch_Bills.xlsx`
+    const baseList = selectedBills.size > 0
+      ? (bills || []).filter(b => selectedBills.has(b.id))
+      : (receivedFilteredBills && receivedFilteredBills.length > 0
+          ? receivedFilteredBills
+          : (displayedFilteredBills && displayedFilteredBills.length > 0 ? displayedFilteredBills : bills));
+    const safeTitle = getDashboardDisplayName(assistantType).replace(/[^a-zA-Z0-9_-]/g, '_');
+    exportStandardBillsToExcel(baseList, `${safeTitle}_Bills_Report.xlsx`, "Detailed_Bills", {
+      dashboardKey: assistantType
     });
   };
 
@@ -7305,12 +7291,21 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const handleDownloadMasterTableCompanyDatePDF = () => {
     const sourceRows = selectedBills.size > 0
       ? masterTableFilteredRowsWithRunningTotal.filter(b => selectedBills.has(b.id))
-      : masterTableFilteredRowsWithRunningTotal;
+      : (receivedFilteredBills && receivedFilteredBills.length > 0 ? receivedFilteredBills : masterTableFilteredRowsWithRunningTotal);
 
     if (!sourceRows || sourceRows.length === 0) {
       alert('No bills available in the Master Table to download PDF.');
       return;
     }
+
+    const safeTitle = getDashboardDisplayName(assistantType).replace(/[^a-zA-Z0-9_-]/g, '_');
+    exportStandardBillsToPDF(
+      sourceRows,
+      `${getDashboardDisplayName(assistantType)} — Master Table Report`,
+      `${safeTitle}_Master_Table_Report.pdf`,
+      { dashboardKey: assistantType }
+    );
+    return;
 
     // 1. Group bills by Company Name
     const companyGroupsMap = new Map();
@@ -11602,7 +11597,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         : 'Bill Received Date'}
                     </th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Company Name</th>
-                    <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Address</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Invoice No</th>
                     <th style={{ padding: '0.75rem', color: '#831843', fontWeight: '600', fontSize: '0.85rem' }}>Invoice Date</th>
                     <th style={{ padding: '0.75rem', color: '#1e3a8a', backgroundColor: '#eff6ff', fontWeight: '600', fontSize: '0.85rem' }}>Invoice Amount (₹)</th>
@@ -11630,14 +11624,13 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 <tbody>
                   {paginatedBillsWithStats.length === 0 ? (
                     <tr>
-                      <td colSpan={assistantType !== 'RC' ? 24 : 18} style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
+                      <td colSpan={assistantType !== 'RC' ? 23 : 17} style={{ padding: '2rem', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
                         No matching bills found for the selected search or filter.
                       </td>
                     </tr>
                   ) : paginatedBillsWithStats.map((bill, index) => {
                     const parts = bill.companyNameAndAddress ? bill.companyNameAndAddress.split(', ') : [''];
                     const cName = parts[0] || '-';
-                    const cAddr = parts.length > 1 ? parts.slice(1).join(', ') : '-';
 
                     const bBatchNo = (bill.batchNo && String(bill.batchNo).trim()) 
                       ? formatBatchNumber(String(bill.batchNo).trim()) 
@@ -11667,8 +11660,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       <td style={{ padding: '0.75rem', whiteSpace: 'nowrap', fontWeight: '600', color: '#1e40af' }}>
                         {getDashboardReceivedDateDMY(bill, assistantType)}
                       </td>
-                      <td style={{ padding: '0.75rem', maxWidth: '130px' }}>{cName?.length > 25 ? cName.substring(0, 25) + '...' : cName}</td>
-                      <td style={{ padding: '0.75rem', maxWidth: '180px' }}>{cAddr}</td>
+                      <td style={{ padding: '0.75rem', maxWidth: '160px' }}>{cName?.length > 25 ? cName.substring(0, 25) + '...' : cName}</td>
                       <td style={{ padding: '0.75rem' }}>{bill.invoiceNo}</td>
                       <td style={{ padding: '0.75rem', whiteSpace: 'nowrap' }}>{bill.invoiceDate}</td>
                       <td style={{ padding: '0.75rem', fontWeight: '800', color: '#1e3a8a', backgroundColor: '#eff6ff' }}>

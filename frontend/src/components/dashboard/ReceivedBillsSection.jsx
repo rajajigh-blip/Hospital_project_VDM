@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Filter, X, Printer, FileText, Download, FileSpreadsheet } from 'lucide-react';
-import { formatCompanyName, calculateNoOfDays, exportStandardBillsToExcel } from '../../utils/billExportUtils';
+import { formatCompanyName, calculateNoOfDays, exportStandardBillsToExcel, exportStandardBillsToPDF } from '../../utils/billExportUtils';
 
 /**
  * Normalizes any date string or ISO timestamp into YYYY-MM-DD
@@ -204,195 +204,15 @@ export default function ReceivedBillsSection({
     });
   };
 
-  // Print function
+  // Print function (A4 Portrait, Arial 15, Supplier-wise Grouping)
   const handlePrint = () => {
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) {
-      alert('Please allow popups to print the Received Bills report.');
-      return;
-    }
-
-    let dateRangeText = 'All Received Dates';
-    if (fromDate && toDate) {
-      dateRangeText = `${formatDateDisplay(fromDate)} to ${formatDateDisplay(toDate)}`;
-    } else if (fromDate) {
-      dateRangeText = `From ${formatDateDisplay(fromDate)}`;
-    } else if (toDate) {
-      dateRangeText = `Up to ${formatDateDisplay(toDate)}`;
-    }
-
-    const uniqueCompsCount = new Set(
-      filteredAndSortedBills
-        .map(b => (b.companyNameAndAddress || b.companyName || '').trim())
-        .filter(Boolean)
-    ).size;
-
-    let cumulativeSum = 0;
-    const tableRowsHtml = filteredAndSortedBills.map((b, idx) => {
-      const recDate = formatDateDisplay(getDashboardReceivedDate(b, dashboardKey));
-      const comp = formatCompanyName(b.companyNameAndAddress || b.companyName);
-      const invNo = b.invoiceNo || '—';
-      const invDate = formatDateDisplay(b.invoiceDate);
-      const amtNum = parseFloat(b.amount || b.invoiceAmount || 0) || 0;
-      cumulativeSum += amtNum;
-      const noOfDays = calculateNoOfDays(b);
-      const amtStr = amtNum.toLocaleString('en-IN', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2
-      });
-      const runTotStr = cumulativeSum.toLocaleString('en-IN', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2
-      });
-
-      return `
-        <tr style="border-bottom: 1px solid #cbd5e1;">
-          <td style="padding: 6px 8px; text-align: center; font-size: 11px;">${idx + 1}</td>
-          <td style="padding: 6px 8px; text-align: center; font-size: 11px; font-weight: bold; color: #1e293b;">${recDate}</td>
-          <td style="padding: 6px 8px; text-align: left; font-size: 11px; font-weight: 500;">${comp}</td>
-          <td style="padding: 6px 8px; text-align: center; font-size: 11px; font-weight: bold;">${invNo}</td>
-          <td style="padding: 6px 8px; text-align: center; font-size: 11px;">${invDate}</td>
-          <td style="padding: 6px 8px; text-align: right; font-size: 11px; font-weight: bold;">₹${amtStr}</td>
-          <td style="padding: 6px 8px; text-align: right; font-size: 11px; font-weight: bold; color: #1e3a8a;">₹${runTotStr}</td>
-          <td style="padding: 6px 8px; text-align: center; font-size: 11px; font-weight: bold; color: #9f1239;">${noOfDays}</td>
-        </tr>
-      `;
-    }).join('');
-
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Received Bills Report - ${dashboardTitle}</title>
-          <style>
-            @media print {
-              body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-              @page { size: A4 landscape; margin: 12mm; }
-            }
-            body {
-              font-family: Arial, sans-serif;
-              color: #1e293b;
-              margin: 0;
-              padding: 16px;
-            }
-            .header-box {
-              text-align: center;
-              border-bottom: 2px solid #0f172a;
-              padding-bottom: 8px;
-              margin-bottom: 12px;
-            }
-            .title-main {
-              font-size: 18px;
-              font-weight: 800;
-              color: #0f172a;
-              margin: 0;
-            }
-            .title-sub {
-              font-size: 14px;
-              font-weight: 700;
-              color: #0369a1;
-              margin: 4px 0 2px 0;
-            }
-            .title-ta {
-              font-size: 13px;
-              font-weight: 600;
-              color: #475569;
-            }
-            .info-grid {
-              display: grid;
-              grid-template-columns: repeat(4, 1fr);
-              gap: 8px;
-              background-color: #f8fafc;
-              border: 1px solid #e2e8f0;
-              border-radius: 6px;
-              padding: 10px 14px;
-              margin-bottom: 14px;
-            }
-            .info-item { font-size: 11px; }
-            .info-label { font-weight: 700; color: #64748b; text-transform: uppercase; font-size: 10px; }
-            .info-value { font-weight: 700; color: #0f172a; font-size: 12px; margin-top: 2px; }
-            table { width: 100%; border-collapse: collapse; margin-bottom: 24px; }
-            th { background-color: #0f172a; color: #ffffff; padding: 8px 6px; font-size: 11px; font-weight: 700; text-align: center; border: 1px solid #334155; }
-            td { border: 1px solid #cbd5e1; }
-            .total-row { background-color: #f1f5f9; font-weight: bold; }
-            .footer-sigs { display: flex; justify-content: space-between; margin-top: 40px; padding: 0 20px; }
-            .sig-box { text-align: center; font-size: 12px; font-weight: 600; border-top: 1px dashed #64748b; padding-top: 6px; width: 180px; }
-          </style>
-        </head>
-        <body>
-          <div class="header-box">
-            <div class="title-main">GOVERNMENT HOSPITAL, VIRUDHACHALAM</div>
-            <div class="title-sub">BILLING REGISTER – RECEIVED BILL REPORT</div>
-            <div class="title-ta">DASHBOARD: ${dashboardTitle.toUpperCase()}</div>
-          </div>
-
-          <div class="info-grid">
-            <div class="info-item">
-              <div class="info-label">RECEIVED DATE / RANGE</div>
-              <div class="info-value">${dateRangeText}</div>
-            </div>
-            <div class="info-item">
-              <div class="info-label">TOTAL RECEIVED BILLS</div>
-              <div class="info-value">${filteredAndSortedBills.length} Bills</div>
-            </div>
-            <div class="info-item">
-              <div class="info-label">TOTAL COMPANIES</div>
-              <div class="info-value">${uniqueCompsCount} Companies</div>
-            </div>
-            <div class="info-item">
-              <div class="info-label">TOTAL AMOUNT</div>
-              <div class="info-value" style="color: #15803d;">₹ ${formattedTotalAmount}</div>
-            </div>
-          </div>
-
-          <table>
-            <thead>
-              <tr>
-                <th style="width: 40px;">Sl.No</th>
-                <th style="width: 95px;">Received Date</th>
-                <th>Company Name (max 20 letters)</th>
-                <th style="width: 90px;">Invoice No</th>
-                <th style="width: 90px;">Invoice Date</th>
-                <th style="width: 110px;">Amount</th>
-                <th style="width: 120px;">Running Total</th>
-                <th style="width: 80px;">No. of Days</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${tableRowsHtml || '<tr><td colspan="8" style="text-align: center; padding: 20px;">No bills matching the selected filter criteria.</td></tr>'}
-            </tbody>
-            <tfoot>
-              <tr class="total-row">
-                <td colspan="5" style="text-align: right; padding: 8px 12px; font-size: 12px;">TOTAL:</td>
-                <td style="text-align: right; padding: 8px; font-size: 12px; color: #15803d;">₹ ${formattedTotalAmount}</td>
-                <td style="text-align: right; padding: 8px; font-size: 12px; color: #1e3a8a;">₹ ${formattedTotalAmount}</td>
-                <td></td>
-              </tr>
-            </tfoot>
-          </table>
-
-          <div style="font-size: 10px; color: #64748b; margin-bottom: 24px;">
-            * Report sorted strictly by: 1. Received Date (Ascending) &rarr; 2. Company Name (A-Z) &rarr; 3. Invoice Number (Ascending).
-          </div>
-
-          <div class="footer-sigs">
-            <div class="sig-box">Prepared By (Staff)</div>
-            <div class="sig-box">Verified By</div>
-            <div class="sig-box">${dashboardTitle} Officer</div>
-          </div>
-
-          <script>
-            window.onload = function() {
-              window.print();
-            };
-          </script>
-        </body>
-      </html>
-    `;
-
-    printWindow.document.open();
-    printWindow.document.write(htmlContent);
-    printWindow.document.close();
+    const safeTitle = dashboardTitle.replace(/[^a-zA-Z0-9]/g, '_');
+    exportStandardBillsToPDF(
+      filteredAndSortedBills,
+      `${dashboardTitle} — Filtered Bills Report`,
+      `${safeTitle}_Filtered_Bills.pdf`,
+      { dashboardKey }
+    );
   };
 
   return (

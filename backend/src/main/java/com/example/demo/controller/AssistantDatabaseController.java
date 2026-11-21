@@ -20,6 +20,18 @@ public class AssistantDatabaseController {
     @Autowired
     private AssistantDatabaseService assistantDatabaseService;
 
+    @GetMapping("/live-scope-bills")
+    public ResponseEntity<List<Map<String, Object>>> getLiveScopeBills() {
+        return ResponseEntity.ok(assistantDatabaseService.getLiveScopeBills());
+    }
+
+    @GetMapping("/check-duplicate")
+    public ResponseEntity<Map<String, Object>> checkDuplicate(
+            @RequestParam(required = false, defaultValue = "") String companyName,
+            @RequestParam String invoiceNo) {
+        return ResponseEntity.ok(assistantDatabaseService.checkDuplicate(companyName, invoiceNo));
+    }
+
     @GetMapping("/{assistantType}/status")
     public ResponseEntity<Map<String, Object>> getDatabaseStatus(@PathVariable String assistantType) {
         return ResponseEntity.ok(assistantDatabaseService.getDatabaseStatus(assistantType));

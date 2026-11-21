@@ -4,6 +4,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { FileText, FileSpreadsheet, Eye, Download, X, Building2, Calendar, Filter, CheckCircle2 } from 'lucide-react';
 import { fetchMasterCompanies, getInitialMasterCompanies } from '../utils/companyMasterIntegration';
+import { exportStandardBillsToExcel, exportStandardBillsToPDF } from '../utils/billExportUtils';
 
 function extractCleanCompanyName(bill) {
   if (!bill) return 'UNKNOWN COMPANY';
@@ -308,6 +309,14 @@ export default function CompanyWiseBillReportModal({
   }, [fromDate, toDate]);
 
   const handleDownloadPdf = (abstractOnly = false, overrideReportType = null) => {
+    if (!abstractOnly && dashboardMode === 'B1_ASSISTANT') {
+      exportStandardBillsToPDF(
+        dateAndCompanyFilteredBills,
+        'Supplier-wise Invoice Details',
+        `GHVDM_Supplier_Bills_${new Date().toISOString().slice(0, 10)}.pdf`
+      );
+      return;
+    }
     const effectiveType = overrideReportType || reportType;
     const doc = new jsPDF('p', 'mm', 'a4');
 
@@ -493,6 +502,14 @@ export default function CompanyWiseBillReportModal({
   };
 
   const handleDownloadExcel = (abstractOnly = false) => {
+    if (!abstractOnly && dashboardMode === 'B1_ASSISTANT') {
+      exportStandardBillsToExcel(
+        dateAndCompanyFilteredBills,
+        `GHVDM_Supplier_Bills_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        'Detailed_Bills'
+      );
+      return;
+    }
     const wb = XLSX.utils.book_new();
     const dashboardLabel =
       dashboardMode === 'B1_ASSISTANT' ? 'B1 (Assistant-1) Dashboard' : 'Billing Entry Dashboard';

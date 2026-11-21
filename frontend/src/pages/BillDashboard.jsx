@@ -520,6 +520,26 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     amount: ''
   });
 
+  // Dedicated B1 & CMCHIS Live Bills Scope for Duplicate Validation
+  const [b1CmchisScopeBills, setB1CmchisScopeBills] = useState([]);
+  const [duplicateInspectionModalBill, setDuplicateInspectionModalBill] = useState(null);
+
+  const fetchLiveScopeBills = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/assistant-db/live-scope-bills`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          setB1CmchisScopeBills(data);
+          return data;
+        }
+      }
+    } catch (err) {
+      console.warn("Failed to fetch live scope bills:", err);
+    }
+    return b1CmchisScopeBills;
+  };
+
   const [isManualBillNo, setIsManualBillNo] = useState(false);
   const [predictedNextId, setPredictedNextId] = useState('Loading...');
 
@@ -809,6 +829,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     fetchNextId();
     fetchCompanies();
     fetchBills();
+    fetchLiveScopeBills();
 
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
@@ -2023,16 +2044,25 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     try {
       const params = new URLSearchParams({ invoiceNo: invoiceNo.trim() });
       if (companyName) params.append('companyName', companyName.trim());
-      const res = await fetch(`${API_BASE_URL}/api/bills/check-invoice?${params}`);
+      // Scope restricted strictly to B1 Assistant-1 and CMCHIS Live Paid and Pending Lists
+      const res = await fetch(`${API_BASE_URL}/api/assistant-db/check-duplicate?${params}`);
       const data = await res.json();
       if (data.duplicate) {
-        setInvoiceDuplicateWarning("WARNING: This Invoice No already exists for this company.");
+        const scopeLabel = data.dashboardScope === 'CMCHIS' ? 'CMCHIS Dashboard' : 'B1 Assistant-1 Dashboard';
+        const statusLabel = data.currentStatus === 'Paid' ? 'Paid List' : 'Pending List';
+        setInvoiceDuplicateWarning(`WARNING: This Invoice No already exists in ${scopeLabel} (${statusLabel}).`);
         setDuplicateInvoiceDetails({
           invoiceNo: data.invoiceNo,
-          invoiceDate: data.invoiceDate,
+          invoiceDate: data.invoiceDate || data.billEntryDate,
           amount: data.amount,
-          billRegisterNo: data.billRegisterNo,
-          companyName: data.companyName
+          billRegisterNo: data.existingBillReferenceNo || data.billRegisterNo,
+          companyName: data.supplierName || data.companyName,
+          currentStatus: data.currentStatus || 'Pending',
+          dashboardScope: data.dashboardScope || 'B1',
+          billEntryDate: data.billEntryDate,
+          paidDate: data.paidDate,
+          existingBillReferenceNo: data.existingBillReferenceNo || data.billRegisterNo,
+          rawBill: data.rawBill
         });
       } else {
         setInvoiceDuplicateWarning('');
@@ -2092,21 +2122,30 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       return;
     }
 
-    // Synchronous duplicate check right before submitting
+    // Live scope duplicate check against B1 & CMCHIS live pending and paid lists right before submitting
     try {
       const params = new URLSearchParams({ invoiceNo: formData.invoiceNo.trim() });
       if (formData.companyName) params.append('companyName', formData.companyName.trim());
-      const dupRes = await fetch(`${API_BASE_URL}/api/bills/check-invoice?${params}`);
+      const dupRes = await fetch(`${API_BASE_URL}/api/assistant-db/check-duplicate?${params}`);
       const dupData = await dupRes.json();
       if (dupData.duplicate) {
-        setError("Cannot save: This invoice number already exists for this company.");
-        setInvoiceDuplicateWarning("WARNING: This Invoice No already exists for this company.");
+        const scopeLabel = dupData.dashboardScope === 'CMCHIS' ? 'CMCHIS Dashboard' : 'B1 Assistant-1 Dashboard';
+        const statusLabel = dupData.currentStatus === 'Paid' ? 'Paid List' : 'Pending List';
+        const existingRef = dupData.existingBillReferenceNo || dupData.billRegisterNo || 'Existing Record';
+        setError(`Cannot save: Invoice No "${dupData.invoiceNo}" already exists for this supplier in ${scopeLabel} [${statusLabel}] (${existingRef}).`);
+        setInvoiceDuplicateWarning(`WARNING: This Invoice No already exists in ${scopeLabel} (${statusLabel}).`);
         setDuplicateInvoiceDetails({
           invoiceNo: dupData.invoiceNo,
-          invoiceDate: dupData.invoiceDate,
+          invoiceDate: dupData.invoiceDate || dupData.billEntryDate,
           amount: dupData.amount,
-          billRegisterNo: dupData.billRegisterNo,
-          companyName: dupData.companyName
+          billRegisterNo: existingRef,
+          companyName: dupData.supplierName || dupData.companyName,
+          currentStatus: dupData.currentStatus || 'Pending',
+          dashboardScope: dupData.dashboardScope || 'B1',
+          billEntryDate: dupData.billEntryDate,
+          paidDate: dupData.paidDate,
+          existingBillReferenceNo: existingRef,
+          rawBill: dupData.rawBill
         });
         return;
       }
@@ -2625,18 +2664,20 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     return rows;
   };
 
-  const validateBulkRows = (rawJson) => {
+  const normalizeCompForDup = (s) => String(s || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const normalizeInvForDup = (s) => {
+    if (!s) return '';
+    return String(s).trim().toUpperCase().replace(/\s*[|/]\s*/g, '-').replace(/\s+/g, '').replace(/[^A-Z0-9]/g, '');
+  };
+
+  const validateBulkRows = (rawJson, customScopeBills) => {
     const existingBillsPool = [...allBills, ...bills].filter(b => b && !isGloballyDeletedBill(b));
     const runningSeqPool = [...existingBillsPool];
 
-    // Map existing normalized Invoice Numbers -> Bill Register No for duplicate validation
-    const existingInvoiceMap = new Map();
-    existingBillsPool.forEach(b => {
-      const normInv = normalizeBulkInvoiceForDupCheck(b.invoiceNo);
-      if (normInv && normInv !== '-' && normInv !== '—' && !existingInvoiceMap.has(normInv)) {
-        existingInvoiceMap.set(normInv, b.billRegisterNo || 'Existing Record');
-      }
-    });
+    // Scope restricted strictly to B1 Assistant-1 Dashboard and CMCHIS Dashboard Live Paid and Pending Lists
+    const currentScope = (Array.isArray(customScopeBills) && customScopeBills.length > 0)
+      ? customScopeBills
+      : (Array.isArray(b1CmchisScopeBills) ? b1CmchisScopeBills : []);
 
     const seenFileInvoiceRows = new Map();
     const validated = [];
@@ -2666,6 +2707,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
       const rowNum = validated.length + 1;
       const errors = [];
+      let duplicateBillDetails = null;
 
       // 3. Company Name – Mandatory & must match Registered Company Master (matches full name or base supplier name before comma)
       const matchedCompany = (Array.isArray(dbCompanyList) ? dbCompanyList : []).find(
@@ -2699,13 +2741,40 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       } else if (!/^(19|20)\d{2}-\d+$/.test(cleanInvoiceNo)) {
         errors.push(`Invalid Invoice No. "${cleanInvoiceNo}" — Required format: YYYY-NO (e.g. 2026-124)`);
       } else {
-        const normInv = normalizeBulkInvoiceForDupCheck(cleanInvoiceNo);
-        if (seenFileInvoiceRows.has(normInv)) {
-          errors.push(`Duplicate Invoice No. "${cleanInvoiceNo}" in uploaded file (matches Row ${seenFileInvoiceRows.get(normInv)})`);
+        const normInv = normalizeInvForDup(cleanInvoiceNo);
+        const normComp = normalizeCompForDup(matchedCompany ? matchedCompany.name : companyName);
+        const fileKey = `${normComp}::${normInv}`;
+
+        if (seenFileInvoiceRows.has(fileKey)) {
+          errors.push(`Duplicate Invoice No. "${cleanInvoiceNo}" in uploaded file (matches Row ${seenFileInvoiceRows.get(fileKey)})`);
         } else {
-          seenFileInvoiceRows.set(normInv, rowNum);
-          if (existingInvoiceMap.has(normInv)) {
-            errors.push(`Duplicate Invoice No. "${cleanInvoiceNo}" already exists in Registered Bills (${existingInvoiceMap.get(normInv)})`);
+          seenFileInvoiceRows.set(fileKey, rowNum);
+
+          // Strictly search only B1 and CMCHIS Live Paid and Pending Lists
+          const dupScopeBill = currentScope.find(b => {
+            const bInv = normalizeInvForDup(b.invoiceNo);
+            if (!bInv || bInv !== normInv) return false;
+            const bComp = normalizeCompForDup(b.companyName);
+            if (!bComp || !normComp) return true;
+            return bComp === normComp || bComp.includes(normComp) || normComp.includes(bComp);
+          });
+
+          if (dupScopeBill) {
+            const existingRef = dupScopeBill.billRegisterNo || 'Existing Bill';
+            const scopeName = dupScopeBill.dashboardScope || (dupScopeBill.currentStage === 'A4' || String(dupScopeBill.batchNo || '').includes('CMCHIS') ? 'CMCHIS' : 'B1');
+            const currentStatus = dupScopeBill.currentStatus || (dupScopeBill.paidDate || dupScopeBill.billStatus === 'PAID_CLOSED' ? 'Paid' : 'Pending');
+            errors.push(`Duplicate Invoice No. "${cleanInvoiceNo}" already exists in Registered Bills (${existingRef})`);
+            duplicateBillDetails = {
+              existingBillReferenceNo: existingRef,
+              supplierName: dupScopeBill.companyName || (matchedCompany ? matchedCompany.name : companyName),
+              invoiceNo: dupScopeBill.invoiceNo || cleanInvoiceNo,
+              currentStatus: currentStatus,
+              dashboardScope: scopeName,
+              billEntryDate: dupScopeBill.brDate || dupScopeBill.receivedDate || dupScopeBill.invoiceDate || '—',
+              paidDate: dupScopeBill.paidDate || '',
+              amount: dupScopeBill.amount || 0,
+              rawBill: dupScopeBill
+            };
           }
         }
       }
@@ -2763,6 +2832,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         rowNumber: rowNum,
         isValid,
         errors,
+        duplicateBillDetails,
         uploadedAmount: amtCheck.uploadedNumeric,
         receivedDateDMY: dashboardReceivedDateDMY,
         invoiceDateDMY: invDateCheck.valid ? invDateCheck.dmy : (invDateCheck.rawStr || '—'),
@@ -2824,7 +2894,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       setSuccessMsg('');
       const isCsv = lowerName.endsWith('.csv');
       const reader = new FileReader();
-      reader.onload = (evt) => {
+      reader.onload = async (evt) => {
         try {
           let wb;
           if (isCsv) {
@@ -2845,7 +2915,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             return;
           }
 
-          const result = validateBulkRows(data);
+          const latestScope = await fetchLiveScopeBills();
+          const result = validateBulkRows(data, latestScope);
           setValidatedRows(result.validatedRows);
           setValidationSummary(result.validationSummary);
           setIsValidated(true);
@@ -2862,9 +2933,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     }
   };
 
-  const handleReValidate = () => {
+  const handleReValidate = async () => {
     if (bulkData.length > 0) {
-      const result = validateBulkRows(bulkData);
+      const latestScope = await fetchLiveScopeBills();
+      const result = validateBulkRows(bulkData, latestScope);
       setValidatedRows(result.validatedRows);
       setValidationSummary(result.validationSummary);
       setIsValidated(true);
@@ -2966,6 +3038,35 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     setIsSubmitting(true);
     setError('');
     setSuccessMsg('');
+
+    // Re-validate against live B1 & CMCHIS Pending/Paid Lists right before Final Save
+    try {
+      const latestScope = await fetchLiveScopeBills();
+      for (const row of validRowsToSubmit) {
+        const rInv = normalizeInvForDup(row.data.invoiceNo);
+        const rComp = normalizeCompForDup(row.data.companyName);
+        const dup = (latestScope || []).find(b => {
+          const bInv = normalizeInvForDup(b.invoiceNo);
+          if (!bInv || bInv !== rInv) return false;
+          const bComp = normalizeCompForDup(b.companyName);
+          return !bComp || !rComp || bComp === rComp || bComp.includes(rComp) || rComp.includes(bComp);
+        });
+        if (dup) {
+          setIsSubmitting(false);
+          const ref = dup.billRegisterNo || 'Existing Bill';
+          const scope = dup.dashboardScope === 'CMCHIS' ? 'CMCHIS Dashboard' : 'B1 Assistant-1 Dashboard';
+          const st = dup.currentStatus || 'Pending';
+          setError(`Final Save Blocked: Duplicate Invoice No. "${row.data.invoiceNo}" for "${row.data.companyName}" already exists in ${scope} [${st} List] (${ref}).`);
+          const recheck = validateBulkRows(bulkData, latestScope);
+          setValidatedRows(recheck.validatedRows);
+          setValidationSummary(recheck.validationSummary);
+          return;
+        }
+      }
+    } catch (liveErr) {
+      console.warn("Live scope final-save check warning:", liveErr);
+    }
+
     setUploadProgress({ current: 0, total: validRowsToSubmit.length, percent: 0, chunkIndex: 1, totalChunks: 1 });
 
     try {
@@ -3966,28 +4067,148 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                           </div>
                         )}
 
-                        {/* Validation Summary Badges */}
+                        {/* Validation Summary Badges – with Download icons */}
                         {validationSummary && (
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(125px, 1fr))', gap: '0.5rem' }}>
-                            <div style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center' }}>
-                              <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#475569' }}>Total Records</div>
-                              <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#1e293b' }}>{validationSummary.totalRecords}</div>
-                            </div>
-                            <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center' }}>
-                              <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#059669' }}>Valid Records</div>
-                              <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#047857' }}>✅ {validationSummary.validRecords}</div>
-                            </div>
-                            <div style={{ backgroundColor: validationSummary.errorRecords > 0 ? '#fef2f2' : '#f8fafc', border: validationSummary.errorRecords > 0 ? '1px solid #fca5a5' : '1px solid #e2e8f0', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center' }}>
-                              <div style={{ fontSize: '0.72rem', fontWeight: '700', color: validationSummary.errorRecords > 0 ? '#b91c1c' : '#64748b' }}>Invalid / Remarks</div>
-                              <div style={{ fontSize: '1.15rem', fontWeight: '800', color: validationSummary.errorRecords > 0 ? '#dc2626' : '#64748b' }}>
-                                {validationSummary.errorRecords > 0 ? `❌ ${validationSummary.errorRecords}` : '0'}
+                          <>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '0.5rem' }}>
+                              {/* Total Records Card */}
+                              <div style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center', cursor: 'pointer' }}
+                                onClick={() => {
+                                  const rows = validatedRows.map((r, i) => ({ 'Sl.No': i + 1, 'Bill Reg No': r.data.billRegisterNo, 'Company Name': r.data.companyName, 'Invoice No': r.data.invoiceNo, 'Invoice Date': r.invoiceDateDMY, 'Amount (₹)': r.data.amount, 'Status': r.isValid ? 'Valid' : 'Invalid', 'Remarks': r.errors.join('; ') }));
+                                  const ws = XLSX.utils.json_to_sheet(rows);
+                                  const wb = XLSX.utils.book_new();
+                                  XLSX.utils.book_append_sheet(wb, ws, 'All Records');
+                                  XLSX.writeFile(wb, 'Bulk_All_Records.xlsx');
+                                }}
+                                title="Click to download all records">
+                                <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#475569' }}>Total Records</div>
+                                <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#1e293b' }}>{validationSummary.totalRecords}</div>
+                                <div style={{ marginTop: '0.2rem' }}><Download size={14} color="#475569" /></div>
+                              </div>
+                              {/* Valid Records Card */}
+                              <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center', cursor: 'pointer' }}
+                                onClick={() => {
+                                  const rows = validatedRows.filter(r => r.isValid).map((r, i) => ({ 'Sl.No': i + 1, 'Bill Reg No': r.data.billRegisterNo, 'Company Name': r.data.companyName, 'Invoice No': r.data.invoiceNo, 'Invoice Date': r.invoiceDateDMY, 'Amount (₹)': r.data.amount }));
+                                  const ws = XLSX.utils.json_to_sheet(rows);
+                                  const wb = XLSX.utils.book_new();
+                                  XLSX.utils.book_append_sheet(wb, ws, 'Valid Records');
+                                  XLSX.writeFile(wb, 'Bulk_Valid_Records.xlsx');
+                                }}
+                                title="Click to download valid records">
+                                <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#059669' }}>Valid Records</div>
+                                <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#047857' }}>✅ {validationSummary.validRecords}</div>
+                                <div style={{ marginTop: '0.2rem' }}><Download size={14} color="#047857" /></div>
+                              </div>
+                              {/* Invalid / Remarks Card */}
+                              <div style={{ backgroundColor: validationSummary.errorRecords > 0 ? '#fef2f2' : '#f8fafc', border: validationSummary.errorRecords > 0 ? '1px solid #fca5a5' : '1px solid #e2e8f0', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center', cursor: validationSummary.errorRecords > 0 ? 'pointer' : 'default' }}
+                                onClick={() => {
+                                  if (validationSummary.errorRecords === 0) return;
+                                  const rows = validatedRows.filter(r => !r.isValid).map((r, i) => ({ 'Sl.No': i + 1, 'Bill Reg No': r.data.billRegisterNo, 'Company Name': r.data.companyName, 'Invoice No': r.data.invoiceNo, 'Invoice Date': r.invoiceDateDMY, 'Amount (₹)': r.data.amount, 'Remarks': r.errors.join('; ') }));
+                                  const ws = XLSX.utils.json_to_sheet(rows);
+                                  const wb = XLSX.utils.book_new();
+                                  XLSX.utils.book_append_sheet(wb, ws, 'Invalid Records');
+                                  XLSX.writeFile(wb, 'Bulk_Invalid_Records.xlsx');
+                                }}
+                                title={validationSummary.errorRecords > 0 ? 'Click to download invalid records' : ''}>
+                                <div style={{ fontSize: '0.72rem', fontWeight: '700', color: validationSummary.errorRecords > 0 ? '#b91c1c' : '#64748b' }}>Invalid / Remarks</div>
+                                <div style={{ fontSize: '1.15rem', fontWeight: '800', color: validationSummary.errorRecords > 0 ? '#dc2626' : '#64748b' }}>
+                                  {validationSummary.errorRecords > 0 ? `❌ ${validationSummary.errorRecords}` : '0'}
+                                </div>
+                                {validationSummary.errorRecords > 0 && <div style={{ marginTop: '0.2rem' }}><Download size={14} color="#dc2626" /></div>}
+                              </div>
+                              {/* Valid Total Amount */}
+                              <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center' }}>
+                                <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#1d4ed8' }}>Valid Total (₹)</div>
+                                <div style={{ fontSize: '1.1rem', fontWeight: '800', color: '#1e40af' }}>
+                                  ₹{validationSummary.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </div>
                               </div>
                             </div>
-                            <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center' }}>
-                              <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#1d4ed8' }}>Valid Total (₹)</div>
-                              <div style={{ fontSize: '1.1rem', fontWeight: '800', color: '#1e40af' }}>
-                                ₹{validationSummary.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+
+                            {/* Duplicate கண்டறியப்பட்டால் – Panel */}
+                            {(() => {
+                              const dupRows = validatedRows.filter(r => r.duplicateBillDetails);
+                              if (dupRows.length === 0) return null;
+                              const firstDup = dupRows[0].duplicateBillDetails;
+                              return (
+                                <div style={{ backgroundColor: '#fff7ed', border: '1.5px solid #fb923c', borderRadius: '0.5rem', padding: '0.85rem 1rem', marginTop: '0.25rem' }}>
+                                  <div style={{ fontWeight: '800', fontSize: '0.88rem', color: '#9a3412', marginBottom: '0.5rem' }}>
+                                    Duplicate கண்டறியப்பட்டால் ({dupRows.length} duplicate{dupRows.length > 1 ? 's' : ''} found)
+                                  </div>
+                                  <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', alignItems: 'center', gap: '0.5rem 1rem', fontSize: '0.82rem', color: '#7c2d12' }}>
+                                    <span><strong>Existing Bill Reference:</strong> {firstDup.existingBillReferenceNo || '—'}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setDuplicateInspectionModalBill(firstDup)}
+                                      style={{ padding: '0.22rem 0.65rem', backgroundColor: '#fff', color: '#1d4ed8', border: '1.5px solid #3b82f6', borderRadius: '0.3rem', fontSize: '0.76rem', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                                    >
+                                      View Existing Bill
+                                    </button>
+                                    <span>
+                                      <strong>Pending Status:</strong>&nbsp;
+                                      {firstDup.currentStatus === 'Pending' && (
+                                        <span style={{ backgroundColor: '#fed7aa', color: '#9a3412', padding: '0.1rem 0.5rem', borderRadius: '0.25rem', fontWeight: '700', fontSize: '0.75rem' }}>Pending List</span>
+                                      )}
+                                      {firstDup.currentStatus === 'Paid' && (
+                                        <span style={{ backgroundColor: '#dcfce7', color: '#15803d', padding: '0.1rem 0.5rem', borderRadius: '0.25rem', fontWeight: '700', fontSize: '0.75rem' }}>Paid List</span>
+                                      )}
+                                    </span>
+                                    <span style={{ color: '#6b7280', fontSize: '0.76rem' }}>{firstDup.dashboardScope || 'B1'} Dashboard</span>
+                                  </div>
+                                  <div style={{ fontSize: '0.74rem', color: '#92400e', marginTop: '0.5rem', fontWeight: '600' }}>
+                                    முக்கியமான இறுதி நிபந்தனை: Duplicate Validation என்பது Excel Upload முதல் Final Bill Registration மற்றும் Payment வரை ஒரே மாதிரியாகச் செயல்பட வேண்டும்.
+                                  </div>
+                                </div>
+                              );
+                            })()}
+                          </>
+                        )}
+
+                        {/* Duplicate Inspection Modal (View Only) */}
+                        {duplicateInspectionModalBill && (
+                          <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setDuplicateInspectionModalBill(null)}>
+                            <div style={{ backgroundColor: 'white', borderRadius: '0.75rem', padding: '1.5rem', maxWidth: '480px', width: '94%', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }} onClick={e => e.stopPropagation()}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: '800', color: '#1e293b' }}>📋 Existing Bill – View Only</h3>
+                                <button onClick={() => setDuplicateInspectionModalBill(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '1.2rem', color: '#64748b' }}>✕</button>
                               </div>
+                              <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '0.5rem 1rem', fontSize: '0.84rem', color: '#1e293b' }}>
+                                <span style={{ fontWeight: '700', color: '#475569' }}>Bill Reference No.</span>
+                                <span style={{ fontWeight: '800', color: '#1e3a8a', fontFamily: 'monospace' }}>{duplicateInspectionModalBill.existingBillReferenceNo || '—'}</span>
+                                <span style={{ fontWeight: '700', color: '#475569' }}>Supplier Name</span>
+                                <span>{duplicateInspectionModalBill.supplierName || '—'}</span>
+                                <span style={{ fontWeight: '700', color: '#475569' }}>Invoice Number</span>
+                                <span style={{ fontWeight: '700', color: '#1e3a8a' }}>{duplicateInspectionModalBill.invoiceNo || '—'}</span>
+                                <span style={{ fontWeight: '700', color: '#475569' }}>Current Status</span>
+                                <span>
+                                  {duplicateInspectionModalBill.currentStatus === 'Paid'
+                                    ? <span style={{ backgroundColor: '#dcfce7', color: '#15803d', padding: '0.15rem 0.5rem', borderRadius: '0.25rem', fontWeight: '700', fontSize: '0.78rem' }}>✓ Paid List</span>
+                                    : <span style={{ backgroundColor: '#fed7aa', color: '#9a3412', padding: '0.15rem 0.5rem', borderRadius: '0.25rem', fontWeight: '700', fontSize: '0.78rem' }}>⏳ Pending List</span>
+                                  }
+                                </span>
+                                <span style={{ fontWeight: '700', color: '#475569' }}>Dashboard</span>
+                                <span>{duplicateInspectionModalBill.dashboardScope === 'CMCHIS' ? 'CMCHIS Dashboard' : 'B1 Assistant-1 Dashboard'}</span>
+                                <span style={{ fontWeight: '700', color: '#475569' }}>Bill Entry Date</span>
+                                <span>{duplicateInspectionModalBill.billEntryDate ? formatDateToDMY(duplicateInspectionModalBill.billEntryDate) : '—'}</span>
+                                {duplicateInspectionModalBill.paidDate && (
+                                  <>
+                                    <span style={{ fontWeight: '700', color: '#475569' }}>Paid Date</span>
+                                    <span style={{ color: '#15803d', fontWeight: '700' }}>{formatDateToDMY(duplicateInspectionModalBill.paidDate)}</span>
+                                  </>
+                                )}
+                                {duplicateInspectionModalBill.amount > 0 && (
+                                  <>
+                                    <span style={{ fontWeight: '700', color: '#475569' }}>Invoice Amount</span>
+                                    <span style={{ fontWeight: '800', color: '#047857' }}>{formatAmountInRupees(duplicateInspectionModalBill.amount)}</span>
+                                  </>
+                                )}
+                              </div>
+                              <div style={{ marginTop: '1rem', padding: '0.65rem', backgroundColor: '#fef3c7', borderRadius: '0.4rem', fontSize: '0.75rem', color: '#92400e', fontWeight: '600' }}>
+                                ⚠️ This is a View Only record. The bill already exists in {duplicateInspectionModalBill.dashboardScope === 'CMCHIS' ? 'CMCHIS Dashboard' : 'B1 Assistant-1 Dashboard'}.
+                              </div>
+                              <button onClick={() => setDuplicateInspectionModalBill(null)} style={{ marginTop: '0.85rem', width: '100%', padding: '0.55rem', backgroundColor: '#1e40af', color: 'white', border: 'none', borderRadius: '0.4rem', fontWeight: '700', cursor: 'pointer', fontSize: '0.9rem' }}>
+                                Close
+                              </button>
                             </div>
                           </div>
                         )}
@@ -4146,7 +4367,18 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                           {r.isValid ? (
                                             <span style={{ color: '#059669', fontWeight: '700', fontSize: '0.74rem' }}>✓ Valid — Ready to create bill</span>
                                           ) : (
-                                            <span style={{ color: '#dc2626', fontWeight: '700', fontSize: '0.74rem' }}>{r.errors.join('; ')}</span>
+                                            <span style={{ color: '#dc2626', fontWeight: '700', fontSize: '0.74rem' }}>
+                                              {r.errors.join('; ')}
+                                              {r.duplicateBillDetails && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => setDuplicateInspectionModalBill(r.duplicateBillDetails)}
+                                                  style={{ marginLeft: '0.4rem', padding: '0.1rem 0.4rem', backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #93c5fd', borderRadius: '0.2rem', fontSize: '0.68rem', fontWeight: '700', cursor: 'pointer' }}
+                                                >
+                                                  [View]
+                                                </button>
+                                              )}
+                                            </span>
                                           )}
                                         </td>
                                         <td style={{ padding: '0.45rem 0.6rem', textAlign: 'center', whiteSpace: 'nowrap' }}>

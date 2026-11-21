@@ -413,221 +413,364 @@ export const prepareCompanyAbstract = (billsList, options = {}) => {
 /**
  * Exports to Excel (.xlsx) with Company Abstract Sheet and Detailed Bills with Running Total
  */
+/**
+ * Exports to Excel (.xlsx) with Supplier-wise Grouping and Standard Report Format:
+ * - Yellow Supplier Heading (Maximum 25 characters, No Word Wrap, Single Line)
+ * - Yellow span across Sl.No. to No. of Days Pending (columns 1 to 6)
+ * - Bill Register Number column (column 7) is separate / unmerged
+ * - Supplier-wise Running Total
+ * - Pending Days Sorting Descending
+ * - Subtotal per Supplier and Grand Total at the bottom
+ */
 export const exportStandardBillsToExcel = (billsList, filename = 'Bills_Report.xlsx', sheetName = 'Detailed_Bills', options = {}) => {
-  const fn = String(filename || '').toLowerCase();
-  const sn = String(sheetName || '').toLowerCase();
-  const dk = String(options.dashboardKey || '').toLowerCase();
-  const stage = String(options.stage || '').toLowerCase();
+  let bills = Array.isArray(billsList) ? [...billsList] : [];
 
-  const isStockOrRc = options.hideSection === true ||
-    options.isStockOrRc === true ||
-    fn.includes('stock') || fn.includes('so_') || fn.includes('so-') ||
-    fn.includes('record') || fn.includes('_rc_') || fn.includes('rc_') ||
-    sn.includes('stock') || sn.includes('record') || sn.includes('rc') ||
-    dk.includes('stock') || dk.includes('so') || dk.includes('rc') || dk.includes('record') ||
-    stage.includes('stock') || stage.includes('rc');
+  // BR Date Filter integration
+  if (options.brDate) {
+    const target = String(options.brDate).trim();
+    bills = bills.filter(b => {
+      const bd = String(b.brDate || b.receivedDate || '').trim();
+      return bd === target || formatDateOnly(bd) === formatDateOnly(target);
+    });
+  } else if (options.fromDate || options.toDate) {
+    const f = options.fromDate ? new Date(options.fromDate) : null;
+    const t = options.toDate ? new Date(options.toDate) : null;
+    bills = bills.filter(b => {
+      const raw = b.brDate || b.receivedDate || b.invoiceDate;
+      const d = raw ? new Date(raw) : null;
+      if (!d || isNaN(d.getTime())) return true;
+      if (f && d < f) return false;
+      if (t && d > t) return false;
+      return true;
+    });
+  }
 
-  const rows = prepareStandardBillRows(billsList, { ...options, isStockOrRc });
-  const filteredForAbstract = options.section && options.section !== 'ALL' 
-    ? billsList.filter(b => getBillSection(b) === options.section)
-    : billsList;
-  const compAbstract = prepareCompanyAbstract(filteredForAbstract);
+  // Deduplicate unless explicitly bypassed
+  const cleanBills = options.allowDuplicates ? bills : deduplicateBillsList(bills);
+
+  // Group by Supplier Name
+  const supplierGroups = new Map();
+  cleanBills.forEach(b => {
+    if (!b) return;
+    const rawComp = String(b.companyNameAndAddress || b.companyName || 'UNKNOWN SUPPLIER').trim();
+    const baseComp = rawComp.split(',')[0].trim().toUpperCase();
+    if (!supplierGroups.has(baseComp)) {
+      supplierGroups.set(baseComp, []);
+    }
+    supplierGroups.get(baseComp).push(b);
+  });
+
+  // Sort bills inside each supplier group by pending days descending
+  supplierGroups.forEach((groupBills) => {
+    groupBills.sort((a, b) => {
+      const daysA = calculateNoOfDays(a);
+      const daysB = calculateNoOfDays(b);
+      return daysB - daysA;
+    });
+  });
+
+  // Sort suppliers by highest pending days descending, then alphabetical
+  const sortedSuppliers = Array.from(supplierGroups.entries()).sort((a, b) => {
+    const maxDaysA = Math.max(...a[1].map(calculateNoOfDays), 0);
+    const maxDaysB = Math.max(...b[1].map(calculateNoOfDays), 0);
+    if (maxDaysB !== maxDaysA) return maxDaysB - maxDaysA;
+    return a[0].localeCompare(b[0]);
+  });
 
   const wb = XLSX.utils.book_new();
 
-  // Sheet 1: Company Abstract
+  // Build Sheet 1: Detailed Bills (Supplier-wise Grouped)
+  const aoa = [
+    ['Sl.No.', 'Invoice Number', 'Invoice Date', 'Invoice Amount (₹)', 'Running Total (₹)', 'No. of Days Pending', 'Bill Register Number']
+  ];
+
+  const merges = [];
+  let globalSlNo = 0;
+  let grandTotalAmt = 0;
+
+  sortedSuppliers.forEach(([supplierName, groupBills]) => {
+    // 1. Supplier Heading: Maximum 25 characters, No Word Wrap, Single Line
+    const truncatedSupplier = supplierName.slice(0, 25);
+    const headingRowIdx = aoa.length;
+    // Spans Sl.No. to No. of Days Pending (col 0 to 5); col 6 (Bill Register Number) is separate
+    aoa.push([truncatedSupplier, '', '', '', '', '', '']);
+    merges.push({ s: { r: headingRowIdx, c: 0 }, e: { r: headingRowIdx, c: 5 } });
+
+    let supplierRunningTotal = 0;
+
+    groupBills.forEach((b) => {
+      globalSlNo++;
+      const amt = parseFloat(b.amount || b.invoiceAmount || b.billNetAmount || 0) || 0;
+      supplierRunningTotal += amt;
+      grandTotalAmt += amt;
+      const pendingDays = calculateNoOfDays(b);
+      const invDate = formatDateOnly(b.invoiceDate);
+      const invNo = b.invoiceNo || '—';
+      const regNo = b.billRegisterNo || (b.id != null ? `B-${b.id}` : '—');
+
+      aoa.push([
+        globalSlNo,
+        invNo,
+        invDate,
+        amt,
+        supplierRunningTotal,
+        pendingDays,
+        regNo
+      ]);
+    });
+
+    // Supplier Subtotal
+    aoa.push([
+      '',
+      `Subtotal (${truncatedSupplier})`,
+      '',
+      supplierRunningTotal,
+      supplierRunningTotal,
+      '',
+      ''
+    ]);
+  });
+
+  // Grand Total Row
+  aoa.push([
+    '',
+    'GRAND TOTAL',
+    '',
+    grandTotalAmt,
+    grandTotalAmt,
+    '',
+    ''
+  ]);
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!merges'] = merges;
+  ws['!cols'] = [
+    { wch: 8 },  // Sl.No.
+    { wch: 20 }, // Invoice Number
+    { wch: 14 }, // Invoice Date
+    { wch: 18 }, // Invoice Amount (₹)
+    { wch: 18 }, // Running Total (₹)
+    { wch: 20 }, // No. of Days Pending
+    { wch: 22 }  // Bill Register Number
+  ];
+
+  XLSX.utils.book_append_sheet(wb, ws, sheetName || 'Detailed_Bills');
+
+  // Sheet 2: Company Abstract
+  const compAbstract = prepareCompanyAbstract(cleanBills);
   const abstractData = compAbstract.map(c => ({
     'Sl.No': c.slNo,
-    'Company Name': c.companyName,
+    'Company Name': c.companyName.slice(0, 25),
     'Total Bills': c.totalBills,
     'Total Amount (₹)': c.totalAmount,
     'Running Total (₹)': c.runningTotal
   }));
-  const ws1 = XLSX.utils.json_to_sheet(abstractData);
-  XLSX.utils.book_append_sheet(wb, ws1, 'Company_Abstract');
-
-  // Sheet 2: Detailed Bills with Running Total
-  const excelData = rows.map(r => {
-    const item = {
-      'Sl.No': r.slNo,
-      'Bill Register No': r.billRegisterNo,
-      'Received Date': r.receivedDate,
-      'Company Name': r.companyName,
-      'Batch No': r.batchNo,
-      'Invoice No': r.invoiceNo,
-      'Invoice Date': r.invoiceDate,
-      'Amount (₹)': r.amount,
-      'Running Total (₹)': r.runningTotal
-    };
-    if (!isStockOrRc) {
-      item['Section'] = r.section && r.section !== '—' ? r.section : '—';
-    }
-    item['No. of Days'] = r.noOfDays;
-    return item;
-  });
-  const ws2 = XLSX.utils.json_to_sheet(excelData);
-  XLSX.utils.book_append_sheet(wb, ws2, sheetName || 'Detailed_Bills');
+  const wsAbstract = XLSX.utils.json_to_sheet(abstractData);
+  XLSX.utils.book_append_sheet(wb, wsAbstract, 'Company_Abstract');
 
   const outName = filename.endsWith('.xlsx') ? filename : filename + '.xlsx';
   XLSX.writeFile(wb, outName);
 };
 
 /**
- * Exports to PDF (.pdf) with Unicode Roboto font, Company Abstract, and Detailed Bills with Running Total
+ * Exports to PDF (.pdf) with Supplier-wise Grouping and Standard Report Format:
+ * - Font: Arial, Font Size 15 for header
+ * - Paper Size: A4, Page Orientation: Portrait
+ * - Supplier Heading: Maximum 25 characters, Single Line, No Word Wrap
+ * - Yellow Background across Sl.No. to No. of Days Pending (columns 1 to 6)
+ * - Bill Register Number column (column 7) is separate / unmerged
+ * - Supplier-wise Running Total
+ * - Pending Days Sorting Descending
+ * - Subtotal per Supplier and Grand Total
  */
-export const exportStandardBillsToPDF = (billsList, title = 'Bills Report', filename = 'Bills_Report.pdf', options = {}) => {
-  const fn = String(filename || '').toLowerCase();
-  const tl = String(title || '').toLowerCase();
-  const dk = String(options.dashboardKey || '').toLowerCase();
-  const stage = String(options.stage || '').toLowerCase();
+export const exportStandardBillsToPDF = (billsList, title = 'Supplier-wise Invoice Details', filename = 'Bills_Report.pdf', options = {}) => {
+  let bills = Array.isArray(billsList) ? [...billsList] : [];
 
-  const isStockOrRc = options.hideSection === true ||
-    options.isStockOrRc === true ||
-    fn.includes('stock') || fn.includes('so_') || fn.includes('so-') ||
-    fn.includes('record') || fn.includes('_rc_') || fn.includes('rc_') ||
-    tl.includes('stock') || tl.includes('record') || tl.includes('rc') ||
-    dk.includes('stock') || dk.includes('so') || dk.includes('rc') || dk.includes('record') ||
-    stage.includes('stock') || stage.includes('rc');
-
-  const rows = prepareStandardBillRows(billsList, { ...options, isStockOrRc });
-  const filteredForAbstract = options.section && options.section !== 'ALL' 
-    ? billsList.filter(b => getBillSection(b) === options.section)
-    : billsList;
-  const compAbstract = prepareCompanyAbstract(filteredForAbstract);
-
-  const doc = new jsPDF('l', 'mm', 'a4'); // Landscape A4
-
-  // Register Unicode Roboto font
-  if (RobotoRegular) {
-    doc.addFileToVFS('Roboto-Regular.ttf', RobotoRegular);
-    doc.addFont('Roboto-Regular.ttf', 'Roboto', 'normal');
-    doc.addFont('Roboto-Regular.ttf', 'Roboto', 'bold');
-    doc.setFont('Roboto');
+  // BR Date Filter integration
+  if (options.brDate) {
+    const target = String(options.brDate).trim();
+    bills = bills.filter(b => {
+      const bd = String(b.brDate || b.receivedDate || '').trim();
+      return bd === target || formatDateOnly(bd) === formatDateOnly(target);
+    });
+  } else if (options.fromDate || options.toDate) {
+    const f = options.fromDate ? new Date(options.fromDate) : null;
+    const t = options.toDate ? new Date(options.toDate) : null;
+    bills = bills.filter(b => {
+      const raw = b.brDate || b.receivedDate || b.invoiceDate;
+      const d = raw ? new Date(raw) : null;
+      if (!d || isNaN(d.getTime())) return true;
+      if (f && d < f) return false;
+      if (t && d > t) return false;
+      return true;
+    });
   }
 
-  // Header Banner
-  doc.setFontSize(14);
-  doc.setTextColor(30, 58, 138);
-  doc.text('GOVERNMENT HOSPITAL VIRUDHACHALAM', 148, 12, { align: 'center' });
-  doc.setFontSize(10);
-  doc.setTextColor(71, 85, 105);
-  doc.text(title + ` — Total Bills: ${rows.length}`, 148, 18, { align: 'center' });
+  const cleanBills = options.allowDuplicates ? bills : deduplicateBillsList(bills);
 
-  // 1. COMPANY WISE SUMMARY ABSTRACT TABLE
-  const abstractHeaders = [['Sl.No', 'Company Name', 'Total Bills', 'Total Amount (₹)', 'Running Total (₹)']];
-  const abstractTableData = compAbstract.map(c => [
-    c.slNo,
-    c.companyName,
-    c.totalBills,
-    c.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-    c.runningTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  ]);
-  const abstractTotal = compAbstract.length > 0 ? compAbstract[compAbstract.length - 1].runningTotal : 0;
-  abstractTableData.push([
-    '',
-    'TOTAL COMPANIES: ' + compAbstract.length,
-    rows.length,
-    abstractTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-    abstractTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  ]);
-
-  autoTable(doc, {
-    startY: 23,
-    head: abstractHeaders,
-    body: abstractTableData,
-    theme: 'grid',
-    headStyles: { fillColor: [55, 48, 163], textColor: 255, fontStyle: 'bold', fontSize: 8 },
-    styles: { fontSize: 7.5, cellPadding: 2, font: 'Roboto' },
-    columnStyles: {
-      0: { cellWidth: 14, halign: 'center' },
-      1: { cellWidth: 90, halign: 'left' },
-      2: { cellWidth: 26, halign: 'center' },
-      3: { cellWidth: 45, halign: 'right' },
-      4: { cellWidth: 45, halign: 'right' }
-    },
-    didParseCell: function(data) {
-      if (data.row.index === abstractTableData.length - 1) {
-        data.cell.styles.fontStyle = 'bold';
-        data.cell.styles.fillColor = [238, 242, 255];
-        data.cell.styles.textColor = [55, 48, 163];
-      }
+  // Group by Supplier Name
+  const supplierGroups = new Map();
+  cleanBills.forEach(b => {
+    if (!b) return;
+    const rawComp = String(b.companyNameAndAddress || b.companyName || 'UNKNOWN SUPPLIER').trim();
+    const baseComp = rawComp.split(',')[0].trim().toUpperCase();
+    if (!supplierGroups.has(baseComp)) {
+      supplierGroups.set(baseComp, []);
     }
+    supplierGroups.get(baseComp).push(b);
   });
 
-  // 2. DETAILED BILLS TABLE (Starts on page 2)
-  doc.addPage();
-  doc.setFontSize(12);
-  doc.setTextColor(30, 58, 138);
-  doc.text('DETAILED BILLS WITH RUNNING TOTAL — ' + title, 148, 12, { align: 'center' });
-
-  const headers = isStockOrRc
-    ? [['Sl.No', 'Bill Reg No', 'Received Date', 'Company Name', 'Batch No', 'Invoice No', 'Invoice Date', 'Amount (₹)', 'Running Total (₹)', 'No. of Days']]
-    : [['Sl.No', 'Bill Reg No', 'Received Date', 'Company Name', 'Batch No', 'Invoice No', 'Invoice Date', 'Amount (₹)', 'Running Total (₹)', 'Section', 'No. of Days']];
-
-  const tableData = rows.map(r => {
-    const row = [
-      r.slNo,
-      r.billRegisterNo,
-      r.receivedDate,
-      formatCompanyName(r.companyName),
-      r.batchNo,
-      r.invoiceNo,
-      r.invoiceDate,
-      r.amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-      r.runningTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    ];
-    if (!isStockOrRc) {
-      row.push(r.section && r.section !== '—' ? r.section : '—');
-    }
-    row.push(r.noOfDays);
-    return row;
+  // Sort bills inside each supplier group by pending days descending
+  supplierGroups.forEach((groupBills) => {
+    groupBills.sort((a, b) => {
+      const daysA = calculateNoOfDays(a);
+      const daysB = calculateNoOfDays(b);
+      return daysB - daysA;
+    });
   });
 
-  const totalSum = rows.length > 0 ? rows[rows.length - 1].runningTotal : 0;
-  const footerRow = isStockOrRc
-    ? ['', '', '', 'TOTAL CUMULATIVE AMOUNT', '', '', '', totalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), totalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), '']
-    : ['', '', '', 'TOTAL CUMULATIVE AMOUNT', '', '', '', totalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), totalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), '', ''];
-  tableData.push(footerRow);
+  // Sort suppliers by highest pending days descending, then alphabetical
+  const sortedSuppliers = Array.from(supplierGroups.entries()).sort((a, b) => {
+    const maxDaysA = Math.max(...a[1].map(calculateNoOfDays), 0);
+    const maxDaysB = Math.max(...b[1].map(calculateNoOfDays), 0);
+    if (maxDaysB !== maxDaysA) return maxDaysB - maxDaysA;
+    return a[0].localeCompare(b[0]);
+  });
 
-  autoTable(doc, {
-    startY: 18,
-    head: headers,
-    body: tableData,
-    theme: 'grid',
-    headStyles: { fillColor: [30, 58, 138], textColor: 255, fontStyle: 'bold', fontSize: 8 },
-    styles: { fontSize: 7.5, cellPadding: 2, font: 'Roboto' },
-    columnStyles: isStockOrRc
-      ? {
-          0: { cellWidth: 12, halign: 'center' },
-          1: { cellWidth: 26, halign: 'center' },
-          2: { cellWidth: 24, halign: 'center' },
-          3: { cellWidth: 56, halign: 'left' },
-          4: { cellWidth: 32, halign: 'center' },
-          5: { cellWidth: 24, halign: 'center' },
-          6: { cellWidth: 22, halign: 'center' },
-          7: { cellWidth: 28, halign: 'right' },
-          8: { cellWidth: 30, halign: 'right' },
-          9: { cellWidth: 16, halign: 'center' }
+  // A4 Portrait document
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
+  // Optional Unicode Roboto font if available, fallback Arial / Helvetica
+  if (RobotoRegular) {
+    try {
+      doc.addFileToVFS('Roboto-Regular.ttf', RobotoRegular);
+      doc.addFont('Roboto-Regular.ttf', 'Roboto', 'normal');
+      doc.addFont('Roboto-Regular.ttf', 'Roboto', 'bold');
+      doc.setFont('Roboto');
+    } catch (e) {}
+  } else {
+    doc.setFont('helvetica');
+  }
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+
+  // Document Title (Arial / Helvetica, Size 15)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(15, 23, 42);
+  doc.text('GOVERNMENT HOSPITAL VIRUDHACHALAM', pageWidth / 2, 13, { align: 'center' });
+
+  doc.setFontSize(11);
+  doc.setTextColor(3, 105, 161);
+  const cleanTitle = title || 'Supplier-wise Invoice Details';
+  doc.text(cleanTitle, pageWidth / 2, 19, { align: 'center' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text(`Generated Date: ${new Date().toLocaleDateString('en-IN')} | Total Bills: ${cleanBills.length}`, pageWidth / 2, 24, { align: 'center' });
+
+  const headers = [['Sl.No.', 'Invoice Number', 'Invoice Date', 'Invoice Amount (₹)', 'Running Total (₹)', 'No. of Days Pending', 'Bill Register Number']];
+  const tableBody = [];
+
+  let globalSlNo = 0;
+  let grandTotalAmt = 0;
+
+  sortedSuppliers.forEach(([supplierName, groupBills]) => {
+    // 1. Supplier Heading: Maximum 25 characters, Single Line, No Word Wrap
+    const truncatedSupplier = supplierName.slice(0, 25);
+
+    // Yellow Highlight across Sl.No. to No. of Days Pending (columns 1 to 6, colSpan 6)
+    // Bill Register Number column is separate / unmerged
+    tableBody.push([
+      {
+        content: truncatedSupplier,
+        colSpan: 6,
+        styles: {
+          fillColor: [255, 240, 0], // Bright Yellow
+          textColor: [0, 0, 0],
+          fontStyle: 'bold',
+          fontSize: 9.5,
+          halign: 'left',
+          overflow: 'hidden'
         }
-      : {
-          0: { cellWidth: 12, halign: 'center' },
-          1: { cellWidth: 24, halign: 'center' },
-          2: { cellWidth: 22, halign: 'center' },
-          3: { cellWidth: 50, halign: 'left' },
-          4: { cellWidth: 32, halign: 'center' },
-          5: { cellWidth: 24, halign: 'center' },
-          6: { cellWidth: 22, halign: 'center' },
-          7: { cellWidth: 28, halign: 'right' },
-          8: { cellWidth: 30, halign: 'right' },
-          9: { cellWidth: 18, halign: 'center' }
-        },
-    didParseCell: function(data) {
-      if (data.row.index === tableData.length - 1) {
-        data.cell.styles.fontStyle = 'bold';
-        data.cell.styles.fillColor = [241, 245, 249];
-        data.cell.styles.textColor = [15, 23, 42];
+      },
+      {
+        content: '',
+        styles: {
+          fillColor: [255, 255, 255],
+          textColor: [0, 0, 0]
+        }
       }
-    }
+    ]);
+
+    let supplierRunningTotal = 0;
+
+    groupBills.forEach((b) => {
+      globalSlNo++;
+      const amt = parseFloat(b.amount || b.invoiceAmount || b.billNetAmount || 0) || 0;
+      supplierRunningTotal += amt;
+      grandTotalAmt += amt;
+      const pendingDays = calculateNoOfDays(b);
+      const invDate = formatDateOnly(b.invoiceDate);
+      const invNo = b.invoiceNo || '—';
+      const regNo = b.billRegisterNo || (b.id != null ? `B-${b.id}` : '—');
+
+      tableBody.push([
+        String(globalSlNo),
+        String(invNo),
+        String(invDate),
+        amt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        supplierRunningTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        String(pendingDays),
+        String(regNo)
+      ]);
+    });
+
+    // Supplier Subtotal Row
+    tableBody.push([
+      { content: '', styles: { fillColor: [248, 250, 252] } },
+      { content: `Subtotal (${truncatedSupplier})`, colSpan: 2, styles: { fontStyle: 'bold', fillColor: [248, 250, 252], textColor: [15, 23, 42] } },
+      { content: supplierRunningTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), styles: { fontStyle: 'bold', halign: 'right', fillColor: [248, 250, 252], textColor: [15, 23, 42] } },
+      { content: '', colSpan: 3, styles: { fillColor: [248, 250, 252] } }
+    ]);
+  });
+
+  // Grand Total Row at bottom
+  tableBody.push([
+    { content: '', styles: { fillColor: [254, 240, 138] } },
+    { content: 'GRAND TOTAL', colSpan: 2, styles: { fontStyle: 'bold', fontSize: 10, fillColor: [254, 240, 138], textColor: [15, 23, 42] } },
+    { content: grandTotalAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), styles: { fontStyle: 'bold', fontSize: 10, halign: 'right', fillColor: [254, 240, 138], textColor: [15, 23, 42] } },
+    { content: '', colSpan: 3, styles: { fillColor: [254, 240, 138] } }
+  ]);
+
+  autoTable(doc, {
+    startY: 28,
+    head: headers,
+    body: tableBody,
+    theme: 'grid',
+    headStyles: {
+      fillColor: [15, 23, 42],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 8.5,
+      halign: 'center'
+    },
+    styles: {
+      fontSize: 8,
+      cellPadding: 2,
+      font: 'helvetica'
+    },
+    columnStyles: {
+      0: { cellWidth: 12, halign: 'center', fontStyle: 'bold' },
+      1: { cellWidth: 28, halign: 'center' },
+      2: { cellWidth: 24, halign: 'center' },
+      3: { cellWidth: 30, halign: 'right', fontStyle: 'bold' },
+      4: { cellWidth: 30, halign: 'right', fontStyle: 'bold', textColor: [30, 58, 138] },
+      5: { cellWidth: 26, halign: 'center', fontStyle: 'bold', textColor: [159, 18, 57] },
+      6: { cellWidth: 28, halign: 'center', fontStyle: 'bold' }
+    },
+    margin: { left: 16, right: 16 }
   });
 
   const outName = filename.endsWith('.pdf') ? filename : filename + '.pdf';
