@@ -2653,20 +2653,32 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const sampleYear = new Date().getFullYear();
       const todayDMY = getCurrentDateDMY();
 
+      workbook.calcProperties = { fullCalcOnLoad: true };
+
+      ws.getColumn('A').numFmt = '@';
       ws.getColumn('D').numFmt = '@';
       ws.getColumn('H').numFmt = '@';
       ws.getColumn('I').numFmt = '@';
       ws.getColumn('J').numFmt = '@';
 
+      const codeRange = `Registered_Companies!$A$2:$A$${lastCompanyRow}`;
+      const nameRange = `Registered_Companies!$B$2:$B$${lastCompanyRow}`;
+      const buildDualLookupFormula = (colLetter, rowNum) =>
+        `IF(A${rowNum}<>"",IFERROR(INDEX(Registered_Companies!$${colLetter}$2:$${colLetter}$${lastCompanyRow},MATCH(A${rowNum},${codeRange},0)),""),IF(B${rowNum}<>"",IFERROR(INDEX(Registered_Companies!$${colLetter}$2:$${colLetter}$${lastCompanyRow},MATCH(B${rowNum},${nameRange},0)),""),""))`;
+
       for (let i = 1; i <= 5; i++) {
+        const r = i + 1;
         ws.addRow({
           companyCode: defaultCompanyCode,
-          companyName: defaultCompanyName,
-          gstNumber: defaultGst,
-          bankAccountNumber: defaultBank,
-          ifscCode: defaultIfsc,
-          bankName: defaultBankName,
-          address: defaultAddress,
+          companyName: {
+            formula: `IF(A${r}<>"",IFERROR(INDEX(${nameRange},MATCH(A${r},${codeRange},0)),""),"")`,
+            result: defaultCompanyName
+          },
+          gstNumber: { formula: buildDualLookupFormula('C', r), result: defaultGst },
+          bankAccountNumber: { formula: buildDualLookupFormula('D', r), result: defaultBank },
+          ifscCode: { formula: buildDualLookupFormula('E', r), result: defaultIfsc },
+          bankName: { formula: buildDualLookupFormula('F', r), result: defaultBankName },
+          address: { formula: buildDualLookupFormula('G', r), result: defaultAddress },
           receivedDate: todayDMY,
           invoiceNo: `${sampleYear}-${123 + i}`,
           invoiceDate: todayDMY,
@@ -2674,16 +2686,37 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         });
       }
 
-      // 4. Set Native Excel Dropdown Data Validation for Column B (Company Name *) across rows 2 to 500
+      // 4. Set Native Excel Dropdown Data Validation for BOTH Column A (Company Code *) and Column B (Company Name *)
+      //    and live INDEX/MATCH auto-fill formulas for Columns B–G across rows 2 to 500
       for (let r = 2; r <= 500; r++) {
+        ws.getCell(`A${r}`).dataValidation = {
+          type: 'list',
+          allowBlank: true,
+          formulae: [codeRange],
+          showErrorMessage: true,
+          errorTitle: 'Registered Company Code Only',
+          error: 'Please select a registered Company Code from the Master List dropdown.'
+        };
         ws.getCell(`B${r}`).dataValidation = {
           type: 'list',
           allowBlank: true,
-          formulae: [`Registered_Companies!$B$2:$B$${lastCompanyRow}`],
+          formulae: [nameRange],
           showErrorMessage: true,
-          errorTitle: 'Registered Company Only',
-          error: 'Please select a registered company from the Master List dropdown.'
+          errorTitle: 'Registered Company Name Only',
+          error: 'Please select a registered Company Name from the Master List dropdown.'
         };
+
+        if (r > 6) {
+          ws.getCell(`B${r}`).value = {
+            formula: `IF(A${r}<>"",IFERROR(INDEX(${nameRange},MATCH(A${r},${codeRange},0)),""),"")`,
+            result: ''
+          };
+          ws.getCell(`C${r}`).value = { formula: buildDualLookupFormula('C', r), result: '' };
+          ws.getCell(`D${r}`).value = { formula: buildDualLookupFormula('D', r), result: '' };
+          ws.getCell(`E${r}`).value = { formula: buildDualLookupFormula('E', r), result: '' };
+          ws.getCell(`F${r}`).value = { formula: buildDualLookupFormula('F', r), result: '' };
+          ws.getCell(`G${r}`).value = { formula: buildDualLookupFormula('G', r), result: '' };
+        }
       }
 
       // 5. Download generated Excel file
