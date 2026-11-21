@@ -505,6 +505,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   }, [activeTab, entryMode]);
   const [bulkFile, setBulkFile] = useState(null);
   const [bulkData, setBulkData] = useState([]);
+  const [bulkCompanyCodeQuery, setBulkCompanyCodeQuery] = useState('');
+  const [copiedBulkCode, setCopiedBulkCode] = useState('');
   const [validatedRows, setValidatedRows] = useState([]);
   const [validationSummary, setValidationSummary] = useState(null);
   const [isValidated, setIsValidated] = useState(false);
@@ -563,6 +565,12 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   const handleStickyBrDateChange = (val) => {
     const trimmed = String(val || '').trim();
+    const formatted = formatDateToDMY(trimmed);
+    if (formatted && isFutureDMYDate(formatted)) {
+      setError(`Future Date Not Allowed: Status-Rd Date (BR Date) "${formatted}" cannot be in the future. Only past dates or today's date are accepted.`);
+      return;
+    }
+    setError('');
     setStickyBrDate(trimmed);
     setFormData(prev => ({ ...prev, receivedDate: trimmed }));
     try {
@@ -609,9 +617,49 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const normalizeCompanyCodeKey = (code) => {
     const upper = String(code || '').trim().toUpperCase();
     if (!upper) return '';
-    const stripped = upper.replace(/^COMP-0*/, '').replace(/^0+/, '');
+    const stripped = upper.replace(/^(COMP-|C)0*/, '').replace(/^0+/, '');
     if (stripped && /^\d+$/.test(stripped)) return stripped;
     return upper.replace(/[^A-Z0-9]/g, '');
+  };
+
+  // Strict Company Code Whitelist: Only C0928 and C0950 are allowed
+  const ALLOWED_COMPANY_CODE_KEYS = new Set(['928', '950']);
+  const isAllowedCompanyCode = (code) => {
+    const key = normalizeCompanyCodeKey(code);
+    return Boolean(key && ALLOWED_COMPANY_CODE_KEYS.has(key));
+  };
+
+  // Strict Status-Rd Date (BR Date) Future Date Validation: Past Date & Today's Date allowed; Future Date rejected
+  const getTodayISODate = () => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  };
+
+  const isFutureDMYDate = (dateStr) => {
+    if (!dateStr) return false;
+    const s = String(dateStr).trim();
+    let y, m, d;
+    if (/^\d{2}[-/]\d{2}[-/]\d{4}$/.test(s)) {
+      const parts = s.split(/[-/]/);
+      d = parseInt(parts[0], 10);
+      m = parseInt(parts[1], 10);
+      y = parseInt(parts[2], 10);
+    } else if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      const parts = s.split('-');
+      y = parseInt(parts[0], 10);
+      m = parseInt(parts[1], 10);
+      d = parseInt(parts[2], 10);
+    } else {
+      return false;
+    }
+    const candidate = new Date(y, m - 1, d);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    candidate.setHours(0, 0, 0, 0);
+    return candidate.getTime() > today.getTime();
   };
 
   const resolveCompanyMasterForBill = (billObj, companyListOverride) => {
@@ -2249,6 +2297,22 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       return;
     }
 
+    // Strict Validation: Only Company Codes C0928 and C0950 are allowed
+    const selectedMasterCode = getMasterCompanyCode(matchedMasterComp) || formData.companyCode || '';
+    if (!isAllowedCompanyCode(selectedMasterCode)) {
+      setError(`Company Code "${selectedMasterCode || 'N/A'}" is not permitted. Strictly ONLY C0928 and C0950 are allowed.`);
+      return;
+    }
+
+    // Strict Validation: Status-Rd Date (Bill Received Date) — Past Date / Today's Date allowed; Future Dates strictly rejected
+    const checkRecDateStr = (formData.receivedDate && formData.receivedDate.trim())
+      ? formData.receivedDate.trim()
+      : (stickyBrDate || getCurrentDateDMY());
+    if (isFutureDMYDate(checkRecDateStr)) {
+      setError(`Future Date Rejected: Status-Rd Date (Bill Received Date) "${checkRecDateStr}" cannot be a future date. Only past dates or today's date are accepted.`);
+      return;
+    }
+
 
 
     if (!formData.invoiceDate) {
@@ -2923,9 +2987,19 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
       const resolvedCompanyCode = matchedCompany ? getMasterCompanyCode(matchedCompany) : (companyCodeRaw ? companyCodeRaw.trim().toUpperCase() : '');
       const resolvedCodeKey = normalizeCompanyCodeKey(resolvedCompanyCode);
+      if (resolvedCompanyCode && !isAllowedCompanyCode(resolvedCompanyCode)) {
+        errors.push(`Company Code "${resolvedCompanyCode}" is not allowed — Strictly ONLY C0928 and C0950 are permitted`);
+      }
+
       const rowRecDateCheck = receivedDateCell ? validateStrictDMYDate(receivedDateCell) : { valid: false, rawStr: '' };
+      if (receivedDateCell && !rowRecDateCheck.valid) {
+        errors.push(`Invalid Status-Rd Date (Bill Received Date) "${rowRecDateCheck.rawStr}" — Required format: DD-MM-YYYY`);
+      }
       const effectiveRowRecDateDMY = rowRecDateCheck.valid ? rowRecDateCheck.dmy : dashboardReceivedDateDMY;
       const effectiveRowRecDateISO = rowRecDateCheck.valid ? rowRecDateCheck.iso : dashboardReceivedDateISO;
+      if (isFutureDMYDate(effectiveRowRecDateDMY)) {
+        errors.push(`Future Date Rejected: Status-Rd Date (Bill Received Date) "${effectiveRowRecDateDMY}" cannot be in the future (Past Date or Today's Date only)`);
+      }
 
       // 4. Invoice Date – Mandatory (DD-MM-YYYY; reject invalid date formats)
       const invDateCheck = validateStrictDMYDate(invoiceDateCell);
@@ -3729,6 +3803,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                         <input 
                           type="date"
                           tabIndex={-1}
+                          max={getTodayISODate()}
                           value={dmyToISO(formData.receivedDate || stickyBrDate) || ''}
                           onChange={(e) => {
                             if (e.target.value) {
@@ -3736,7 +3811,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               handleStickyBrDateChange(dmy);
                             }
                           }}
-                          title="Click to select BR Date via Date Picker"
+                          title="Click to select BR Date via Date Picker (Past Date or Today's Date only — Future Dates NOT allowed)"
                           style={{
                             padding: '0.5rem 0.6rem',
                             borderRadius: '0.375rem',
@@ -4318,10 +4393,101 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             onClick={downloadTemplate} 
                             className="btn btn-outline"
                             style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#ecfdf5', color: '#047857', border: '1.5px solid #6ee7b7', fontWeight: '800', padding: '0.5rem 0.95rem', fontSize: '0.85rem', borderRadius: '0.5rem', boxShadow: '0 2px 4px rgba(5, 150, 105, 0.12)' }}
-                            title="Download the official 18-column Excel template with sample data"
+                            title="Download the official 11-column Excel template with Company Master reference"
                           >
                             <Download size={15} /> Download Excel Template
                           </button>
+                        </div>
+
+                        {/* Quick Company Code Finder for Bulk Upload */}
+                        <div style={{
+                          backgroundColor: '#f8fafc',
+                          border: '1.5px solid #c7d2fe',
+                          borderRadius: '0.6rem',
+                          padding: '0.65rem 0.75rem',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '0.45rem'
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                            <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#3730a3' }}>
+                              🔎 Company Code Finder (Bulk Upload Lookup)
+                            </span>
+                            <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: '600' }}>
+                              {(dbCompanyList || []).length} Master Companies
+                            </span>
+                          </div>
+                          <div style={{ position: 'relative' }}>
+                            <Search size={14} style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                            <input
+                              type="text"
+                              value={bulkCompanyCodeQuery}
+                              onChange={(e) => setBulkCompanyCodeQuery(e.target.value)}
+                              placeholder="Type Company Name, Code (e.g. 956), or GST to find Company Code..."
+                              style={{ width: '100%', padding: '0.4rem 1.8rem 0.4rem 2rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.8rem', backgroundColor: '#ffffff' }}
+                            />
+                            {bulkCompanyCodeQuery && (
+                              <button
+                                type="button"
+                                onClick={() => setBulkCompanyCodeQuery('')}
+                                style={{ position: 'absolute', right: '0.45rem', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', fontWeight: '700', fontSize: '0.8rem' }}
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </div>
+                          {bulkCompanyCodeQuery.trim() && (() => {
+                            const q = bulkCompanyCodeQuery.trim().toLowerCase();
+                            const matches = (Array.isArray(dbCompanyList) ? dbCompanyList : []).filter(c => {
+                              if (!c) return false;
+                              const codeStr = getMasterCompanyCode(c).toLowerCase();
+                              const idStr = String(c.id || '').toLowerCase();
+                              const nameStr = String(c.name || '').toLowerCase();
+                              const gstStr = String(c.gstNumber || '').toLowerCase();
+                              return nameStr.includes(q) || codeStr.includes(q) || idStr.includes(q) || gstStr.includes(q);
+                            }).slice(0, 8);
+
+                            return matches.length === 0 ? (
+                              <div style={{ fontSize: '0.76rem', color: '#dc2626', fontWeight: '600', padding: '0.25rem 0.1rem' }}>
+                                No matching company found in Company Master.
+                              </div>
+                            ) : (
+                              <div style={{ maxHeight: '165px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                                {matches.map((c, idx) => {
+                                  const codeVal = getMasterCompanyCode(c);
+                                  const isCopied = copiedBulkCode === codeVal;
+                                  return (
+                                    <div key={c.id || idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '0.35rem', padding: '0.38rem 0.55rem' }}>
+                                      <div style={{ minWidth: 0, flex: 1 }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                          <span style={{ backgroundColor: '#eef2ff', color: '#3730a3', border: '1px solid #c7d2fe', borderRadius: '0.25rem', padding: '0.08rem 0.38rem', fontSize: '0.74rem', fontWeight: '800', fontFamily: 'monospace' }}>
+                                            {codeVal}
+                                          </span>
+                                          <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                            {c.name}
+                                          </span>
+                                        </div>
+                                        <div style={{ fontSize: '0.7rem', color: '#475569', marginTop: '0.12rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                          GST: <strong>{c.gstNumber || '—'}</strong> • Bank: <strong>{c.bankAccountNumber || '—'}</strong> • IFSC: <strong>{c.ifscCode || '—'}</strong>
+                                        </div>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          try { navigator.clipboard?.writeText(codeVal); } catch (e) {}
+                                          setCopiedBulkCode(codeVal);
+                                          setTimeout(() => setCopiedBulkCode(''), 1800);
+                                        }}
+                                        style={{ flexShrink: 0, padding: '0.22rem 0.5rem', fontSize: '0.72rem', fontWeight: '800', borderRadius: '0.3rem', border: '1px solid #a5b4fc', backgroundColor: isCopied ? '#dcfce7' : '#eef2ff', color: isCopied ? '#15803d' : '#3730a3', cursor: 'pointer' }}
+                                      >
+                                        {isCopied ? '✓ Copied' : 'Copy Code'}
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            );
+                          })()}
                         </div>
 
                         {/* Upload Box / Dropzone */}
@@ -4579,7 +4745,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                     <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Status</th>
                                     <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Bill Reg No</th>
                                     <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Received Date</th>
+                                    <th style={{ padding: '0.5rem 0.6rem', color: '#3730a3', backgroundColor: '#eef2ff', fontWeight: '800' }}>Company Code *</th>
                                     <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Company Name *</th>
+                                    <th style={{ padding: '0.5rem 0.6rem', color: '#0f766e', backgroundColor: '#f0fdfa', fontWeight: '800' }}>GST Number *</th>
                                     <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Address</th>
                                     <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Invoice No *</th>
                                     <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Invoice Date *</th>
@@ -4616,6 +4784,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                           {r.data.billRegisterNo || '—'}
                                         </td>
                                         <td style={{ padding: '0.45rem 0.6rem', whiteSpace: 'nowrap' }}>{r.receivedDateDMY || formatDateToDMY(r.data.receivedDate) || '—'}</td>
+                                        <td style={{ padding: '0.45rem 0.6rem', whiteSpace: 'nowrap' }}>
+                                          <span style={{ padding: '0.15rem 0.42rem', borderRadius: '0.25rem', fontSize: '0.74rem', fontWeight: '800', backgroundColor: '#eef2ff', color: '#3730a3', border: '1px solid #c7d2fe', fontFamily: 'monospace' }}>
+                                            {r.data.companyCode || '—'}
+                                          </span>
+                                        </td>
                                         <td style={{ padding: '0.45rem 0.6rem', fontWeight: '600', color: '#1e293b' }}>
                                           {isEditingRow ? (
                                             <select
@@ -4629,18 +4802,21 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                                   address: found?.address || prev.address
                                                 }));
                                               }}
-                                              style={{ width: '180px', padding: '0.25rem', fontSize: '0.76rem', borderRadius: '0.25rem', border: '1px solid #3b82f6' }}
+                                              style={{ width: '200px', padding: '0.25rem', fontSize: '0.76rem', borderRadius: '0.25rem', border: '1px solid #3b82f6' }}
                                             >
                                               <option value="">-- Select Company --</option>
                                               {(dbCompanyList || []).map((c, ci) => (
                                                 <option key={c.id || ci} value={(c.name || '').trim().toUpperCase()}>
-                                                  {c.name}
+                                                  {getMasterCompanyCode(c)} — {c.name}
                                                 </option>
                                               ))}
                                             </select>
                                           ) : (
                                             r.data.companyName || '—'
                                           )}
+                                        </td>
+                                        <td style={{ padding: '0.45rem 0.6rem', whiteSpace: 'nowrap', fontFamily: 'monospace', fontWeight: '700', fontSize: '0.74rem', color: '#0f766e' }}>
+                                          {r.data.gstNumber || r.data.companyGst || '—'}
                                         </td>
                                         <td style={{ padding: '0.45rem 0.6rem', color: '#64748b', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.data.address}>
                                           {isEditingRow ? (

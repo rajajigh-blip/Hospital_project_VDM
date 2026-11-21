@@ -78,6 +78,16 @@ public class NewBillDetailController {
         }
     }
 
+    private static final java.util.Set<String> ALLOWED_COMPANY_CODES = java.util.Set.of("C0928", "C0950", "COMP-0928", "COMP-0950", "928", "950");
+
+    private boolean isAllowedCompanyCode(String code) {
+        if (code == null || code.isBlank()) return false;
+        String upper = code.trim().toUpperCase();
+        if (ALLOWED_COMPANY_CODES.contains(upper)) return true;
+        String stripped = upper.replaceFirst("^(COMP-|C)0*", "").replaceFirst("^0+", "");
+        return "928".equals(stripped) || "950".equals(stripped);
+    }
+
     @PostMapping(value = "/create", consumes = {MediaType.MULTIPART_FORM_DATA_VALUE})
     public ResponseEntity<?> createBillDetail(
             @RequestParam("billRegisterNo") String billRegisterNo,
@@ -108,7 +118,18 @@ public class NewBillDetailController {
         try {
             NewBillDetail bill = new NewBillDetail();
             bill.setBillRegisterNo(billRegisterNo);
-            if (receivedDate != null && !receivedDate.isEmpty()) bill.setReceivedDate(parseDateSafe(receivedDate));
+            if (receivedDate != null && !receivedDate.isEmpty()) {
+                LocalDate parsedRec = parseDateSafe(receivedDate);
+                if (parsedRec != null && parsedRec.isAfter(LocalDate.now())) {
+                    return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                            .body(Map.of("message", "Future dates are strictly NOT allowed for Status-Rd Date (Bill Received Date). Only past dates or today's date are accepted.", "success", false));
+                }
+                bill.setReceivedDate(parsedRec);
+            }
+            if (!isAllowedCompanyCode(companyCode)) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                        .body(Map.of("message", "Company Code Validation Error: Only C0928 and C0950 are allowed.", "success", false));
+            }
             if (companyCode != null && !companyCode.isBlank()) bill.setCompanyCode(companyCode.trim().toUpperCase());
             String resolvedGst = (gstNumber != null && !gstNumber.isBlank()) ? gstNumber : companyGst;
             if (resolvedGst != null && !resolvedGst.isBlank()) bill.setGstNumber(resolvedGst.trim().toUpperCase());
@@ -168,9 +189,11 @@ public class NewBillDetailController {
                     throw new IllegalArgumentException("Row " + rowIdx + ": Company Name is mandatory.");
                 }
                 b.setCompanyNameAndAddress(compAndAddr);
-                if (map.get("companyCode") != null && !map.get("companyCode").toString().isBlank()) {
-                    b.setCompanyCode(map.get("companyCode").toString().trim().toUpperCase());
+                String rawBulkCode = map.get("companyCode") != null ? map.get("companyCode").toString().trim().toUpperCase() : "";
+                if (!isAllowedCompanyCode(rawBulkCode)) {
+                    throw new IllegalArgumentException("Row " + rowIdx + ": Company Code \"" + rawBulkCode + "\" is not allowed. Only C0928 and C0950 are allowed.");
                 }
+                b.setCompanyCode(rawBulkCode);
                 Object gstObj = map.get("gstNumber") != null ? map.get("gstNumber") : map.get("companyGst");
                 if (gstObj != null && !gstObj.toString().isBlank()) {
                     b.setGstNumber(gstObj.toString().trim().toUpperCase());
@@ -197,6 +220,9 @@ public class NewBillDetailController {
                 if (map.get("invoiceSubNo") != null) b.setInvoiceSubNo(map.get("invoiceSubNo").toString().trim());
 
                 LocalDate recDate = parseSafeLocalDate(map.get("receivedDate"));
+                if (recDate != null && recDate.isAfter(LocalDate.now())) {
+                    throw new IllegalArgumentException("Row " + rowIdx + ": Future dates are strictly NOT allowed for Status-Rd Date (Bill Received Date).");
+                }
                 b.setReceivedDate(recDate != null ? recDate : LocalDate.now());
 
                 LocalDate invDate = parseSafeLocalDate(map.get("invoiceDate"));
