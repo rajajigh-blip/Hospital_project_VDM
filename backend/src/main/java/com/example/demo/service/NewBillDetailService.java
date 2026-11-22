@@ -997,8 +997,6 @@ public class NewBillDetailService {
         if (invoiceNo == null) return "";
         String cleaned = invoiceNo.trim().toUpperCase().replaceAll("\\s*[|/]\\s*", "-").replaceAll("\\s+", "");
         if (cleaned.isEmpty()) return "";
-        String strippedYear = cleaned.replaceFirst("^(19|20)\\d{2}[-]+", "");
-        if (!strippedYear.isEmpty()) cleaned = strippedYear;
         return cleaned.replaceAll("[^A-Z0-9]", "");
     }
 

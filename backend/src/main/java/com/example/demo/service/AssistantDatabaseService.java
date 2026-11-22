@@ -762,18 +762,14 @@ public class AssistantDatabaseService {
     }
 
     /**
-     * Requirement 5: Financial Year must NOT be considered in Duplicate Invoice Validation.
-     * Strips leading 4-digit year prefixes (e.g. "2026-125", "2025|125", "2024/125" -> "125")
-     * so Same Company Code + Same Invoice Number is blocked across ALL financial years.
+     * Calendar Year Duplicate Invoice Validation:
+     * Preserves the 4-digit Calendar Year prefix auto-derived from the Voucher/Invoice Date
+     * (e.g. "2024-633" vs "2025-633") without using Financial Year.
      */
     private String normalizeInvoiceCoreAcrossYears(String invoiceNo) {
         if (invoiceNo == null) return "";
         String cleaned = invoiceNo.trim().toUpperCase().replaceAll("\\s*[|/]\\s*", "-").replaceAll("\\s+", "");
         if (cleaned.isEmpty()) return "";
-        String strippedYear = cleaned.replaceFirst("^(19|20)\\d{2}[-]+", "");
-        if (!strippedYear.isEmpty()) {
-            cleaned = strippedYear;
-        }
         return cleaned.replaceAll("[^A-Z0-9]", "");
     }
 

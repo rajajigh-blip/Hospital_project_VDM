@@ -13662,26 +13662,27 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             inset: isBatchModalMinimized ? 'auto 1.25rem 1.25rem auto' : '0',
             backgroundColor: isBatchModalMinimized ? 'transparent' : 'rgba(15, 23, 42, 0.45)',
             display: 'flex',
-            alignItems: isBatchModalMinimized ? 'flex-end' : 'flex-start',
-            justifyContent: isBatchModalMinimized ? 'flex-end' : 'center',
+            alignItems: isBatchModalMinimized ? 'flex-end' : 'stretch',
+            justifyContent: isBatchModalMinimized ? 'flex-end' : 'stretch',
             zIndex: 99990,
-            padding: isBatchModalMinimized ? '0' : '0.75rem',
+            padding: '0',
             pointerEvents: isBatchModalMinimized ? 'none' : 'auto',
-            overflowY: 'auto'
+            overflowY: isBatchModalMinimized ? 'visible' : 'hidden'
           }}
         >
           <div
             style={{
               pointerEvents: 'auto',
               backgroundColor: '#F1F5F9',
-              borderRadius: '0.75rem',
-              width: isBatchModalMinimized ? 'min(92vw, 480px)' : 'min(97vw, 1280px)',
-              maxHeight: isBatchModalMinimized ? 'auto' : '92vh',
-              marginTop: isBatchModalMinimized ? '0' : '0.5rem',
+              borderRadius: isBatchModalMinimized ? '0.75rem' : '0',
+              width: isBatchModalMinimized ? 'min(92vw, 480px)' : '100vw',
+              height: isBatchModalMinimized ? 'auto' : '100vh',
+              maxHeight: isBatchModalMinimized ? 'auto' : '100vh',
+              marginTop: '0',
               display: 'flex',
               flexDirection: 'column',
-              border: '2px solid #547A9D',
-              boxShadow: '0 22px 48px rgba(15, 23, 42, 0.28)',
+              border: isBatchModalMinimized ? '2px solid #547A9D' : 'none',
+              boxShadow: isBatchModalMinimized ? '0 22px 48px rgba(15, 23, 42, 0.28)' : 'none',
               overflow: 'hidden',
               color: '#334155'
             }}

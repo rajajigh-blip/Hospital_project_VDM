@@ -3016,12 +3016,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   };
 
   const normalizeCompForDup = (s) => String(s || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  // Requirement 5: Financial Year must NOT be considered — strip leading YYYY- / YYYY| prefix so Same Company Code + Same Invoice No is blocked across ALL financial years
+  // Calendar Year Duplicate Validation: preserve the 4-digit Calendar Year prefix auto-derived from the Voucher/Invoice Date (no Financial Year)
   const normalizeInvForDup = (s) => {
     if (!s) return '';
-    let cleaned = String(s).trim().toUpperCase().replace(/\s*[|/]\s*/g, '-').replace(/\s+/g, '');
-    const strippedYear = cleaned.replace(/^(19|20)\d{2}-+/, '');
-    if (strippedYear) cleaned = strippedYear;
+    const cleaned = String(s).trim().toUpperCase().replace(/\s*[|/]\s*/g, '-').replace(/\s+/g, '');
     return cleaned.replace(/[^A-Z0-9]/g, '');
   };
 
