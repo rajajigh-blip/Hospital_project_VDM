@@ -1559,8 +1559,12 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     query: '',
     year: '',
     matches: [],
-    selectedIndex: 0
+    selectedIndex: 0,
+    addedCount: 0,
+    skippedCount: 0
   });
+  const [skippedVerifiedBills, setSkippedVerifiedBills] = useState([]);
+  const [verifySessionNotice, setVerifySessionNotice] = useState('');
   const [showCompleteBatchConfirmModal, setShowCompleteBatchConfirmModal] = useState(false);
   const [lastCompletedProceedingsBills, setLastCompletedProceedingsBills] = useState([]);
   const [lastCompletedBatchMeta, setLastCompletedBatchMeta] = useState(null);
@@ -5091,18 +5095,54 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         query: q,
         year: y,
         matches: finalMatches,
-        selectedIndex: 0
+        selectedIndex: 0,
+        addedCount: 0,
+        skippedCount: 0
       });
     } finally {
       setIsVerifyingInvoice(false);
     }
   };
 
-  const handleSkipVerifiedBill = useCallback(() => {
-    setInvoiceVerifyModal({ isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0 });
+  const handleCloseInvoiceVerifyModal = useCallback(() => {
+    setInvoiceVerifyModal({ isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0, addedCount: 0, skippedCount: 0 });
     setBatchInvoiceQuery('');
     focusBatchInvoiceInput();
   }, [batchInvoiceYear]);
+
+  const handleSkipVerifiedBill = useCallback(() => {
+    const currentMatch = invoiceVerifyModal.matches[invoiceVerifyModal.selectedIndex];
+    const nextSkippedCount = (invoiceVerifyModal.skippedCount || 0) + (currentMatch ? 1 : 0);
+
+    // Track skipped invoice separately without deleting it from database
+    if (currentMatch) {
+      const skipId = String(currentMatch.rawBill?.id ?? currentMatch.id ?? `${currentMatch.invoiceNo}_${currentMatch.billRegisterNo}`);
+      setSkippedVerifiedBills(prev => {
+        const exists = prev.some(item => String(item.rawBill?.id ?? item.id ?? `${item.invoiceNo}_${item.billRegisterNo}`) === skipId);
+        return exists ? prev : [...prev, currentMatch];
+      });
+    }
+
+    const nextIndex = (invoiceVerifyModal.selectedIndex || 0) + 1;
+    if (nextIndex < invoiceVerifyModal.matches.length) {
+      // Automatically move to the NEXT matching invoice without closing the popup
+      setInvoiceVerifyModal(prev => ({
+        ...prev,
+        selectedIndex: nextIndex,
+        skippedCount: nextSkippedCount
+      }));
+      return;
+    }
+
+    // All matching invoices processed -> close popup & show summary
+    const totalAdded = invoiceVerifyModal.addedCount || 0;
+    if (invoiceVerifyModal.matches.length > 0) {
+      setVerifySessionNotice(`Verification completed for "${invoiceVerifyModal.query}" — Added: ${totalAdded} bill(s) • Skipped: ${nextSkippedCount} bill(s).`);
+    }
+    setInvoiceVerifyModal({ isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0, addedCount: 0, skippedCount: 0 });
+    setBatchInvoiceQuery('');
+    focusBatchInvoiceInput();
+  }, [invoiceVerifyModal, batchInvoiceYear]);
 
   const handleConfirmAddVerifiedBill = useCallback(() => {
     const currentMatch = invoiceVerifyModal.matches[invoiceVerifyModal.selectedIndex] || invoiceVerifyModal.matches[0];
@@ -5159,6 +5199,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       next.add(targetBillId);
       return next;
     });
+    // Remove from skipped list if previously skipped and now added
+    setSkippedVerifiedBills(prev => prev.filter(item => String(item.rawBill?.id ?? item.id) !== String(targetBillId)));
 
     recordBatchAuditLog(
       'Invoice Added to Batch',
@@ -5167,7 +5209,24 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       'Ready for Validation'
     );
 
-    setInvoiceVerifyModal({ isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0 });
+    const nextAddedCount = (invoiceVerifyModal.addedCount || 0) + 1;
+    const nextIndex = (invoiceVerifyModal.selectedIndex || 0) + 1;
+    if (nextIndex < invoiceVerifyModal.matches.length) {
+      // Automatically open NEXT invoice in verification queue
+      setInvoiceVerifyModal(prev => ({
+        ...prev,
+        selectedIndex: nextIndex,
+        addedCount: nextAddedCount
+      }));
+      return;
+    }
+
+    // All matching invoices processed -> close popup & show summary
+    const totalSkipped = invoiceVerifyModal.skippedCount || 0;
+    if (invoiceVerifyModal.matches.length > 1 || totalSkipped > 0) {
+      setVerifySessionNotice(`Verification completed for "${invoiceVerifyModal.query}" — Added: ${nextAddedCount} bill(s) • Skipped: ${totalSkipped} bill(s).`);
+    }
+    setInvoiceVerifyModal({ isOpen: false, query: '', year: batchInvoiceYear, matches: [], selectedIndex: 0, addedCount: 0, skippedCount: 0 });
     setBatchInvoiceQuery('');
     focusBatchInvoiceInput();
   }, [invoiceVerifyModal, batchInvoiceYear, batchEntryBillIds, selectedBills, activeCompletedBatch, bulkPaymentForm.batchNo, handleSkipVerifiedBill]);
@@ -14028,6 +14087,44 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                     {/* LEFT COLUMN: STEP 2 INVOICE SEARCH & SELECTION TABLE */}
                     <div style={{ backgroundColor: '#E8EEF5', border: '1.5px solid #D1D5DB', borderRadius: '0.55rem', padding: '0.85rem', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
                       {/* Invoice Search Bar (Editable Invoice Year + Invoice Number + Search / ADD / SKIP) */}
+                      {(verifySessionNotice || skippedVerifiedBills.length > 0) && (
+                        <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '0.5rem', padding: '0.55rem 0.85rem', marginBottom: '0.65rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                          <div style={{ fontSize: '0.8rem', fontWeight: '800', color: '#166534' }}>
+                            {verifySessionNotice || `Skipped Bills tracked safely: ${skippedVerifiedBills.length} (not deleted)`}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                            {skippedVerifiedBills.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setInvoiceVerifyModal({
+                                    isOpen: true,
+                                    query: 'Skipped Bills',
+                                    year: batchInvoiceYear,
+                                    matches: skippedVerifiedBills,
+                                    selectedIndex: 0,
+                                    addedCount: 0,
+                                    skippedCount: 0
+                                  });
+                                }}
+                                style={{ padding: '0.3rem 0.7rem', backgroundColor: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', borderRadius: '0.35rem', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer' }}
+                              >
+                                🔁 Review Skipped ({skippedVerifiedBills.length})
+                              </button>
+                            )}
+                            {verifySessionNotice && (
+                              <button
+                                type="button"
+                                onClick={() => setVerifySessionNotice('')}
+                                style={{ background: 'none', border: 'none', color: '#166534', fontWeight: '800', cursor: 'pointer', fontSize: '0.8rem' }}
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
                       <div style={{ backgroundColor: '#FFFFFF', border: '1.5px solid #547A9D', borderRadius: '0.5rem', padding: '0.7rem 0.85rem', marginBottom: '0.75rem' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', flexWrap: 'wrap', gap: '0.4rem' }}>
                           <span style={{ fontWeight: '900', fontSize: '0.86rem', color: '#1E3A8A' }}>
@@ -14652,7 +14749,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
               </div>
               <button
                 type="button"
-                onClick={handleSkipVerifiedBill}
+                onClick={handleCloseInvoiceVerifyModal}
+                title="Close Verification Popup"
                 style={{ background: 'none', border: 'none', color: '#334155', cursor: 'pointer', fontWeight: '900' }}
               >
                 <X size={20} />
@@ -14820,48 +14918,72 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                         </div>
                       ) : null}
 
+                      {/* Progress Counter when verifying multiple matching invoices */}
+                      {invoiceVerifyModal.matches.length > 1 && (
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem', padding: '0.5rem 0.75rem', borderRadius: '0.5rem', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', fontSize: '0.8rem', fontWeight: '800', color: '#1e3a8a' }}>
+                          <span>📋 Invoice {(invoiceVerifyModal.selectedIndex || 0) + 1} of {invoiceVerifyModal.matches.length}</span>
+                          <span>✅ Added: {invoiceVerifyModal.addedCount || 0} &nbsp;|&nbsp; ⏭️ Skipped: {invoiceVerifyModal.skippedCount || 0}</span>
+                        </div>
+                      )}
+
                       {/* ADD / SKIP Action Buttons */}
-                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: (selectedMatch.isSameDashboard && !selectedMatch.isPaid && !selectedMatch.hasOldBatch && !resolvedOldBatch) ? '1fr 1fr' : '1fr', gap: '0.75rem' }}>
                         {selectedMatch.isSameDashboard && !selectedMatch.isPaid && !selectedMatch.hasOldBatch && !resolvedOldBatch && (
                           <button
                             type="button"
                             autoFocus
                             onClick={handleConfirmAddVerifiedBill}
                             style={{
-                              padding: '0.65rem 1.5rem',
+                              padding: '0.7rem 1.2rem',
                               backgroundColor: '#15803d',
                               color: '#FFFFFF',
                               border: 'none',
-                              borderRadius: '0.45rem',
+                              borderRadius: '0.55rem',
                               fontWeight: '900',
-                              fontSize: '0.92rem',
+                              fontSize: '0.94rem',
                               cursor: 'pointer',
                               display: 'flex',
+                              flexDirection: 'column',
                               alignItems: 'center',
-                              gap: '0.4rem'
+                              justifyContent: 'center',
+                              gap: '0.15rem'
                             }}
                           >
-                            <Check size={18} /> ADD (Enter)
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                              <Check size={18} /> ADD (Enter)
+                            </span>
+                            <span style={{ fontSize: '0.74rem', fontWeight: '600', opacity: 0.92 }}>
+                              இந்த Bill-ஐ சேர்க்கவும்
+                            </span>
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={handleSkipVerifiedBill}
                           style={{
-                            padding: '0.65rem 1.4rem',
-                            backgroundColor: (selectedMatch.isPaid || selectedMatch.hasOldBatch || resolvedOldBatch || !selectedMatch.isSameDashboard) ? '#DC2626' : '#E5E7EB',
-                            color: (selectedMatch.isPaid || selectedMatch.hasOldBatch || resolvedOldBatch || !selectedMatch.isSameDashboard) ? '#FFFFFF' : '#334155',
-                            border: '1px solid #D1D5DB',
-                            borderRadius: '0.45rem',
+                            padding: '0.7rem 1.2rem',
+                            backgroundColor: (selectedMatch.isPaid || selectedMatch.hasOldBatch || resolvedOldBatch || !selectedMatch.isSameDashboard) ? '#DC2626' : '#64748b',
+                            color: '#FFFFFF',
+                            border: 'none',
+                            borderRadius: '0.55rem',
                             fontWeight: '900',
-                            fontSize: '0.9rem',
+                            fontSize: '0.94rem',
                             cursor: 'pointer',
                             display: 'flex',
+                            flexDirection: 'column',
                             alignItems: 'center',
-                            gap: '0.35rem'
+                            justifyContent: 'center',
+                            gap: '0.15rem'
                           }}
                         >
-                          <X size={17} /> {(selectedMatch.isPaid || selectedMatch.hasOldBatch || resolvedOldBatch) ? 'REJECT / SKIP (Old Batch)' : 'SKIP'}
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                            {(selectedMatch.isPaid || selectedMatch.hasOldBatch || resolvedOldBatch) ? 'REJECT / SKIP (Old Batch)' : 'SKIP'}
+                          </span>
+                          <span style={{ fontSize: '0.74rem', fontWeight: '600', opacity: 0.92 }}>
+                            {((invoiceVerifyModal.selectedIndex || 0) + 1 < invoiceVerifyModal.matches.length)
+                              ? 'அடுத்த Invoice காட்டவும்'
+                              : 'தவிர்த்து முடிக்கவும்'}
+                          </span>
                         </button>
                       </div>
                     </div>
