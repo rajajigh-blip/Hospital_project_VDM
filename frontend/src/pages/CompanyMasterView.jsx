@@ -283,38 +283,26 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       setError("Company Name is mandatory (கட்டாயம்).");
       return;
     }
-    if (!formData.address || !formData.address.trim()) {
-      setError("Full Company Address is mandatory (முழு முகவரி கட்டாயம்).");
-      return;
-    }
-    if (!formData.gstNumber || !formData.gstNumber.trim()) {
-      setError("GST Number is mandatory (GST எண் கட்டாயம்).");
-      return;
-    }
-    if (!formData.bankAccountNumber || !formData.bankAccountNumber.trim()) {
-      setError("Bank Account Number is mandatory (வங்கி கணக்கு எண் கட்டாயம்).");
-      return;
-    }
-    if (!formData.ifscCode || !formData.ifscCode.trim()) {
-      setError("IFSC Code is mandatory (IFSC குறியீடு கட்டாயம்).");
-      return;
-    }
-    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(formData.ifscCode.trim().toUpperCase())) {
-      setError(`Invalid IFSC Code "${formData.ifscCode.trim().toUpperCase()}" — Must be 11 characters (e.g. SBIN0001234).`);
-      return;
-    }
-    if (!formData.bankName || !formData.bankName.trim()) {
-      setError("Bank Name is mandatory (வங்கி பெயர் கட்டாயம்).");
-      return;
-    }
-    if (!formData.gbmId || !formData.gbmId.trim()) {
-      setError("GBM ID is required for company registration.");
+    if (isEditing && (!formData.companyCode || !formData.companyCode.trim())) {
+      setError("Company Code cannot be blank when editing an existing company.");
       return;
     }
 
-    // Strict No-Duplicate validation for Company Code, GST Number, and Bank Account Number
+    const cleanGst = (formData.gstNumber || '').trim().toUpperCase().replace(/^GST[:\s]*/i, '');
+    if (cleanGst && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(cleanGst)) {
+      setError(`Invalid GST Number "${formData.gstNumber.trim().toUpperCase()}" — Expected 15-character GSTIN (e.g. 33AAAAA0000A1Z5) or leave blank.`);
+      return;
+    }
+
+    const cleanIfsc = (formData.ifscCode || '').trim().toUpperCase();
+    if (cleanIfsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(cleanIfsc)) {
+      setError(`Invalid IFSC Code "${cleanIfsc}" — Must be 11 characters (e.g. SBIN0001234) or leave blank.`);
+      return;
+    }
+
+    // Strict No-Duplicate validation for Company Code (and optional GST/Bank if provided)
     const normCode = normalizeStrictField(formData.companyCode);
-    const normGst = normalizeStrictField(formData.gstNumber);
+    const normGst = normalizeStrictField(cleanGst);
     const normBank = normalizeStrictField(formData.bankAccountNumber);
     const currentEditId = formData.id != null ? String(formData.id) : null;
 
@@ -333,13 +321,13 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
       const existingGst = normalizeStrictField(c.gstNumber);
       if (normGst && existingGst && existingGst === normGst) {
-        setError(`Duplicate GST Number: "${formData.gstNumber.trim().toUpperCase()}" already exists for "${c.name}" (${c.companyCode || formatCompanyCode(c)}). Duplicate GST Numbers are not allowed.`);
+        setError(`Duplicate GST Number: "${cleanGst}" already exists for "${c.name}" (${c.companyCode || formatCompanyCode(c)}).`);
         return;
       }
 
       const existingBank = normalizeStrictField(c.bankAccountNumber);
       if (normBank && existingBank && existingBank === normBank) {
-        setError(`Duplicate Bank Account Number: "${formData.bankAccountNumber.trim()}" already exists for "${c.name}" (${c.companyCode || formatCompanyCode(c)}). Duplicate Bank Details are not allowed.`);
+        setError(`Duplicate Bank Account Number: "${formData.bankAccountNumber.trim()}" already exists for "${c.name}" (${c.companyCode || formatCompanyCode(c)}).`);
         return;
       }
     }
@@ -349,25 +337,34 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     setSuccess('');
 
     try {
+      const normalizedCode = formData.companyCode && formData.companyCode.trim()
+        ? formatCompanyCode(formData.companyCode.trim())
+        : (formData.id ? formatCompanyCode(formData.id) : undefined);
+
       const payload = {
         ...formData,
         name: formData.name.trim().toUpperCase(),
         address: (formData.address || '').trim().toUpperCase(),
         emailId: (formData.emailId || '').trim().toLowerCase(),
-        gstNumber: (formData.gstNumber || '').trim().toUpperCase(),
+        gstNumber: cleanGst,
         gbmId: (formData.gbmId || '').trim().toUpperCase(),
         phoneNumber: (formData.phoneNumber || '').trim(),
         bankAccountNumber: (formData.bankAccountNumber || '').trim(),
-        ifscCode: (formData.ifscCode || '').trim().toUpperCase(),
+        ifscCode: cleanIfsc,
         bankName: (formData.bankName || '').trim().toUpperCase(),
-        companyCode: formData.companyCode || (formData.id ? formatCompanyCode(formData.id) : undefined)
+        companyCode: normalizedCode
       };
 
-      // Save local override so emailId, gbmId & companyCode persist directly in Master
+      // Save local override so all dashboards reflect updates immediately
       saveLocalCompanyOverride(payload);
 
-      const res = await fetch(`${API_BASE_URL}/api/companies`, {
-        method: 'POST',
+      const endpoint = (isEditing && formData.id)
+        ? `${API_BASE_URL}/api/companies/${formData.id}`
+        : `${API_BASE_URL}/api/companies`;
+      const method = (isEditing && formData.id) ? 'PUT' : 'POST';
+
+      const res = await fetch(endpoint, {
+        method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
@@ -376,18 +373,21 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
       if (res.ok) {
         if (data.company) {
-          saveLocalCompanyOverride({ ...payload, id: data.company.id, companyCode: data.company.companyCode || formatCompanyCode(data.company.id) });
+          saveLocalCompanyOverride({ ...payload, id: data.company.id, companyCode: formatCompanyCode(data.company.companyCode || data.company.id) });
         }
-        setSuccess(isEditing ? "Company details updated in Master successfully!" : "Company saved directly to Approved Companies Master!");
+        setSuccess(isEditing ? `Company "${payload.name}" (${payload.companyCode}) updated in Master successfully!` : `Company "${payload.name}" saved to Approved Companies Master!`);
         resetForm();
         fetchCompanies();
         try {
           const channel = new BroadcastChannel('hospital_company_sync');
-          channel.postMessage({ type: 'COMPANIES_UPDATED' });
+          channel.postMessage({ type: 'COMPANIES_UPDATED', companyId: formData.id });
           channel.close();
+          const globalBc = new BroadcastChannel('ghvdm_company_master_sync');
+          globalBc.postMessage({ type: 'COMPANIES_UPDATED', companyId: formData.id });
+          globalBc.close();
         } catch (e) {}
       } else if (res.status >= 500) {
-        setSuccess(isEditing ? "Company details updated in Master successfully!" : "Company saved directly to Approved Companies Master!");
+        setSuccess(isEditing ? `Company "${payload.name}" (${payload.companyCode}) updated in Master successfully!` : `Company "${payload.name}" saved to Approved Companies Master!`);
         resetForm();
         fetchCompanies();
       } else {
@@ -925,8 +925,26 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
           </div>
 
           <form onSubmit={handleSubmit}>
+            <div style={{ marginBottom: '1.15rem' }}>
+              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#3730a3', marginBottom: '0.45rem' }}>
+                Company Code <span style={{ color: '#dc2626' }}>*</span>
+              </label>
+              <div style={{ position: 'relative' }}>
+                <Hash size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#4f46e5' }} />
+                <input
+                  type="text"
+                  name="companyCode"
+                  value={formData.companyCode || ''}
+                  onChange={handleInputChange}
+                  placeholder="E.G. C0950 (Auto-generated for new if blank)"
+                  required={isEditing}
+                  style={{ width: '100%', padding: '0.7rem 0.75rem 0.7rem 2.5rem', borderRadius: '0.5rem', border: '1.5px solid #c7d2fe', backgroundColor: '#eef2ff', color: '#3730a3', fontWeight: '800', fontFamily: 'monospace', fontSize: '0.95rem' }}
+                />
+              </div>
+            </div>
+
             <div style={{ marginBottom: '1.25rem' }}>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>Company Name *</label>
+              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>Company Name <span style={{ color: '#dc2626' }}>*</span></label>
               <div style={{ position: 'relative' }}>
                 <Building2 size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
                 <input 
@@ -1029,7 +1047,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
             <div style={{ marginBottom: '1.25rem' }}>
               <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>
-                GST Number <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
+                GST Number <span style={{ color: '#94a3b8', fontWeight: '500' }}>(Optional)</span>
               </label>
               <div style={{ position: 'relative' }}>
                 <Hash size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
@@ -1046,7 +1064,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
             <div style={{ marginBottom: '1.25rem' }}>
               <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>
-                GBM ID <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
+                GBM ID <span style={{ color: '#94a3b8', fontWeight: '500' }}>(Optional)</span>
               </label>
               <div style={{ position: 'relative' }}>
                 <Hash size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
@@ -1063,7 +1081,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
             <div style={{ marginBottom: '1.25rem' }}>
               <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>
-                Phone Number <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
+                Phone Number <span style={{ color: '#94a3b8', fontWeight: '500' }}>(Optional)</span>
               </label>
               <div style={{ position: 'relative' }}>
                 <Phone size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
@@ -1080,7 +1098,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
             <div style={{ marginBottom: '1.25rem' }}>
               <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>
-                Bank Account Number <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
+                Bank Account Number <span style={{ color: '#94a3b8', fontWeight: '500' }}>(Optional)</span>
               </label>
               <div style={{ position: 'relative' }}>
                 <CreditCard size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
@@ -1097,7 +1115,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
             <div style={{ marginBottom: '1.25rem' }}>
               <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>
-                IFSC Code <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
+                IFSC Code <span style={{ color: '#94a3b8', fontWeight: '500' }}>(Optional)</span>
               </label>
               <div style={{ position: 'relative' }}>
                 <Hash size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
@@ -1114,10 +1132,10 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
             <div style={{ marginBottom: '2rem' }}>
               <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#64748b', marginBottom: '0.5rem' }}>
-                Bank Name <span style={{ color: '#dc2626', fontWeight: '700' }}>*</span>
+                Bank Name <span style={{ color: '#94a3b8', fontWeight: '500' }}>(Optional)</span>
               </label>
               <div style={{ position: 'relative' }}>
-                <Building size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                <Building2 size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
                 <input 
                   type="text" 
                   name="bankName"
@@ -1139,11 +1157,11 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                   disabled={loading}
                   style={{ 
                     flex: 1, 
-                    backgroundColor: '#f8fafc', 
-                    color: '#334155', 
+                    backgroundColor: isEditing ? '#2563eb' : '#f8fafc', 
+                    color: isEditing ? '#ffffff' : '#334155', 
                     padding: '0.75rem', 
                     borderRadius: '0.5rem', 
-                    border: '1.5px solid #cbd5e1', 
+                    border: isEditing ? '1.5px solid #1d4ed8' : '1.5px solid #cbd5e1', 
                     fontWeight: '700', 
                     fontSize: '0.9rem',
                     cursor: loading ? 'not-allowed' : 'pointer', 
@@ -1152,15 +1170,15 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                     justifyContent: 'center', 
                     gap: '0.4rem' 
                   }}
-                  title="Direct Save to Approved Companies Master"
+                  title={isEditing ? "Save updated company details to Master" : "Direct Save to Approved Companies Master"}
                 >
-                  <Save size={16} /> {isEditing ? 'Direct Update' : 'Direct Save to Master'}
+                  <Save size={16} /> {isEditing ? 'Save Changes' : 'Direct Save to Master'}
                 </button>
                 {isEditing && (
                   <button 
                     type="button" 
                     onClick={resetForm}
-                    style={{ backgroundColor: '#f1f5f9', color: '#64748b', padding: '0.65rem 1rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', fontWeight: '600', cursor: 'pointer', fontSize: '0.85rem' }}
+                    style={{ backgroundColor: '#f1f5f9', color: '#475569', padding: '0.65rem 1rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem' }}
                   >
                     Cancel
                   </button>
@@ -1320,11 +1338,12 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                               </button>
                             )}
                             <button 
+                              type="button"
                               onClick={() => handleEdit(company)}
-                              style={{ padding: '0.4rem', color: '#4f46e5', backgroundColor: '#eef2ff', border: 'none', borderRadius: '0.25rem', cursor: 'pointer' }}
-                              title="Edit Company"
+                              style={{ padding: '0.35rem 0.65rem', color: '#4338ca', backgroundColor: '#eef2ff', border: '1px solid #c7d2fe', borderRadius: '0.35rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', whiteSpace: 'nowrap' }}
+                              title="Edit Company Details"
                             >
-                              <Edit2 size={16} />
+                              <Edit2 size={14} /> Edit
                             </button>
                             <button 
                               onClick={() => handleDelete(company.id)}

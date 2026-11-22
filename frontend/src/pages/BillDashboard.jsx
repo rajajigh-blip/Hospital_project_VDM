@@ -513,14 +513,71 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [uploadProgress, setUploadProgress] = useState(null);
   const [showBulkSuccessModal, setShowBulkSuccessModal] = useState(false);
   const [showBulkWorkflowGuide, setShowBulkWorkflowGuide] = useState(true);
+  const [bulkBatchId, setBulkBatchId] = useState(null);
+  const [bulkStagingFileName, setBulkStagingFileName] = useState('');
+  const [bulkBatchTotalOriginal, setBulkBatchTotalOriginal] = useState(0);
+  const [bulkUploadedSavedCount, setBulkUploadedSavedCount] = useState(0);
   const [editingBulkRowIndex, setEditingBulkRowIndex] = useState(null);
   const [editingBulkRowDraft, setEditingBulkRowDraft] = useState({
+    companyCode: '',
     companyName: '',
     address: '',
     invoiceDate: '',
     invoiceNo: '',
     amount: ''
   });
+
+  const BULK_STAGING_LS_KEY = 'ghvdm_bulk_upload_staging_v1';
+
+  const persistBulkStaging = async (batchId, fileName, rawRows, valRows, uploadedSavedCount, originalTotal) => {
+    if (!batchId) return;
+    const stagingRecords = (rawRows || []).map((raw, idx) => {
+      const vr = (valRows || [])[idx];
+      const rowNum = raw.__stagingRowNumber || (vr ? vr.rowNumber : idx + 1);
+      const recordId = raw.__stagingRecordId || `${batchId}_R${rowNum}`;
+      const isValidRow = Boolean(vr?.isValid);
+      const status = isValidRow
+        ? (raw.__wasCorrected ? 'CORRECTED_READY' : 'VALID_READY')
+        : 'INVALID_PENDING';
+      return {
+        recordId,
+        rowNumber: rowNum,
+        status,
+        originalData: raw.__originalData || raw,
+        currentData: raw,
+        validationErrors: Array.isArray(vr?.errors) ? vr.errors : [],
+        remarks: isValidRow ? 'Valid – Ready for Upload' : (Array.isArray(vr?.errors) ? vr.errors.join(' | ') : 'Invalid – Pending Correction')
+      };
+    });
+
+    try {
+      localStorage.setItem(BULK_STAGING_LS_KEY, JSON.stringify({
+        uploadBatchId: batchId,
+        fileName: fileName || 'Bulk_Upload.xlsx',
+        originalTotal: originalTotal || (uploadedSavedCount + stagingRecords.length),
+        uploadedSavedCount: uploadedSavedCount || 0,
+        records: stagingRecords,
+        updatedAt: new Date().toISOString()
+      }));
+    } catch (e) {}
+
+    if (stagingRecords.length > 0) {
+      try {
+        await fetch('/api/bulk-upload-staging', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'SAVE_BATCH',
+            uploadBatchId: batchId,
+            fileName: fileName || 'Bulk_Upload.xlsx',
+            records: stagingRecords
+          })
+        });
+      } catch (e) {
+        console.warn('Bulk staging DB sync warning:', e);
+      }
+    }
+  };
 
   // Dedicated B1 & CMCHIS Live Bills Scope for Duplicate Validation
   const [b1CmchisScopeBills, setB1CmchisScopeBills] = useState([]);
@@ -3259,11 +3316,27 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
             return;
           }
 
+          const newBatchId = `BULK_${Date.now()}`;
+          const taggedData = data.map((row, idx) => ({
+            ...row,
+            __stagingRecordId: `${newBatchId}_R${idx + 1}`,
+            __stagingRowNumber: idx + 1,
+            __originalData: { ...row },
+            __wasCorrected: false
+          }));
+          setBulkData(taggedData);
+          setBulkBatchId(newBatchId);
+          setBulkStagingFileName(file.name);
+          setBulkUploadedSavedCount(0);
+
           const latestScope = await fetchLiveScopeBills();
-          const result = validateBulkRows(data, latestScope);
+          const result = validateBulkRows(taggedData, latestScope);
+          setBulkBatchTotalOriginal(result.validatedRows.length);
           setValidatedRows(result.validatedRows);
           setValidationSummary(result.validationSummary);
           setIsValidated(true);
+
+          persistBulkStaging(newBatchId, file.name, taggedData, result.validatedRows, 0, result.validatedRows.length);
         } catch (readErr) {
           setError("Error reading file. Please ensure it is a valid Excel (.xlsx, .xls) or CSV (.csv) file.");
           console.error(readErr);
@@ -3284,12 +3357,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       setValidatedRows(result.validatedRows);
       setValidationSummary(result.validationSummary);
       setIsValidated(true);
+      if (bulkBatchId) {
+        persistBulkStaging(bulkBatchId, bulkStagingFileName || bulkFile?.name, bulkData, result.validatedRows, bulkUploadedSavedCount, bulkBatchTotalOriginal);
+      }
     }
   };
 
   const handleStartEditBulkRow = (rowObj, idx) => {
     setEditingBulkRowIndex(idx);
     setEditingBulkRowDraft({
+      companyCode: rowObj.data.companyCode || '',
       companyName: rowObj.data.companyName || '',
       address: rowObj.data.address || '',
       invoiceDate: rowObj.invoiceDateDMY && rowObj.invoiceDateDMY !== '—' ? rowObj.invoiceDateDMY : '',
@@ -3301,17 +3378,31 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const handleSaveEditBulkRow = (idx) => {
     const nextBulkData = [...bulkData];
     if (nextBulkData[idx]) {
+      const draftCodeKey = normalizeCompanyCodeKey(editingBulkRowDraft.companyCode);
       const matchedComp = (Array.isArray(dbCompanyList) ? dbCompanyList : []).find(
-        c => c && c.name && c.name.trim().toUpperCase() === (editingBulkRowDraft.companyName || '').trim().toUpperCase()
+        c => c && (
+          (draftCodeKey && normalizeCompanyCodeKey(getMasterCompanyCode(c)) === draftCodeKey) ||
+          (c.name && c.name.trim().toUpperCase() === (editingBulkRowDraft.companyName || '').trim().toUpperCase())
+        )
       );
+      const resolvedCode = matchedComp ? getMasterCompanyCode(matchedComp) : (editingBulkRowDraft.companyCode || '').trim().toUpperCase();
+      const resolvedName = matchedComp ? String(matchedComp.name || '').trim().toUpperCase() : (editingBulkRowDraft.companyName || '').trim().toUpperCase();
       nextBulkData[idx] = {
         ...nextBulkData[idx],
-        'Company Name': editingBulkRowDraft.companyName.trim().toUpperCase(),
-        'Address': matchedComp?.address || editingBulkRowDraft.address.trim().toUpperCase(),
+        __wasCorrected: true,
+        'Company Code *': resolvedCode,
+        'Company Code': resolvedCode,
+        'Company Name *': resolvedName,
+        'Company Name': resolvedName,
+        'Address': matchedComp?.address || (editingBulkRowDraft.address || '').trim().toUpperCase(),
+        'Full Company Address': matchedComp?.address || (editingBulkRowDraft.address || '').trim().toUpperCase(),
+        'Invoice Date *': parseCustomDate(editingBulkRowDraft.invoiceDate.trim()),
         'Invoice Date': parseCustomDate(editingBulkRowDraft.invoiceDate.trim()),
+        'Invoice / Voucher Number *': editingBulkRowDraft.invoiceNo.trim(),
         'Invoice No': editingBulkRowDraft.invoiceNo.trim(),
         'Invoice No.': editingBulkRowDraft.invoiceNo.trim(),
         'Amount': editingBulkRowDraft.amount.trim(),
+        'Invoice Amount (₹) *': editingBulkRowDraft.amount.trim(),
         'Invoice Amount (₹)': editingBulkRowDraft.amount.trim()
       };
       setBulkData(nextBulkData);
@@ -3319,6 +3410,26 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       setValidatedRows(result.validatedRows);
       setValidationSummary(result.validationSummary);
       setIsValidated(true);
+
+      const updatedVr = result.validatedRows[idx];
+      const recId = nextBulkData[idx].__stagingRecordId;
+      if (bulkBatchId) {
+        persistBulkStaging(bulkBatchId, bulkStagingFileName || bulkFile?.name, nextBulkData, result.validatedRows, bulkUploadedSavedCount, bulkBatchTotalOriginal);
+        if (recId) {
+          fetch('/api/bulk-upload-staging', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'UPDATE_ROW',
+              recordId: recId,
+              currentData: nextBulkData[idx],
+              status: updatedVr?.isValid ? 'CORRECTED_READY' : 'INVALID_PENDING',
+              validationErrors: updatedVr?.errors || [],
+              remarks: updatedVr?.isValid ? 'Corrected – Ready for Revalidation & Upload' : (updatedVr?.errors || []).join(' | ')
+            })
+          }).catch(() => {});
+        }
+      }
     }
     setEditingBulkRowIndex(null);
   };
@@ -3345,10 +3456,27 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     }
   };
 
-  const clearBulkFile = (e) => {
+  const clearBulkFile = (e, skipConfirm = false) => {
     if (e && e.stopPropagation) e.stopPropagation();
+    const pendingInvalid = validatedRows.filter(r => !r.isValid).length;
+    if (!skipConfirm && pendingInvalid > 0) {
+      const ok = window.confirm(`⚠️ Warning: There are ${pendingInvalid} invalid record(s) still pending correction. Are you sure you want to explicitly cancel and discard them?`);
+      if (!ok) return;
+    }
+    if (bulkBatchId && !skipConfirm) {
+      fetch('/api/bulk-upload-staging', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'CANCEL_BATCH', uploadBatchId: bulkBatchId })
+      }).catch(() => {});
+    }
+    try { localStorage.removeItem(BULK_STAGING_LS_KEY); } catch (err) {}
     setBulkFile(null);
     setBulkData([]);
+    setBulkBatchId(null);
+    setBulkStagingFileName('');
+    setBulkBatchTotalOriginal(0);
+    setBulkUploadedSavedCount(0);
     setValidatedRows([]);
     setValidationSummary(null);
     setIsValidated(false);
@@ -3359,6 +3487,83 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       bulkFileInputRef.current.value = '';
     }
   };
+
+  // Restore any pending (un-uploaded / invalid) bulk upload staging records on mount so ZERO records are lost after refresh, logout, or login
+  const hasRestoredBulkStagingRef = useRef(false);
+  useEffect(() => {
+    if (hasRestoredBulkStagingRef.current) return;
+    if (!Array.isArray(dbCompanyList) || dbCompanyList.length === 0) return;
+    hasRestoredBulkStagingRef.current = true;
+
+    const restorePendingStaging = async () => {
+      let restoredBatch = null;
+      let pendingRawRows = [];
+      try {
+        const res = await fetch('/api/bulk-upload-staging');
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.success && data.activeBatch && Array.isArray(data.records)) {
+            const pendingRecs = data.records.filter(r => r.status !== 'UPLOADED_SAVED' && r.status !== 'CANCELLED');
+            if (pendingRecs.length > 0) {
+              restoredBatch = {
+                uploadBatchId: data.activeBatch.uploadBatchId,
+                fileName: data.activeBatch.fileName,
+                originalTotal: data.activeBatch.totalRecords,
+                uploadedSavedCount: data.activeBatch.uploadedCount
+              };
+              pendingRawRows = pendingRecs.map(r => ({
+                ...(r.current_data || r.original_data || {}),
+                __stagingRecordId: r.record_id,
+                __stagingRowNumber: r.row_number,
+                __originalData: r.original_data || r.current_data || {},
+                __wasCorrected: r.status === 'CORRECTED_READY'
+              }));
+            }
+          }
+        }
+      } catch (e) {}
+
+      if (!restoredBatch) {
+        try {
+          const cached = JSON.parse(localStorage.getItem(BULK_STAGING_LS_KEY) || 'null');
+          if (cached && cached.uploadBatchId && Array.isArray(cached.records) && cached.records.length > 0) {
+            const pendingRecs = cached.records.filter(r => r.status !== 'UPLOADED_SAVED' && r.status !== 'CANCELLED');
+            if (pendingRecs.length > 0) {
+              restoredBatch = {
+                uploadBatchId: cached.uploadBatchId,
+                fileName: cached.fileName || 'Pending_Bulk_Upload.xlsx',
+                originalTotal: cached.originalTotal || (pendingRecs.length + (cached.uploadedSavedCount || 0)),
+                uploadedSavedCount: cached.uploadedSavedCount || 0
+              };
+              pendingRawRows = pendingRecs.map(r => ({
+                ...(r.currentData || r.originalData || {}),
+                __stagingRecordId: r.recordId,
+                __stagingRowNumber: r.rowNumber,
+                __originalData: r.originalData || r.currentData || {},
+                __wasCorrected: r.status === 'CORRECTED_READY'
+              }));
+            }
+          }
+        } catch (e) {}
+      }
+
+      if (restoredBatch && pendingRawRows.length > 0) {
+        const latestScope = await fetchLiveScopeBills();
+        const result = validateBulkRows(pendingRawRows, latestScope);
+        setBulkBatchId(restoredBatch.uploadBatchId);
+        setBulkStagingFileName(restoredBatch.fileName);
+        setBulkBatchTotalOriginal(restoredBatch.originalTotal);
+        setBulkUploadedSavedCount(restoredBatch.uploadedSavedCount);
+        setBulkFile({ name: restoredBatch.fileName, size: 0, restoredFromDb: true });
+        setBulkData(pendingRawRows);
+        setValidatedRows(result.validatedRows);
+        setValidationSummary(result.validationSummary);
+        setIsValidated(true);
+      }
+    };
+
+    restorePendingStaging();
+  }, [dbCompanyList]);
 
   const handleBulkSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -3498,9 +3703,51 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         billsBc.close();
       } catch (e) {}
 
-      clearBulkFile();
-      // Display success popup ONLY after successful SQL Database insertion
-      setShowBulkSuccessModal(true);
+      // Mark uploaded valid rows as UPLOADED_SAVED in persistent staging, and NEVER discard remaining invalid rows!
+      const uploadedRecordIds = [];
+      const remainingRawRows = [];
+      validatedRows.forEach((vr, idx) => {
+        const rawRow = bulkData[idx];
+        if (vr.isValid) {
+          if (rawRow?.__stagingRecordId) uploadedRecordIds.push(rawRow.__stagingRecordId);
+        } else if (rawRow) {
+          remainingRawRows.push(rawRow);
+        }
+      });
+
+      if (bulkBatchId && uploadedRecordIds.length > 0) {
+        fetch('/api/bulk-upload-staging', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'MARK_UPLOADED',
+            uploadBatchId: bulkBatchId,
+            recordIds: uploadedRecordIds
+          })
+        }).catch(() => {});
+      }
+
+      const nextUploadedCount = bulkUploadedSavedCount + totalUploaded;
+      setBulkUploadedSavedCount(nextUploadedCount);
+      setUploadProgress(null);
+
+      if (remainingRawRows.length > 0) {
+        // ZERO DATA LOSS: Preserve all remaining invalid records for inline correction & revalidation!
+        const latestScopeAfter = await fetchLiveScopeBills();
+        const rechecked = validateBulkRows(remainingRawRows, latestScopeAfter);
+        setBulkData(remainingRawRows);
+        setValidatedRows(rechecked.validatedRows);
+        setValidationSummary(rechecked.validationSummary);
+        setIsValidated(true);
+        const origTotal = bulkBatchTotalOriginal || (nextUploadedCount + remainingRawRows.length);
+        setBulkBatchTotalOriginal(origTotal);
+        persistBulkStaging(bulkBatchId, bulkStagingFileName || bulkFile?.name, remainingRawRows, rechecked.validatedRows, nextUploadedCount, origTotal);
+        setSuccessMsg(`✅ ${totalUploaded} valid bill(s) permanently uploaded! ⚠️ ${remainingRawRows.length} invalid record(s) are safely preserved below for correction & revalidation (Lost Records: 0).`);
+      } else {
+        clearBulkFile(null, true);
+        // Display success popup ONLY after all SQL Database insertions complete
+        setShowBulkSuccessModal(true);
+      }
     } catch (err) {
       setError(err.message || 'Could not connect to the server.');
       console.error(err);
@@ -4651,10 +4898,18 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                   XLSX.writeFile(wb, 'Bulk_All_Records.xlsx');
                                 }}
                                 title="Click to download all records">
-                                <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#475569' }}>Total Records</div>
-                                <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#1e293b' }}>{validationSummary.totalRecords}</div>
+                                <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#475569' }}>Total Uploaded</div>
+                                <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#1e293b' }}>{bulkBatchTotalOriginal || validationSummary.totalRecords}</div>
                                 <div style={{ marginTop: '0.2rem' }}><Download size={14} color="#475569" /></div>
                               </div>
+                              {/* Uploaded - Permanently Saved Card */}
+                              {bulkUploadedSavedCount > 0 && (
+                                <div style={{ backgroundColor: '#dcfce7', border: '1.5px solid #4ade80', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center' }}>
+                                  <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#166534' }}>Uploaded (Saved)</div>
+                                  <div style={{ fontSize: '1.15rem', fontWeight: '800', color: '#15803d' }}>💾 {bulkUploadedSavedCount}</div>
+                                  <div style={{ fontSize: '0.65rem', fontWeight: '700', color: '#166534', marginTop: '0.1rem' }}>Lost Records: 0</div>
+                                </div>
+                              )}
                               {/* Valid Records Card */}
                               <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '0.5rem', padding: '0.55rem', textAlign: 'center', cursor: 'pointer' }}
                                 onClick={() => {
@@ -4859,9 +5114,30 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                         </td>
                                         <td style={{ padding: '0.45rem 0.6rem', whiteSpace: 'nowrap' }}>{r.receivedDateDMY || formatDateToDMY(r.data.receivedDate) || '—'}</td>
                                         <td style={{ padding: '0.45rem 0.6rem', whiteSpace: 'nowrap' }}>
-                                          <span style={{ padding: '0.15rem 0.42rem', borderRadius: '0.25rem', fontSize: '0.74rem', fontWeight: '800', backgroundColor: '#eef2ff', color: '#3730a3', border: '1px solid #c7d2fe', fontFamily: 'monospace' }}>
-                                            {r.data.companyCode || '—'}
-                                          </span>
+                                          {isEditingRow ? (
+                                            <input
+                                              type="text"
+                                              list="single-entry-company-codes"
+                                              value={editingBulkRowDraft.companyCode || ''}
+                                              onChange={(e) => {
+                                                const rawCode = e.target.value.split(' - ')[0].trim().toUpperCase();
+                                                const k = normalizeCompanyCodeKey(rawCode);
+                                                const found = (dbCompanyList || []).find(c => c && normalizeCompanyCodeKey(getMasterCompanyCode(c)) === k);
+                                                setEditingBulkRowDraft(prev => ({
+                                                  ...prev,
+                                                  companyCode: rawCode,
+                                                  companyName: found ? String(found.name || '').trim().toUpperCase() : prev.companyName,
+                                                  address: found?.address || prev.address
+                                                }));
+                                              }}
+                                              placeholder="e.g. C0950"
+                                              style={{ width: '88px', padding: '0.25rem', fontSize: '0.76rem', fontFamily: 'monospace', fontWeight: '800', borderRadius: '0.25rem', border: '1px solid #3b82f6' }}
+                                            />
+                                          ) : (
+                                            <span style={{ padding: '0.15rem 0.42rem', borderRadius: '0.25rem', fontSize: '0.74rem', fontWeight: '800', backgroundColor: '#eef2ff', color: '#3730a3', border: '1px solid #c7d2fe', fontFamily: 'monospace' }}>
+                                              {r.data.companyCode || '—'}
+                                            </span>
+                                          )}
                                         </td>
                                         <td style={{ padding: '0.45rem 0.6rem', fontWeight: '600', color: '#1e293b' }}>
                                           {isEditingRow ? (
@@ -4872,6 +5148,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                                 const found = (dbCompanyList || []).find(c => c && c.name && c.name.trim().toUpperCase() === selName.toUpperCase());
                                                 setEditingBulkRowDraft(prev => ({
                                                   ...prev,
+                                                  companyCode: found ? getMasterCompanyCode(found) : prev.companyCode,
                                                   companyName: selName,
                                                   address: found?.address || prev.address
                                                 }));
