@@ -6,6 +6,7 @@ import CompanyMasterView from './CompanyMasterView';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { LiveReportModal } from '../components/LiveReportModal';
 import { SuccessModal } from '../components/UIComponents';
+import PremiumStatusModal from '../components/PremiumStatusModal';
 import CompanyWiseBillReportModal from '../components/CompanyWiseBillReportModal';
 import { fetchMasterCompanies, getInitialMasterCompanies } from '../utils/companyMasterIntegration';
 import './BillDashboard.css';
@@ -832,6 +833,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [loadingBills, setLoadingBills] = useState(false);
   const [selectedBills, setSelectedBills] = useState(new Set());
   const [bulkForwarding, setBulkForwarding] = useState(false);
+  const [forwardModalState, setForwardModalState] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [bulkStockOfficer, setBulkStockOfficer] = useState('');
   
@@ -1350,16 +1352,46 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         } catch (e) {}
         return nextAll;
       });
+      const totalSelectedAtForward = selectedBills.size || (forwardedCount + blockedDuplicates.length);
+      const cleanDestinationLabel = targetTableKey === 'A4' ? 'CMCHIS – Assistant-4' : 'B1 – Assistant-1';
       setSelectedBills(new Set());
       setBulkStockOfficer('');
+      setError('');
+      setSuccessMsg('');
       if (blockedDuplicates.length > 0) {
-        const blockedSummary = blockedDuplicates.map(d => `• ${d.bill.billRegisterNo || d.bill.invoiceNo}: ${d.reason}`).join('\n');
-        setError(`${blockedDuplicates.length} duplicate bill(s) were BLOCKED from forwarding. ${forwardedCount} valid bill(s) forwarded to ${targetDisplayName}.`);
-        setSuccessMsg(`${forwardedCount} VALID BILL(S) FORWARDED TO ${targetDisplayName}. (${blockedDuplicates.length} DUPLICATE BILL(S) BLOCKED)`);
-        alert(`✅ ${forwardedCount} valid bill(s) forwarded to ${targetDisplayName}.\n\n⛔ ${blockedDuplicates.length} Duplicate Bill(s) BLOCKED:\n${blockedSummary}`);
+        setForwardModalState({
+          isOpen: true,
+          variant: 'warning',
+          title: 'Partially Forwarded!',
+          subtitle: `${forwardedCount} valid bill(s) forwarded; ${blockedDuplicates.length} duplicate bill(s) were blocked.`,
+          statusBadge: 'COMPLETED WITH WARNINGS',
+          stats: {
+            totalSelected: totalSelectedAtForward,
+            forwarded: forwardedCount,
+            failed: blockedDuplicates.length,
+            destination: cleanDestinationLabel
+          },
+          confirmationStrip: `${forwardedCount} valid record(s) safely forwarded`,
+          detailsList: blockedDuplicates.map(d => `• ${d.bill.billRegisterNo || d.bill.invoiceNo}: ${d.reason}`),
+          confirmLabel: 'OK – CONTINUE'
+        });
       } else {
-        setError('');
-        setSuccessMsg(`${forwardedCount} BILLS FORWARDED SUCCESSFULLY TO ${targetDisplayName} – REMOVED FROM CURRENT DASHBOARD.`);
+        setForwardModalState({
+          isOpen: true,
+          variant: 'success',
+          title: 'Successfully Forwarded!',
+          subtitle: 'All selected bills have been forwarded successfully.',
+          statusBadge: 'COMPLETED',
+          stats: {
+            totalSelected: totalSelectedAtForward,
+            forwarded: forwardedCount,
+            failed: 0,
+            destination: cleanDestinationLabel
+          },
+          confirmationStrip: 'All records safely forwarded',
+          detailsList: [],
+          confirmLabel: 'OK – CONTINUE'
+        });
       }
       if (backendOk) await fetchBills();
     } catch (err) {
@@ -6085,77 +6117,31 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         </div>
       )}
 
-      {/* Centered Status / Validation Notification Overlay (All Messages Display in Center) */}
-      {(error || successMsg) && (
-        <div
-          onClick={() => { setError(''); setSuccessMsg(''); }}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.45)',
-            backdropFilter: 'blur(3px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 10050,
-            padding: '1rem'
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '0.85rem',
-              border: error ? '2px solid #ef4444' : '2px solid #10b981',
-              boxShadow: '0 20px 35px -5px rgba(0, 0, 0, 0.25)',
-              padding: '1.5rem 1.75rem',
-              maxWidth: '520px',
-              width: '100%',
-              textAlign: 'center',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '0.75rem'
-            }}
-          >
-            <div style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: '50%',
-              backgroundColor: error ? '#fef2f2' : '#ecfdf5',
-              color: error ? '#dc2626' : '#059669',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}>
-              {error ? <AlertCircle size={28} /> : <CheckCircle2 size={28} />}
-            </div>
-            <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: error ? '#991b1b' : '#065f46' }}>
-              {error ? 'Validation / Action Notice' : 'Success'}
-            </h3>
-            <p style={{ margin: 0, fontSize: '0.92rem', fontWeight: '600', color: '#334155', lineHeight: 1.5 }}>
-              {error || successMsg}
-            </p>
-            <button
-              type="button"
-              onClick={() => { setError(''); setSuccessMsg(''); }}
-              style={{
-                marginTop: '0.35rem',
-                padding: '0.55rem 2rem',
-                backgroundColor: error ? '#dc2626' : '#059669',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '0.5rem',
-                fontWeight: '800',
-                fontSize: '0.9rem',
-                cursor: 'pointer'
-              }}
-            >
-              OK
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Premium Glassmorphism Bill Forwarding Modal (B1 & CMCHIS) */}
+      <PremiumStatusModal
+        isOpen={Boolean(forwardModalState?.isOpen)}
+        variant={forwardModalState?.variant || 'success'}
+        title={forwardModalState?.title || 'Successfully Forwarded!'}
+        subtitle={forwardModalState?.subtitle || 'All selected bills have been forwarded successfully.'}
+        statusBadge={forwardModalState?.statusBadge || 'COMPLETED'}
+        stats={forwardModalState?.stats || null}
+        confirmationStrip={forwardModalState?.confirmationStrip || 'All records safely forwarded'}
+        detailsList={forwardModalState?.detailsList || []}
+        confirmLabel={forwardModalState?.confirmLabel || 'OK – CONTINUE'}
+        onConfirm={() => setForwardModalState(null)}
+      />
+
+      {/* Premium Glassmorphism Status / Validation Modal (Replaces plain white alert box) */}
+      <PremiumStatusModal
+        isOpen={!forwardModalState?.isOpen && Boolean(error || successMsg)}
+        variant={error ? 'error' : 'success'}
+        title={error ? 'Validation / Action Notice' : 'Operation Successful!'}
+        subtitle={error || successMsg}
+        statusBadge={error ? 'ATTENTION REQUIRED' : 'COMPLETED'}
+        confirmationStrip={error ? 'Please review the details and try again' : 'Action completed safely'}
+        confirmLabel="OK – CONTINUE"
+        onConfirm={() => { setError(''); setSuccessMsg(''); }}
+      />
 
       {/* Bulk Bill Upload Success Popup (Appears ONLY after successful SQL Database insertion) */}
       <SuccessModal

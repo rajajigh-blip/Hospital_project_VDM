@@ -486,9 +486,7 @@ export const formatBatchNumber = (batchNo) => {
     upper.includes('RECORD') ||
     upper.includes('SO') ||
     upper.includes('OS') ||
-    upper.includes('JAO') ||
-    upper === '1/2026-A1' ||
-    upper === '1/2026-B1'
+    upper.includes('JAO')
   ) {
     return '';
   }
@@ -5411,7 +5409,9 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     }
     setInitialModalError('');
 
-    const batchNoClean = bulkPaymentForm.batchNo ? formatBatchNumber(bulkPaymentForm.batchNo) : '';
+    const fallbackAutoBatchNo = `1/${new Date().getFullYear()}-${normalizeSectionTag(assistantType)}`;
+    const rawBatchCandidate = bulkPaymentForm.batchNo ? String(bulkPaymentForm.batchNo).trim() : fallbackAutoBatchNo;
+    const batchNoClean = formatBatchNumber(rawBatchCandidate) || cleanBatchNumberValue(rawBatchCandidate) || fallbackAutoBatchNo;
     if (!batchNoClean) {
       setInitialModalError('Batch Number could not be generated. Please reopen the Batch Entry modal.');
       return;
