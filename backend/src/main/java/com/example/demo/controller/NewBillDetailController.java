@@ -1,6 +1,8 @@
 package com.example.demo.controller;
 
+import com.example.demo.entity.Company;
 import com.example.demo.entity.NewBillDetail;
+import com.example.demo.repository.CompanyRepository;
 import com.example.demo.service.NewBillDetailService;
 import com.example.demo.service.EmailService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +27,9 @@ public class NewBillDetailController {
 
     @Autowired
     private EmailService emailService;
+
+    @Autowired
+    private CompanyRepository companyRepository;
 
     private String activeClearPasscode = null;
     private java.time.LocalDateTime clearPasscodeExpiry = null;
@@ -78,14 +83,36 @@ public class NewBillDetailController {
         }
     }
 
-    private static final java.util.Set<String> ALLOWED_COMPANY_CODES = java.util.Set.of("C0928", "C0950", "COMP-0928", "COMP-0950", "928", "950");
-
-    private boolean isAllowedCompanyCode(String code) {
-        if (code == null || code.isBlank()) return false;
+    private String normalizeCompanyCodeKey(String code) {
+        if (code == null) return "";
         String upper = code.trim().toUpperCase();
-        if (ALLOWED_COMPANY_CODES.contains(upper)) return true;
+        if (upper.isEmpty()) return "";
         String stripped = upper.replaceFirst("^(COMP-|C)0*", "").replaceFirst("^0+", "");
-        return "928".equals(stripped) || "950".equals(stripped);
+        if (!stripped.isEmpty() && stripped.matches("\\d+")) {
+            return stripped;
+        }
+        return upper.replaceAll("[^A-Z0-9]", "");
+    }
+
+    private boolean isValidMasterCompanyCode(String code) {
+        if (code == null || code.isBlank()) return false;
+        String targetKey = normalizeCompanyCodeKey(code);
+        if (targetKey.isEmpty()) return false;
+        if (targetKey.matches("\\d+")) {
+            try {
+                if (companyRepository.findById(Long.parseLong(targetKey)).isPresent()) {
+                    return true;
+                }
+            } catch (NumberFormatException ignored) {}
+        }
+        for (Company c : companyRepository.findAll()) {
+            if (c == null) continue;
+            String cKey = normalizeCompanyCodeKey(c.getCompanyCode());
+            if (!cKey.isEmpty() && cKey.equals(targetKey)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @PostMapping(value = "/create", consumes = {MediaType.MULTIPART_FORM_DATA_VALUE})
@@ -126,9 +153,13 @@ public class NewBillDetailController {
                 }
                 bill.setReceivedDate(parsedRec);
             }
-            if (!isAllowedCompanyCode(companyCode)) {
+            if (companyCode == null || companyCode.isBlank()) {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                        .body(Map.of("message", "Company Code Validation Error: Only C0928 and C0950 are allowed.", "success", false));
+                        .body(Map.of("message", "Company Code is mandatory. Please select a valid company from Company Master.", "success", false));
+            }
+            if (!isValidMasterCompanyCode(companyCode)) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                        .body(Map.of("message", "Company Code \"" + companyCode.trim().toUpperCase() + "\" is not found in Company Master.", "success", false));
             }
             if (companyCode != null && !companyCode.isBlank()) bill.setCompanyCode(companyCode.trim().toUpperCase());
             String resolvedGst = (gstNumber != null && !gstNumber.isBlank()) ? gstNumber : companyGst;
@@ -190,8 +221,11 @@ public class NewBillDetailController {
                 }
                 b.setCompanyNameAndAddress(compAndAddr);
                 String rawBulkCode = map.get("companyCode") != null ? map.get("companyCode").toString().trim().toUpperCase() : "";
-                if (!isAllowedCompanyCode(rawBulkCode)) {
-                    throw new IllegalArgumentException("Row " + rowIdx + ": Company Code \"" + rawBulkCode + "\" is not allowed. Only C0928 and C0950 are allowed.");
+                if (rawBulkCode.isEmpty()) {
+                    throw new IllegalArgumentException("Row " + rowIdx + ": Company Code is mandatory.");
+                }
+                if (!isValidMasterCompanyCode(rawBulkCode)) {
+                    throw new IllegalArgumentException("Row " + rowIdx + ": Company Code \"" + rawBulkCode + "\" is not found in Company Master.");
                 }
                 b.setCompanyCode(rawBulkCode);
                 Object gstObj = map.get("gstNumber") != null ? map.get("gstNumber") : map.get("companyGst");

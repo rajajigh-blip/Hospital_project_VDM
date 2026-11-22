@@ -626,11 +626,13 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     return upper.replace(/[^A-Z0-9]/g, '');
   };
 
-  // Strict Company Code Whitelist: Only C0928 and C0950 are allowed
-  const ALLOWED_COMPANY_CODE_KEYS = new Set(['928', '950']);
+  // Dynamic Company Master Validation: All active Company Codes in Company Master are allowed
   const isAllowedCompanyCode = (code) => {
     const key = normalizeCompanyCodeKey(code);
-    return Boolean(key && ALLOWED_COMPANY_CODE_KEYS.has(key));
+    if (!key) return false;
+    const list = Array.isArray(dbCompanyList) ? dbCompanyList : [];
+    if (list.length === 0) return true;
+    return list.some(c => c && normalizeCompanyCodeKey(getMasterCompanyCode(c)) === key);
   };
 
   // Strict Status-Rd Date (BR Date) Future Date Validation: Past Date & Today's Date allowed; Future Date rejected
@@ -906,8 +908,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     const q = (searchTerm || '').trim().toLowerCase();
     if (!q) return true;
     const codeStr = getMasterCompanyCode(company).toLowerCase();
+    const idStr = String(company.id || '').toLowerCase();
     const gstStr = String(company.gstNumber || '').toLowerCase();
-    return company.name.toLowerCase().includes(q) || codeStr.includes(q) || gstStr.includes(q);
+    return company.name.toLowerCase().includes(q) || codeStr.includes(q) || idStr.includes(q) || gstStr.includes(q);
   });
 
   const getSelectedCompanyPendingAmount = () => {
@@ -2101,8 +2104,12 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     if (!pastedText) return;
 
     const upperText = pastedText.toUpperCase();
+    const pastedCodeKey = normalizeCompanyCodeKey(upperText);
     const safeList = Array.isArray(dbCompanyList) ? dbCompanyList : [];
-    const matched = safeList.find(c => c && c.name && c.name.trim().toUpperCase() === upperText);
+    const matched = safeList.find(c => c && (
+      (c.name && c.name.trim().toUpperCase() === upperText) ||
+      (pastedCodeKey && normalizeCompanyCodeKey(getMasterCompanyCode(c)) === pastedCodeKey)
+    ));
 
     if (matched) {
       e.preventDefault();
@@ -2119,19 +2126,25 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     setShowCompanyDropdown(true);
 
     const upperVal = val.trim().toUpperCase();
+    const valCodeKey = normalizeCompanyCodeKey(upperVal);
     const safeList = Array.isArray(dbCompanyList) ? dbCompanyList : [];
-    const matched = safeList.find(c => c && c.name && c.name.trim().toUpperCase() === upperVal);
+    const matched = safeList.find(c => c && (
+      (c.name && c.name.trim().toUpperCase() === upperVal) ||
+      (valCodeKey && normalizeCompanyCodeKey(getMasterCompanyCode(c)) === valCodeKey)
+    ));
 
     if (matched) {
       setCompanyValidationError('');
       setFormData(prev => ({
         ...prev,
+        companyCode: getMasterCompanyCode(matched),
         companyName: matched.name.toUpperCase(),
         address: (matched.address || '').toUpperCase(),
         companyGst: (matched.gstNumber || '').toUpperCase(),
         companyPhone: matched.phoneNumber || '',
         companyBank: matched.bankAccountNumber || '',
-        companyIfsc: matched.ifscCode || ''
+        companyIfsc: (matched.ifscCode || '').toUpperCase(),
+        companyBankName: (matched.bankName || '').toUpperCase()
       }));
     } else {
       if (val.trim() && !safeList.some(c => c && c.name && c.name.toLowerCase().includes(val.toLowerCase()))) {
@@ -2301,10 +2314,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       return;
     }
 
-    // Strict Validation: Only Company Codes C0928 and C0950 are allowed
+    // Dynamic Company Master Validation: Any active Company Code in Company Master is permitted
     const selectedMasterCode = getMasterCompanyCode(matchedMasterComp) || formData.companyCode || '';
-    if (!isAllowedCompanyCode(selectedMasterCode)) {
-      setError(`Company Code "${selectedMasterCode || 'N/A'}" is not permitted. Strictly ONLY C0928 and C0950 are allowed.`);
+    if (!selectedMasterCode || !isAllowedCompanyCode(selectedMasterCode)) {
+      setError(`Company Code "${selectedMasterCode || 'N/A'}" is not found in Company Master. Please select a valid registered company.`);
       return;
     }
 
@@ -2583,7 +2596,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const downloadTemplate = async () => {
     try {
       const workbook = new ExcelJS.Workbook();
-      const ws = workbook.addWorksheet('Bulk_Bills_Template');
+      const ws = workbook.addWorksheet('Bulk Sheet');
       const wsCompanies = workbook.addWorksheet('Registered_Companies');
 
       // 1. Populate Registered_Companies sheet (Centralised Company Master reference)
@@ -2620,15 +2633,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       compHeaderRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       compHeaderRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
 
-      // 2. Setup Official 11 Mandatory Bulk Excel Template Columns
+      // 2. Setup Official 11 Bulk Sheet Columns (* strictly on the 6 mandatory columns only)
       ws.columns = [
         { header: 'Company Code *', key: 'companyCode', width: 18 },
         { header: 'Company Name *', key: 'companyName', width: 34 },
-        { header: 'GST Number *', key: 'gstNumber', width: 22 },
-        { header: 'Bank Account Number *', key: 'bankAccountNumber', width: 24 },
-        { header: 'IFSC Code *', key: 'ifscCode', width: 16 },
+        { header: 'GST Number', key: 'gstNumber', width: 22 },
+        { header: 'Bank Account Number', key: 'bankAccountNumber', width: 24 },
+        { header: 'IFSC Code', key: 'ifscCode', width: 16 },
         { header: 'Bank Name', key: 'bankName', width: 26 },
-        { header: 'Full Company Address *', key: 'address', width: 42 },
+        { header: 'Full Company Address', key: 'address', width: 42 },
         { header: 'Bill Received Date *', key: 'receivedDate', width: 18 },
         { header: 'Invoice / Voucher Number *', key: 'invoiceNo', width: 24 },
         { header: 'Invoice Date *', key: 'invoiceDate', width: 16 },
@@ -2725,7 +2738,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'Bulk_Bill_Entry_Template_Company_Master.xlsx';
+      a.download = 'Bulk Sheet.xlsx';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -3024,8 +3037,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
       const resolvedCompanyCode = matchedCompany ? getMasterCompanyCode(matchedCompany) : (companyCodeRaw ? companyCodeRaw.trim().toUpperCase() : '');
       const resolvedCodeKey = normalizeCompanyCodeKey(resolvedCompanyCode);
-      if (resolvedCompanyCode && !isAllowedCompanyCode(resolvedCompanyCode)) {
-        errors.push(`Company Code "${resolvedCompanyCode}" is not allowed — Strictly ONLY C0928 and C0950 are permitted`);
+      if (resolvedCompanyCode && !matchedCompany && !isAllowedCompanyCode(resolvedCompanyCode)) {
+        errors.push(`Company Code "${resolvedCompanyCode}" is not found in Company Master`);
       }
 
       const rowRecDateCheck = receivedDateCell ? validateStrictDMYDate(receivedDateCell) : { valid: false, rawStr: '' };
@@ -3637,7 +3650,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                       { step: 1, title: 'Login Hospital System', done: true, icon: '🖥️' },
                       { step: 2, title: 'Billing Entry Menu', done: true, icon: '📋' },
                       { step: 3, title: 'Click Bulk Bill Upload', done: true, icon: '☁️' },
-                      { step: 4, title: 'Download Excel Template', done: Boolean(bulkFile), active: !bulkFile, icon: '📊', onClick: downloadTemplate },
+                      { step: 4, title: 'Download Bulk Sheet', done: Boolean(bulkFile), active: !bulkFile, icon: '📊', onClick: downloadTemplate },
                       { step: 5, title: 'Fill Invoice Details', done: Boolean(bulkFile), active: !bulkFile, icon: '✏️' },
                       { step: 6, title: 'Upload Excel File (Bulk)', done: Boolean(bulkFile), active: !bulkFile, icon: '📤', onClick: triggerBulkFileInput },
                       { step: 7, title: 'Validate & Preview Records', done: Boolean(isValidated && validationSummary && validationSummary.errorRecords === 0 && validationSummary.validRecords > 0), active: Boolean(bulkFile), icon: '🔍' },
@@ -3912,9 +3925,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                   }}
                                   style={{ display: 'flex', flexDirection: 'column', padding: '0.6rem 0.8rem', borderBottom: '1px solid #f1f5f9', cursor: 'pointer' }}
                                 >
-                                  <div style={{ fontWeight: '700', color: '#1e293b' }}>{company.id}. {company.name}</div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                                    <span style={{ backgroundColor: '#eef2ff', color: '#3730a3', border: '1px solid #c7d2fe', borderRadius: '0.25rem', padding: '0.05rem 0.38rem', fontSize: '0.74rem', fontWeight: '800', fontFamily: 'monospace' }}>
+                                      {getMasterCompanyCode(company)}
+                                    </span>
+                                    <span style={{ fontWeight: '700', color: '#1e293b' }}>{company.name}</span>
+                                  </div>
                                   {company.address && <div style={{ fontSize: '0.75rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{company.address}</div>}
-                                  {company.gstNumber && <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Code: {getMasterCompanyCode(company)} | GST: {company.gstNumber} | Ph: {company.phoneNumber || '-'}</div>}
+                                  {(company.gstNumber || company.phoneNumber) && <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>GST: {company.gstNumber || '-'} | Ph: {company.phoneNumber || '-'}</div>}
                                 </div>
                               ))
                           ) : (
@@ -3962,80 +3980,99 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                         </label>
                         <input
                           type="text"
-                          tabIndex={-1}
-                          readOnly
+                          list="single-entry-company-codes"
                           value={formData.companyCode || ''}
-                          placeholder="Auto-fetched"
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const cleanCode = raw.split(' - ')[0].trim().toUpperCase();
+                            setFormData(prev => ({ ...prev, companyCode: cleanCode }));
+                            const key = normalizeCompanyCodeKey(cleanCode);
+                            if (key) {
+                              const found = (Array.isArray(dbCompanyList) ? dbCompanyList : []).find(
+                                c => c && normalizeCompanyCodeKey(getMasterCompanyCode(c)) === key
+                              );
+                              if (found) {
+                                handleCompanySelect(found);
+                              }
+                            }
+                          }}
+                          placeholder="Select / Search Code (e.g. C0950)"
                           style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', fontWeight: '800', fontFamily: 'monospace', color: '#3730a3', backgroundColor: '#eef2ff', border: '1px solid #c7d2fe', borderRadius: '0.3rem' }}
                         />
+                        <datalist id="single-entry-company-codes">
+                          {(Array.isArray(dbCompanyList) ? dbCompanyList : []).map((c, idx) => {
+                            const codeStr = getMasterCompanyCode(c);
+                            return <option key={c.id || idx} value={codeStr}>{`${codeStr} - ${c.name || ''}`}</option>;
+                          })}
+                        </datalist>
                       </div>
 
                       <div>
                         <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
-                          GST Number <span style={{ color: '#dc2626' }}>*</span>
+                          GST Number <span style={{ color: '#64748b', fontWeight: '500' }}>(Optional)</span>
                         </label>
                         <input
                           type="text"
                           tabIndex={-1}
                           readOnly
                           value={formData.companyGst || ''}
-                          placeholder="Auto-fetched"
+                          placeholder="Auto-fetched (Optional)"
                           style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', fontWeight: '700', fontFamily: 'monospace', color: '#0f766e', backgroundColor: '#f0fdfa', border: '1px solid #99f6e4', borderRadius: '0.3rem' }}
                         />
                       </div>
 
                       <div>
                         <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
-                          Bank Account Number <span style={{ color: '#dc2626' }}>*</span>
+                          Bank Account Number <span style={{ color: '#64748b', fontWeight: '500' }}>(Optional)</span>
                         </label>
                         <input
                           type="text"
                           tabIndex={-1}
                           readOnly
                           value={formData.companyBank || ''}
-                          placeholder="Auto-fetched"
+                          placeholder="Auto-fetched (Optional)"
                           style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', fontFamily: 'monospace', color: '#1e293b', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '0.3rem' }}
                         />
                       </div>
 
                       <div>
                         <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
-                          IFSC Code <span style={{ color: '#dc2626' }}>*</span>
+                          IFSC Code <span style={{ color: '#64748b', fontWeight: '500' }}>(Optional)</span>
                         </label>
                         <input
                           type="text"
                           tabIndex={-1}
                           readOnly
                           value={formData.companyIfsc || ''}
-                          placeholder="Auto-fetched"
+                          placeholder="Auto-fetched (Optional)"
                           style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', fontFamily: 'monospace', color: '#1e293b', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '0.3rem' }}
                         />
                       </div>
 
                       <div style={{ gridColumn: '1 / -1' }}>
                         <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
-                          Bank Name <span style={{ color: '#dc2626' }}>*</span>
+                          Bank Name <span style={{ color: '#64748b', fontWeight: '500' }}>(Optional)</span>
                         </label>
                         <input
                           type="text"
                           tabIndex={-1}
                           readOnly
                           value={formData.companyBankName || ''}
-                          placeholder="Auto-fetched from Company Master"
+                          placeholder="Auto-fetched from Company Master (Optional)"
                           style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', color: '#1e293b', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '0.3rem' }}
                         />
                       </div>
 
                       <div style={{ gridColumn: '1 / -1' }}>
                         <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#475569', marginBottom: '0.15rem' }}>
-                          Full Company Address <span style={{ color: '#dc2626' }}>*</span>
+                          Full Company Address <span style={{ color: '#64748b', fontWeight: '500' }}>(Optional)</span>
                         </label>
                         <input
                           type="text"
                           tabIndex={-1}
                           readOnly
                           value={formData.address || ''}
-                          placeholder="Auto-fetched from Company Master"
+                          placeholder="Auto-fetched from Company Master (Optional)"
                           style={{ width: '100%', padding: '0.32rem 0.5rem', fontSize: '0.78rem', color: '#334155', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '0.3rem' }}
                         />
                       </div>
@@ -4419,10 +4456,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                         <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '0.75rem', padding: '0.9rem 1.15rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
                           <div>
                             <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                              <FileSpreadsheet size={22} color="#059669" /> Bulk Bill Upload (Excel / CSV)
+                              <FileSpreadsheet size={22} color="#059669" /> Bulk Sheet — Bulk Bill Upload (Excel / CSV)
                             </h2>
                             <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.8rem', color: '#64748b' }}>
-                              Step 4 → Download Excel Template • Step 5 → Fill Invoice Details • Step 6 → Upload Excel File
+                              Step 4 → Download Bulk Sheet • Step 5 → Fill Mandatory Columns (*) • Step 6 → Upload Bulk Sheet
                             </p>
                           </div>
                           <button 
@@ -4430,9 +4467,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             onClick={downloadTemplate} 
                             className="btn btn-outline"
                             style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#ecfdf5', color: '#047857', border: '1.5px solid #6ee7b7', fontWeight: '800', padding: '0.5rem 0.95rem', fontSize: '0.85rem', borderRadius: '0.5rem', boxShadow: '0 2px 4px rgba(5, 150, 105, 0.12)' }}
-                            title="Download the official 11-column Excel template with Company Master reference"
+                            title="Download Bulk Sheet (11 columns with Company Master dropdowns & auto-fill)"
                           >
-                            <Download size={15} /> Download Excel Template
+                            <Download size={15} /> Download Bulk Sheet
                           </button>
                         </div>
 
@@ -4781,10 +4818,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                     <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>#</th>
                                     <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Status</th>
                                     <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Bill Reg No</th>
-                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Received Date</th>
+                                    <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Received Date *</th>
                                     <th style={{ padding: '0.5rem 0.6rem', color: '#3730a3', backgroundColor: '#eef2ff', fontWeight: '800' }}>Company Code *</th>
                                     <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Company Name *</th>
-                                    <th style={{ padding: '0.5rem 0.6rem', color: '#0f766e', backgroundColor: '#f0fdfa', fontWeight: '800' }}>GST Number *</th>
+                                    <th style={{ padding: '0.5rem 0.6rem', color: '#0f766e', backgroundColor: '#f0fdfa', fontWeight: '700' }}>GST Number</th>
                                     <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Address</th>
                                     <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Invoice No *</th>
                                     <th style={{ padding: '0.5rem 0.6rem', color: '#475569', fontWeight: '700' }}>Invoice Date *</th>
@@ -5045,7 +5082,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               </div>
                               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(95px, 1fr))', gap: '0.4rem', overflowX: 'auto' }}>
                                 {[
-                                  { icon: '📊', label: 'Download Excel Template', bg: '#ecfdf5', border: '#86efac' },
+                                  { icon: '📊', label: 'Download Bulk Sheet', bg: '#ecfdf5', border: '#86efac' },
                                   { icon: '📝', label: 'Enter Invoice Details in Excel', bg: '#f0fdf4', border: '#86efac' },
                                   { icon: '☁️', label: 'Upload Excel File (Bulk)', bg: '#eff6ff', border: '#93c5fd' },
                                   { icon: '🔍', label: 'Validate & Preview Records', bg: '#eff6ff', border: '#93c5fd' },
