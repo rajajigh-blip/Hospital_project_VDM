@@ -4819,6 +4819,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.8rem', color: '#64748b' }}>
                               Step 4 → Download Bulk Sheet 2.0 • Step 5 → Fill Mandatory Columns (*) • Step 6 → Upload Bulk Sheet 2.0
                             </p>
+                            <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.73rem', color: '#3730a3', fontWeight: '700' }}>
+                              💡 Excel (.xlsm) Smart Tip: Double-Click A2:A10000 (Search) • Copy &amp; Paste multiple rows • A2:A50 Select செய்து <strong>Ctrl + D</strong> அழுத்தினால் 50 வரிகளுக்கும் Company Details (B:G) தானாக நிரப்பப்படும்!
+                            </p>
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                             <button 
