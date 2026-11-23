@@ -3331,15 +3331,14 @@ export default async function handler(req, res) {
       };
 
       const compRes = await db.query(`
-        SELECT id, company_code, name, address, gst_number, phone_number,
-               bank_account_number, ifsc_code, bank_name, email_id
+        SELECT *
         FROM companies
         WHERE name IS NOT NULL AND TRIM(name) <> ''
         ORDER BY UPPER(TRIM(name)) ASC, id ASC
       `);
       const companies = compRes.rows.map((row) => {
         const idNum = Number(row.id);
-        const companyCode = formatCanonCode(row.company_code, idNum);
+        const companyCode = formatCanonCode(row.company_code || row.companyCode, idNum);
         return {
           id: idNum,
           companyId: idNum,
@@ -3348,12 +3347,12 @@ export default async function handler(req, res) {
           companyCode,
           code: companyCode,
           address: String(row.address || '').trim(),
-          gstNumber: String(row.gst_number || '').trim(),
-          phoneNumber: String(row.phone_number || '').trim(),
-          bankAccountNumber: String(row.bank_account_number || '').trim(),
-          ifscCode: String(row.ifsc_code || '').trim().toUpperCase(),
-          bankName: String(row.bank_name || '').trim().toUpperCase(),
-          emailId: String(row.email_id || '').trim().toLowerCase(),
+          gstNumber: String(row.gst_number || row.gstNumber || '').trim(),
+          phoneNumber: String(row.phone_number || row.phoneNumber || '').trim(),
+          bankAccountNumber: String(row.bank_account_number || row.bankAccountNumber || '').trim(),
+          ifscCode: String(row.ifsc_code || row.ifscCode || '').trim().toUpperCase(),
+          bankName: String(row.bank_name || row.bankName || '').trim().toUpperCase(),
+          emailId: String(row.email_id || row.emailId || '').trim().toLowerCase(),
         };
       });
       return res.status(200).json({
