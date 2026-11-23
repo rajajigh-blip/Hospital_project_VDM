@@ -2922,7 +2922,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Bulk_Sheet_Master_${companiesList.length}_Companies.xlsx`;
+      a.download = 'Bulk Sheet 2.0.xlsx';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
