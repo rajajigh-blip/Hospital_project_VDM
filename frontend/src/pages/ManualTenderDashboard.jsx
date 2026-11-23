@@ -1187,6 +1187,8 @@ export default function ManualTenderDashboard({
   const [creatingDbBackup, setCreatingDbBackup] = useState(false);
   const [restoringDbBackup, setRestoringDbBackup] = useState(false);
 
+  const hydratedSqlRefKeyRef = useRef('');
+
   useEffect(() => {
     fetchQuotationDateSettingsFromSql().then((rows) => {
       if (Array.isArray(rows)) {
@@ -1195,6 +1197,52 @@ export default function ManualTenderDashboard({
       }
     });
   }, []);
+
+  // Automatically hydrate Left & Right Red-Box Comparative Statement details from PostgreSQL per Reference No.
+  useEffect(() => {
+    if (selectedRefId === CLEARED_REF_ID || !currentManualRecord.referenceNo) return;
+    const cleanRef = extractCleanRefNo(currentManualRecord.referenceNo);
+    if (!cleanRef || cleanRef.startsWith('--')) return;
+    if (!Array.isArray(quotationDateSettingsList) || quotationDateSettingsList.length === 0) return;
+
+    const matchedRow = quotationDateSettingsList.find(
+      (r) =>
+        extractCleanRefNo(r?.referenceNo || '').toLowerCase() === cleanRef.toLowerCase() &&
+        String(r?.saveStatus || '').toUpperCase() !== 'CANCELLED' &&
+        String(r?.saveStatus || '').toUpperCase() !== 'REJECTED_DELETED'
+    );
+    if (!matchedRow) return;
+
+    const hydrationKey = `${selectedRefId}::${cleanRef.toLowerCase()}::${matchedRow.updatedAt || matchedRow.savedDateTime || matchedRow.id || 'sql'}`;
+    if (hydratedSqlRefKeyRef.current === hydrationKey) return;
+    hydratedSqlRefKeyRef.current = hydrationKey;
+
+    updateCurrentManualRecord((rec) => {
+      const nextRec = {
+        ...rec,
+        wardName: matchedRow.wardName || rec.wardName,
+        financialYear: matchedRow.financialYear || rec.financialYear,
+        quotationPeriod: matchedRow.quotationPeriod || rec.quotationPeriod,
+        periodFromDate: matchedRow.periodFromDate || matchedRow.quotationPeriodFrom || rec.periodFromDate,
+        periodToDate: matchedRow.periodToDate || matchedRow.quotationPeriodTo || rec.periodToDate,
+        quotationDate: matchedRow.quotationCallDate || rec.quotationDate,
+        lastDateForReceipt: matchedRow.lastDateForReceipt || matchedRow.quotationLastDate || rec.lastDateForReceipt,
+        comparativeDate: matchedRow.comparativeStatementDate || rec.comparativeDate,
+        tenderOpenDate: matchedRow.tenderOpenDate || matchedRow.comparativeStatementDate || rec.tenderOpenDate,
+        dateSaveStatus: matchedRow.saveStatus || 'Saved',
+        dateSavedBy: matchedRow.savedBy || rec.dateSavedBy || 'Tender Assistant',
+        dateSavedAt: matchedRow.savedDateTime || rec.dateSavedAt || '',
+        dateRemarks: matchedRow.remarks || rec.dateRemarks || '',
+        isLocked: Boolean(matchedRow.lockStatus) || Boolean(rec.isLocked),
+        isDateLocked: Boolean(matchedRow.lockStatus) || Boolean(rec.isDateLocked),
+        isDateHidden: Boolean(matchedRow.hiddenStatus),
+      };
+      return {
+        ...nextRec,
+        topHalfSavedSig: computeTopHalfSig(nextRec),
+      };
+    });
+  }, [selectedRefId, currentManualRecord.referenceNo, quotationDateSettingsList]);
 
   // Automatically load SQL-saved Quotation Company List (Company ID, Name, Full Address, Email ID), Email Logs & Database Backups linked to the selected Reference No.
   useEffect(() => {
@@ -2415,13 +2463,20 @@ export default function ManualTenderDashboard({
       }
 
       updateCurrentManualRecord({
+        dateSaveStatus: 'Saved',
         dateSavedBy: savedRow?.savedBy || 'Tender Assistant',
         dateSavedAt: savedRow?.savedDateTime || nowTimeStr,
         dateRemarks: savedRow?.remarks || '',
         topHalfSavedSig: nextTopSig,
         bottomHalfSavedSig: nextBottomSig,
       });
-      setQuotationDateSettingsList(loadLocalQuotationDateSettings());
+      const freshLocal = loadLocalQuotationDateSettings();
+      setQuotationDateSettingsList(freshLocal);
+      fetchQuotationDateSettingsFromSql().then((sqlRows) => {
+        if (Array.isArray(sqlRows) && sqlRows.length > 0) {
+          setQuotationDateSettingsList(sqlRows);
+        }
+      });
       setQuotationDateBackupsList(loadLocalQuotationDateBackups());
     } finally {
       setIsSavingTopHalf(false);
@@ -3738,12 +3793,14 @@ export default function ManualTenderDashboard({
             <div style="font-size:24px;font-weight:900;color:#002060;letter-spacing:0.02em;">GOVERNMENT HOSPITAL, VIRUDHACHALAM</div>
             <div style="font-size:21px;font-weight:900;color:#002060;margin-top:4px;">அரசு மருத்துவமனை, விருத்தாசலம்</div>
             <div style="font-size:17px;font-weight:900;color:#dc2626;margin-top:4px;">Cuddalore District / கடலூர் மாவட்டம்</div>
-            <div style="margin-top:14px;">
-              <div style="display:inline-block;background:#ffffff;border:2.5px solid #dc2626;border-radius:18px;padding:8px 38px;text-align:center;">
-                <div style="font-size:20px;font-weight:900;color:#002060;line-height:1.35;">விலைப்புள்ளி கோரும் கடிதம்</div>
-                <div style="font-size:16px;font-weight:900;color:#dc2626;line-height:1.35;margin-top:2px;">(Quotation Request Letter)</div>
-              </div>
-            </div>
+            <table style="margin:14px auto 0 auto;border-collapse:separate;border-spacing:0;">
+              <tr>
+                <td style="border:2.5px solid #dc2626;border-radius:14px;padding:8px 36px;text-align:center;background:#fff5f5;">
+                  <div style="font-size:20px;font-weight:900;color:#002060;line-height:1.35;">விலைப்புள்ளி கோரும் கடிதம்</div>
+                  <div style="font-size:16px;font-weight:900;color:#dc2626;line-height:1.35;margin-top:2px;">(Quotation Request Letter)</div>
+                </td>
+              </tr>
+            </table>
           </div>
 
           <div style="padding:22px 28px;font-size:18.67px;line-height:1.65;flex:1;display:flex;flex-direction:column;">
@@ -3753,7 +3810,7 @@ export default function ManualTenderDashboard({
             </div>
 
             <div style="margin-bottom:18px;">
-              <span style="display:inline-block;background:#e0f2fe;color:#0b3558;padding:4px 16px;border-radius:12px;font-weight:900;font-size:18px;margin-bottom:8px;">பெறுநர் :</span>
+              <div style="display:table;background:#e0f2fe;color:#0b3558;padding:4px 16px;border-radius:10px;font-weight:900;font-size:18px;margin-bottom:8px;">பெறுநர் :</div>
               <div style="padding-left:22px;line-height:1.65;font-size:18.67px;font-weight:700;">
                 <div style="font-weight:900;color:#0b3558;font-size:19.5px;">${esc(companyName)},</div>
                 <div>நிறுவனத்தின் உரிமையாளர் / மேலாளர் அவர்கள்,</div>
@@ -3761,37 +3818,49 @@ export default function ManualTenderDashboard({
               </div>
             </div>
 
-            <div style="background:#dbeafe;border:1.5px solid #93c5fd;border-radius:10px;padding:12px 16px;margin-bottom:18px;font-size:18px;font-weight:800;line-height:1.55;">
+            <div style="background:#dbeafe;border:1.5px solid #93c5fd;border-radius:10px;padding:12px 16px;margin-bottom:18px;font-size:18px;font-weight:800;line-height:1.55;color:#0f172a;">
               <strong style="color:#0b3558;">பொருள் : </strong>
               அரசு மருத்துவமனை, விருத்தாசலம் – மருத்துவமனைத் தேவைக்கான பொருட்கள் கொள்முதல் செய்வது – விலைப்புள்ளி கோருதல் – தொடர்பாக. (${esc(periodText)})
             </div>
 
-            <p style="text-indent:36px;font-size:18.67px;line-height:1.8;font-weight:700;text-align:justify;margin:0 0 20px 0;">
+            <p style="text-indent:36px;font-size:18.67px;line-height:1.85;font-weight:700;text-align:left;color:#0f172a;margin:0 0 20px 0;">
               அரசு மருத்துவமனை, விருத்தாசலத்தில்
-              <span style="background:#e0f2fe;color:#0b3558;padding:2px 8px;border-radius:5px;font-weight:900;">${esc(periodText)}</span>
+              <strong style="color:#0b3558;text-decoration:underline;">${esc(periodText)}</strong>
               காலத்திற்குத் தேவையான கீழ்க்கண்ட பொருட்கள் கொள்முதல் செய்வதற்காக, தாங்கள் வழங்கக்கூடிய குறைந்த விலைப்புள்ளியை
-              <span style="background:#facc15;color:#991b1b;padding:2px 10px;border-radius:6px;font-weight:900;">${esc(lastDateText)}</span>-க்குள் இம்மருத்துவமனைக்கு அனுப்பி வைக்குமாறு கேட்டுக்கொள்ளப்படுகிறது.
+              <strong style="color:#b91c1c;text-decoration:underline;">${esc(lastDateText)}</strong>-க்குள் இம்மருத்துவமனைக்கு அனுப்பி வைக்குமாறு கேட்டுக்கொள்ளப்படுகிறது.
             </p>
 
-            <div style="text-align:center;margin:8px 0 0 0;">
-              <span style="display:inline-block;background:#9d174d;color:#ffffff;padding:8px 28px;border-radius:18px;font-weight:900;font-size:18.67px;">
-                தேவையான பொருட்களின் விவரம் இணைக்கப்பட்டுள்ளது.
-              </span>
-            </div>
+            <table style="margin:8px auto 0 auto;border-collapse:separate;border-spacing:0;">
+              <tr>
+                <td style="background:#9d174d;color:#ffffff;padding:8px 28px;border-radius:14px;font-weight:900;font-size:18.67px;text-align:center;">
+                  தேவையான பொருட்களின் விவரம் இணைக்கப்பட்டுள்ளது.
+                </td>
+              </tr>
+            </table>
 
             <!-- 2-line spacing before இப்படிக்கு -->
             <div style="height:48px;"></div>
 
-            <p style="font-size:17.5px;font-weight:700;line-height:1.65;margin:0 0 28px 0;">
+            <p style="font-size:17.5px;font-weight:700;line-height:1.65;color:#0f172a;margin:0 0 28px 0;">
               மேற்கண்ட பொருட்களுக்கான விலைப்புள்ளியில் பொருளின் விலை, வரிகள் மற்றும் இதர கட்டண விவரங்களைத் தெளிவாகக் குறிப்பிடுமாறு கேட்டுக் கொள்ளப்படுகிறது. (இத்துடன் இணைக்கப்பட்டுள்ள <strong>விலைப் புள்ளி படிவம் / QUOTATION FORM</strong>-ல் விலை விவரங்களை நிரப்பி அனுப்பவும்).
             </p>
 
-            <div style="text-align:right;margin-top:auto;padding-top:16px;">
-              <div style="display:inline-block;text-align:center;min-width:300px;">
-                <div style="font-weight:900;font-size:18.67px;margin-bottom:10px;">இப்படிக்கு,</div>
-                <div style="background:#dbeafe;color:#0b3558;padding:6px 18px;border-radius:14px;font-weight:900;font-size:18px;display:inline-block;margin-bottom:6px;">${esc(quotationSignatoryTamil)}</div>
-                <div style="font-weight:800;font-size:17.5px;">அரசு மருத்துவமனை, விருத்தாசலம்.</div>
-              </div>
+            <div style="margin-top:auto;padding-top:16px;">
+              <table style="margin-left:auto;border-collapse:separate;border-spacing:0;min-width:300px;">
+                <tr>
+                  <td style="text-align:center;">
+                    <div style="font-weight:900;font-size:18.67px;color:#0f172a;margin-bottom:10px;">இப்படிக்கு,</div>
+                    <table style="margin:0 auto 6px auto;border-collapse:separate;border-spacing:0;">
+                      <tr>
+                        <td style="background:#dbeafe;color:#0b3558;padding:6px 18px;border-radius:12px;font-weight:900;font-size:18px;text-align:center;">
+                          ${esc(quotationSignatoryTamil)}
+                        </td>
+                      </tr>
+                    </table>
+                    <div style="font-weight:800;font-size:17.5px;color:#0f172a;">அரசு மருத்துவமனை, விருத்தாசலம்.</div>
+                  </td>
+                </tr>
+              </table>
             </div>
           </div>
         </div>
@@ -3871,11 +3940,13 @@ export default function ManualTenderDashboard({
                 <div style="font-size:22px;font-weight:900;letter-spacing:0.03em;">GOVERNMENT HOSPITAL, VIRUDHACHALAM</div>
                 <div style="font-size:20px;font-weight:900;margin-top:3px;">அரசு மருத்துவமனை, விருத்தாசலம்</div>
                 <div style="font-size:15px;font-weight:800;color:#e2e8f0;margin-top:3px;">Cuddalore District / கடலூர் மாவட்டம்</div>
-                <div style="margin-top:10px;">
-                  <span style="display:inline-block;background:#dbeafe;color:#0b3558;padding:6px 32px;border-radius:999px;font-weight:900;font-size:17px;border:1.5px solid #93c5fd;">
-                    விலைப் புள்ளி படிவம் / QUOTATION FORM
-                  </span>
-                </div>
+                <table style="margin:10px auto 0 auto;border-collapse:separate;border-spacing:0;">
+                  <tr>
+                    <td style="background:#dbeafe;color:#0b3558;padding:6px 32px;border-radius:18px;font-weight:900;font-size:17px;border:1.5px solid #93c5fd;text-align:center;">
+                      விலைப் புள்ளி படிவம் / QUOTATION FORM
+                    </td>
+                  </tr>
+                </table>
               </div>
 
               <div style="padding:16px 20px;flex:1;display:flex;flex-direction:column;">
@@ -4542,12 +4613,23 @@ export default function ManualTenderDashboard({
                 }}
               >
                 {(() => {
+                  const cleanCurrentRef = extractCleanRefNo(currentManualRecord.referenceNo || '');
+                  const sqlSavedRowForCurrentRef = (quotationDateSettingsList || []).find(
+                    (r) =>
+                      cleanCurrentRef &&
+                      extractCleanRefNo(r?.referenceNo || '').toLowerCase() === cleanCurrentRef.toLowerCase() &&
+                      String(r?.saveStatus || '').toUpperCase() === 'SAVED'
+                  );
+                  const isRedBoxSavedInDb =
+                    Boolean(sqlSavedRowForCurrentRef) ||
+                    (currentManualRecord.dateSaveStatus === 'Saved' && isTopHalfAlreadySaved);
+                  const isEverythingSavedUnchanged =
+                    isRedBoxSavedInDb && !isTopHalfModifiedAfterSave && !isBottomHalfModifiedAfterSave;
                   const isFirstSaveDisabled =
                     Boolean(currentManualRecord.isLocked) ||
                     currentManualRecord.isClearedState ||
-                    isSavingTopHalf;
-                  const isEverythingSavedUnchanged =
-                    isTopHalfAlreadySaved && isBottomHalfAlreadySaved && !isTopHalfModifiedAfterSave && !isBottomHalfModifiedAfterSave;
+                    isSavingTopHalf ||
+                    isEverythingSavedUnchanged;
                   return (
                     <button
                       type="button"
@@ -4556,7 +4638,9 @@ export default function ManualTenderDashboard({
                       title={
                         currentManualRecord.isLocked
                           ? 'Comparative Statement is Locked in SQL Database (Read-Only)'
-                          : 'Save Unit, Required Qty., TNMSC Rate (₹), Old Rate (₹), Company Quoted Rates (₹), Dates & Company List permanently in SQL Database'
+                          : isEverythingSavedUnchanged
+                          ? `Reference No. ${cleanCurrentRef} விவரங்கள் ஏற்கனவே PostgreSQL Database-ல் சேமிக்கப்பட்டுவிட்டன (Save Disabled — Duplicate அனுமதியில்லை)`
+                          : 'Save Reference No., Quotation Period, Financial Year, From/To Date, Ward & All 4 Dates permanently in PostgreSQL Database'
                       }
                       style={{
                         backgroundColor: isFirstSaveDisabled ? '#94a3b8' : '#16a34a',
@@ -4567,7 +4651,7 @@ export default function ManualTenderDashboard({
                         fontWeight: '900',
                         fontSize: '0.84rem',
                         cursor: isFirstSaveDisabled ? 'not-allowed' : 'pointer',
-                        opacity: isFirstSaveDisabled ? 0.65 : 1,
+                        opacity: isFirstSaveDisabled ? 0.72 : 1,
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '5px',
@@ -6776,87 +6860,115 @@ export default function ManualTenderDashboard({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      {/* ── QUICK QUOTATION PERIOD & 4 DATES TOP BAR (Always visible in Tender Assistant Dashboard) ── */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-          gap: '0.75rem',
-          backgroundColor: '#f8fafc',
-          border: '1.5px solid #93c5fd',
-          borderRadius: '10px',
-          padding: '0.65rem 0.9rem',
-          alignItems: 'center',
-        }}
-      >
-        {/* Left: Quotation Period (From / To) */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', backgroundColor: '#eff6ff', padding: '0.5rem 0.7rem', borderRadius: '8px', border: '1px solid #bfdbfe' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', flexWrap: 'wrap' }}>
-            <span style={{ fontWeight: '900', fontSize: '0.78rem', color: '#1e3a8a' }}>
-              Quotation Period <span style={{ color: '#dc2626' }}>*</span>
-            </span>
-            <span style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0369a1' }}>
-              {dynamicQuotationPeriodDisplay || 'Select Dates'}
-            </span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-            <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#334155' }}>From *:</label>
-            <input
-              type="date"
-              value={currentManualRecord.quotationPeriodFrom || ''}
-              onChange={(e) => updateCurrentManualRecord({ quotationPeriodFrom: e.target.value })}
-              style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #93c5fd', borderRadius: '5px', backgroundColor: '#ffffff' }}
-            />
-            <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#334155' }}>To *:</label>
-            <input
-              type="date"
-              value={currentManualRecord.quotationPeriodTo || ''}
-              onChange={(e) => updateCurrentManualRecord({ quotationPeriodTo: e.target.value })}
-              style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #93c5fd', borderRadius: '5px', backgroundColor: '#ffffff' }}
-            />
-          </div>
-        </div>
+      {/* ── QUICK QUOTATION PERIOD & 4 DATES TOP BAR (Always visible & synced with Comparative Statement DB fields) ── */}
+      {(() => {
+        const toIsoForDateInput = (val) => {
+          const s = String(val || '').trim();
+          if (!s) return '';
+          if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+          const m = s.match(/^(\d{2})[-/.](\d{2})[-/.](\d{4})$/);
+          return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
+        };
+        const fromIsoToDmy = (val) => {
+          const s = String(val || '').trim();
+          const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+          return m ? `${m[3]}-${m[2]}-${m[1]}` : s;
+        };
+        return (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+              gap: '0.75rem',
+              backgroundColor: '#f8fafc',
+              border: '1.5px solid #93c5fd',
+              borderRadius: '10px',
+              padding: '0.65rem 0.9rem',
+              alignItems: 'center',
+            }}
+          >
+            {/* Left: Quotation Period (From / To) */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', backgroundColor: '#eff6ff', padding: '0.5rem 0.7rem', borderRadius: '8px', border: '1px solid #bfdbfe' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: '900', fontSize: '0.78rem', color: '#1e3a8a' }}>
+                  Quotation Period <span style={{ color: '#dc2626' }}>*</span>
+                </span>
+                <span style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0369a1' }}>
+                  {dynamicQuotationPeriodDisplay || 'Select Dates'}
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#334155' }}>From *:</label>
+                <input
+                  type="date"
+                  disabled={isTopHalfRedRoundLocked}
+                  value={toIsoForDateInput(currentManualRecord.periodFromDate || currentManualRecord.quotationPeriodFrom)}
+                  onChange={(e) => {
+                    const dmy = fromIsoToDmy(e.target.value);
+                    updateCurrentManualRecord({ periodFromDate: dmy, quotationPeriodFrom: dmy });
+                  }}
+                  style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #93c5fd', borderRadius: '5px', backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff' }}
+                />
+                <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#334155' }}>To *:</label>
+                <input
+                  type="date"
+                  disabled={isTopHalfRedRoundLocked}
+                  value={toIsoForDateInput(currentManualRecord.periodToDate || currentManualRecord.quotationPeriodTo)}
+                  onChange={(e) => {
+                    const dmy = fromIsoToDmy(e.target.value);
+                    updateCurrentManualRecord({ periodToDate: dmy, quotationPeriodTo: dmy });
+                  }}
+                  style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #93c5fd', borderRadius: '5px', backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff' }}
+                />
+              </div>
+            </div>
 
-        {/* Right: 4 Mandatory Quotation Dates */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.45rem' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-            <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>Quotation Call Date <span style={{ color: '#dc2626' }}>*</span></label>
-            <input
-              type="date"
-              value={currentManualRecord.quotationDate || ''}
-              onChange={(e) => updateCurrentManualRecord({ quotationDate: e.target.value })}
-              style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #cbd5e1', borderRadius: '5px', backgroundColor: '#ffffff' }}
-            />
+            {/* Right: 4 Mandatory Quotation Dates */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.45rem' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>Quotation Call Date <span style={{ color: '#dc2626' }}>*</span></label>
+                <input
+                  type="date"
+                  disabled={isTopHalfRedRoundLocked}
+                  value={toIsoForDateInput(currentManualRecord.quotationDate)}
+                  onChange={(e) => updateCurrentManualRecord({ quotationDate: fromIsoToDmy(e.target.value) })}
+                  style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #cbd5e1', borderRadius: '5px', backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff' }}
+                />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#991b1b' }}>Last Date for Receipt <span style={{ color: '#dc2626' }}>*</span></label>
+                <input
+                  type="date"
+                  disabled={isTopHalfRedRoundLocked}
+                  value={toIsoForDateInput(currentManualRecord.lastDateForReceipt)}
+                  onChange={(e) => updateCurrentManualRecord({ lastDateForReceipt: fromIsoToDmy(e.target.value) })}
+                  style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #fca5a5', borderRadius: '5px', backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#fff1f2' }}
+                />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>Comparative Statement Date <span style={{ color: '#dc2626' }}>*</span></label>
+                <input
+                  type="date"
+                  disabled={isTopHalfRedRoundLocked}
+                  value={toIsoForDateInput(currentManualRecord.comparativeDate)}
+                  onChange={(e) => updateCurrentManualRecord({ comparativeDate: fromIsoToDmy(e.target.value) })}
+                  style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #cbd5e1', borderRadius: '5px', backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff' }}
+                />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>Tender Open Date <span style={{ color: '#dc2626' }}>*</span></label>
+                <input
+                  type="date"
+                  disabled={isTopHalfRedRoundLocked}
+                  value={toIsoForDateInput(currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate)}
+                  onChange={(e) => updateCurrentManualRecord({ tenderOpenDate: fromIsoToDmy(e.target.value) })}
+                  style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #cbd5e1', borderRadius: '5px', backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff' }}
+                />
+              </div>
+            </div>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-            <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#991b1b' }}>Last Date for Receipt <span style={{ color: '#dc2626' }}>*</span></label>
-            <input
-              type="date"
-              value={currentManualRecord.lastDateForReceipt || ''}
-              onChange={(e) => updateCurrentManualRecord({ lastDateForReceipt: e.target.value })}
-              style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #fca5a5', borderRadius: '5px', backgroundColor: '#fff1f2' }}
-            />
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-            <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>Comparative Statement Date <span style={{ color: '#dc2626' }}>*</span></label>
-            <input
-              type="date"
-              value={currentManualRecord.comparativeStatementDate || ''}
-              onChange={(e) => updateCurrentManualRecord({ comparativeStatementDate: e.target.value })}
-              style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #cbd5e1', borderRadius: '5px', backgroundColor: '#ffffff' }}
-            />
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-            <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>Tender Open Date <span style={{ color: '#dc2626' }}>*</span></label>
-            <input
-              type="date"
-              value={currentManualRecord.tenderOpenDate || ''}
-              onChange={(e) => updateCurrentManualRecord({ tenderOpenDate: e.target.value })}
-              style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #cbd5e1', borderRadius: '5px', backgroundColor: '#ffffff' }}
-            />
-          </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* ── TOP-LEFT CORNER WINDOW NAVIGATION BUTTONS (Left Side Only – Opens Only the Clicked Particular Window) ── */}
       <div
