@@ -1,6 +1,8 @@
 {
   "buildCommand": "npm install && npm run build",
   "rewrites": [
+    { "source": "/api/companies-master-live", "destination": "/api/tenders-sql?route=companies-master-live" },
+    { "source": "/api/bulk-upload-staging", "destination": "/api/tenders-sql?route=bulk-upload-staging" },
     { "source": "/api/send-vendor-otp", "destination": "/api/send-vendor-otp" },
     { "source": "/api/bills-workflow-sync", "destination": "/api/tenders-sql?route=bills-workflow-sync" },
     { "source": "/api/discharge-date-audit", "destination": "/api/tenders-sql?route=discharge-date-audit" },

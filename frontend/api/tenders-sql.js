@@ -567,14 +567,17 @@ function buildQuotationPeriodDisplayServer({
   periodToDate,
   explicitDisplay,
 }) {
-  const explicit = String(explicitDisplay || '').trim();
-  if (explicit && /\d{4}\s+to\s+.*\d{4}/i.test(explicit)) {
-    return explicit;
-  }
+  // 1. Explicit valid periodFromDate and periodToDate from PostgreSQL database take highest priority
   const fromParts = parseDatePartsFlexible(periodFromDate);
   const toParts = parseDatePartsFlexible(periodToDate);
   if (fromParts && toParts) {
     return `${MONTH_NAMES_FULL[fromParts.month - 1]} ${fromParts.year} to ${MONTH_NAMES_FULL[toParts.month - 1]} ${toParts.year}`;
+  }
+
+  // 2. Fallback to explicitDisplay if provided
+  const explicit = String(explicitDisplay || '').trim();
+  if (explicit && /\d{4}\s+to\s+.*\d{4}/i.test(explicit)) {
+    return explicit;
   }
   const fyMatch = String(financialYear || '2026-2027').match(/(\d{4})\D+(\d{4})/);
   const startYr = fyMatch ? parseInt(fyMatch[1], 10) : 2026;
@@ -3311,6 +3314,198 @@ export default async function handler(req, res) {
     }
 
     // ---------------------------------------------------------
+    // 13B. LIVE COMPLETE COMPANY MASTER (/api/companies-master-live)
+    //      Direct PostgreSQL A-Z query for Dynamic Bulk Excel Template downloads
+    // ---------------------------------------------------------
+    if (route === 'companies-master-live') {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      const formatCanonCode = (rawCode, id) => {
+        const numId = Number(id);
+        if (rawCode && String(rawCode).trim() !== '') {
+          const upper = String(rawCode).trim().toUpperCase();
+          const stripped = upper.replace(/^(COMP-|C)0*/, '').replace(/^0+/, '');
+          if (stripped && /^\d+$/.test(stripped)) return `C${stripped}`;
+          return upper.startsWith('C') ? upper : `C${upper}`;
+        }
+        return (!isNaN(numId) && numId > 0) ? `C${numId}` : '';
+      };
+
+      const compRes = await db.query(`
+        SELECT id, company_code, name, address, gst_number, phone_number,
+               bank_account_number, ifsc_code, bank_name, email_id
+        FROM companies
+        WHERE name IS NOT NULL AND TRIM(name) <> ''
+        ORDER BY UPPER(TRIM(name)) ASC, id ASC
+      `);
+      const companies = compRes.rows.map((row) => {
+        const idNum = Number(row.id);
+        const companyCode = formatCanonCode(row.company_code, idNum);
+        return {
+          id: idNum,
+          companyId: idNum,
+          originalId: idNum,
+          name: String(row.name || '').trim().toUpperCase(),
+          companyCode,
+          code: companyCode,
+          address: String(row.address || '').trim(),
+          gstNumber: String(row.gst_number || '').trim(),
+          phoneNumber: String(row.phone_number || '').trim(),
+          bankAccountNumber: String(row.bank_account_number || '').trim(),
+          ifscCode: String(row.ifsc_code || '').trim().toUpperCase(),
+          bankName: String(row.bank_name || '').trim().toUpperCase(),
+          emailId: String(row.email_id || '').trim().toLowerCase(),
+        };
+      });
+      return res.status(200).json({
+        success: true,
+        total: companies.length,
+        fetchedAt: new Date().toISOString(),
+        companies,
+      });
+    }
+
+    // ---------------------------------------------------------
+    // 13C. BULK UPLOAD STAGING PERSISTENCE (/api/bulk-upload-staging)
+    //      Zero-data-loss PostgreSQL staging for invalid & pending Excel records
+    // ---------------------------------------------------------
+    if (route === 'bulk-upload-staging') {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS bulk_upload_staging_records (
+          record_id TEXT PRIMARY KEY,
+          upload_batch_id TEXT NOT NULL,
+          file_name TEXT NOT NULL,
+          row_number INTEGER NOT NULL,
+          status TEXT NOT NULL,
+          original_data JSONB NOT NULL,
+          current_data JSONB NOT NULL,
+          validation_errors JSONB DEFAULT '[]'::jsonb,
+          remarks TEXT DEFAULT '',
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          updated_at TIMESTAMPTZ DEFAULT NOW()
+        );
+      `);
+      await safeExec(db, `CREATE INDEX IF NOT EXISTS idx_bulk_staging_batch ON bulk_upload_staging_records (upload_batch_id)`);
+      await safeExec(db, `CREATE INDEX IF NOT EXISTS idx_bulk_staging_status ON bulk_upload_staging_records (status)`);
+
+      if (req.method === 'GET') {
+        let targetBatchId = req.query?.batchId || null;
+        if (!targetBatchId) {
+          const latestRes = await db.query(`
+            SELECT upload_batch_id
+            FROM bulk_upload_staging_records
+            WHERE status IN ('INVALID_PENDING', 'VALID_READY', 'CORRECTED_READY')
+            ORDER BY updated_at DESC
+            LIMIT 1
+          `);
+          if (latestRes.rows.length > 0) targetBatchId = latestRes.rows[0].upload_batch_id;
+        }
+        if (!targetBatchId) {
+          return res.status(200).json({ success: true, activeBatch: null, records: [] });
+        }
+        const rowsRes = await db.query(
+          `SELECT record_id, upload_batch_id, file_name, row_number, status, original_data, current_data, validation_errors, remarks, created_at, updated_at
+           FROM bulk_upload_staging_records
+           WHERE upload_batch_id = $1 AND status <> 'CANCELLED'
+           ORDER BY row_number ASC`,
+          [targetBatchId]
+        );
+        const records = rowsRes.rows;
+        return res.status(200).json({
+          success: true,
+          activeBatch: {
+            uploadBatchId: targetBatchId,
+            fileName: records[0]?.file_name || 'Pending_Bulk_Upload.xlsx',
+            totalRecords: records.length,
+            uploadedCount: records.filter(r => r.status === 'UPLOADED_SAVED').length,
+            validReadyCount: records.filter(r => r.status === 'VALID_READY' || r.status === 'CORRECTED_READY').length,
+            invalidPendingCount: records.filter(r => r.status === 'INVALID_PENDING').length,
+          },
+          records,
+        });
+      }
+
+      if (req.method === 'POST') {
+        const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+        const { action } = body;
+        if (action === 'SAVE_BATCH') {
+          const { uploadBatchId, fileName, records } = body;
+          if (!uploadBatchId || !Array.isArray(records) || records.length === 0) {
+            return res.status(400).json({ success: false, message: 'Missing uploadBatchId or records' });
+          }
+          for (const rec of records) {
+            const recordId = rec.recordId || `${uploadBatchId}_R${rec.rowNumber}`;
+            await db.query(
+              `INSERT INTO bulk_upload_staging_records
+                (record_id, upload_batch_id, file_name, row_number, status, original_data, current_data, validation_errors, remarks, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9, NOW())
+               ON CONFLICT (record_id) DO UPDATE SET
+                 status = EXCLUDED.status,
+                 current_data = EXCLUDED.current_data,
+                 validation_errors = EXCLUDED.validation_errors,
+                 remarks = EXCLUDED.remarks,
+                 updated_at = NOW()`,
+              [
+                recordId,
+                uploadBatchId,
+                fileName || 'Bulk_Upload.xlsx',
+                Number(rec.rowNumber) || 1,
+                rec.status || 'INVALID_PENDING',
+                JSON.stringify(rec.originalData || rec.currentData || {}),
+                JSON.stringify(rec.currentData || rec.originalData || {}),
+                JSON.stringify(Array.isArray(rec.validationErrors) ? rec.validationErrors : []),
+                String(rec.remarks || ''),
+              ]
+            );
+          }
+          return res.status(200).json({ success: true, savedCount: records.length, uploadBatchId });
+        }
+        if (action === 'MARK_UPLOADED') {
+          const { uploadBatchId, recordIds } = body;
+          if (!uploadBatchId || !Array.isArray(recordIds) || recordIds.length === 0) {
+            return res.status(400).json({ success: false, message: 'Missing uploadBatchId or recordIds' });
+          }
+          await db.query(
+            `UPDATE bulk_upload_staging_records
+             SET status = 'UPLOADED_SAVED', validation_errors = '[]'::jsonb, remarks = 'Uploaded – Permanently Saved', updated_at = NOW()
+             WHERE upload_batch_id = $1 AND record_id = ANY($2::text[])`,
+            [uploadBatchId, recordIds]
+          );
+          return res.status(200).json({ success: true, updatedCount: recordIds.length });
+        }
+        if (action === 'UPDATE_ROW') {
+          const { recordId, currentData, status, validationErrors, remarks } = body;
+          if (!recordId) return res.status(400).json({ success: false, message: 'Missing recordId' });
+          await db.query(
+            `UPDATE bulk_upload_staging_records
+             SET current_data = $2::jsonb, status = $3, validation_errors = $4::jsonb, remarks = $5, updated_at = NOW()
+             WHERE record_id = $1`,
+            [
+              recordId,
+              JSON.stringify(currentData || {}),
+              status || 'INVALID_PENDING',
+              JSON.stringify(Array.isArray(validationErrors) ? validationErrors : []),
+              String(remarks || ''),
+            ]
+          );
+          return res.status(200).json({ success: true, recordId });
+        }
+        if (action === 'CANCEL_BATCH') {
+          const { uploadBatchId } = body;
+          if (!uploadBatchId) return res.status(400).json({ success: false, message: 'Missing uploadBatchId' });
+          await db.query(
+            `UPDATE bulk_upload_staging_records
+             SET status = 'CANCELLED', updated_at = NOW()
+             WHERE upload_batch_id = $1 AND status <> 'UPLOADED_SAVED'`,
+            [uploadBatchId]
+          );
+          return res.status(200).json({ success: true, cancelledBatchId: uploadBatchId });
+        }
+        return res.status(400).json({ success: false, message: 'Unknown action' });
+      }
+      return res.status(405).json({ success: false, message: 'Method not allowed' });
+    }
+
+    // ---------------------------------------------------------
     // 14. BILLS WORKFLOW DIRECT SQL SYNC (/api/bills-workflow-sync)
     //     Permanent storage, B1/CMCHIS forwarding, status management & audit trail
     // ---------------------------------------------------------
@@ -3492,7 +3687,7 @@ export default async function handler(req, res) {
           if (k && !companyMap.has(k)) {
             companyMap.set(k, {
               id: Number(c.id),
-              companyCode: c.company_code || `COMP-${String(c.id).padStart(4, '0')}`,
+              companyCode: c.company_code ? String(c.company_code).trim().toUpperCase().replace(/^(COMP-|C)0*(\d+)$/, 'C$2') : `C${Number(c.id)}`,
               name: String(c.name || '').split(',')[0].trim().toUpperCase(),
               address: String(c.address || '').trim().toUpperCase()
             });
