@@ -218,7 +218,7 @@ async function logQuotationEmailAttemptToDb({
   }
 }
 
-function sendGmailSmtpOverTls({ recipients, subject, textBody, htmlBody }) {
+function sendGmailSmtpOverTls({ recipients, subject, textBody, htmlBody, attachments = [] }) {
   const recipientList = Array.isArray(recipients) && recipients.length > 0
     ? recipients
     : parseAndValidateRecipientEmails(recipients).valid;
@@ -238,7 +238,7 @@ function sendGmailSmtpOverTls({ recipients, subject, textBody, htmlBody }) {
       () => {}
     );
 
-    socket.setTimeout(20000);
+    socket.setTimeout(45000);
 
     let buffer = '';
     let step = 0;
@@ -260,35 +260,89 @@ function sendGmailSmtpOverTls({ recipients, subject, textBody, htmlBody }) {
       socket.write(line + '\r\n');
     };
 
-    const boundary = '----=_Part_GHVDM_ETENDER_' + Date.now();
+    const altBoundary = '----=_Alt_GHVDM_ETENDER_' + Date.now();
+    const mixedBoundary = '----=_Mixed_GHVDM_ETENDER_' + Date.now();
     const toHeaderFormatted = recipientList.map((addr) => `<${addr}>`).join(', ');
     const encodedSubject = '=?UTF-8?B?' + Buffer.from(String(subject), 'utf8').toString('base64') + '?=';
     const msgId = `<etender-${Date.now()}-${crypto.randomBytes(6).toString('hex')}@ghvdm.org>`;
 
-    const mimeMessage = [
-      `From: "GH Virudhachalam E-Tender Cell" <${SMTP_USER}>`,
-      `To: ${toHeaderFormatted}`,
-      `Subject: ${encodedSubject}`,
-      `Message-ID: ${msgId}`,
-      `Date: ${new Date().toUTCString()}`,
-      `MIME-Version: 1.0`,
-      `Content-Type: multipart/alternative; boundary="${boundary}"`,
-      ``,
-      `--${boundary}`,
-      `Content-Type: text/plain; charset="UTF-8"`,
-      `Content-Transfer-Encoding: 8bit`,
-      ``,
-      textBody,
-      ``,
-      `--${boundary}`,
-      `Content-Type: text/html; charset="UTF-8"`,
-      `Content-Transfer-Encoding: 8bit`,
-      ``,
-      htmlBody,
-      ``,
-      `--${boundary}--`,
-      `.`,
-    ].join('\r\n');
+    const validAttachments = (Array.isArray(attachments) ? attachments : []).filter(
+      (a) => a && a.filename && a.contentBase64
+    );
+
+    const wrapBase64 = (b64) => String(b64).replace(/\s+/g, '').replace(/(.{76})/g, '$1\r\n');
+
+    let mimeMessage;
+    if (validAttachments.length > 0) {
+      const mimeParts = [
+        `From: "GH Virudhachalam E-Tender Cell" <${SMTP_USER}>`,
+        `To: ${toHeaderFormatted}`,
+        `Subject: ${encodedSubject}`,
+        `Message-ID: ${msgId}`,
+        `Date: ${new Date().toUTCString()}`,
+        `MIME-Version: 1.0`,
+        `Content-Type: multipart/mixed; boundary="${mixedBoundary}"`,
+        ``,
+        `--${mixedBoundary}`,
+        `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+        ``,
+        `--${altBoundary}`,
+        `Content-Type: text/plain; charset="UTF-8"`,
+        `Content-Transfer-Encoding: 8bit`,
+        ``,
+        textBody,
+        ``,
+        `--${altBoundary}`,
+        `Content-Type: text/html; charset="UTF-8"`,
+        `Content-Transfer-Encoding: 8bit`,
+        ``,
+        htmlBody,
+        ``,
+        `--${altBoundary}--`,
+      ];
+
+      for (const att of validAttachments) {
+        const safeFilename = String(att.filename).replace(/["\r\n]/g, '_');
+        const mimeType = att.contentType || 'application/pdf';
+        mimeParts.push(
+          ``,
+          `--${mixedBoundary}`,
+          `Content-Type: ${mimeType}; name="${safeFilename}"`,
+          `Content-Disposition: attachment; filename="${safeFilename}"`,
+          `Content-Transfer-Encoding: base64`,
+          ``,
+          wrapBase64(att.contentBase64)
+        );
+      }
+
+      mimeParts.push(``, `--${mixedBoundary}--`, `.`);
+      mimeMessage = mimeParts.join('\r\n');
+    } else {
+      mimeMessage = [
+        `From: "GH Virudhachalam E-Tender Cell" <${SMTP_USER}>`,
+        `To: ${toHeaderFormatted}`,
+        `Subject: ${encodedSubject}`,
+        `Message-ID: ${msgId}`,
+        `Date: ${new Date().toUTCString()}`,
+        `MIME-Version: 1.0`,
+        `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+        ``,
+        `--${altBoundary}`,
+        `Content-Type: text/plain; charset="UTF-8"`,
+        `Content-Transfer-Encoding: 8bit`,
+        ``,
+        textBody,
+        ``,
+        `--${altBoundary}`,
+        `Content-Type: text/html; charset="UTF-8"`,
+        `Content-Transfer-Encoding: 8bit`,
+        ``,
+        htmlBody,
+        ``,
+        `--${altBoundary}--`,
+        `.`,
+      ].join('\r\n');
+    }
 
     socket.on('data', (chunk) => {
       buffer += chunk.toString('utf8');
@@ -441,11 +495,21 @@ export default async function handler(req, res) {
         </div>
       `;
 
+      const incomingAttachments = Array.isArray(body.attachments) ? [...body.attachments] : [];
+      if (body.pdfBase64 && body.pdfFilename) {
+        incomingAttachments.push({
+          filename: String(body.pdfFilename),
+          contentBase64: String(body.pdfBase64).replace(/^data:application\/pdf;base64,/i, ''),
+          contentType: 'application/pdf',
+        });
+      }
+
       await sendGmailSmtpOverTls({
         recipients: validRecipients,
         subject,
         textBody: content || subject,
         htmlBody: directHtmlBody,
+        attachments: incomingAttachments,
       });
 
       const logMeta = await logQuotationEmailAttemptToDb({
