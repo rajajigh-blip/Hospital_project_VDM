@@ -1,0 +1,17 @@
+' Paste this into the Worksheet code module of "Bulk_Bills_Template1"
+' (ALT + F11 -> Microsoft Excel Objects -> Double-click "Bulk_Bills_Template1")
+
+Option Explicit
+
+Private Sub Worksheet_SelectionChange(ByVal Target As Range)
+    On Error GoTo SafeExit
+
+    ' Trigger only when a single cell in Column A (Rows 2 to 10000) is selected
+    If Target.CountLarge > 1 Then Exit Sub
+
+    If Target.Column = 1 And Target.Row >= 2 And Target.Row <= 10000 Then
+        ShowCompanySearch Target
+    End If
+
+SafeExit:
+End Sub
