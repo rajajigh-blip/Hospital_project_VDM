@@ -507,6 +507,9 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [bulkFile, setBulkFile] = useState(null);
   const [bulkData, setBulkData] = useState([]);
   const [bulkCompanyCodeQuery, setBulkCompanyCodeQuery] = useState('');
+  const [bulkSelectedCompany, setBulkSelectedCompany] = useState(null);
+  const [showBulkCompanyDropdown, setShowBulkCompanyDropdown] = useState(false);
+  const [bulkCompanyHighlightIdx, setBulkCompanyHighlightIdx] = useState(0);
   const [copiedBulkCode, setCopiedBulkCode] = useState('');
   const [validatedRows, setValidatedRows] = useState([]);
   const [validationSummary, setValidationSummary] = useState(null);
@@ -2856,8 +2859,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const buildCodeFromNameFormula = (rowNum) =>
         `IF(A${rowNum}<>"",IFERROR(INDEX(${codeRange},MATCH(A${rowNum},${nameRange},0)),""),"")`;
 
-      // 3. Add 3 Sample Rows using first registered company from A-Z Company Master
-      const firstComp = companiesList[0] || {};
+      // 3. Add 3 Sample Rows using selected Bulk Company (if chosen) or first registered company from A-Z Company Master
+      const firstComp = bulkSelectedCompany || companiesList[0] || {};
       const defaultCompanyName = String(firstComp.name || '').trim().toUpperCase();
       const defaultCompanyCode = getMasterCompanyCode(firstComp) || 'C1';
       const defaultGst = String(firstComp.gstNumber || '').trim();
@@ -4022,7 +4025,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                       { step: 1, title: 'Login Hospital System', done: true, icon: '🖥️' },
                       { step: 2, title: 'Billing Entry Menu', done: true, icon: '📋' },
                       { step: 3, title: 'Click Bulk Bill Upload', done: true, icon: '☁️' },
-                      { step: 4, title: 'Download Bulk Sheet', done: Boolean(bulkFile), active: !bulkFile, icon: '📊', onClick: downloadTemplate },
+                      { step: 4, title: 'Download Bulk Sheet 2.0', done: Boolean(bulkFile), active: !bulkFile, icon: '📊', onClick: downloadTemplate },
                       { step: 5, title: 'Fill Invoice Details', done: Boolean(bulkFile), active: !bulkFile, icon: '✏️' },
                       { step: 6, title: 'Upload Excel File (Bulk)', done: Boolean(bulkFile), active: !bulkFile, icon: '📤', onClick: triggerBulkFileInput },
                       { step: 7, title: 'Validate & Preview Records', done: Boolean(isValidated && validationSummary && validationSummary.errorRecords === 0 && validationSummary.validRecords > 0), active: Boolean(bulkFile), icon: '🔍' },
@@ -4824,14 +4827,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 </form>
                 ) : (
                   <div className="bulk-upload-container" style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem', height: '100%', overflowY: 'auto', paddingRight: '0.25rem' }}>
-                        {/* Bulk Header Card */}
+                        {/* Bulk Header Card — Bulk Sheet 2.0 */}
                         <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '0.75rem', padding: '0.9rem 1.15rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
                           <div>
                             <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                              <FileSpreadsheet size={22} color="#059669" /> Bulk Sheet — Bulk Bill Upload (Excel / CSV)
+                              <FileSpreadsheet size={22} color="#059669" /> Bulk Sheet 2.0 — Bulk Bill Upload (Excel / CSV)
                             </h2>
                             <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.8rem', color: '#64748b' }}>
-                              Step 4 → Download Bulk Sheet • Step 5 → Fill Mandatory Columns (*) • Step 6 → Upload Bulk Sheet
+                              Step 4 → Download Bulk Sheet 2.0 • Step 5 → Fill Mandatory Columns (*) • Step 6 → Upload Bulk Sheet 2.0
                             </p>
                           </div>
                           <button 
@@ -4839,102 +4842,225 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             onClick={downloadTemplate} 
                             className="btn btn-outline"
                             style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: '#ecfdf5', color: '#047857', border: '1.5px solid #6ee7b7', fontWeight: '800', padding: '0.5rem 0.95rem', fontSize: '0.85rem', borderRadius: '0.5rem', boxShadow: '0 2px 4px rgba(5, 150, 105, 0.12)' }}
-                            title="Download Bulk Sheet (11 columns with Company Master dropdowns & auto-fill)"
+                            title="Download Bulk Sheet 2.0.xlsx (Complete A–Z Company Master + Auto-Fetch)"
                           >
-                            <Download size={15} /> Download Bulk Sheet
+                            <Download size={15} /> Download Bulk Sheet 2.0
                           </button>
                         </div>
 
-                        {/* Quick Company Code Finder for Bulk Upload */}
-                        <div style={{
-                          backgroundColor: '#f8fafc',
-                          border: '1.5px solid #c7d2fe',
-                          borderRadius: '0.6rem',
-                          padding: '0.65rem 0.75rem',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '0.45rem'
-                        }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                            <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#3730a3' }}>
-                              🔎 Company Code Finder (Bulk Upload Lookup)
-                            </span>
-                            <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: '600' }}>
-                              {(dbCompanyList || []).length} Master Companies
-                            </span>
-                          </div>
-                          <div style={{ position: 'relative' }}>
-                            <Search size={14} style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-                            <input
-                              type="text"
-                              value={bulkCompanyCodeQuery}
-                              onChange={(e) => setBulkCompanyCodeQuery(e.target.value)}
-                              placeholder="Type Company Name, Code (e.g. 956), or GST to find Company Code..."
-                              style={{ width: '100%', padding: '0.4rem 1.8rem 0.4rem 2rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', fontSize: '0.8rem', backgroundColor: '#ffffff' }}
-                            />
-                            {bulkCompanyCodeQuery && (
-                              <button
-                                type="button"
-                                onClick={() => setBulkCompanyCodeQuery('')}
-                                style={{ position: 'absolute', right: '0.45rem', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', fontWeight: '700', fontSize: '0.8rem' }}
-                              >
-                                ✕
-                              </button>
-                            )}
-                          </div>
-                          {bulkCompanyCodeQuery.trim() && (() => {
-                            const q = bulkCompanyCodeQuery.trim().toLowerCase();
-                            const matches = (Array.isArray(dbCompanyList) ? dbCompanyList : []).filter(c => {
-                              if (!c) return false;
-                              const codeStr = getMasterCompanyCode(c).toLowerCase();
-                              const idStr = String(c.id || '').toLowerCase();
-                              const nameStr = String(c.name || '').toLowerCase();
-                              const gstStr = String(c.gstNumber || '').toLowerCase();
-                              return nameStr.includes(q) || codeStr.includes(q) || idStr.includes(q) || gstStr.includes(q);
-                            }).slice(0, 8);
+                        {/* Bulk Sheet 2.0 — Searchable Company Name List Box + Auto-Fetch Company Details */}
+                        {(() => {
+                          const sortedMaster = [...(Array.isArray(dbCompanyList) ? dbCompanyList : [])]
+                            .filter(c => c && c.name)
+                            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }));
+                          const q = bulkCompanyCodeQuery.trim().toLowerCase();
+                          const filteredList = q
+                            ? sortedMaster.filter(c => {
+                                const codeStr = getMasterCompanyCode(c).toLowerCase();
+                                const idStr = String(c.id || '').toLowerCase();
+                                const nameStr = String(c.name || '').toLowerCase();
+                                const gstStr = String(c.gstNumber || '').toLowerCase();
+                                return nameStr.includes(q) || codeStr.includes(q) || idStr.includes(q) || gstStr.includes(q);
+                              })
+                            : sortedMaster;
 
-                            return matches.length === 0 ? (
-                              <div style={{ fontSize: '0.76rem', color: '#dc2626', fontWeight: '600', padding: '0.25rem 0.1rem' }}>
-                                No matching company found in Company Master.
+                          const handleSelectBulkCompany = (comp) => {
+                            setBulkSelectedCompany(comp);
+                            setBulkCompanyCodeQuery(String(comp.name || '').trim().toUpperCase());
+                            setShowBulkCompanyDropdown(false);
+                            setBulkCompanyHighlightIdx(0);
+                          };
+
+                          return (
+                            <div style={{
+                              backgroundColor: '#f8fafc',
+                              border: '1.5px solid #c7d2fe',
+                              borderRadius: '0.6rem',
+                              padding: '0.7rem 0.8rem',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '0.5rem'
+                            }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                                <span style={{ fontSize: '0.8rem', fontWeight: '800', color: '#3730a3' }}>
+                                  🔎 Select Company Name (Searchable List Box — Bulk Sheet 2.0)
+                                </span>
+                                <span style={{ fontSize: '0.72rem', color: '#475569', fontWeight: '700', backgroundColor: '#eef2ff', padding: '0.1rem 0.45rem', borderRadius: '9999px' }}>
+                                  {sortedMaster.length} Master Companies (A–Z)
+                                </span>
                               </div>
-                            ) : (
-                              <div style={{ maxHeight: '165px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-                                {matches.map((c, idx) => {
-                                  const codeVal = getMasterCompanyCode(c);
-                                  const isCopied = copiedBulkCode === codeVal;
-                                  return (
-                                    <div key={c.id || idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '0.35rem', padding: '0.38rem 0.55rem' }}>
-                                      <div style={{ minWidth: 0, flex: 1 }}>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                                          <span style={{ backgroundColor: '#eef2ff', color: '#3730a3', border: '1px solid #c7d2fe', borderRadius: '0.25rem', padding: '0.08rem 0.38rem', fontSize: '0.74rem', fontWeight: '800', fontFamily: 'monospace' }}>
-                                            {codeVal}
-                                          </span>
-                                          <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                            {c.name}
-                                          </span>
-                                        </div>
-                                        <div style={{ fontSize: '0.7rem', color: '#475569', marginTop: '0.12rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                          GST: <strong>{c.gstNumber || '—'}</strong> • Bank: <strong>{c.bankAccountNumber || '—'}</strong> • IFSC: <strong>{c.ifscCode || '—'}</strong>
-                                        </div>
+
+                              <div style={{ position: 'relative' }}>
+                                <Search size={14} style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)', color: '#6366f1' }} />
+                                <input
+                                  type="text"
+                                  value={bulkCompanyCodeQuery}
+                                  onFocus={() => setShowBulkCompanyDropdown(true)}
+                                  onBlur={() => setTimeout(() => setShowBulkCompanyDropdown(false), 180)}
+                                  onChange={(e) => {
+                                    setBulkCompanyCodeQuery(e.target.value);
+                                    setShowBulkCompanyDropdown(true);
+                                    setBulkCompanyHighlightIdx(0);
+                                    if (!e.target.value.trim()) setBulkSelectedCompany(null);
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'ArrowDown') {
+                                      e.preventDefault();
+                                      setShowBulkCompanyDropdown(true);
+                                      setBulkCompanyHighlightIdx(prev => Math.min(prev + 1, Math.max(0, filteredList.length - 1)));
+                                    } else if (e.key === 'ArrowUp') {
+                                      e.preventDefault();
+                                      setBulkCompanyHighlightIdx(prev => Math.max(prev - 1, 0));
+                                    } else if (e.key === 'Enter' && showBulkCompanyDropdown && filteredList.length > 0) {
+                                      e.preventDefault();
+                                      handleSelectBulkCompany(filteredList[bulkCompanyHighlightIdx] || filteredList[0]);
+                                    } else if (e.key === 'Escape') {
+                                      setShowBulkCompanyDropdown(false);
+                                    }
+                                  }}
+                                  placeholder="▼ Type or select Company Name (e.g. SRI RAJAIYAN, GRACE, MEDI)..."
+                                  style={{
+                                    width: '100%',
+                                    padding: '0.45rem 1.9rem 0.45rem 2rem',
+                                    borderRadius: '0.4rem',
+                                    border: bulkSelectedCompany ? '1.5px solid #10b981' : '1.5px solid #a5b4fc',
+                                    fontSize: '0.82rem',
+                                    fontWeight: '700',
+                                    backgroundColor: bulkSelectedCompany ? '#f0fdf4' : '#ffffff',
+                                    color: '#0f172a'
+                                  }}
+                                />
+                                {(bulkCompanyCodeQuery || bulkSelectedCompany) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBulkCompanyCodeQuery('');
+                                      setBulkSelectedCompany(null);
+                                      setShowBulkCompanyDropdown(false);
+                                    }}
+                                    style={{ position: 'absolute', right: '0.45rem', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', fontWeight: '800', fontSize: '0.82rem' }}
+                                  >
+                                    ✕
+                                  </button>
+                                )}
+
+                                {/* Searchable List Box Dropdown */}
+                                {showBulkCompanyDropdown && (
+                                  <div style={{
+                                    position: 'absolute',
+                                    top: 'calc(100% + 4px)',
+                                    left: 0,
+                                    right: 0,
+                                    zIndex: 60,
+                                    maxHeight: '220px',
+                                    overflowY: 'auto',
+                                    backgroundColor: '#ffffff',
+                                    border: '1.5px solid #6366f1',
+                                    borderRadius: '0.45rem',
+                                    boxShadow: '0 10px 25px -5px rgba(15, 23, 42, 0.2)'
+                                  }}>
+                                    {filteredList.length === 0 ? (
+                                      <div style={{ padding: '0.6rem 0.75rem', fontSize: '0.78rem', color: '#dc2626', fontWeight: '700' }}>
+                                        No matching company found in Company Master.
                                       </div>
+                                    ) : (
+                                      filteredList.map((c, idx) => {
+                                        const codeVal = getMasterCompanyCode(c);
+                                        const isHighlighted = idx === bulkCompanyHighlightIdx;
+                                        return (
+                                          <div
+                                            key={c.id || idx}
+                                            onMouseDown={(e) => {
+                                              e.preventDefault();
+                                              handleSelectBulkCompany(c);
+                                            }}
+                                            onMouseEnter={() => setBulkCompanyHighlightIdx(idx)}
+                                            style={{
+                                              padding: '0.45rem 0.65rem',
+                                              borderBottom: '1px solid #f1f5f9',
+                                              cursor: 'pointer',
+                                              backgroundColor: isHighlighted ? '#eef2ff' : '#ffffff',
+                                              display: 'flex',
+                                              alignItems: 'center',
+                                              justifyContent: 'space-between',
+                                              gap: '0.5rem'
+                                            }}
+                                          >
+                                            <span style={{ fontSize: '0.8rem', fontWeight: '700', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                              {c.name}
+                                            </span>
+                                            <span style={{ flexShrink: 0, backgroundColor: '#e0e7ff', color: '#3730a3', border: '1px solid #c7d2fe', borderRadius: '0.25rem', padding: '0.06rem 0.42rem', fontSize: '0.74rem', fontWeight: '800', fontFamily: 'monospace' }}>
+                                              {codeVal}
+                                            </span>
+                                          </div>
+                                        );
+                                      })
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Auto-Fetched Company Details Card (Company Code, GST, Bank, IFSC, Address) */}
+                              {bulkSelectedCompany && (() => {
+                                const selCode = getMasterCompanyCode(bulkSelectedCompany);
+                                const isCopied = copiedBulkCode === selCode;
+                                return (
+                                  <div style={{
+                                    backgroundColor: '#ffffff',
+                                    border: '1.5px solid #86efac',
+                                    borderRadius: '0.5rem',
+                                    padding: '0.6rem 0.7rem',
+                                    display: 'grid',
+                                    gridTemplateColumns: '1fr 1fr',
+                                    gap: '0.4rem 0.65rem',
+                                    fontSize: '0.75rem'
+                                  }}>
+                                    <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.35rem' }}>
+                                      <span style={{ fontWeight: '800', color: '#047857' }}>
+                                        ✓ Auto-Fetched from Company Master
+                                      </span>
                                       <button
                                         type="button"
                                         onClick={() => {
-                                          try { navigator.clipboard?.writeText(codeVal); } catch (e) {}
-                                          setCopiedBulkCode(codeVal);
+                                          try { navigator.clipboard?.writeText(selCode); } catch (e) {}
+                                          setCopiedBulkCode(selCode);
                                           setTimeout(() => setCopiedBulkCode(''), 1800);
                                         }}
-                                        style={{ flexShrink: 0, padding: '0.22rem 0.5rem', fontSize: '0.72rem', fontWeight: '800', borderRadius: '0.3rem', border: '1px solid #a5b4fc', backgroundColor: isCopied ? '#dcfce7' : '#eef2ff', color: isCopied ? '#15803d' : '#3730a3', cursor: 'pointer' }}
+                                        style={{ padding: '0.18rem 0.55rem', fontSize: '0.72rem', fontWeight: '800', borderRadius: '0.3rem', border: '1px solid #a5b4fc', backgroundColor: isCopied ? '#dcfce7' : '#eef2ff', color: isCopied ? '#15803d' : '#3730a3', cursor: 'pointer' }}
                                       >
-                                        {isCopied ? '✓ Copied' : 'Copy Code'}
+                                        {isCopied ? `✓ Copied ${selCode}` : `Copy ${selCode}`}
                                       </button>
                                     </div>
-                                  );
-                                })}
-                              </div>
-                            );
-                          })()}
-                        </div>
+                                    <div style={{ gridColumn: '1 / -1' }}>
+                                      <span style={{ color: '#64748b', fontWeight: '600' }}>Company Name: </span>
+                                      <strong style={{ color: '#0f172a' }}>{bulkSelectedCompany.name}</strong>
+                                    </div>
+                                    <div>
+                                      <span style={{ color: '#64748b', fontWeight: '600' }}>Company Code: </span>
+                                      <span style={{ backgroundColor: '#eef2ff', color: '#3730a3', padding: '0.05rem 0.35rem', borderRadius: '0.25rem', fontWeight: '800', fontFamily: 'monospace' }}>{selCode}</span>
+                                    </div>
+                                    <div>
+                                      <span style={{ color: '#64748b', fontWeight: '600' }}>GST Number: </span>
+                                      <strong style={{ fontFamily: 'monospace', color: '#0f766e' }}>{bulkSelectedCompany.gstNumber || '—'}</strong>
+                                    </div>
+                                    <div>
+                                      <span style={{ color: '#64748b', fontWeight: '600' }}>Bank A/c No: </span>
+                                      <strong style={{ fontFamily: 'monospace', color: '#1e293b' }}>{bulkSelectedCompany.bankAccountNumber || '—'}</strong>
+                                    </div>
+                                    <div>
+                                      <span style={{ color: '#64748b', fontWeight: '600' }}>IFSC Code: </span>
+                                      <strong style={{ fontFamily: 'monospace', color: '#1e293b' }}>{bulkSelectedCompany.ifscCode || '—'}</strong>
+                                    </div>
+                                    <div style={{ gridColumn: '1 / -1' }}>
+                                      <span style={{ color: '#64748b', fontWeight: '600' }}>Company Address: </span>
+                                      <strong style={{ color: '#334155' }}>{bulkSelectedCompany.address || '—'}</strong>
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+                            </div>
+                          );
+                        })()}
 
                         {/* Upload Box / Dropzone */}
                         {!bulkFile ? (
@@ -5484,7 +5610,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               </div>
                               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(95px, 1fr))', gap: '0.4rem', overflowX: 'auto' }}>
                                 {[
-                                  { icon: '📊', label: 'Download Bulk Sheet', bg: '#ecfdf5', border: '#86efac' },
+                                  { icon: '📊', label: 'Download Bulk Sheet 2.0', bg: '#ecfdf5', border: '#86efac' },
                                   { icon: '📝', label: 'Enter Invoice Details in Excel', bg: '#f0fdf4', border: '#86efac' },
                                   { icon: '☁️', label: 'Upload Excel File (Bulk)', bg: '#eff6ff', border: '#93c5fd' },
                                   { icon: '🔍', label: 'Validate & Preview Records', bg: '#eff6ff', border: '#93c5fd' },
