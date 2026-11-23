@@ -22,8 +22,8 @@ export function normalizeCompanyIdKey(companyId) {
 }
 
 function generateSecureSixDigitOtp() {
-  let code = String(crypto.randomInt(100000, 1000000));
-  if (code === '123456') code = '654321';
+  let code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  if (code === '123456' || code === '000000') code = '654321';
   return code;
 }
 
@@ -231,7 +231,7 @@ export default async function handler(req, res) {
           verified: false,
           email_verified: false,
           verification_status: 'PENDING',
-          error: 'Invalid OTP! Email verification failed.',
+          error: 'Invalid OTP. Please enter the correct OTP.',
         });
       }
 
@@ -272,7 +272,9 @@ export default async function handler(req, res) {
     const challengeToken = computeChallengeHmac(otpHash, salt, normalizedCompanyId, registeredEmail, expiresAt);
 
     const stageTitle =
-      stage.toUpperCase() === 'EMAIL_REGISTRATION_OTP'
+      stage.toUpperCase() === 'AUTHORISED_UNLOCK_OTP'
+        ? 'Comparative Statement Authorised Unlock OTP'
+        : stage.toUpperCase() === 'EMAIL_REGISTRATION_OTP'
         ? 'Email ID Registration & Change Verification OTP'
         : stage.toUpperCase() === 'RATE_SUBMISSION_OTP'
         ? 'Rate Submission Confirmation OTP (Stage 2)'

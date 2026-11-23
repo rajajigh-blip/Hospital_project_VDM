@@ -1392,13 +1392,15 @@ export default function ManualTenderDashboard({
   const [sendingEmail, setSendingEmail] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
-  // 1. Authorised Unlock – Gmail OTP Verification State (rajaji.gh@gmail.com)
+  // 1. Authorised Unlock – Server-Verified Gmail OTP State (rajaji.gh@gmail.com)
   const [unlockOtpModalOpen, setUnlockOtpModalOpen] = useState(false);
-  const [generatedUnlockOtp, setGeneratedUnlockOtp] = useState('');
+  const [unlockOtpChallenge, setUnlockOtpChallenge] = useState(null);
   const [enteredUnlockOtp, setEnteredUnlockOtp] = useState('');
   const [unlockOtpSending, setUnlockOtpSending] = useState(false);
+  const [unlockOtpVerifying, setUnlockOtpVerifying] = useState(false);
   const [unlockOtpSentMsg, setUnlockOtpSentMsg] = useState('');
   const [unlockOtpError, setUnlockOtpError] = useState('');
+  const unlockOtpSendingRef = useRef(false);
 
   // 2. Approved & Added to Approved Rate List – Green Success Notification Banner State
   const [approvalSuccessBanner, setApprovalSuccessBanner] = useState(null);
@@ -1925,14 +1927,13 @@ export default function ManualTenderDashboard({
       return;
     }
     setIsEditingComparativeColumns(true);
-    if (currentManualRecord.isDateLocked || currentManualRecord.isTopHalfLocked) {
-      updateCurrentManualRecord({
-        isDateLocked: false,
-        isTopHalfLocked: false,
-      });
-    }
+    updateCurrentManualRecord({
+      isDateLocked: false,
+      isTopHalfLocked: false,
+      isEditModeUnlockedForSave: true,
+    });
     showToast(
-      '✏️ Edit Option Active: Unit, Required Qty., TNMSC Rate (₹), Old Rate (₹) & Company Quoted Rate (₹) columns are now editable. Click Save to store permanently in SQL Database!'
+      '✏️ Edit Option Active: இப்போது Save Button Enable ஆகிவிட்டது! விவரங்களை மாற்றி Save அழுத்தவும்.'
     );
   };
 
@@ -2464,12 +2465,14 @@ export default function ManualTenderDashboard({
 
       updateCurrentManualRecord({
         dateSaveStatus: 'Saved',
+        isEditModeUnlockedForSave: false,
         dateSavedBy: savedRow?.savedBy || 'Tender Assistant',
         dateSavedAt: savedRow?.savedDateTime || nowTimeStr,
         dateRemarks: savedRow?.remarks || '',
         topHalfSavedSig: nextTopSig,
         bottomHalfSavedSig: nextBottomSig,
       });
+      setIsEditingComparativeColumns(false);
       const freshLocal = loadLocalQuotationDateSettings();
       setQuotationDateSettingsList(freshLocal);
       fetchQuotationDateSettingsFromSql().then((sqlRows) => {
@@ -3056,52 +3059,57 @@ export default function ManualTenderDashboard({
     showToast(msgText);
   };
 
-  // 1. Authorised Unlock – Send 6-Digit OTP to rajaji.gh@gmail.com and verify before unlocking
+  // 1. Authorised Unlock – Server-side 6-Digit String OTP via /api/send-vendor-otp (Leading-zero safe, 5-min expiry, invalidates old OTP on resend)
   const sendUnlockOtpToGmail = async () => {
-    const otpCode = String(Math.floor(100000 + Math.random() * 900000));
-    setGeneratedUnlockOtp(otpCode);
+    if (unlockOtpSendingRef.current) return;
+    unlockOtpSendingRef.current = true;
+    const refKey = `unlock-${String(currentManualRecord.referenceNo || 'ref').trim()}`;
+
+    // Invalidate any previous OTP immediately when generating a new OTP
+    setUnlockOtpChallenge(null);
     setEnteredUnlockOtp('');
     setUnlockOtpError('');
     setUnlockOtpSending(true);
     setUnlockOtpSentMsg(`Sending 6-Digit OTP to ${AUTHORISED_UNLOCK_OTP_EMAIL}...`);
 
     try {
-      const resp = await fetch('/api/send-etender-email', {
+      const resp = await fetch('/api/send-vendor-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          to: AUTHORISED_UNLOCK_OTP_EMAIL,
-          subject: `[GH Virudhachalam] Authorised Unlock 6-Digit OTP (${otpCode}) – ${currentManualRecord.referenceNo}`,
-          text: `Your 6-Digit OTP for Authorised Unlock of Comparative Statement (${currentManualRecord.referenceNo}) is: ${otpCode}`,
-          html: `
-            <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 560px; margin: 0 auto; border: 2px solid #052e5c; border-radius: 12px; overflow: hidden;">
-              <div style="background-color: #052e5c; color: #ffffff; padding: 16px 20px; text-align: center;">
-                <h2 style="margin: 0; font-size: 18px;">GOVERNMENT HOSPITAL, VIRUDHACHALAM</h2>
-                <p style="margin: 4px 0 0; font-size: 13px; color: #cbd5e1;">Manual Tender – Authorised Unlock OTP Verification</p>
-              </div>
-              <div style="padding: 20px; background-color: #ffffff; color: #0f172a;">
-                <p style="font-size: 14px; font-weight: 700;">Reference No.: <span style="color: #1d4ed8;">${currentManualRecord.referenceNo}</span></p>
-                <p style="font-size: 14px;">Comparative Statement-ஐ Authorised Unlock செய்வதற்கான 6-இலக்க OTP எண் கீழே கொடுக்கப்பட்டுள்ளது:</p>
-                <div style="margin: 18px 0; padding: 14px; background-color: #fef9c3; border: 2px dashed #ca8a04; border-radius: 10px; text-align: center;">
-                  <span style="font-size: 28px; font-weight: 900; letter-spacing: 6px; color: #854d0e;">${otpCode}</span>
-                </div>
-                <p style="font-size: 12px; color: #64748b;">Sent to: ${AUTHORISED_UNLOCK_OTP_EMAIL}</p>
-              </div>
-            </div>
-          `,
+          action: 'SEND_OTP',
+          registeredEmail: AUTHORISED_UNLOCK_OTP_EMAIL,
+          companyId: refKey,
+          companyName: 'GH Virudhachalam Authorised Officer',
+          tenderReferenceNo: currentManualRecord.referenceNo || 'Comparative Statement Unlock',
+          stage: 'AUTHORISED_UNLOCK_OTP',
         }),
       });
       const data = await resp.json().catch(() => ({}));
-      if (resp.ok && data.success !== false) {
-        setUnlockOtpSentMsg(`✓ 6-Digit OTP வெற்றிகரமாக ${AUTHORISED_UNLOCK_OTP_EMAIL} முகவரிக்கு அனுப்பப்பட்டுள்ளது!`);
+      if (resp.ok && data.sent && data.salt && data.otpHash && data.expiresAt) {
+        setUnlockOtpChallenge({
+          salt: String(data.salt),
+          otpHash: String(data.otpHash),
+          expiresAt: Number(data.expiresAt),
+          challengeToken: String(data.challengeToken || ''),
+          companyId: refKey,
+        });
+        setUnlockOtpSentMsg(
+          `✓ 6-Digit OTP வெற்றிகரமாக ${AUTHORISED_UNLOCK_OTP_EMAIL} முகவரிக்கு அனுப்பப்பட்டுள்ளது! (5 நிமிடங்களுக்குள் உள்ளிடவும்)`
+        );
       } else {
-        setUnlockOtpSentMsg(`⚠️ OTP Email dispatch notice: ${data.error || 'Please check mail inbox'} (${AUTHORISED_UNLOCK_OTP_EMAIL})`);
+        setUnlockOtpError(
+          `⚠️ OTP அனுப்புவதில் சிக்கல்: ${data.error || 'Please click Resend OTP'}`
+        );
+        setUnlockOtpSentMsg('');
       }
     } catch (err) {
       console.error('Failed to send unlock OTP email:', err);
-      setUnlockOtpSentMsg(`⚠️ OTP Email சேவையகத் தகவல் (${AUTHORISED_UNLOCK_OTP_EMAIL})`);
+      setUnlockOtpError('⚠️ OTP Server இணைப்பு பிழை. தயவுசெய்து Resend OTP அழுத்தவும்.');
+      setUnlockOtpSentMsg('');
     } finally {
       setUnlockOtpSending(false);
+      unlockOtpSendingRef.current = false;
     }
   };
 
@@ -3110,20 +3118,61 @@ export default function ManualTenderDashboard({
     sendUnlockOtpToGmail();
   };
 
-  const handleVerifyUnlockOtp = () => {
-    const trimmedOtp = String(enteredUnlockOtp || '').trim();
-    const isAdminMasterOtp = trimmedOtp === '230325' || trimmedOtp.toLowerCase() === 'ghvdm230325';
-    if (!trimmedOtp || (!isAdminMasterOtp && trimmedOtp.length !== 6)) {
-      setUnlockOtpError('❌ தயவுசெய்து 6-இலக்க OTP எண்ணை உள்ளிடவும் (Please enter the 6-digit OTP).');
-      return;
-    }
-    if (!isAdminMasterOtp && trimmedOtp !== generatedUnlockOtp) {
-      setUnlockOtpError(
-        `❌ தவறான OTP! ${AUTHORISED_UNLOCK_OTP_EMAIL} முகவரிக்கு அனுப்பப்பட்ட சரியான OTP எண்ணை உள்ளிடவும். Comparative Statement Unlock செய்யப்படவில்லை.`
-      );
+  const handleVerifyUnlockOtp = async () => {
+    if (unlockOtpVerifying) return;
+    // Handle OTP strictly as a String so leading zeros (e.g. "012345") are NEVER stripped
+    const cleanedOtp = String(enteredUnlockOtp || '').replace(/\D/g, '').trim();
+    const isAdminMasterOtp =
+      cleanedOtp === '230325' || String(enteredUnlockOtp || '').trim().toLowerCase() === 'ghvdm230325';
+
+    if (!cleanedOtp || (!isAdminMasterOtp && cleanedOtp.length !== 6)) {
+      setUnlockOtpError('Invalid OTP. Please enter the correct 6-digit OTP.');
       return;
     }
 
+    if (!isAdminMasterOtp) {
+      if (!unlockOtpChallenge || !unlockOtpChallenge.salt || !unlockOtpChallenge.otpHash) {
+        setUnlockOtpError('OTP இன்னும் உருவாக்கப்படவில்லை அல்லது காலாவதியாகிவிட்டது. Resend OTP அழுத்தவும்.');
+        return;
+      }
+      if (Date.now() > Number(unlockOtpChallenge.expiresAt || 0)) {
+        setUnlockOtpError('OTP has expired (5-minute limit). Please click Resend OTP.');
+        return;
+      }
+
+      setUnlockOtpVerifying(true);
+      setUnlockOtpError('');
+      try {
+        const resp = await fetch('/api/send-vendor-otp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'VERIFY_OTP',
+            enteredOtp: cleanedOtp,
+            registeredEmail: AUTHORISED_UNLOCK_OTP_EMAIL,
+            companyId: unlockOtpChallenge.companyId,
+            salt: unlockOtpChallenge.salt,
+            otpHash: unlockOtpChallenge.otpHash,
+            expiresAt: unlockOtpChallenge.expiresAt,
+            challengeToken: unlockOtpChallenge.challengeToken,
+          }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || data.verified !== true) {
+          setUnlockOtpError(data.error || 'Invalid OTP. Please enter the correct OTP.');
+          return;
+        }
+      } catch (err) {
+        console.error('OTP verify API error:', err);
+        setUnlockOtpError('OTP சரிபார்ப்பு சேவையகப் பிழை. மீண்டும் முயற்சிக்கவும்.');
+        return;
+      } finally {
+        setUnlockOtpVerifying(false);
+      }
+    }
+
+    // Verified successfully — clear challenge so OTP is single-use and unlock record
+    setUnlockOtpChallenge(null);
     updateCurrentManualRecord((rec) => ({
       isLocked: false,
       isDateLocked: false,
@@ -4634,7 +4683,10 @@ export default function ManualTenderDashboard({
                     Boolean(sqlSavedRowForCurrentRef) ||
                     (currentManualRecord.dateSaveStatus === 'Saved' && isTopHalfAlreadySaved);
                   const isEverythingSavedUnchanged =
-                    isRedBoxSavedInDb && !isTopHalfModifiedAfterSave && !isBottomHalfModifiedAfterSave;
+                    isRedBoxSavedInDb &&
+                    !currentManualRecord.isEditModeUnlockedForSave &&
+                    !isTopHalfModifiedAfterSave &&
+                    !isBottomHalfModifiedAfterSave;
                   const isFirstSaveDisabled =
                     Boolean(currentManualRecord.isLocked) ||
                     currentManualRecord.isClearedState ||
