@@ -3134,7 +3134,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const receivedDateCell = colRawVal(row, 'Bill Received Date *', 'Bill Received Date', 'Received Date', 'ReceivedDate', 'received_date', 'BR Date');
       const invoiceDateCell = colRawVal(row, 'Invoice Date *', 'Invoice Date', 'InvoiceDate', 'invoice_date', 'Bill Date', 'Inv Date', 'Invoice_Date');
       const invoiceNoRaw = colVal(row, 'Invoice / Voucher Number *', 'Invoice / Voucher Number', 'Invoice No.', 'Invoice No', 'Invoice Number', 'InvoiceNo', 'invoice_no', 'Inv No', 'Inv No.', 'Inv. No.', 'Invoice_No', 'Invoice', 'Voucher No', 'Voucher Number');
-      const amtStr = colVal(row, 'Invoice Amount (₹) *', 'Invoice Amount (₹)', 'Invoice Amount', 'Amount (₹)', 'Amount', 'amount', 'Amount (Rs)', 'Net Amount', 'Total Amount', 'Bill Amount', 'Amount (Rs.)', 'Amt', 'Total');
+      const amtStr = colVal(row, 'Invoice Amount (₹) *', 'Invoice Amount (₹)', 'Invoice Amount (Rs) *', 'Invoice Amount (Rs)', 'Invoice Amount', 'Amount (₹)', 'Amount', 'amount', 'Amount (Rs)', 'Net Amount', 'Total Amount', 'Bill Amount', 'Amount (Rs.)', 'Amt', 'Total');
       const gstInputRaw = colVal(row, 'GST Number (Optional)', 'GST Number *', 'GST Number', 'GSTNumber', 'gst_number', 'GST');
       const bankInputRaw = colVal(row, 'Bank Account Number (Optional)', 'Bank Account Number *', 'Bank Account Number', 'BankAccountNumber', 'bank_account_number', 'AccountNo');
       const ifscInputRaw = colVal(row, 'IFSC Code (Optional)', 'IFSC Code *', 'IFSC Code', 'IFSCCode', 'ifsc_code', 'IFSC');
@@ -3397,8 +3397,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         return;
       }
       const lowerName = (file.name || '').toLowerCase();
-      if (!lowerName.endsWith('.xlsx') && !lowerName.endsWith('.xls') && !lowerName.endsWith('.csv')) {
-        setError("Unsupported file format. Please upload an Excel (.xlsx, .xls) or CSV (.csv) file.");
+      if (!lowerName.endsWith('.xlsx') && !lowerName.endsWith('.xlsm') && !lowerName.endsWith('.xls') && !lowerName.endsWith('.csv')) {
+        setError("Unsupported file format. Please upload an Excel (.xlsx, .xlsm, .xls) or CSV (.csv) file.");
         return;
       }
       setBulkFile(file);
@@ -3449,7 +3449,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
           persistBulkStaging(newBatchId, file.name, taggedData, result.validatedRows, 0, result.validatedRows.length);
         } catch (readErr) {
-          setError("Error reading file. Please ensure it is a valid Excel (.xlsx, .xls) or CSV (.csv) file.");
+          setError("Error reading file. Please ensure it is a valid Excel (.xlsx, .xlsm, .xls) or CSV (.csv) file.");
           console.error(readErr);
         }
       };
@@ -5083,7 +5083,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               Step 6: Upload Excel File (Bulk)
                             </h3>
                             <p style={{ margin: 0, fontSize: '0.8rem', color: '#1d4ed8', fontWeight: '600' }}>
-                              Click or drag &amp; drop your filled Official Excel Template (.xlsx, .xls, .csv)
+                              Click or drag &amp; drop your filled Official Excel Template (.xlsx, .xlsm, .xls, .csv)
                             </p>
                             <span style={{ marginTop: '0.55rem', fontSize: '0.73rem', backgroundColor: '#dbeafe', color: '#1e40af', padding: '0.25rem 0.6rem', borderRadius: '0.35rem', fontWeight: '700' }}>
                               Auto-Validates: Mandatory Fields • Duplicate Invoice No. • Company Master Match • Whole Rupees
@@ -5092,7 +5092,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               type="file" 
                               ref={bulkFileInputRef}
                               onChange={handleBulkFileChange}
-                              accept=".xlsx, .xls, .csv"
+                              accept=".xlsx, .xlsm, .xls, .csv"
                               style={{ display: 'none' }}
                             />
                           </div>
