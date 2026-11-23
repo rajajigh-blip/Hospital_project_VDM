@@ -223,27 +223,23 @@ public class NewBillDetail {
     public LocalDate getReceivedDate() { return receivedDate; }
     public void setReceivedDate(LocalDate receivedDate) { this.receivedDate = receivedDate; }
 
-    public String getCompanyCode() {
-        if (companyCode != null) {
-            String trimmed = companyCode.trim().toUpperCase();
-            if (trimmed.startsWith("COMP-")) {
-                return "C" + trimmed.substring(5);
-            }
-            return trimmed;
+    private static String normalizeCanonicalCode(String raw) {
+        if (raw == null || raw.isBlank()) return raw;
+        String trimmed = raw.trim().toUpperCase();
+        String stripped = trimmed.replaceFirst("^(COMP-|C)0*", "").replaceFirst("^0+", "");
+        if (!stripped.isEmpty() && stripped.matches("\\d+")) {
+            return "C" + stripped;
         }
-        return companyCode;
+        if (trimmed.startsWith("COMP-")) {
+            return "C" + trimmed.substring(5);
+        }
+        return trimmed;
+    }
+    public String getCompanyCode() {
+        return normalizeCanonicalCode(companyCode);
     }
     public void setCompanyCode(String companyCode) {
-        if (companyCode != null) {
-            String trimmed = companyCode.trim().toUpperCase();
-            if (trimmed.startsWith("COMP-")) {
-                this.companyCode = "C" + trimmed.substring(5);
-                return;
-            }
-            this.companyCode = trimmed;
-            return;
-        }
-        this.companyCode = companyCode;
+        this.companyCode = normalizeCanonicalCode(companyCode);
     }
 
     public String getGstNumber() { return gstNumber; }

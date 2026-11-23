@@ -160,31 +160,30 @@ public class Company {
         return id;
     }
 
-    public String getCompanyCode() {
-        if ((companyCode == null || companyCode.isBlank()) && id != null) {
-            return String.format("C%04d", id);
-        }
-        if (companyCode != null) {
-            String trimmed = companyCode.trim().toUpperCase();
+    private static String normalizeCanonicalCode(String raw, Long fallbackId) {
+        if (raw != null && !raw.isBlank()) {
+            String trimmed = raw.trim().toUpperCase();
+            String stripped = trimmed.replaceFirst("^(COMP-|C)0*", "").replaceFirst("^0+", "");
+            if (!stripped.isEmpty() && stripped.matches("\\d+")) {
+                return "C" + stripped;
+            }
             if (trimmed.startsWith("COMP-")) {
                 return "C" + trimmed.substring(5);
             }
             return trimmed;
         }
-        return companyCode;
+        if (fallbackId != null && fallbackId > 0) {
+            return "C" + fallbackId;
+        }
+        return raw;
+    }
+
+    public String getCompanyCode() {
+        return normalizeCanonicalCode(companyCode, id);
     }
 
     public void setCompanyCode(String companyCode) {
-        if (companyCode != null) {
-            String trimmed = companyCode.trim().toUpperCase();
-            if (trimmed.startsWith("COMP-")) {
-                this.companyCode = "C" + trimmed.substring(5);
-                return;
-            }
-            this.companyCode = trimmed;
-            return;
-        }
-        this.companyCode = companyCode;
+        this.companyCode = normalizeCanonicalCode(companyCode, null);
     }
 
     public String getName() {

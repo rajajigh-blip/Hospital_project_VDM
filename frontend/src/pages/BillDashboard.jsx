@@ -659,19 +659,26 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
     companyBankName: ''
   });
 
-  // Helper: Canonical Company Code & Master lookup for Company Code-Based Duplicate Validation
+  // Helper: Canonical Company Code & Master lookup — Format: C + Original Numeric ID (no leading zeroes: C910, C954, C956)
   const getMasterCompanyCode = (comp) => {
     if (!comp) return '';
+    const formatCanon = (raw) => {
+      const upper = String(raw || '').trim().toUpperCase();
+      if (!upper) return '';
+      const stripped = upper.replace(/^(COMP-|C)0*/, '').replace(/^0+/, '');
+      if (stripped && /^\d+$/.test(stripped)) return `C${stripped}`;
+      return upper.startsWith('C') ? upper : `C${upper}`;
+    };
     if (comp.companyCode && String(comp.companyCode).trim()) {
-      return String(comp.companyCode).trim().toUpperCase().replace(/^COMP-/, 'C');
+      return formatCanon(comp.companyCode);
     }
     if (comp.code && String(comp.code).trim()) {
-      return String(comp.code).trim().toUpperCase().replace(/^COMP-/, 'C');
+      return formatCanon(comp.code);
     }
-    const idVal = comp.id ?? comp.companyId;
+    const idVal = comp.id ?? comp.companyId ?? comp.originalId;
     if (idVal != null && String(idVal).trim() !== '') {
       const n = Number(idVal);
-      return !isNaN(n) && n > 0 ? `C${String(n).padStart(4, '0')}` : `C${String(idVal).trim().toUpperCase().replace(/^COMP-/, '')}`;
+      return !isNaN(n) && n > 0 ? `C${n}` : formatCanon(idVal);
     }
     return '';
   };
@@ -2684,34 +2691,121 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   const downloadTemplate = async () => {
     try {
+      // DYNAMIC COMPLETE COMPANY MASTER: Always fetch the latest complete Registered_Companies from PostgreSQL
+      const mergedById = new Map();
+      const upsertCompany = (c) => {
+        if (!c || !c.name || !String(c.name).trim()) return;
+        const idNum = Number(c.id ?? c.companyId ?? c.originalId);
+        const key = (!isNaN(idNum) && idNum > 0) ? `ID_${idNum}` : `NAME_${String(c.name).trim().toUpperCase()}`;
+        const existing = mergedById.get(key) || {};
+        const canonicalCode = getMasterCompanyCode(c) || getMasterCompanyCode(existing);
+        mergedById.set(key, {
+          ...existing,
+          ...c,
+          id: (!isNaN(idNum) && idNum > 0) ? idNum : (existing.id ?? c.id),
+          name: String(c.name || existing.name || '').trim().toUpperCase(),
+          companyCode: canonicalCode,
+          address: String(c.address || existing.address || '').trim(),
+          gstNumber: String(c.gstNumber || existing.gstNumber || '').trim(),
+          phoneNumber: String(c.phoneNumber || existing.phoneNumber || '').trim(),
+          bankAccountNumber: String(c.bankAccountNumber || existing.bankAccountNumber || '').trim(),
+          ifscCode: String(c.ifscCode || existing.ifscCode || '').trim().toUpperCase(),
+          bankName: String(c.bankName || existing.bankName || '').trim().toUpperCase(),
+        });
+      };
+
+      // Seed with current in-memory Company Master first so no existing record is ever omitted
+      if (Array.isArray(dbCompanyList)) {
+        dbCompanyList.forEach(upsertCompany);
+      }
+
+      // Primary: Direct live PostgreSQL query (/api/companies-master-live) — guaranteed complete latest master
+      let liveFetched = false;
+      try {
+        const liveRes = await fetch(`/api/companies-master-live?ts=${Date.now()}`, { cache: 'no-store' });
+        if (liveRes.ok) {
+          const liveJson = await liveRes.json();
+          if (liveJson?.success && Array.isArray(liveJson.companies) && liveJson.companies.length > 0) {
+            liveJson.companies.forEach(upsertCompany);
+            liveFetched = true;
+          }
+        }
+      } catch (liveErr) {
+        console.warn('Live PostgreSQL company master fetch warning:', liveErr);
+      }
+
+      // Secondary: Spring Boot /api/companies endpoint fallback/merge
+      if (!liveFetched) {
+        try {
+          const apiRes = await fetch(`${API_BASE_URL}/api/companies?ts=${Date.now()}`, { cache: 'no-store' });
+          if (apiRes.ok) {
+            const apiList = await apiRes.json();
+            if (Array.isArray(apiList)) {
+              apiList.forEach(upsertCompany);
+            }
+          }
+        } catch (apiErr) {
+          console.warn('Backend /api/companies fetch warning:', apiErr);
+        }
+      }
+
+      // Sort COMPLETE Company Master strictly A-Z ascending by Company Name (tie-broken by Original ID)
+      const companiesList = Array.from(mergedById.values()).sort((a, b) => {
+        const nameCmp = String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
+        if (nameCmp !== 0) return nameCmp;
+        return (Number(a.id) || 0) - (Number(b.id) || 0);
+      });
+
+      if (companiesList.length === 0) {
+        companiesList.push({
+          id: 956,
+          companyCode: 'C956',
+          name: 'MEDI GLOBE SYSTEMS',
+          address: 'PONDICHERRY',
+          gstNumber: '',
+          phoneNumber: '',
+          bankAccountNumber: '',
+          ifscCode: '',
+          bankName: ''
+        });
+      }
+
       const workbook = new ExcelJS.Workbook();
-      const ws = workbook.addWorksheet('Bulk Sheet');
+      workbook.calcProperties = { fullCalcOnLoad: true };
+
+      // Sheet 1: Bulk_Bills_Template1 (Company Name First, Company Code Second)
+      const ws = workbook.addWorksheet('Bulk_Bills_Template1');
+      // Sheet 2: Registered_Companies (Complete A-Z PostgreSQL Company Master)
       const wsCompanies = workbook.addWorksheet('Registered_Companies');
 
-      // 1. Populate Registered_Companies sheet (Centralised Company Master reference)
+      // 1. Populate Registered_Companies — Exact 9-column structure (A: Company Name *, B: Company Code *, C-H Optional, I: Original ID)
       wsCompanies.columns = [
-        { header: 'Company Code', key: 'companyCode', width: 16 },
-        { header: 'Company Name', key: 'name', width: 35 },
+        { header: 'Company Name *', key: 'name', width: 38 },
+        { header: 'Company Code *', key: 'companyCode', width: 16 },
+        { header: 'Full Address', key: 'address', width: 45 },
         { header: 'GST Number', key: 'gst', width: 22 },
+        { header: 'Phone Number', key: 'phone', width: 18 },
         { header: 'Bank Account Number', key: 'bank', width: 24 },
         { header: 'IFSC Code', key: 'ifsc', width: 16 },
         { header: 'Bank Name', key: 'bankName', width: 26 },
-        { header: 'Full Company Address', key: 'address', width: 45 }
+        { header: 'Original ID', key: 'originalId', width: 14 }
       ];
 
-      const companiesList = (Array.isArray(dbCompanyList) && dbCompanyList.length > 0) ? dbCompanyList : [
-        { id: 956, companyCode: 'C0956', name: 'MEDI GLOBE SYSTEMS', address: 'PONDICHERRY', gstNumber: '33AAAAA0000A1Z5', bankAccountNumber: '123456789012', ifscCode: 'SBIN0001234', bankName: 'STATE BANK OF INDIA' }
-      ];
+      wsCompanies.getColumn('B').numFmt = '@';
+      wsCompanies.getColumn('E').numFmt = '@';
+      wsCompanies.getColumn('F').numFmt = '@';
 
       companiesList.forEach((c) => {
         wsCompanies.addRow({
+          name: String(c.name || '').trim().toUpperCase(),
           companyCode: getMasterCompanyCode(c),
-          name: (c.name || '').trim().toUpperCase(),
-          gst: (c.gstNumber || '').trim().toUpperCase(),
-          bank: (c.bankAccountNumber || '').trim(),
-          ifsc: (c.ifscCode || '').trim().toUpperCase(),
-          bankName: (c.bankName || '').trim().toUpperCase(),
-          address: (c.address || '').trim().toUpperCase()
+          address: String(c.address || '').trim(),
+          gst: String(c.gstNumber || '').trim(),
+          phone: String(c.phoneNumber || '').trim(),
+          bank: String(c.bankAccountNumber || '').trim(),
+          ifsc: String(c.ifscCode || '').trim().toUpperCase(),
+          bankName: String(c.bankName || '').trim().toUpperCase(),
+          originalId: c.id != null ? Number(c.id) : ''
         });
       });
 
@@ -2722,65 +2816,69 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       compHeaderRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       compHeaderRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
 
-      // 2. Setup Official 11 Bulk Sheet Columns (* strictly on the 6 mandatory columns only)
+      // 2. Setup Bulk_Bills_Template1 — Exact 11-column order (A: Company Name *, B: Company Code *, C-G Optional, H-K Mandatory)
       ws.columns = [
-        { header: 'Company Code *', key: 'companyCode', width: 18 },
-        { header: 'Company Name *', key: 'companyName', width: 34 },
-        { header: 'GST Number', key: 'gstNumber', width: 22 },
-        { header: 'Bank Account Number', key: 'bankAccountNumber', width: 24 },
-        { header: 'IFSC Code', key: 'ifscCode', width: 16 },
-        { header: 'Bank Name', key: 'bankName', width: 26 },
-        { header: 'Full Company Address', key: 'address', width: 42 },
+        { header: 'Company Name *', key: 'companyName', width: 36 },
+        { header: 'Company Code *', key: 'companyCode', width: 16 },
+        { header: 'GST Number (Optional)', key: 'gstNumber', width: 22 },
+        { header: 'Bank Account Number (Optional)', key: 'bankAccountNumber', width: 26 },
+        { header: 'IFSC Code (Optional)', key: 'ifscCode', width: 18 },
+        { header: 'Bank Name (Optional)', key: 'bankName', width: 26 },
+        { header: 'Full Company Address (Optional)', key: 'address', width: 42 },
         { header: 'Bill Received Date *', key: 'receivedDate', width: 18 },
         { header: 'Invoice / Voucher Number *', key: 'invoiceNo', width: 24 },
         { header: 'Invoice Date *', key: 'invoiceDate', width: 16 },
         { header: 'Invoice Amount (₹) *', key: 'amount', width: 20 }
       ];
 
-      // Style Header row of Bulk_Bills_Template
+      // Style Header row of Bulk_Bills_Template1
       const templateHeaderRow = ws.getRow(1);
       templateHeaderRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       templateHeaderRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4F46E5' } };
 
-      // 3. Add Sample Rows using first registered company from Company Master
-      const firstComp = companiesList[0] || {};
-      const defaultCompanyCode = getMasterCompanyCode(firstComp) || 'C0001';
-      const defaultCompanyName = (firstComp.name || 'SRI RAJAIYAN AGENCIES').trim().toUpperCase();
-      const defaultGst = (firstComp.gstNumber || '33AAAAA0000A1Z5').trim().toUpperCase();
-      const defaultBank = (firstComp.bankAccountNumber || '123456789012').trim();
-      const defaultIfsc = (firstComp.ifscCode || 'SBIN0001234').trim().toUpperCase();
-      const defaultBankName = (firstComp.bankName || 'STATE BANK OF INDIA').trim().toUpperCase();
-      const defaultAddress = (firstComp.address || 'TRICHY - 02').trim().toUpperCase();
-      const sampleAmounts = [3900, 4950, 1825, 2744, 3000];
-      const sampleYear = new Date().getFullYear();
-      const todayDMY = getCurrentDateDMY();
-
-      workbook.calcProperties = { fullCalcOnLoad: true };
-
-      ws.getColumn('A').numFmt = '@';
+      ws.getColumn('B').numFmt = '@';
       ws.getColumn('D').numFmt = '@';
       ws.getColumn('H').numFmt = '@';
       ws.getColumn('I').numFmt = '@';
       ws.getColumn('J').numFmt = '@';
 
-      const codeRange = `Registered_Companies!$A$2:$A$${lastCompanyRow}`;
-      const nameRange = `Registered_Companies!$B$2:$B$${lastCompanyRow}`;
-      const buildDualLookupFormula = (colLetter, rowNum) =>
-        `IF(A${rowNum}<>"",IFERROR(INDEX(Registered_Companies!$${colLetter}$2:$${colLetter}$${lastCompanyRow},MATCH(A${rowNum},${codeRange},0)),""),IF(B${rowNum}<>"",IFERROR(INDEX(Registered_Companies!$${colLetter}$2:$${colLetter}$${lastCompanyRow},MATCH(B${rowNum},${nameRange},0)),""),""))`;
+      const nameRange = `Registered_Companies!$A$2:$A$${lastCompanyRow}`;
+      const codeRange = `Registered_Companies!$B$2:$B$${lastCompanyRow}`;
 
-      for (let i = 1; i <= 5; i++) {
+      // Safe lookup formula: uses Company Code (Col B) first when present for duplicate-name accuracy, else Company Name (Col A); returns "" instead of 0 for blank optional cells
+      const buildSafeMasterLookup = (regColLetter, rowNum) => {
+        const targetRange = `Registered_Companies!$${regColLetter}$2:$${regColLetter}$${lastCompanyRow}`;
+        const byCode = `INDEX(${targetRange},MATCH(B${rowNum},${codeRange},0))`;
+        const byName = `INDEX(${targetRange},MATCH(A${rowNum},${nameRange},0))`;
+        return `IF(B${rowNum}<>"",IFERROR(IF(${byCode}="","",${byCode}),""),IF(A${rowNum}<>"",IFERROR(IF(${byName}="","",${byName}),""),""))`;
+      };
+
+      const buildCodeFromNameFormula = (rowNum) =>
+        `IF(A${rowNum}<>"",IFERROR(INDEX(${codeRange},MATCH(A${rowNum},${nameRange},0)),""),"")`;
+
+      // 3. Add 3 Sample Rows using first registered company from A-Z Company Master
+      const firstComp = companiesList[0] || {};
+      const defaultCompanyName = String(firstComp.name || '').trim().toUpperCase();
+      const defaultCompanyCode = getMasterCompanyCode(firstComp) || 'C1';
+      const defaultGst = String(firstComp.gstNumber || '').trim();
+      const defaultBank = String(firstComp.bankAccountNumber || '').trim();
+      const defaultIfsc = String(firstComp.ifscCode || '').trim().toUpperCase();
+      const defaultBankName = String(firstComp.bankName || '').trim().toUpperCase();
+      const defaultAddress = String(firstComp.address || '').trim();
+      const sampleAmounts = [3900, 4950, 1825];
+      const sampleYear = new Date().getFullYear();
+      const todayDMY = getCurrentDateDMY();
+
+      for (let i = 1; i <= 3; i++) {
         const r = i + 1;
         ws.addRow({
-          companyCode: defaultCompanyCode,
-          companyName: {
-            formula: `IF(A${r}<>"",IFERROR(INDEX(${nameRange},MATCH(A${r},${codeRange},0)),""),"")`,
-            result: defaultCompanyName
-          },
-          gstNumber: { formula: buildDualLookupFormula('C', r), result: defaultGst },
-          bankAccountNumber: { formula: buildDualLookupFormula('D', r), result: defaultBank },
-          ifscCode: { formula: buildDualLookupFormula('E', r), result: defaultIfsc },
-          bankName: { formula: buildDualLookupFormula('F', r), result: defaultBankName },
-          address: { formula: buildDualLookupFormula('G', r), result: defaultAddress },
+          companyName: defaultCompanyName,
+          companyCode: { formula: buildCodeFromNameFormula(r), result: defaultCompanyCode },
+          gstNumber: { formula: buildSafeMasterLookup('D', r), result: defaultGst },
+          bankAccountNumber: { formula: buildSafeMasterLookup('F', r), result: defaultBank },
+          ifscCode: { formula: buildSafeMasterLookup('G', r), result: defaultIfsc },
+          bankName: { formula: buildSafeMasterLookup('H', r), result: defaultBankName },
+          address: { formula: buildSafeMasterLookup('C', r), result: defaultAddress },
           receivedDate: todayDMY,
           invoiceNo: `${sampleYear}-${123 + i}`,
           invoiceDate: todayDMY,
@@ -2788,53 +2886,50 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         });
       }
 
-      // 4. Set Native Excel Dropdown Data Validation for BOTH Column A (Company Code *) and Column B (Company Name *)
-      //    and live INDEX/MATCH auto-fill formulas for Columns B–G across rows 2 to 500
+      // 4. Native Excel Dropdown Data Validation on Column A (Company Name *) & Column B (Company Code *)
+      //    and live INDEX/MATCH auto-fetch formulas for Columns B–G across rows 2 to 500
       for (let r = 2; r <= 500; r++) {
         ws.getCell(`A${r}`).dataValidation = {
-          type: 'list',
-          allowBlank: true,
-          formulae: [codeRange],
-          showErrorMessage: true,
-          errorTitle: 'Registered Company Code Only',
-          error: 'Please select a registered Company Code from the Master List dropdown.'
-        };
-        ws.getCell(`B${r}`).dataValidation = {
           type: 'list',
           allowBlank: true,
           formulae: [nameRange],
           showErrorMessage: true,
           errorTitle: 'Registered Company Name Only',
-          error: 'Please select a registered Company Name from the Master List dropdown.'
+          error: 'Please select a registered Company Name from the A–Z Master List dropdown.'
+        };
+        ws.getCell(`B${r}`).dataValidation = {
+          type: 'list',
+          allowBlank: true,
+          formulae: [codeRange],
+          showErrorMessage: true,
+          errorTitle: 'Registered Company Code Only',
+          error: 'Please select a valid Company Code (e.g. C910, C954, C956) from Registered_Companies.'
         };
 
-        if (r > 6) {
-          ws.getCell(`B${r}`).value = {
-            formula: `IF(A${r}<>"",IFERROR(INDEX(${nameRange},MATCH(A${r},${codeRange},0)),""),"")`,
-            result: ''
-          };
-          ws.getCell(`C${r}`).value = { formula: buildDualLookupFormula('C', r), result: '' };
-          ws.getCell(`D${r}`).value = { formula: buildDualLookupFormula('D', r), result: '' };
-          ws.getCell(`E${r}`).value = { formula: buildDualLookupFormula('E', r), result: '' };
-          ws.getCell(`F${r}`).value = { formula: buildDualLookupFormula('F', r), result: '' };
-          ws.getCell(`G${r}`).value = { formula: buildDualLookupFormula('G', r), result: '' };
+        if (r > 4) {
+          ws.getCell(`B${r}`).value = { formula: buildCodeFromNameFormula(r), result: '' };
+          ws.getCell(`C${r}`).value = { formula: buildSafeMasterLookup('D', r), result: '' };
+          ws.getCell(`D${r}`).value = { formula: buildSafeMasterLookup('F', r), result: '' };
+          ws.getCell(`E${r}`).value = { formula: buildSafeMasterLookup('G', r), result: '' };
+          ws.getCell(`F${r}`).value = { formula: buildSafeMasterLookup('H', r), result: '' };
+          ws.getCell(`G${r}`).value = { formula: buildSafeMasterLookup('C', r), result: '' };
         }
       }
 
-      // 5. Download generated Excel file
+      // 5. Download fresh Excel file containing COMPLETE PostgreSQL Company Master
       const buffer = await workbook.xlsx.writeBuffer();
       const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'Bulk Sheet.xlsx';
+      a.download = `Bulk_Sheet_Master_${companiesList.length}_Companies.xlsx`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
     } catch (err) {
       console.error('Error generating Excel template:', err);
-      alert('Failed to generate Excel template.');
+      setError('Failed to generate Bulk Sheet Excel template.');
     }
   };
 
@@ -3054,11 +3149,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
       const invoiceDateCell = colRawVal(row, 'Invoice Date *', 'Invoice Date', 'InvoiceDate', 'invoice_date', 'Bill Date', 'Inv Date', 'Invoice_Date');
       const invoiceNoRaw = colVal(row, 'Invoice / Voucher Number *', 'Invoice / Voucher Number', 'Invoice No.', 'Invoice No', 'Invoice Number', 'InvoiceNo', 'invoice_no', 'Inv No', 'Inv No.', 'Inv. No.', 'Invoice_No', 'Invoice', 'Voucher No', 'Voucher Number');
       const amtStr = colVal(row, 'Invoice Amount (₹) *', 'Invoice Amount (₹)', 'Invoice Amount', 'Amount (₹)', 'Amount', 'amount', 'Amount (Rs)', 'Net Amount', 'Total Amount', 'Bill Amount', 'Amount (Rs.)', 'Amt', 'Total');
-      const gstInputRaw = colVal(row, 'GST Number *', 'GST Number', 'GSTNumber', 'gst_number', 'GST');
-      const bankInputRaw = colVal(row, 'Bank Account Number *', 'Bank Account Number', 'BankAccountNumber', 'bank_account_number', 'AccountNo');
-      const ifscInputRaw = colVal(row, 'IFSC Code *', 'IFSC Code', 'IFSCCode', 'ifsc_code', 'IFSC');
-      const bankNameInputRaw = colVal(row, 'Bank Name *', 'Bank Name', 'BankName', 'bank_name');
-      const addressInputRaw = colVal(row, 'Full Company Address *', 'Full Company Address', 'Address', 'address', 'addr', 'Company Address', 'Supplier Address', 'Location');
+      const gstInputRaw = colVal(row, 'GST Number (Optional)', 'GST Number *', 'GST Number', 'GSTNumber', 'gst_number', 'GST');
+      const bankInputRaw = colVal(row, 'Bank Account Number (Optional)', 'Bank Account Number *', 'Bank Account Number', 'BankAccountNumber', 'bank_account_number', 'AccountNo');
+      const ifscInputRaw = colVal(row, 'IFSC Code (Optional)', 'IFSC Code *', 'IFSC Code', 'IFSCCode', 'ifsc_code', 'IFSC');
+      const bankNameInputRaw = colVal(row, 'Bank Name (Optional)', 'Bank Name *', 'Bank Name', 'BankName', 'bank_name');
+      const addressInputRaw = colVal(row, 'Full Company Address (Optional)', 'Full Company Address *', 'Full Company Address', 'Full Address', 'Address', 'address', 'addr', 'Company Address', 'Supplier Address', 'Location');
 
       // Skip trailing/completely empty template rows where all mandatory input columns are empty
       if (!companyCodeRaw && !companyName && !invoiceDateCell && !invoiceNoRaw && !amtStr) {
@@ -3093,10 +3188,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         errors.push(`Company "${companyCodeRaw || companyName}" does not match Registered Company Master`);
       }
 
-      // 3. GST Number & Bank Account Number validation against Registered Company Master
+      // 3. Optional company fields (C-G): treat blank, '-', 'NIL', or '0' as blank (never reject missing optional details)
       const cleanExcelVal = (v) => {
         const s = String(v || '').trim();
-        return (s === '-' || s.toUpperCase() === 'NIL') ? '' : s;
+        return (s === '-' || s === '0' || s.toUpperCase() === 'NIL') ? '' : s;
       };
       const excelGst = cleanExcelVal(gstInputRaw).toUpperCase();
       const excelBank = cleanExcelVal(bankInputRaw);

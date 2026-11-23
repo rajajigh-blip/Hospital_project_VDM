@@ -43,36 +43,36 @@ export const formatCompanyCode = (companyOrId) => {
     if (s.startsWith('COMP-')) {
       const rest = s.slice(5);
       const num = Number(rest);
-      if (!isNaN(num) && num > 0) return `C${String(num).padStart(4, '0')}`;
+      if (!isNaN(num) && num > 0) return `C${num}`;
       return `C${rest}`;
     }
     if (/^C\d+$/.test(s)) {
       const num = Number(s.slice(1));
-      if (!isNaN(num) && num > 0) return `C${String(num).padStart(4, '0')}`;
+      if (!isNaN(num) && num > 0) return `C${num}`;
       return s;
     }
     const num = Number(s);
     if (!isNaN(num) && num > 0) {
-      return `C${String(num).padStart(4, '0')}`;
+      return `C${num}`;
     }
     return s.startsWith('C') ? s : `C${s}`;
   };
-  if (companyOrId === undefined || companyOrId === null || companyOrId === '') return 'C0000';
+  if (companyOrId === undefined || companyOrId === null || companyOrId === '') return 'C0';
   if (typeof companyOrId === 'number' || typeof companyOrId === 'string') {
-    return normalizeStr(companyOrId) || 'C0000';
+    return normalizeStr(companyOrId) || 'C0';
   }
   const company = companyOrId;
   if (company.companyCode && String(company.companyCode).trim() !== '') {
-    return normalizeStr(company.companyCode) || 'C0000';
+    return normalizeStr(company.companyCode) || 'C0';
   }
   if (company.code && String(company.code).trim() !== '' && /^(COMP-|C\d)/i.test(String(company.code).trim())) {
-    return normalizeStr(company.code) || 'C0000';
+    return normalizeStr(company.code) || 'C0';
   }
   const rawId = company.companyId ?? company.id;
   if (rawId !== undefined && rawId !== null && String(rawId).trim() !== '') {
-    return normalizeStr(rawId) || 'C0000';
+    return normalizeStr(rawId) || 'C0';
   }
-  return 'C0000';
+  return 'C0';
 };
 
 export const getLocalCompanyOverrides = () => {
