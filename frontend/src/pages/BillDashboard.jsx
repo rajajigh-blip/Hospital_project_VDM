@@ -4831,56 +4831,12 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               <Download size={15} /> Download Bulk Sheet 2.0
                             </button>
                             <a
-                              href="/vba/Bulk_Bills_Template1_Event.txt"
-                              download="Bulk_Sheet_2.0_VBA_Worksheet_Event.txt"
-                              onClick={async (e) => {
-                                e.preventDefault();
-                                try {
-                                  const [frmTxt, basTxt, evtTxt] = await Promise.all([
-                                    fetch('/vba/frmCompanySearch.frm').then(r => r.text()),
-                                    fetch('/vba/modCompanySearch.bas').then(r => r.text()),
-                                    fetch('/vba/Bulk_Bills_Template1_Event.txt').then(r => r.text())
-                                  ]);
-                                  const combined = [
-                                    '====================================================================',
-                                    'BULK SHEET 2.0 — EXCEL DESKTOP VBA AUTO-POPUP SEARCHABLE SELECTOR',
-                                    'Sheet 1: Bulk_Bills_Template1 | Sheet 2: Registered_Companies',
-                                    'Click any cell in A2:A10000 -> Search Popup -> Auto-Fill B:G',
-                                    'Column H (Bill Received Date) is NEVER modified.',
-                                    '====================================================================',
-                                    '',
-                                    '--- STEP 1: Save Bulk Sheet 2.0.xlsx as .xlsm (Excel Macro-Enabled Workbook) ---',
-                                    '--- STEP 2: Press ALT + F11 -> Insert -> UserForm -> Name: frmCompanySearch ---',
-                                    '    Add Controls: txtSearch (TextBox), lstCompanies (ListBox), cmdSelect (Button), cmdCancel (Button)',
-                                    '    Double-click frmCompanySearch and paste PART 1 below:',
-                                    '',
-                                    frmTxt,
-                                    '',
-                                    '--- STEP 3: Insert -> Module -> Name: modCompanySearch -> Paste PART 2: ---',
-                                    '',
-                                    basTxt,
-                                    '',
-                                    '--- STEP 4: Double-click Bulk_Bills_Template1 under Microsoft Excel Objects -> Paste PART 3: ---',
-                                    '',
-                                    evtTxt
-                                  ].join('\r\n');
-                                  const blob = new Blob([combined], { type: 'text/plain;charset=utf-8' });
-                                  const url = URL.createObjectURL(blob);
-                                  const link = document.createElement('a');
-                                  link.href = url;
-                                  link.download = 'Bulk_Sheet_2.0_VBA_Complete_Code.txt';
-                                  document.body.appendChild(link);
-                                  link.click();
-                                  document.body.removeChild(link);
-                                  URL.revokeObjectURL(url);
-                                } catch (err) {
-                                  console.error('VBA download error:', err);
-                                }
-                              }}
-                              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#eef2ff', color: '#3730a3', border: '1.5px solid #a5b4fc', fontWeight: '800', padding: '0.5rem 0.75rem', fontSize: '0.78rem', borderRadius: '0.5rem', textDecoration: 'none', cursor: 'pointer' }}
-                              title="Download complete Excel Desktop VBA Search Popup Code (.xlsm)"
+                              href="/vba/Bulk_Sheet_2.0_VBA.xlsm"
+                              download="Bulk Sheet 2.0.xlsm"
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#eef2ff', color: '#3730a3', border: '1.5px solid #a5b4fc', fontWeight: '800', padding: '0.5rem 0.85rem', fontSize: '0.82rem', borderRadius: '0.5rem', textDecoration: 'none', cursor: 'pointer', boxShadow: '0 2px 4px rgba(79, 70, 229, 0.12)' }}
+                              title="Download ready-to-use Excel Desktop Macro Workbook (Bulk Sheet 2.0.xlsm) with Auto-Popup Company Search (A2:A10000)"
                             >
-                              ⚡ VBA Search Code (.xlsm)
+                              <Download size={14} /> Bulk Sheet 2.0 (.xlsm VBA)
                             </a>
                           </div>
                         </div>
