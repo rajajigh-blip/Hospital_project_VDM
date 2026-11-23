@@ -2694,66 +2694,49 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   const downloadTemplate = async () => {
     try {
-      // DYNAMIC COMPLETE COMPANY MASTER: Always fetch the latest complete Registered_Companies from PostgreSQL
-      const mergedById = new Map();
-      const upsertCompany = (c) => {
+      // SINGLE SOURCE OF TRUTH: Fetch the complete live Company Master directly from ${API_BASE_URL}/api/companies
+      // Guarantees ONE Company = ONE Company Code (C833..C956 + any newly added companies; never mixes stale C1..C110 IDs)
+      let sourceCompanies = [];
+      try {
+        const apiRes = await fetch(`${API_BASE_URL}/api/companies?ts=${Date.now()}`, { cache: 'no-store' });
+        if (apiRes.ok) {
+          const apiList = await apiRes.json();
+          if (Array.isArray(apiList) && apiList.length > 0) {
+            sourceCompanies = apiList;
+          }
+        }
+      } catch (apiErr) {
+        console.warn('Live /api/companies fetch warning, falling back to in-memory Company Master:', apiErr);
+      }
+
+      if (sourceCompanies.length === 0 && Array.isArray(dbCompanyList) && dbCompanyList.length > 0) {
+        sourceCompanies = dbCompanyList;
+      }
+
+      // Deduplicate strictly by ID so each company appears ONCE with ONE Company Code
+      const uniqueById = new Map();
+      sourceCompanies.forEach((c) => {
         if (!c || !c.name || !String(c.name).trim()) return;
         const idNum = Number(c.id ?? c.companyId ?? c.originalId);
         const key = (!isNaN(idNum) && idNum > 0) ? `ID_${idNum}` : `NAME_${String(c.name).trim().toUpperCase()}`;
-        const existing = mergedById.get(key) || {};
-        const canonicalCode = getMasterCompanyCode(c) || getMasterCompanyCode(existing);
-        mergedById.set(key, {
-          ...existing,
+        if (uniqueById.has(key)) return;
+        const canonicalCode = getMasterCompanyCode(c);
+        uniqueById.set(key, {
           ...c,
-          id: (!isNaN(idNum) && idNum > 0) ? idNum : (existing.id ?? c.id),
-          name: String(c.name || existing.name || '').trim().toUpperCase(),
+          id: (!isNaN(idNum) && idNum > 0) ? idNum : c.id,
+          name: String(c.name || '').trim().toUpperCase(),
           companyCode: canonicalCode,
-          address: String(c.address || existing.address || '').trim(),
-          gstNumber: String(c.gstNumber || existing.gstNumber || '').trim(),
-          phoneNumber: String(c.phoneNumber || existing.phoneNumber || '').trim(),
-          bankAccountNumber: String(c.bankAccountNumber || existing.bankAccountNumber || '').trim(),
-          ifscCode: String(c.ifscCode || existing.ifscCode || '').trim().toUpperCase(),
-          bankName: String(c.bankName || existing.bankName || '').trim().toUpperCase(),
+          address: String(c.address || '').trim(),
+          gstNumber: String(c.gstNumber || '').trim(),
+          phoneNumber: String(c.phoneNumber || '').trim(),
+          bankAccountNumber: String(c.bankAccountNumber || '').trim(),
+          ifscCode: String(c.ifscCode || '').trim().toUpperCase(),
+          bankName: String(c.bankName || '').trim().toUpperCase(),
         });
-      };
-
-      // Seed with current in-memory Company Master first so no existing record is ever omitted
-      if (Array.isArray(dbCompanyList)) {
-        dbCompanyList.forEach(upsertCompany);
-      }
-
-      // Primary: Direct live PostgreSQL query (/api/companies-master-live) — guaranteed complete latest master
-      let liveFetched = false;
-      try {
-        const liveRes = await fetch(`/api/companies-master-live?ts=${Date.now()}`, { cache: 'no-store' });
-        if (liveRes.ok) {
-          const liveJson = await liveRes.json();
-          if (liveJson?.success && Array.isArray(liveJson.companies) && liveJson.companies.length > 0) {
-            liveJson.companies.forEach(upsertCompany);
-            liveFetched = true;
-          }
-        }
-      } catch (liveErr) {
-        console.warn('Live PostgreSQL company master fetch warning:', liveErr);
-      }
-
-      // Secondary: Spring Boot /api/companies endpoint fallback/merge
-      if (!liveFetched) {
-        try {
-          const apiRes = await fetch(`${API_BASE_URL}/api/companies?ts=${Date.now()}`, { cache: 'no-store' });
-          if (apiRes.ok) {
-            const apiList = await apiRes.json();
-            if (Array.isArray(apiList)) {
-              apiList.forEach(upsertCompany);
-            }
-          }
-        } catch (apiErr) {
-          console.warn('Backend /api/companies fetch warning:', apiErr);
-        }
-      }
+      });
 
       // Sort COMPLETE Company Master strictly A-Z ascending by Company Name (tie-broken by Original ID)
-      const companiesList = Array.from(mergedById.values()).sort((a, b) => {
+      const companiesList = Array.from(uniqueById.values()).sort((a, b) => {
         const nameCmp = String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
         if (nameCmp !== 0) return nameCmp;
         return (Number(a.id) || 0) - (Number(b.id) || 0);
