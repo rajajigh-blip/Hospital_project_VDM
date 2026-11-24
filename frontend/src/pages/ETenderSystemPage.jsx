@@ -8890,6 +8890,7 @@ export default function ETenderSystemPage() {
 
   const istLiveClock = getCurrentIstDateParts();
   const autoDetectedQuarters = detectAutomaticQuarterFromIst(istLiveClock);
+  const currentAutoQuarterKey = autoDetectedQuarters?.runningQuarter?.quarterCode || 'Q4';
   const dynamicQuarterlySchedule = buildDynamicQuarterlyScheduleList(istLiveClock.year);
 
   // Selected Target Preparation Quarter ID & IST Validation Date (defaults to Auto-Detected Preparation Quarter's Active Start Date so Banner matches Q1 – January to March 2027 & allows testing all phases)
