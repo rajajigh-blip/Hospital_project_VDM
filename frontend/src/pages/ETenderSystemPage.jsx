@@ -1146,6 +1146,107 @@ export default function ETenderSystemPage() {
     } catch {}
   };
 
+  const downloadDashboardDbExcelFile = async (dashKey, liveList = []) => {
+    const metaMap = {
+      WARD_MO: { filePrefix: 'Ward_Medical_Officer_DB', sheetTitle: 'Ward MO Records', roleHint: 'ward' },
+      PHARMACIST: { filePrefix: 'Chief_Pharmacist_DB', sheetTitle: 'Chief Pharmacist Records', roleHint: 'pharmacist' },
+      TENDER_ASST: { filePrefix: 'Tender_Assistant_DB', sheetTitle: 'Tender Assistant Records', roleHint: 'tender' },
+    };
+    const meta = metaMap[dashKey] || { filePrefix: 'Dashboard_DB', sheetTitle: 'Records', roleHint: '' };
+    const cleanLive = (Array.isArray(liveList) ? liveList : []).filter(
+      (r) => r && !r.isPlaceholderTender && !r.isDeleted && !r.isCancelled
+    );
+    await syncDashboardRecordsToSqlDb(dashKey, cleanLive);
+
+    const sqlRows = dashboardSqlDbState.records[dashKey] || [];
+    const sourceList = cleanLive.length > 0 ? cleanLive : sqlRows;
+
+    const summaryRows = sourceList.map((r, idx) => {
+      const itemsArr = Array.isArray(r.items) ? r.items : (Array.isArray(r.payload?.items) ? r.payload.items : []);
+      const totalAmt = Number(
+        r.totalAmount ??
+          itemsArr.reduce((s, it) => s + Number(it.approvedRate || it.rate || 0) * Number(it.requiredQty || 1), 0)
+      );
+      return {
+        'Sl.No.': idx + 1,
+        'Reference No.': r.referenceNo || r.originalRefNo || r.indentRefNo || r.tenderFileNo || r.recordId || r.id || '',
+        'Ward Name': r.wardName || r.fullWardName || '',
+        'Doctor / Officer': r.doctorName || '',
+        Category: r.category || '',
+        'Requirement Type': r.requirementType || (r.isIndentRequisition ? 'Indent Preparation' : 'Quotation Preparation'),
+        Status: r.status || r.workflowStatus || 'ACTIVE',
+        'Items Count': itemsArr.length || Number(r.itemsCount || 0),
+        'Total Amount (₹)': Number(totalAmt.toFixed(2)),
+        'Date / Updated At': r.updatedAt || r.requisitionDate || r.requirementDate || '',
+      };
+    });
+
+    const itemRows = [];
+    sourceList.forEach((r) => {
+      const refStr = r.referenceNo || r.originalRefNo || r.indentRefNo || r.tenderFileNo || '';
+      const wardStr = r.wardName || r.fullWardName || '';
+      const itemsArr = Array.isArray(r.items) ? r.items : (Array.isArray(r.payload?.items) ? r.payload.items : []);
+      itemsArr.forEach((it) => {
+        const rate = Number(it.approvedRate || it.lowestRate || it.rate || it.tnmscRate || 0);
+        const qty = Number(it.requiredQty ?? it.itemQty ?? it.qty ?? 1);
+        itemRows.push({
+          'Sl.No.': itemRows.length + 1,
+          'Reference No.': refStr,
+          'Ward Name': wardStr,
+          'Drug Code No.': it.drugCode || it.itemCode || '',
+          'Item Name': it.itemName || '',
+          Unit: it.unit || 'No',
+          'Required Qty': qty,
+          'Approved Rate (₹)': Number(rate.toFixed(2)),
+          'Estimated Amount (₹)': Number((rate * qty).toFixed(2)),
+          'Approved Company': it.approvedCompany || it.companyName || it.lowestCompany || '',
+          Remarks: it.remarks || '',
+        });
+      });
+    });
+
+    const auditRows = (dashboardSqlDbState.auditHistory || [])
+      .filter((a) => {
+        if (!meta.roleHint) return true;
+        const txt = `${a.userRole || ''} ${a.actionType || ''} ${a.remarks || ''}`.toLowerCase();
+        return txt.includes(meta.roleHint) || /delete/i.test(a.actionType || '');
+      })
+      .map((a, idx) => ({
+        'Sl.No.': idx + 1,
+        'Date & Time': a.timestamp || '',
+        'Reference No.': a.referenceNo || '',
+        'Dashboard / Role': a.userRole || '',
+        Action: a.actionType || '',
+        User: a.userName || '',
+        Status: a.status || '',
+        Remarks: a.remarks || a.updatedData || '',
+      }));
+
+    const wb = XLSX.utils.book_new();
+    const wsSummary = XLSX.utils.json_to_sheet(
+      summaryRows.length > 0 ? summaryRows : [{ Message: `No records available in ${meta.filePrefix}` }]
+    );
+    wsSummary['!cols'] = [{ wch: 8 }, { wch: 30 }, { wch: 24 }, { wch: 24 }, { wch: 28 }, { wch: 22 }, { wch: 18 }, { wch: 12 }, { wch: 16 }, { wch: 20 }];
+    XLSX.utils.book_append_sheet(wb, wsSummary, meta.sheetTitle.slice(0, 31));
+
+    const wsItems = XLSX.utils.json_to_sheet(
+      itemRows.length > 0 ? itemRows : [{ Message: 'No item details available' }]
+    );
+    wsItems['!cols'] = [{ wch: 8 }, { wch: 28 }, { wch: 22 }, { wch: 14 }, { wch: 34 }, { wch: 10 }, { wch: 13 }, { wch: 16 }, { wch: 18 }, { wch: 26 }, { wch: 24 }];
+    XLSX.utils.book_append_sheet(wb, wsItems, 'Item Details');
+
+    const wsAudit = XLSX.utils.json_to_sheet(
+      auditRows.length > 0 ? auditRows : [{ Message: 'No audit history entries yet' }]
+    );
+    wsAudit['!cols'] = [{ wch: 8 }, { wch: 22 }, { wch: 28 }, { wch: 22 }, { wch: 24 }, { wch: 20 }, { wch: 18 }, { wch: 42 }];
+    XLSX.utils.book_append_sheet(wb, wsAudit, 'Audit History');
+
+    const fileName = `${meta.filePrefix}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    XLSX.writeFile(wb, fileName);
+    showToast(`✓ Downloaded Excel DB File: ${fileName}!`);
+    fetchDashboardSqlDb();
+  };
+
   const downloadDashboardDbJsonFile = async (dashKey, liveList = []) => {
     const tableMap = {
       WARD_MO: 'wmo_dashboard_db',
@@ -13615,6 +13716,13 @@ export default function ETenderSystemPage() {
                           <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
                             <button
                               type="button"
+                              onClick={() => downloadDashboardDbExcelFile(activeDbManagerDash, liveMap[activeDbManagerDash] || [])}
+                              style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.4rem 0.8rem', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                            >
+                              <FileSpreadsheet size={13} /> Download DB Excel (.xlsx)
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => downloadDashboardDbJsonFile(activeDbManagerDash, liveMap[activeDbManagerDash] || [])}
                               style={{ backgroundColor: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.4rem 0.8rem', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                             >
@@ -13623,7 +13731,7 @@ export default function ETenderSystemPage() {
                             <button
                               type="button"
                               onClick={() => downloadDashboardSqlDumpFile(activeDbManagerDash, liveMap[activeDbManagerDash] || [])}
-                              style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.4rem 0.8rem', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              style={{ backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.4rem 0.8rem', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                             >
                               <Download size={13} /> Download SQL DB File (.sql)
                             </button>
@@ -13872,16 +13980,26 @@ export default function ETenderSystemPage() {
                       >
                         Open Dashboard <ArrowRight size={14} />
                       </button>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.35rem' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.3rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const listMap = { WARD_MO: wmoTendersList, PHARMACIST: pharmacistTendersList, TENDER_ASST: forwardedTendersList };
+                            downloadDashboardDbExcelFile(roleCard.id, listMap[roleCard.id] || []);
+                          }}
+                          style={{ backgroundColor: '#dcfce7', color: '#14532d', border: '1px solid #16a34a', borderRadius: '6px', padding: '0.32rem 0.35rem', fontSize: '0.68rem', fontWeight: '900', cursor: 'pointer' }}
+                        >
+                          ⬇ DB Excel (.xlsx)
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
                             const listMap = { WARD_MO: wmoTendersList, PHARMACIST: pharmacistTendersList, TENDER_ASST: forwardedTendersList };
                             downloadDashboardDbJsonFile(roleCard.id, listMap[roleCard.id] || []);
                           }}
-                          style={{ backgroundColor: '#ffffff', color: '#0f172a', border: '1px solid #94a3b8', borderRadius: '6px', padding: '0.32rem 0.45rem', fontSize: '0.7rem', fontWeight: '800', cursor: 'pointer' }}
+                          style={{ backgroundColor: '#ffffff', color: '#0f172a', border: '1px solid #94a3b8', borderRadius: '6px', padding: '0.32rem 0.35rem', fontSize: '0.68rem', fontWeight: '800', cursor: 'pointer' }}
                         >
-                          ⬇ DB File (.json)
+                          ⬇ DB (.json)
                         </button>
                         <button
                           type="button"
@@ -13889,9 +14007,9 @@ export default function ETenderSystemPage() {
                             const listMap = { WARD_MO: wmoTendersList, PHARMACIST: pharmacistTendersList, TENDER_ASST: forwardedTendersList };
                             downloadDashboardSqlDumpFile(roleCard.id, listMap[roleCard.id] || []);
                           }}
-                          style={{ backgroundColor: '#ecfdf5', color: '#166534', border: '1px solid #86efac', borderRadius: '6px', padding: '0.32rem 0.45rem', fontSize: '0.7rem', fontWeight: '800', cursor: 'pointer' }}
+                          style={{ backgroundColor: '#eff6ff', color: '#1e3a8a', border: '1px solid #93c5fd', borderRadius: '6px', padding: '0.32rem 0.35rem', fontSize: '0.68rem', fontWeight: '800', cursor: 'pointer' }}
                         >
-                          ⬇ SQL DB (.sql)
+                          ⬇ SQL (.sql)
                         </button>
                       </div>
                     </div>
