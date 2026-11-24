@@ -1080,6 +1080,181 @@ export default function ETenderSystemPage() {
   const [indentPreviewRemarks, setIndentPreviewRemarks] = useState('For ward use');
   const [companyWiseLettersModalData, setCompanyWiseLettersModalData] = useState(null);
   const [downloadingCompanyLetterPdf, setDownloadingCompanyLetterPdf] = useState(false);
+
+  // Dedicated 3-Dashboard DB File, SQL DB File, Hard Cascade Delete (DB + SQL) & Audit History State
+  const [dashboardDbAuditTabOpen, setDashboardDbAuditTabOpen] = useState(false);
+  const [activeDbManagerDash, setActiveDbManagerDash] = useState('WARD_MO'); // 'WARD_MO' | 'PHARMACIST' | 'TENDER_ASST'
+  const [dashboardAuditFilter, setDashboardAuditFilter] = useState('ALL');
+  const [dashboardSqlDbState, setDashboardSqlDbState] = useState({
+    loading: false,
+    counts: { WARD_MO: 0, PHARMACIST: 0, TENDER_ASST: 0 },
+    records: { WARD_MO: [], PHARMACIST: [], TENDER_ASST: [] },
+    auditHistory: [],
+  });
+
+  const fetchDashboardSqlDb = async () => {
+    setDashboardSqlDbState((prev) => ({ ...prev, loading: true }));
+    try {
+      const resp = await fetch('/api/dashboard-db?dashboard=ALL');
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.success) {
+        setDashboardSqlDbState({
+          loading: false,
+          counts: data.counts || { WARD_MO: 0, PHARMACIST: 0, TENDER_ASST: 0 },
+          records: data.records || { WARD_MO: [], PHARMACIST: [], TENDER_ASST: [] },
+          auditHistory: Array.isArray(data.auditHistory) ? data.auditHistory : [],
+        });
+      } else {
+        setDashboardSqlDbState((prev) => ({ ...prev, loading: false }));
+      }
+    } catch {
+      setDashboardSqlDbState((prev) => ({ ...prev, loading: false }));
+    }
+  };
+
+  useEffect(() => {
+    fetchDashboardSqlDb();
+  }, []);
+
+  const syncDashboardRecordsToSqlDb = async (dashKey, recordsList) => {
+    const cleanList = (Array.isArray(recordsList) ? recordsList : []).filter(
+      (r) => r && !r.isPlaceholderTender && !r.isDeleted && !r.isCancelled
+    );
+    try {
+      await fetch('/api/dashboard-db', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'SYNC_BATCH',
+          dashboard: dashKey,
+          records: cleanList.map((r) => ({
+            recordId: r.id,
+            referenceNo: r.originalRefNo || r.indentRefNo || r.tenderFileNo || r.id,
+            wardName: r.wardName || r.fullWardName || '',
+            doctorName: r.doctorName || '',
+            category: r.category || '',
+            requirementType: r.isIndentRequisition ? 'Indent Preparation' : 'Quotation Preparation',
+            status: r.workflowStatus || r.status || 'ACTIVE',
+            items: Array.isArray(r.items) ? r.items : [],
+            totalAmount: (r.items || []).reduce(
+              (s, it) => s + Number(it.approvedRate || it.rate || 0) * Number(it.requiredQty || 1),
+              0
+            ),
+          })),
+        }),
+      });
+    } catch {}
+  };
+
+  const downloadDashboardDbJsonFile = async (dashKey, liveList = []) => {
+    const tableMap = {
+      WARD_MO: 'wmo_dashboard_db',
+      PHARMACIST: 'chief_pharmacist_dashboard_db',
+      TENDER_ASST: 'tender_assistant_dashboard_db',
+    };
+    const tbl = tableMap[dashKey] || 'dashboard_db';
+    await syncDashboardRecordsToSqlDb(dashKey, liveList);
+    await fetchDashboardSqlDb();
+    const payload = {
+      hospital: 'Government Hospital, Virudhachalam',
+      dashboard: dashKey,
+      sqlTable: tbl,
+      exportedAt: new Date().toISOString(),
+      totalRecords: liveList.length,
+      records: liveList,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${tbl}_${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast(`✓ Downloaded ${tbl} DB File (.json)!`);
+  };
+
+  const downloadDashboardSqlDumpFile = async (dashKey, liveList = []) => {
+    const tableMap = {
+      WARD_MO: 'wmo_dashboard_db',
+      PHARMACIST: 'chief_pharmacist_dashboard_db',
+      TENDER_ASST: 'tender_assistant_dashboard_db',
+    };
+    const tbl = tableMap[dashKey] || 'dashboard_db';
+    await syncDashboardRecordsToSqlDb(dashKey, liveList);
+    try {
+      const resp = await fetch(`/api/dashboard-db?dashboard=${dashKey}&format=sql`);
+      const sqlText = await resp.text();
+      const blob = new Blob([sqlText], { type: 'application/sql;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${tbl}_${new Date().toISOString().slice(0, 10)}.sql`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`✓ Downloaded ${tbl} SQL DB File (.sql)!`);
+      fetchDashboardSqlDb();
+    } catch {
+      showToast('⚠️ Failed to export SQL DB file.');
+    }
+  };
+
+  const handlePermanentDeleteFromDbAndSql = async (dashKey, rec) => {
+    const refNo = String(rec?.referenceNo || rec?.originalRefNo || rec?.tenderFileNo || '').trim();
+    const cleanRef = refNo.split(/\s+Dated:/i)[0].trim();
+    const recId = String(rec?.recordId || rec?.id || '').trim();
+    const confirmed = window.confirm(
+      `Confirm Permanent Delete?\n\nReference No.: ${cleanRef || recId}\n\nThis will permanently delete this record from BOTH Local DB AND PostgreSQL SQL Database (and record the deletion in Audit History).`
+    );
+    if (!confirmed) return;
+
+    try {
+      const resp = await fetch('/api/dashboard-db', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'DELETE_RECORD',
+          dashboard: dashKey,
+          referenceNo: refNo,
+          recordId: recId,
+          userName: wmoDoctorName.trim() || 'Hospital Admin',
+          reason: `Permanent Data Delete from ${dashKey} Dashboard (DB + SQL)`,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.success) {
+        // Remove immediately from React state & localStorage so it never reappears
+        setTenders((prev) =>
+          prev.filter((t) => {
+            const tRef = String(t.originalRefNo || t.indentRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase();
+            return t.id !== recId && tRef !== cleanRef.toLowerCase();
+          })
+        );
+        try {
+          const savedPdfLetters = JSON.parse(localStorage.getItem('ghvdm_wmo_completed_pdf_letters_v1') || '[]');
+          if (Array.isArray(savedPdfLetters)) {
+            localStorage.setItem(
+              'ghvdm_wmo_completed_pdf_letters_v1',
+              JSON.stringify(
+                savedPdfLetters.filter(
+                  (l) => String(l.referenceNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase() !== cleanRef.toLowerCase()
+                )
+              )
+            );
+          }
+        } catch {}
+        showToast(`✓ Permanently deleted "${cleanRef || recId}" from DB & PostgreSQL SQL (logged in Audit History)!`);
+        fetchDashboardSqlDb();
+      } else {
+        showToast(`⚠️ Delete failed: ${data.error || 'Server error'}`);
+      }
+    } catch {
+      showToast('⚠️ Server connection error while deleting from SQL DB.');
+    }
+  };
   const [indentSearchCompany, setIndentSearchCompany] = useState('ALL');
   const [indentSearchUnit, setIndentSearchUnit] = useState('ALL');
   const [indentSelectedWard, setIndentSelectedWard] = useState('Male Ward – 1 (M1)');
@@ -13290,11 +13465,14 @@ export default function ETenderSystemPage() {
             >
               <button
                 type="button"
-                onClick={() => setDashboardApprovedPriceWindowOpen(false)}
+                onClick={() => {
+                  setDashboardApprovedPriceWindowOpen(false);
+                  setDashboardDbAuditTabOpen(false);
+                }}
                 style={{
-                  backgroundColor: !dashboardApprovedPriceWindowOpen ? '#0b3558' : '#f8fafc',
-                  color: !dashboardApprovedPriceWindowOpen ? '#ffffff' : '#0f172a',
-                  border: `2px solid ${!dashboardApprovedPriceWindowOpen ? '#1d4ed8' : '#cbd5e1'}`,
+                  backgroundColor: !dashboardApprovedPriceWindowOpen && !dashboardDbAuditTabOpen ? '#0b3558' : '#f8fafc',
+                  color: !dashboardApprovedPriceWindowOpen && !dashboardDbAuditTabOpen ? '#ffffff' : '#0f172a',
+                  border: `2px solid ${!dashboardApprovedPriceWindowOpen && !dashboardDbAuditTabOpen ? '#1d4ed8' : '#cbd5e1'}`,
                   borderRadius: '9px',
                   padding: '0.48rem 1rem',
                   fontSize: '0.82rem',
@@ -13309,7 +13487,10 @@ export default function ETenderSystemPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setDashboardApprovedPriceWindowOpen(true)}
+                onClick={() => {
+                  setDashboardApprovedPriceWindowOpen(true);
+                  setDashboardDbAuditTabOpen(false);
+                }}
                 style={{
                   backgroundColor: dashboardApprovedPriceWindowOpen ? '#15803d' : '#dcfce7',
                   color: dashboardApprovedPriceWindowOpen ? '#ffffff' : '#14532d',
@@ -13326,11 +13507,259 @@ export default function ETenderSystemPage() {
               >
                 <ClipboardCheck size={15} /> 2. Approved Price List ({globalApprovedCatalogItems.length})
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDashboardApprovedPriceWindowOpen(false);
+                  setDashboardDbAuditTabOpen(true);
+                  Promise.all([
+                    syncDashboardRecordsToSqlDb('WARD_MO', wmoTendersList),
+                    syncDashboardRecordsToSqlDb('PHARMACIST', pharmacistTendersList),
+                    syncDashboardRecordsToSqlDb('TENDER_ASST', forwardedTendersList),
+                  ]).then(() => fetchDashboardSqlDb());
+                }}
+                style={{
+                  backgroundColor: dashboardDbAuditTabOpen ? '#7c3aed' : '#f5f3ff',
+                  color: dashboardDbAuditTabOpen ? '#ffffff' : '#4c1d95',
+                  border: `2px solid ${dashboardDbAuditTabOpen ? '#7c3aed' : '#c4b5fd'}`,
+                  borderRadius: '9px',
+                  padding: '0.48rem 1rem',
+                  fontSize: '0.82rem',
+                  fontWeight: '900',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                }}
+              >
+                <Database size={15} /> 3. 3-Dashboard SQL DB &amp; Audit History ({dashboardSqlDbState.auditHistory.length})
+              </button>
             </div>
 
             {dashboardApprovedPriceWindowOpen ? (
               <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', border: '1px solid #cbd5e1', padding: '1.25rem', boxShadow: '0 4px 16px rgba(0,0,0,0.06)' }}>
                 {renderApprovedPriceListWindow({ showSelectedCart: true })}
+              </div>
+            ) : dashboardDbAuditTabOpen ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+                {/* Separate 3-Dashboard SQL DB Manager */}
+                <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '1.5px solid #c4b5fd', padding: '1.1rem', boxShadow: '0 4px 14px rgba(0,0,0,0.05)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '0.9rem' }}>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: '900', color: '#0b3558' }}>
+                        Dedicated 3-Dashboard SQL DB Files (DB + PostgreSQL Cascade Delete)
+                      </h3>
+                      <div style={{ fontSize: '0.76rem', color: '#475569', fontWeight: '700' }}>
+                        Each Dashboard maintains its own PostgreSQL Table &amp; downloadable DB / SQL File. Deleting a record permanently removes it from BOTH DB &amp; SQL and logs to Audit History.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        Promise.all([
+                          syncDashboardRecordsToSqlDb('WARD_MO', wmoTendersList),
+                          syncDashboardRecordsToSqlDb('PHARMACIST', pharmacistTendersList),
+                          syncDashboardRecordsToSqlDb('TENDER_ASST', forwardedTendersList),
+                        ]).then(() => {
+                          fetchDashboardSqlDb();
+                          showToast('✓ All 3 Dashboard SQL DB tables synced!');
+                        });
+                      }}
+                      style={{ backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.45rem 0.9rem', fontWeight: '800', fontSize: '0.78rem', cursor: 'pointer' }}
+                    >
+                      ↻ Sync All 3 SQL DBs
+                    </button>
+                  </div>
+
+                  {/* 3 Dashboard Tabs */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', marginBottom: '0.9rem' }}>
+                    {[
+                      { key: 'WARD_MO', label: '1. Ward Medical Officer DB', table: 'wmo_dashboard_db', color: '#0284c7', list: wmoTendersList },
+                      { key: 'PHARMACIST', label: '2. Chief Pharmacist DB', table: 'chief_pharmacist_dashboard_db', color: '#d97706', list: pharmacistTendersList },
+                      { key: 'TENDER_ASST', label: '3. Tender Assistant DB', table: 'tender_assistant_dashboard_db', color: '#6d28d9', list: forwardedTendersList },
+                    ].map((dTab) => {
+                      const isSel = activeDbManagerDash === dTab.key;
+                      const sqlCount = (dashboardSqlDbState.records[dTab.key] || []).length;
+                      return (
+                        <button
+                          key={dTab.key}
+                          type="button"
+                          onClick={() => setActiveDbManagerDash(dTab.key)}
+                          style={{
+                            backgroundColor: isSel ? dTab.color : '#f8fafc',
+                            color: isSel ? '#ffffff' : '#0f172a',
+                            border: `2px solid ${isSel ? dTab.color : '#cbd5e1'}`,
+                            borderRadius: '8px',
+                            padding: '0.45rem 0.85rem',
+                            fontWeight: '800',
+                            fontSize: '0.79rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {dTab.label} ({dTab.table} • {sqlCount})
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {(() => {
+                    const liveMap = { WARD_MO: wmoTendersList, PHARMACIST: pharmacistTendersList, TENDER_ASST: forwardedTendersList };
+                    const tableMap = { WARD_MO: 'wmo_dashboard_db', PHARMACIST: 'chief_pharmacist_dashboard_db', TENDER_ASST: 'tender_assistant_dashboard_db' };
+                    const sqlRows = dashboardSqlDbState.records[activeDbManagerDash] || [];
+                    return (
+                      <>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.7rem', backgroundColor: '#f8fafc', padding: '0.55rem 0.8rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                          <span style={{ fontSize: '0.8rem', fontWeight: '900', color: '#0f172a' }}>
+                            Active PostgreSQL Table: <code style={{ color: '#1d4ed8' }}>{tableMap[activeDbManagerDash]}</code> ({sqlRows.length} SQL records)
+                          </span>
+                          <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              onClick={() => downloadDashboardDbJsonFile(activeDbManagerDash, liveMap[activeDbManagerDash] || [])}
+                              style={{ backgroundColor: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.4rem 0.8rem', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                            >
+                              <Download size={13} /> Download DB File (.json)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => downloadDashboardSqlDumpFile(activeDbManagerDash, liveMap[activeDbManagerDash] || [])}
+                              style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.4rem 0.8rem', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                            >
+                              <Download size={13} /> Download SQL DB File (.sql)
+                            </button>
+                          </div>
+                        </div>
+
+                        <div style={{ overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#e2e8f0', color: '#0f172a' }}>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Sl.No.</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Reference No.</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Ward / Doctor</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Type</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Items</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Status</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Updated At</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Action (DB + SQL)</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {sqlRows.length === 0 ? (
+                                <tr>
+                                  <td colSpan={8} style={{ padding: '1rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
+                                    No records stored in {tableMap[activeDbManagerDash]} yet.
+                                  </td>
+                                </tr>
+                              ) : (
+                                sqlRows.map((row, idx) => (
+                                  <tr key={`${row.recordId}-${idx}`} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0b3558' }}>{row.referenceNo}</td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{row.wardName} {row.doctorName ? `(${row.doctorName})` : ''}</td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{row.requirementType}</td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{row.itemsCount}</td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800', color: '#1d4ed8' }}>{row.status}</td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontSize: '0.75rem' }}>{row.updatedAt}</td>
+                                    <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => handlePermanentDeleteFromDbAndSql(activeDbManagerDash, row)}
+                                        style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontWeight: '800', fontSize: '0.74rem', cursor: 'pointer' }}
+                                      >
+                                        🗑 Delete (DB + SQL)
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+
+                {/* Full Audit History Panel (All 3 Dashboards) */}
+                <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '1.5px solid #93c5fd', padding: '1.1rem', boxShadow: '0 4px 14px rgba(0,0,0,0.05)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '0.8rem' }}>
+                    <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: '900', color: '#0b3558' }}>
+                      Audit History (Ward Medical Officer • Chief Pharmacist • Tender Assistant)
+                    </h3>
+                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                      {[
+                        { id: 'ALL', label: 'All Dashboards' },
+                        { id: 'WARD_MO', label: 'Ward Medical Officer' },
+                        { id: 'PHARMACIST', label: 'Chief Pharmacist' },
+                        { id: 'TENDER_ASST', label: 'Tender Assistant' },
+                      ].map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setDashboardAuditFilter(f.id)}
+                          style={{
+                            backgroundColor: dashboardAuditFilter === f.id ? '#0b3558' : '#f1f5f9',
+                            color: dashboardAuditFilter === f.id ? '#ffffff' : '#0f172a',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            padding: '4px 10px',
+                            fontSize: '0.75rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div style={{ overflowX: 'auto', maxHeight: '360px', overflowY: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#eff6ff', color: '#0b3558' }}>
+                          <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Date &amp; Time</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Reference No.</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Dashboard / Role</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Action</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>User</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Details / Remarks</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(() => {
+                          const filteredAudit = (dashboardSqlDbState.auditHistory || []).filter((a) => {
+                            if (dashboardAuditFilter === 'ALL') return true;
+                            const roleStr = `${a.userRole || ''} ${a.actionType || ''} ${a.remarks || ''}`.toLowerCase();
+                            if (dashboardAuditFilter === 'WARD_MO') return roleStr.includes('ward') || roleStr.includes('wmo');
+                            if (dashboardAuditFilter === 'PHARMACIST') return roleStr.includes('pharmacist') || roleStr.includes('cp');
+                            if (dashboardAuditFilter === 'TENDER_ASST') return roleStr.includes('tender') || roleStr.includes('assistant') || roleStr.includes('quotation');
+                            return true;
+                          });
+                          if (filteredAudit.length === 0) {
+                            return (
+                              <tr>
+                                <td colSpan={6} style={{ padding: '1rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>
+                                  No Audit History entries found.
+                                </td>
+                              </tr>
+                            );
+                          }
+                          return filteredAudit.map((a, idx) => (
+                            <tr key={`${a.id}-${idx}`} style={{ backgroundColor: /DELETE/i.test(a.actionType) ? '#fef2f2' : idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>{a.timestamp}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800', color: '#0b3558' }}>{a.referenceNo || '—'}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '700' }}>{a.userRole || '—'}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900', color: /DELETE/i.test(a.actionType) ? '#dc2626' : '#15803d' }}>{a.actionType}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{a.userName || '—'}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{a.remarks || a.updatedData || '—'}</td>
+                            </tr>
+                          ));
+                        })()}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
             ) : (
               <>
@@ -13422,26 +13851,50 @@ export default function ETenderSystemPage() {
                         {roleCard.desc}
                       </p>
                     </div>
-                    <button
-                      onClick={() => setActiveView(roleCard.id)}
-                      style={{
-                        backgroundColor: roleCard.btnBg,
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '8px',
-                        padding: '0.48rem 0.75rem',
-                        fontSize: '0.82rem',
-                        fontWeight: '700',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '0.35rem',
-                        width: '100%',
-                      }}
-                    >
-                      Open Dashboard <ArrowRight size={14} />
-                    </button>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                      <button
+                        onClick={() => setActiveView(roleCard.id)}
+                        style={{
+                          backgroundColor: roleCard.btnBg,
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '0.48rem 0.75rem',
+                          fontSize: '0.82rem',
+                          fontWeight: '700',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.35rem',
+                          width: '100%',
+                        }}
+                      >
+                        Open Dashboard <ArrowRight size={14} />
+                      </button>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.35rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const listMap = { WARD_MO: wmoTendersList, PHARMACIST: pharmacistTendersList, TENDER_ASST: forwardedTendersList };
+                            downloadDashboardDbJsonFile(roleCard.id, listMap[roleCard.id] || []);
+                          }}
+                          style={{ backgroundColor: '#ffffff', color: '#0f172a', border: '1px solid #94a3b8', borderRadius: '6px', padding: '0.32rem 0.45rem', fontSize: '0.7rem', fontWeight: '800', cursor: 'pointer' }}
+                        >
+                          ⬇ DB File (.json)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const listMap = { WARD_MO: wmoTendersList, PHARMACIST: pharmacistTendersList, TENDER_ASST: forwardedTendersList };
+                            downloadDashboardSqlDumpFile(roleCard.id, listMap[roleCard.id] || []);
+                          }}
+                          style={{ backgroundColor: '#ecfdf5', color: '#166534', border: '1px solid #86efac', borderRadius: '6px', padding: '0.32rem 0.45rem', fontSize: '0.7rem', fontWeight: '800', cursor: 'pointer' }}
+                        >
+                          ⬇ SQL DB (.sql)
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 );
               })}

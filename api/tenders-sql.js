@@ -2809,24 +2809,50 @@ export default async function handler(req, res) {
       const isCancelAll = /CANCEL/i.test(actionLabel);
       const nextStatus = isCancelAll ? 'CANCELLED' : 'REJECTED_DELETED';
 
-      await db.query(
-        `UPDATE ward_medical_officer_requisitions
-         SET workflow_status = $3,
-             updated_at = NOW()
+      // Permanently DELETE from ALL 3 Dashboard DB tables AND Central SQL tables (DB + SQL cascade delete)
+      await safeExec(
+        db,
+        `DELETE FROM ward_medical_officer_requisitions
          WHERE reference_no = $1
             OR LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($2)`,
-        [refNo, cleanRef, nextStatus]
+        [refNo, cleanRef]
       );
 
       await safeExec(
         db,
-        `UPDATE etender_requirements
-         SET workflow_status = $4,
-             updated_at = NOW()
+        `DELETE FROM etender_requirements
          WHERE original_requirement_ref_no = $1
             OR LOWER(SPLIT_PART(original_requirement_ref_no, ' Dated:', 1)) = LOWER($2)
             OR requirement_id = $3`,
-        [refNo, cleanRef, refId, nextStatus]
+        [refNo, cleanRef, refId]
+      );
+
+      await safeExec(
+        db,
+        `DELETE FROM wmo_pdf_letters
+         WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+        [cleanRef]
+      );
+
+      await safeExec(
+        db,
+        `DELETE FROM wmo_dashboard_db
+         WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1) OR record_id = $2`,
+        [cleanRef, refId]
+      );
+
+      await safeExec(
+        db,
+        `DELETE FROM chief_pharmacist_dashboard_db
+         WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1) OR record_id = $2`,
+        [cleanRef, refId]
+      );
+
+      await safeExec(
+        db,
+        `DELETE FROM tender_assistant_dashboard_db
+         WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1) OR record_id = $2`,
+        [cleanRef, refId]
       );
 
       await safeExec(
@@ -2846,6 +2872,20 @@ export default async function handler(req, res) {
       await safeExec(
         db,
         `DELETE FROM quotation_company_list
+         WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+        [cleanRef]
+      );
+
+      await safeExec(
+        db,
+        `DELETE FROM quotation_companies
+         WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+        [cleanRef]
+      );
+
+      await safeExec(
+        db,
+        `DELETE FROM quotation_references
          WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
         [cleanRef]
       );
@@ -4297,6 +4337,261 @@ export default async function handler(req, res) {
             computerSessionDetails: r.computer_session_details
           }
         });
+      }
+    }
+
+    // 19. Dedicated 3-Dashboard SQL DB Tables (`wmo_dashboard_db`, `chief_pharmacist_dashboard_db`, `tender_assistant_dashboard_db`) + SQL File Export + Hard Cascade Delete + Audit History
+    if (route === 'dashboard-db') {
+      const DASHBOARD_TABLE_MAP = {
+        WARD_MO: 'wmo_dashboard_db',
+        PHARMACIST: 'chief_pharmacist_dashboard_db',
+        TENDER_ASST: 'tender_assistant_dashboard_db',
+      };
+      const DASHBOARD_LABEL_MAP = {
+        WARD_MO: 'Ward Medical Officer Dashboard',
+        PHARMACIST: 'Chief Pharmacist Dashboard',
+        TENDER_ASST: 'Tender Assistant Dashboard',
+      };
+
+      for (const tbl of Object.values(DASHBOARD_TABLE_MAP)) {
+        await safeExec(
+          db,
+          `CREATE TABLE IF NOT EXISTS ${tbl} (
+            id BIGSERIAL PRIMARY KEY,
+            record_id VARCHAR(255) NOT NULL,
+            reference_no VARCHAR(255) NOT NULL,
+            ward_name VARCHAR(255),
+            doctor_name VARCHAR(255),
+            category VARCHAR(255),
+            requirement_type VARCHAR(120),
+            status VARCHAR(120),
+            items_count INTEGER DEFAULT 0,
+            total_amount NUMERIC(14,2) DEFAULT 0,
+            payload_json TEXT,
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+          );`
+        );
+      }
+
+      const sqlEscape = (val) => {
+        if (val === null || val === undefined) return 'NULL';
+        return `'${String(val).replace(/'/g, "''")}'`;
+      };
+
+      if (req.method === 'GET') {
+        const dashParam = String(req.query?.dashboard || 'ALL').trim().toUpperCase();
+        const formatParam = String(req.query?.format || 'json').trim().toLowerCase();
+
+        // Downloadable .sql dump file for a single dashboard table
+        if (formatParam === 'sql' && DASHBOARD_TABLE_MAP[dashParam]) {
+          const tbl = DASHBOARD_TABLE_MAP[dashParam];
+          const rowsQ = await db.query(`SELECT * FROM ${tbl} ORDER BY updated_at DESC, id DESC LIMIT 2000`);
+          const lines = [
+            `-- Government Hospital, Virudhachalam — ${DASHBOARD_LABEL_MAP[dashParam]} SQL DB File`,
+            `-- Table: ${tbl}`,
+            `-- Exported At: ${new Date().toISOString()}`,
+            `-- Total Records: ${rowsQ.rows.length}`,
+            ``,
+            `CREATE TABLE IF NOT EXISTS ${tbl} (`,
+            `  id BIGSERIAL PRIMARY KEY,`,
+            `  record_id VARCHAR(255) NOT NULL,`,
+            `  reference_no VARCHAR(255) NOT NULL,`,
+            `  ward_name VARCHAR(255),`,
+            `  doctor_name VARCHAR(255),`,
+            `  category VARCHAR(255),`,
+            `  requirement_type VARCHAR(120),`,
+            `  status VARCHAR(120),`,
+            `  items_count INTEGER DEFAULT 0,`,
+            `  total_amount NUMERIC(14,2) DEFAULT 0,`,
+            `  payload_json TEXT,`,
+            `  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,`,
+            `  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP`,
+            `);`,
+            ``,
+          ];
+          for (const r of rowsQ.rows) {
+            lines.push(
+              `INSERT INTO ${tbl} (record_id, reference_no, ward_name, doctor_name, category, requirement_type, status, items_count, total_amount, payload_json, created_at, updated_at) VALUES (${sqlEscape(r.record_id)}, ${sqlEscape(r.reference_no)}, ${sqlEscape(r.ward_name)}, ${sqlEscape(r.doctor_name)}, ${sqlEscape(r.category)}, ${sqlEscape(r.requirement_type)}, ${sqlEscape(r.status)}, ${Number(r.items_count || 0)}, ${Number(r.total_amount || 0).toFixed(2)}, ${sqlEscape(r.payload_json)}, ${sqlEscape(r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString())}, ${sqlEscape(r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString())});`
+            );
+          }
+          res.setHeader('Content-Type', 'application/sql; charset=utf-8');
+          res.setHeader('Content-Disposition', `attachment; filename="${tbl}_${new Date().toISOString().slice(0, 10)}.sql"`);
+          return res.status(200).send(lines.join('\n'));
+        }
+
+        const [wmoQ, cpQ, taQ, auditQ] = await Promise.all([
+          db.query(`SELECT * FROM wmo_dashboard_db ORDER BY updated_at DESC, id DESC LIMIT 500`),
+          db.query(`SELECT * FROM chief_pharmacist_dashboard_db ORDER BY updated_at DESC, id DESC LIMIT 500`),
+          db.query(`SELECT * FROM tender_assistant_dashboard_db ORDER BY updated_at DESC, id DESC LIMIT 500`),
+          db.query(`SELECT * FROM tender_audit_history ORDER BY created_at DESC, id DESC LIMIT 300`),
+        ]);
+
+        const mapRow = (r, dashKey) => ({
+          id: Number(r.id),
+          dashboard: dashKey,
+          tableName: DASHBOARD_TABLE_MAP[dashKey],
+          recordId: r.record_id,
+          referenceNo: r.reference_no,
+          wardName: r.ward_name || '',
+          doctorName: r.doctor_name || '',
+          category: r.category || '',
+          requirementType: r.requirement_type || '',
+          status: r.status || '',
+          itemsCount: Number(r.items_count || 0),
+          totalAmount: Number(r.total_amount || 0),
+          payload: safeJsonParse(r.payload_json, null),
+          createdAt: formatDateTimeCol(r.created_at),
+          updatedAt: formatDateTimeCol(r.updated_at),
+        });
+
+        return res.status(200).json({
+          success: true,
+          tables: DASHBOARD_TABLE_MAP,
+          counts: {
+            WARD_MO: wmoQ.rows.length,
+            PHARMACIST: cpQ.rows.length,
+            TENDER_ASST: taQ.rows.length,
+          },
+          records: {
+            WARD_MO: wmoQ.rows.map((r) => mapRow(r, 'WARD_MO')),
+            PHARMACIST: cpQ.rows.map((r) => mapRow(r, 'PHARMACIST')),
+            TENDER_ASST: taQ.rows.map((r) => mapRow(r, 'TENDER_ASST')),
+          },
+          auditHistory: auditQ.rows.map((a) => ({
+            id: Number(a.id),
+            referenceNo: a.reference_no || '',
+            userName: a.user_name || '',
+            userRole: a.user_role || '',
+            actionType: a.action_type || '',
+            previousData: a.previous_data || '',
+            updatedData: a.updated_data || '',
+            remarks: a.remarks || '',
+            status: a.status || '',
+            timestamp: formatDateTimeCol(a.created_at),
+          })),
+        });
+      }
+
+      if (req.method === 'POST') {
+        const action = String(body.action || '').trim().toUpperCase();
+        const dashKey = String(body.dashboard || 'WARD_MO').trim().toUpperCase();
+        const tbl = DASHBOARD_TABLE_MAP[dashKey] || 'wmo_dashboard_db';
+
+        if (action === 'SYNC_BATCH' || action === 'SYNC_RECORD') {
+          const list = action === 'SYNC_BATCH'
+            ? (Array.isArray(body.records) ? body.records : [])
+            : (body.record ? [body.record] : []);
+          let synced = 0;
+          for (const rec of list) {
+            const refNo = String(rec.referenceNo || rec.originalRefNo || rec.tenderFileNo || '').trim();
+            const recId = String(rec.recordId || rec.id || refNo).trim();
+            if (!refNo || !recId) continue;
+            const cleanRef = refNo.split(/\s+Dated:/i)[0].trim();
+            const itemsArr = Array.isArray(rec.items) ? rec.items : [];
+            const totalAmt = Number(
+              rec.totalAmount ??
+                itemsArr.reduce((s, it) => s + Number(it.approvedRate || it.rate || 0) * Number(it.requiredQty || 1), 0)
+            );
+            const existing = await db.query(
+              `SELECT id FROM ${tbl} WHERE record_id = $1 OR LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($2) LIMIT 1`,
+              [recId, cleanRef]
+            );
+            if (existing.rows.length > 0) {
+              await db.query(
+                `UPDATE ${tbl}
+                 SET reference_no = $2, ward_name = $3, doctor_name = $4, category = $5,
+                     requirement_type = $6, status = $7, items_count = $8, total_amount = $9,
+                     payload_json = $10, updated_at = NOW()
+                 WHERE id = $1`,
+                [
+                  existing.rows[0].id,
+                  refNo,
+                  rec.wardName || '',
+                  rec.doctorName || '',
+                  rec.category || '',
+                  rec.requirementType || (rec.isIndentRequisition ? 'Indent Preparation' : 'Quotation Preparation'),
+                  rec.status || rec.workflowStatus || 'ACTIVE',
+                  itemsArr.length || Number(rec.itemsCount || 0),
+                  totalAmt,
+                  JSON.stringify(rec),
+                ]
+              );
+            } else {
+              await db.query(
+                `INSERT INTO ${tbl}
+                  (record_id, reference_no, ward_name, doctor_name, category, requirement_type, status, items_count, total_amount, payload_json, created_at, updated_at)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW(),NOW())`,
+                [
+                  recId,
+                  refNo,
+                  rec.wardName || '',
+                  rec.doctorName || '',
+                  rec.category || '',
+                  rec.requirementType || (rec.isIndentRequisition ? 'Indent Preparation' : 'Quotation Preparation'),
+                  rec.status || rec.workflowStatus || 'ACTIVE',
+                  itemsArr.length || Number(rec.itemsCount || 0),
+                  totalAmt,
+                  JSON.stringify(rec),
+                ]
+              );
+            }
+            synced += 1;
+          }
+          return res.status(200).json({ success: true, table: tbl, synced });
+        }
+
+        if (action === 'DELETE_RECORD') {
+          const refNo = String(body.referenceNo || '').trim();
+          const cleanRef = refNo.split(/\s+Dated:/i)[0].trim();
+          const recId = String(body.recordId || '').trim();
+          if (!cleanRef && !recId) {
+            return res.status(400).json({ success: false, error: 'referenceNo or recordId required' });
+          }
+
+          // Hard-DELETE from ALL 3 Dashboard DB tables + ALL Central SQL tables
+          const deleteTargets = [
+            `DELETE FROM wmo_dashboard_db WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1) OR record_id = $2`,
+            `DELETE FROM chief_pharmacist_dashboard_db WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1) OR record_id = $2`,
+            `DELETE FROM tender_assistant_dashboard_db WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1) OR record_id = $2`,
+            `DELETE FROM etender_requirements WHERE LOWER(SPLIT_PART(original_requirement_ref_no, ' Dated:', 1)) = LOWER($1) OR requirement_id = $2`,
+          ];
+          for (const qStr of deleteTargets) {
+            await safeExec(db, qStr, [cleanRef, recId]);
+          }
+          const deleteByRefOnly = [
+            `DELETE FROM ward_medical_officer_requisitions WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+            `DELETE FROM wmo_pdf_letters WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+            `DELETE FROM tender_assistant_comparative_files WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+            `DELETE FROM quotation_date_settings WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+            `DELETE FROM quotation_company_list WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+            `DELETE FROM quotation_companies WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+            `DELETE FROM quotation_references WHERE LOWER(SPLIT_PART(reference_no, ' Dated:', 1)) = LOWER($1)`,
+          ];
+          for (const qStr of deleteByRefOnly) {
+            await safeExec(db, qStr, [cleanRef]);
+          }
+
+          await appendAuditRecord(db, {
+            referenceNo: cleanRef || recId,
+            userName: body.userName || DASHBOARD_LABEL_MAP[dashKey] || 'Admin',
+            userRole: DASHBOARD_LABEL_MAP[dashKey] || dashKey,
+            actionType: 'PERMANENT_DELETE_DB_SQL',
+            previousData: `Dashboard: ${tbl} | Record: ${cleanRef || recId}`,
+            updatedData: 'Permanently Deleted from DB & PostgreSQL SQL Tables',
+            remarks: body.reason || `Deleted permanently from ${tbl} and all SQL tables`,
+            status: 'Deleted (DB + SQL)',
+          });
+
+          return res.status(200).json({
+            success: true,
+            deleted: true,
+            referenceNo: cleanRef || recId,
+            message: `Record "${cleanRef || recId}" permanently deleted from DB & SQL tables (logged in Audit History).`,
+          });
+        }
+
+        return res.status(400).json({ success: false, error: `Unsupported action: ${action}` });
       }
     }
 

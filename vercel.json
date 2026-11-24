@@ -1,9 +1,8 @@
 {
-  "framework": "vite",
-  "buildCommand": "cd frontend && npm install --no-audit && NODE_OPTIONS='--max-old-space-size=4096' npm run build && cd .. && node -e \"const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.cpSync('frontend/dist','dist',{recursive:true})\"",
-  "outputDirectory": "dist",
+  "buildCommand": "npm install && npm run build",
   "rewrites": [
     { "source": "/api/companies-master-live", "destination": "/api/tenders-sql?route=companies-master-live" },
+    { "source": "/api/dashboard-db", "destination": "/api/tenders-sql?route=dashboard-db" },
     { "source": "/api/bulk-upload-staging", "destination": "/api/tenders-sql?route=bulk-upload-staging" },
     { "source": "/api/send-vendor-otp", "destination": "/api/send-vendor-otp" },
     { "source": "/api/bills-workflow-sync", "destination": "/api/tenders-sql?route=bills-workflow-sync" },
@@ -36,38 +35,5 @@
     { "source": "/api/tenders/etender/requirements/:id/forward-to-assistant", "destination": "/api/tenders-sql?route=forward-to-assistant&id=:id" },
     { "source": "/api/tenders/:path*", "destination": "https://api.ghvdm.org/api/tenders/:path*" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
-  ],
-  "headers": [
-    {
-      "source": "/sw.js",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-cache, no-store, must-revalidate"
-        },
-        {
-          "key": "Service-Worker-Allowed",
-          "value": "/"
-        }
-      ]
-    },
-    {
-      "source": "/index.html",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-cache, no-store, must-revalidate"
-        }
-      ]
-    },
-    {
-      "source": "/((?!assets/|api/).*)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-cache, no-store, must-revalidate"
-        }
-      ]
-    }
   ]
 }
