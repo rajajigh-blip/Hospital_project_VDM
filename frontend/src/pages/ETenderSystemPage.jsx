@@ -4342,16 +4342,143 @@ export default function ETenderSystemPage() {
       };
     });
 
+    const buildWardRequisitionPageBoxHtml = () => {
+      const cleanRNo = String(indentRefHeader || '').replace(/^R\.?\s*No\.?[:.\s]*/i, '').trim() || indentRefHeader;
+      const wardRefDetails = `${wardLine} • ${cleanRNo} (${currentAutoQuarterKey} – ${getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)})`;
+      return `
+  <div class="page-box" style="border:2.5px solid #1d4ed8; padding:22px 26px;">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:14px; padding-bottom:12px; border-bottom:3px solid #1d4ed8;">
+      <img src="/tn_logo.png" alt="TN Emblem" style="width:68px; height:68px; object-fit:contain;" />
+      <div style="flex:1; text-align:center;">
+        <div style="font-size:20px; font-weight:900; color:#0b235a; line-height:1.28;">THE CHIEF CIVIL SURGEON</div>
+        <div style="font-size:19px; font-weight:900; color:#0b235a; line-height:1.28;">MEDICAL OFFICER,</div>
+        <div style="display:inline-block; margin-top:5px; background:#0b235a; color:#ffffff; padding:4px 18px; border-radius:999px; font-size:14.5px; font-weight:900; letter-spacing:0.02em;">
+          GOVERNMENT HOSPITAL, VIRUDHACHALAM.
+        </div>
+      </div>
+      <div style="width:68px;"></div>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; border:1.5px solid #60a5fa; border-radius:10px; background:#f8fafc; padding:8px 14px; margin:14px 0; font-size:14.5px; font-weight:900;">
+      <span>R.No.: <span style="color:#b91c1c;">${escHtml(cleanRNo)}</span></span>
+      <span>Date: <span style="color:#b91c1c;">${escHtml(displayDateSlash)}</span></span>
+    </div>
+
+    <div style="margin-bottom:12px;">
+      <div style="display:inline-block; background:#0b235a; color:#ffffff; padding:3px 20px; border-radius:8px 8px 0 0; font-size:14px; font-weight:900;">From :</div>
+      <div style="background:#eff6ff; border:1.5px solid #93c5fd; border-radius:0 10px 10px 10px; padding:12px 16px; font-size:14.5px; font-weight:800; color:#0f172a; line-height:2.1;">
+        <div>______________________________________________,</div>
+        <div>______________________________________________,</div>
+        <div>Government Hospital, Virudhachalam.</div>
+      </div>
+    </div>
+
+    <div style="margin-bottom:14px;">
+      <div style="display:inline-block; background:#4c1d95; color:#ffffff; padding:3px 20px; border-radius:8px 8px 0 0; font-size:14px; font-weight:900;">To :</div>
+      <div style="background:#f5f3ff; border:1.5px solid #c4b5fd; border-radius:0 10px 10px 10px; padding:10px 16px; font-size:14.5px; font-weight:800; color:#0f172a; line-height:1.6;">
+        <div>The Chief Civil Surgeon Medical Officer,</div>
+        <div>Government Hospital,</div>
+        <div>Virudhachalam.</div>
+      </div>
+    </div>
+
+    <div style="background:#fee2e2; border-radius:8px; padding:7px 14px; margin-bottom:8px; font-size:14.5px; font-weight:900; color:#0f172a;">
+      <span style="color:#991b1b; margin-right:10px;">Sub :</span> Requisition of Medicines / Materials for Ward Use – Reg.
+    </div>
+    <div style="background:#dcfce7; border-radius:8px; padding:7px 14px; margin-bottom:14px; font-size:14px; font-weight:800; color:#0f172a;">
+      <span style="color:#166534; margin-right:10px;">Ref :</span> ${escHtml(wardRefDetails)}
+    </div>
+
+    <p style="text-indent:38px; font-size:14.5px; line-height:1.65; color:#0f172a; margin:0 0 14px 0; text-align:left;">
+      With reference to the above, I hereby submit the following requirements of medicines / materials for the use of the ward. I request that the necessary approval and arrangements may kindly be made for the procurement of the following items.
+    </p>
+
+    <table class="items-table">
+      <thead>
+        <tr>
+          <th style="width:52px; text-align:center; background:#0b3b8c; color:#ffffff;">Sl.No.</th>
+          <th style="width:125px; text-align:center; background:#0b3b8c; color:#ffffff;">Drug Code No. /<br/>Item Code</th>
+          <th style="text-align:center; background:#0b3b8c; color:#ffffff;">Item Name</th>
+          <th style="width:68px; text-align:center; background:#0b3b8c; color:#ffffff;">Unit</th>
+          <th style="width:95px; text-align:center; background:#0b3b8c; color:#ffffff;">Required<br/>Quantity</th>
+          <th style="width:130px; text-align:center; background:#0b3b8c; color:#ffffff;">Remarks</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${activeItems
+          .map(
+            (it, i) => `<tr>
+          <td style="text-align:center; font-weight:800; background:#eff6ff;">${i + 1}</td>
+          <td style="text-align:center; font-weight:800;">${escHtml(it.drugCode || it.itemCode || String(i + 1).padStart(4, '0'))}</td>
+          <td style="text-align:left; font-weight:700;">${escHtml(it.itemName || '—')}</td>
+          <td style="text-align:center; font-weight:700;">${escHtml(it.unit || 'No.')}</td>
+          <td style="text-align:center; font-weight:900; color:#b91c1c;">${Number(it.requiredQty ?? it.itemQty ?? it.qty ?? 1)}</td>
+          <td style="text-align:left; font-weight:600;">${escHtml(it.remarks || 'For ward use')}</td>
+        </tr>`
+          )
+          .join('')}
+      </tbody>
+    </table>
+
+    <div style="margin:16px 0 22px 0; display:flex; align-items:center; gap:0;">
+      <span style="background:#9d174d; color:#ffffff; padding:6px 18px; border-radius:999px 0 0 999px; font-size:14px; font-weight:900;">Total Number of Items :</span>
+      <span style="background:#fef3c7; color:#0b235a; border:1.5px solid #f59e0b; padding:5px 22px; border-radius:0 999px 999px 0; font-size:14.5px; font-weight:900;">${activeItems.length}</span>
+    </div>
+
+    <div style="display:grid; grid-template-columns:1fr 1fr; border:1.8px dashed #1d4ed8; border-radius:10px; background:#f8fafc; min-height:125px;">
+      <div style="border-right:1.8px dashed #1d4ed8; padding:18px 20px; display:flex; align-items:center; font-size:15.5px; font-weight:900; color:#0b235a;">
+        Chief Pharmacist
+      </div>
+      <div style="padding:16px 20px; text-align:center; font-size:14.5px; font-weight:900; color:#0f172a; line-height:1.8;">
+        <div>____________________________________,</div>
+        <div>____________________________________,</div>
+        <div style="margin-top:4px;">Government Hospital,</div>
+        <div>Virudhachalam.</div>
+      </div>
+    </div>
+  </div>`;
+    };
+
+    const wardRequisitionPageBoxHtml = buildWardRequisitionPageBoxHtml();
+    const wardRequisitionLetter = {
+      letterIndex: 0,
+      isWardRequisitionLetter: true,
+      companyName: 'Ward Requisition Letter (To CCSMO)',
+      companyAddress: 'The Chief Civil Surgeon Medical Officer, Government Hospital, Virudhachalam.',
+      companyEmail: '',
+      quotationRefNo: indentRefHeader,
+      quotationPeriod: `${currentAutoQuarterKey} – ${getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)}`,
+      items: activeItems,
+      totalAmount: activeItems.reduce((s, it) => s + Number(it.approvedRate || 0) * Number(it.requiredQty || 1), 0),
+      pageBoxHtml: wardRequisitionPageBoxHtml,
+      printableHtml: `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Ward Requisition Letter - ${escHtml(indentRefHeader)}</title>
+  <style>${letterCssStyles}</style>
+</head>
+<body>
+  <div class="action-bar">
+    <button class="btn-print" onclick="window.print()">Print Individual Letter</button>
+  </div>
+  ${wardRequisitionPageBoxHtml}
+</body>
+</html>`,
+    };
+
+    const allGeneratedLetters = [wardRequisitionLetter, ...companyLetters];
+
     const combinedPagesHtml =
-      companyLetters.length > 0
-        ? companyLetters.map((l) => l.pageBoxHtml).join('\n')
+      allGeneratedLetters.length > 0
+        ? allGeneratedLetters.map((l) => l.pageBoxHtml).join('\n')
         : `<div class="page-box"><div style="text-align:center; padding:40px; font-weight:800; color:#64748b;">No approved items selected for requisition letter generation.</div></div>`;
 
     const htmlContent = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Company-Wise Requisition Letters - ${escHtml(indentRefHeader)}</title>
+  <title>Ward & Company-Wise Requisition Letters - ${escHtml(indentRefHeader)}</title>
   <style>${letterCssStyles}</style>
 </head>
 <body>
@@ -4372,7 +4499,8 @@ export default function ETenderSystemPage() {
       letterDate: displayDateSlash,
       subject: subjectStr,
       items: activeItems,
-      companyLetters,
+      wardRequisitionLetter,
+      companyLetters: allGeneratedLetters,
       pdfHtml: htmlContent,
     };
   };
@@ -7067,7 +7195,13 @@ export default function ETenderSystemPage() {
   const pharmacistTendersList = (() => {
     const seenRefs = new Set();
     return nonApprovedActiveTenders.filter((t) => {
-      if (!t || t.isPlaceholderTender || t.chiefPharmacistForwarded || t.isDraft || t.isTemporaryRef) return false;
+      if (!t || t.isPlaceholderTender || t.chiefPharmacistForwarded || t.isTemporaryRef) return false;
+      const isExplicitlyForwardedToCp =
+        Boolean(t.forwardedToPharmacist) &&
+        (String(t.status || '').toUpperCase() === 'PENDING_PHARMACIST' ||
+          String(t.workflowStatus || '').toUpperCase() === 'PHARMACIST_PENDING' ||
+          String(t.requisitionWorkflowStatus || '').toUpperCase() === 'FORWARDED');
+      if (t.isDraft && !isExplicitlyForwardedToCp) return false;
       if (getCentralWorkflowStage(t) !== 2 || !t.forwardedToPharmacist) return false;
       const refClean = String(t.originalRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase();
       if (!refClean || /^temp-/i.test(refClean) || /^tnd-/i.test(refClean)) return false;
@@ -16218,6 +16352,10 @@ export default function ETenderSystemPage() {
                               status: 'PENDING_PHARMACIST',
                               workflowStatus: 'PHARMACIST_PENDING',
                               requisitionWorkflowStatus: 'FORWARDED',
+                              isDraft: false,
+                              isTemporaryRef: false,
+                              isDeleted: false,
+                              isCancelled: false,
                               forwardedToPharmacist: true,
                               chiefPharmacistForwarded: false,
                               taForwardedToSuperintendent: false,
@@ -16283,6 +16421,10 @@ export default function ETenderSystemPage() {
                                 category: newTender.category,
                                 items: newTender.items,
                                 documents: newTender,
+                                status: 'PENDING_PHARMACIST',
+                                workflowStatus: 'PHARMACIST_PENDING',
+                                forwardedToPharmacist: true,
+                                isDraft: false,
                                 chiefPharmacistForwarded: false,
                               }),
                             }).catch(() => {});
@@ -29610,8 +29752,9 @@ export default function ETenderSystemPage() {
                         }}
                       >
                         <span>
-                          Letter {idx + 1} – {ltr.companyName} ({ltr.items.length}{' '}
-                          {ltr.items.length === 1 ? 'Item' : 'Items'})
+                          {ltr.isWardRequisitionLetter
+                            ? `Ward Requisition Letter (${ltr.items.length} ${ltr.items.length === 1 ? 'Item' : 'Items'})`
+                            : `Company Letter ${idx} – ${ltr.companyName} (${ltr.items.length} ${ltr.items.length === 1 ? 'Item' : 'Items'})`}
                         </span>
                         <span
                           style={{
