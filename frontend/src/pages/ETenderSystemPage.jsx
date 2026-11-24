@@ -1073,10 +1073,96 @@ export default function ETenderSystemPage() {
   });
 
   const [indentSearchName, setIndentSearchName] = useState('');
+  const [indentSearchBy, setIndentSearchBy] = useState('ITEM_NAME'); // 'DRUG_CODE' | 'ITEM_CODE' | 'ITEM_NAME'
+  const [indentSearchDropdownOpen, setIndentSearchDropdownOpen] = useState(false);
+  const [indentSelectedPreviewItem, setIndentSelectedPreviewItem] = useState(null);
+  const [indentPreviewQty, setIndentPreviewQty] = useState(100);
+  const [indentPreviewRemarks, setIndentPreviewRemarks] = useState('For ward use');
+  const [companyWiseLettersModalData, setCompanyWiseLettersModalData] = useState(null);
+  const [downloadingCompanyLetterPdf, setDownloadingCompanyLetterPdf] = useState(false);
   const [indentSearchCompany, setIndentSearchCompany] = useState('ALL');
   const [indentSearchUnit, setIndentSearchUnit] = useState('ALL');
   const [indentSelectedWard, setIndentSelectedWard] = useState('Male Ward – 1 (M1)');
   const [indentCategoryFilter, setIndentCategoryFilter] = useState('ALL'); // 'ALL' | 'MEDICINES' | 'SURGICAL' | 'EQUIPMENT' | 'TENDER_TABLE'
+
+  // Requirement 13: Advanced Item Name Search – Partial Matching (Min 3 Chars) & Priority Sorting (Beginning -> Middle -> Ending)
+  const applyPriorityItemSearch = (itemsList, rawQuery, searchBy = 'ITEM_NAME') => {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q) {
+      return { results: itemsList, minCharsNeeded: false, activeQuery: '' };
+    }
+    if (searchBy === 'ITEM_NAME' && q.length < 3) {
+      return { results: itemsList, minCharsNeeded: true, activeQuery: q };
+    }
+
+    const scored = [];
+    for (const it of itemsList) {
+      const nameStr = String(it?.itemName || '').trim();
+      const nameLower = nameStr.toLowerCase();
+      const codeStr = String(it?.drugCode || it?.itemCode || '').trim();
+      const codeLower = codeStr.toLowerCase();
+
+      let priority = 0;
+      let matchType = '';
+
+      if (searchBy === 'DRUG_CODE' || searchBy === 'ITEM_CODE') {
+        if (codeLower.startsWith(q)) {
+          priority = 1;
+          matchType = 'Beginning Match';
+        } else if (codeLower.endsWith(q)) {
+          priority = 3;
+          matchType = 'Ending Match';
+        } else if (codeLower.includes(q)) {
+          priority = 2;
+          matchType = 'Middle Match';
+        }
+      } else {
+        // ITEM_NAME: Prefix (Priority 1) -> Middle (Priority 2) -> Suffix (Priority 3)
+        if (nameLower.startsWith(q)) {
+          priority = 1;
+          matchType = 'Beginning Match';
+        } else if (nameLower.endsWith(q)) {
+          priority = 3;
+          matchType = 'Ending Match';
+        } else if (nameLower.includes(q)) {
+          priority = 2;
+          matchType = 'Middle Match';
+        }
+      }
+
+      if (priority > 0) {
+        scored.push({
+          ...it,
+          _matchPriority: priority,
+          _matchType: matchType,
+        });
+      }
+    }
+
+    scored.sort((a, b) => {
+      if (a._matchPriority !== b._matchPriority) return a._matchPriority - b._matchPriority;
+      return String(a.itemName || '').localeCompare(String(b.itemName || ''), undefined, { sensitivity: 'base' });
+    });
+
+    return { results: scored, minCharsNeeded: false, activeQuery: q };
+  };
+
+  const renderHighlightedItemText = (text, query) => {
+    const str = String(text || '');
+    const q = String(query || '').trim();
+    if (!q || q.length < 2) return str;
+    const idx = str.toLowerCase().indexOf(q.toLowerCase());
+    if (idx === -1) return str;
+    return (
+      <>
+        {str.slice(0, idx)}
+        <span style={{ color: '#b91c1c', textDecoration: 'underline', fontWeight: '900', backgroundColor: '#fef08a', padding: '0 2px', borderRadius: '2px' }}>
+          {str.slice(idx, idx + q.length)}
+        </span>
+        {str.slice(idx + q.length)}
+      </>
+    );
+  };
   // Persist Indent requisition draft items in localStorage so unsaved input is never lost on refresh
   const [indentCartItems, setIndentCartItems] = useState(() => {
     try {
@@ -4013,222 +4099,266 @@ export default function ETenderSystemPage() {
       ? (customTender.requisitionDate ||
           /\bDated:\s*([0-9/-]+)/i.exec(String(customTender.originalRefNo || customTender.tenderFileNo || ''))?.[1] ||
           String(customTender.requirementDate || '').replace(/\//g, '-') ||
-          `${dd}-${mm}-${yyyy}`)
-      : (wmoLockedIndentRef?.dateStr || `${dd}-${mm}-${yyyy}`);
+          `${dd}/${mm}/${yyyy}`)
+      : (wmoLockedIndentRef?.dateStr || `${dd}/${mm}/${yyyy}`);
+    const displayDateSlash = String(rawDateStr).replace(/-/g, '/');
     const indentDateHeader = `Dated: ${rawDateStr}`;
-    const totalAmt = (itemsList || []).reduce(
-      (s, it) => s + Number(it.approvedRate || 0) * Number(it.requiredQty || 1),
-      0
-    );
-    const subjectStr =
-      'அரசு மருத்துவமனை, விருத்தாசலம் – உள்ளூர் கொள்முதல் (Local Purchase) – மருந்துகள் மற்றும் தேவையான மருத்துவ உபகரணங்களை உள்ளூர் கொள்முதல் மூலம் வாங்குதல் – தொடர்பாக.';
+    const subjectStr = 'Supply of Approved Medicines / Materials – Local Purchase – Reg.';
 
-    const htmlContent = `<!DOCTYPE html>
-<html lang="ta">
-<head>
-  <meta charset="UTF-8" />
-  <title>WARD INDENT REQUISITION LETTER - ${indentRefHeader}</title>
-  <style>
-    @page { size: A4; margin: 12mm; }
-    body {
-      font-family: 'Noto Sans Tamil', 'Latha', 'Arial Unicode MS', sans-serif;
-      color: #0f172a;
-      line-height: 1.65;
-      margin: 0;
-      padding: 20px;
-      background: #f8fafc;
-    }
-    .page-box {
-      max-width: 840px;
-      margin: 0 auto;
-      background: #ffffff;
-      border: 2px solid #1e3a8a;
-      padding: 26px 28px;
-      box-sizing: border-box;
-    }
-    .top-badge {
-      display: block;
-      width: fit-content;
-      margin: 0 auto 18px auto;
-      padding: 7px 28px;
-      border-radius: 8px;
-      background: #dbeafe;
-      color: #1e3a8a;
-      font-weight: 900;
-      font-size: 17px;
-      text-align: center;
-      white-space: nowrap;
-    }
-    .addr-grid {
-      display: flex;
-      justify-content: space-between;
-      gap: 24px;
-      margin-bottom: 16px;
-      font-size: 14px;
-    }
-    .addr-box { width: 48%; }
-    .ref-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: #f0fdf4;
-      border: 1.5px solid #16a34a;
-      border-radius: 8px;
-      padding: 8px 14px;
-      margin: 14px 0;
-      font-weight: 900;
-      font-size: 14.5px;
-      color: #14532d;
-      white-space: nowrap;
-    }
-    table.items-table {
-      width: 100%;
-      table-layout: auto;
-      border-collapse: collapse;
-      font-size: 13px;
-      margin-top: 12px;
-    }
-    table.items-table th,
-    table.items-table td {
-      border: 1px solid #475569;
-      padding: 7px 9px;
-      white-space: nowrap !important;
-      word-break: keep-all !important;
-      overflow-wrap: normal !important;
-      vertical-align: middle !important;
-    }
-    table.items-table th {
-      background: #eff6ff;
-      color: #1e3a8a;
-      font-weight: 800;
-    }
-    table.items-table th.col-sl, table.items-table td.col-sl { width: 1%; text-align: center; }
-    table.items-table th.col-item, table.items-table td.col-item { width: auto; text-align: left; white-space: nowrap !important; }
-    table.items-table th.col-unit, table.items-table td.col-unit { width: 1%; text-align: center; }
-    table.items-table th.col-qty, table.items-table td.col-qty { width: 1%; text-align: right; }
-    table.items-table th.col-rate, table.items-table td.col-rate { width: 1%; text-align: right; }
-    table.items-table th.col-amt, table.items-table td.col-amt { width: 1%; text-align: right; }
-    .action-bar { max-width: 840px; margin: 0 auto 12px auto; display: flex; justify-content: flex-end; }
-    .btn-print { padding: 8px 18px; border-radius: 6px; border: none; background: #1d4ed8; color: #fff; font-weight: 800; cursor: pointer; }
-    @media print {
-      body { background: #fff; padding: 0; }
-      .action-bar { display: none !important; }
-      .page-box { border: 1.5px solid #000; max-width: 100%; width: 100%; padding: 20px 22px; }
-    }
-  </style>
-</head>
-<body>
-  <div class="action-bar">
-    <button class="btn-print" onclick="window.print()">Print / Save Indent Letter as PDF</button>
-  </div>
-  <div class="page-box" id="indentPageBox">
-    <div class="top-badge">WARD INDENT REQUISITION LETTER</div>
-    <div class="addr-grid">
-      <div class="addr-box">
-        <div style="font-weight:800; margin-bottom:4px;">From:</div>
-        <div><strong>${doctorLine}</strong></div>
-        <div>Ward Medical Officer,</div>
-        <div>Ward Name: <strong>${wardLine}</strong>,</div>
-        <div>Government Hospital, Vridhachalam.</div>
-      </div>
-      <div class="addr-box">
-        <div style="font-weight:800; margin-bottom:4px;">To:</div>
-        <div>The Chief Civil Surgeon Medical Officer,</div>
-        <div>Government Hospital,</div>
-        <div>Vridhachalam.</div>
-      </div>
+    const escHtml = (val) =>
+      String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+    const activeItems = (itemsList || []).filter((it) => !it?.removedByPharmacist && String(it?.itemName || '').trim() !== '');
+
+    // Group selected items strictly by Approved Company Name (one separate requisition letter per company)
+    const companyGroupMap = new Map();
+    activeItems.forEach((it, idx) => {
+      const rawComp = String(it.approvedCompany || it.companyName || it.lowestCompany || 'Approved Supplier').trim();
+      const compInfo = resolveCompanyDetailsByName(rawComp);
+      const compKey = String(compInfo.companyName || rawComp).trim().toUpperCase();
+      if (!companyGroupMap.has(compKey)) {
+        companyGroupMap.set(compKey, {
+          companyName: compInfo.companyName || rawComp,
+          companyAddress: compInfo.companyAddress || 'Tamil Nadu',
+          companyEmail: compInfo.companyEmail || '',
+          items: [],
+          totalAmount: 0,
+          quotationRefs: new Set(),
+          quotationPeriods: new Set(),
+        });
+      }
+      const grp = companyGroupMap.get(compKey);
+      const rate = Number(it.approvedRate || it.lowestRate || it.tnmscRate || 0);
+      const qty = Number(it.requiredQty ?? it.itemQty ?? it.qty ?? 1);
+      const lineAmt = rate * qty;
+      const qRef = String(it.referenceNo || it.quotationRefNo || customTender?.quotationRefNo || '').trim();
+      const qPer = String(it.quotePeriod || it.quotationPeriod || (it.quarter ? getQuarterDisplayName(`Quarter ${String(it.quarter).replace('Q', '')}`) : '') || '').trim();
+      if (qRef) grp.quotationRefs.add(qRef);
+      if (qPer) grp.quotationPeriods.add(qPer);
+      grp.items.push({
+        ...it,
+        drugCode: it.drugCode || it.itemCode || String(idx + 1).padStart(4, '0'),
+        itemName: String(it.itemName || '').trim(),
+        unit: it.unit || 'No.',
+        approvedRate: rate,
+        requiredQty: qty,
+        estimatedAmount: lineAmt,
+      });
+      grp.totalAmount += lineAmt;
+    });
+
+    const formatAddressLinesHtml = (addrStr) => {
+      const parts = String(addrStr || '')
+        .split(/[\n]+|(?<=,)\s+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (parts.length === 0) return '<div>Tamil Nadu.</div>';
+      return parts.map((line) => `<div>${escHtml(line)}</div>`).join('');
+    };
+
+    const buildSingleCompanyPageBoxHtml = (grp) => {
+      const qRefText = Array.from(grp.quotationRefs).join(', ') || 'Approved Tender Quotation';
+      const qPeriodText =
+        Array.from(grp.quotationPeriods).join(', ') ||
+        `${currentAutoQuarterKey} – ${getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)}`;
+      const cleanRNo = String(indentRefHeader || '').replace(/^R\.?\s*No\.?[:.\s]*/i, '').trim() || indentRefHeader;
+
+      return `
+  <div class="page-box">
+    <div style="text-align:center; font-size:21px; font-weight:900; color:#0b235a; line-height:1.35; letter-spacing:0.01em; padding-bottom:14px; border-bottom:2.5px solid #0b235a;">
+      <div>THE CHIEF CIVIL SURGEON MEDICAL OFFICER,</div>
+      <div>GOVERNMENT HOSPITAL, VIRUDHACHALAM.</div>
     </div>
-    <div class="ref-row">
-      <span>${indentRefHeader}</span>
-      <span>${indentDateHeader}</span>
+
+    <div style="margin:16px 0; font-size:15.5px; line-height:1.55; color:#0f172a;">
+      <div style="font-weight:900; color:#0b235a; margin-bottom:2px;">To :</div>
+      <div style="font-weight:900; color:#0b235a; font-size:16.5px;">M/s. ${escHtml(grp.companyName)},</div>
+      <div style="font-weight:600; color:#1e293b;">${formatAddressLinesHtml(grp.companyAddress)}</div>
     </div>
-    <div style="font-weight:800; font-size:14.5px; margin-bottom:12px;">
-      பொருள்: ${subjectStr}
+
+    <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-top:2px solid #0b235a; border-bottom:2px solid #0b235a; font-weight:900; font-size:15.5px; color:#0f172a; margin-bottom:16px;">
+      <span>R.No.: ${escHtml(cleanRNo)}</span>
+      <span>Date: ${escHtml(displayDateSlash)}</span>
     </div>
-    <div style="font-weight:800; font-size:14px; margin-bottom:8px;">மதிப்பிற்குரிய ஐயா,</div>
-    <p style="text-indent:32px; font-size:14px; text-align:justify; margin:0 0 10px 0;">
-      விருத்தாசலம் அரசு மருத்துவமனையில் உள்ள <strong>${wardLine}</strong> வார்டில், நோயாளிகளின் சிகிச்சைக்குத் தேவையான கீழ்க்கண்ட மருந்துகள் மற்றும் மருத்துவ உபகரணங்கள் மிகவும் அவசரமாகத் தேவைப்படுகின்றன.
+
+    <table style="width:100%; border-collapse:collapse; font-size:15px; margin-bottom:14px; color:#0f172a;">
+      <tr>
+        <td style="width:62px; font-weight:900; vertical-align:top; padding:3px 0;">Sub :</td>
+        <td style="font-weight:600; padding:3px 0;">${escHtml(subjectStr)}</td>
+      </tr>
+      <tr>
+        <td style="width:62px; font-weight:900; vertical-align:top; padding:5px 0 3px 0;">Ref :</td>
+        <td style="font-weight:600; padding:5px 0 3px 0; line-height:1.5;">
+          Approved Quotation Ref. No.: ${escHtml(qRefText)},<br/>
+          Quotation Period : ${escHtml(qPeriodText)}.
+        </td>
+      </tr>
+    </table>
+
+    <p style="text-indent:44px; font-size:15px; line-height:1.65; color:#0f172a; margin:14px 0 18px 0; text-align:left;">
+      With reference to the above, the following Approved Medicines / Materials may kindly be supplied to Government Hospital, Virudhachalam at the approved rate.
     </p>
-    <p style="text-indent:32px; font-size:14px; text-align:justify; margin:0 0 12px 0;">
-      மேற்கண்ட பொருட்கள் TNMSC மற்றும் இதர மருத்துவமனைகளில் கிடைக்காத காரணத்தால், நோயாளிகளின் சிகிச்சை பாதிக்கப்படாமல் இருக்கவும், மருத்துவமனையின் அவசரத் தேவையைக் கருத்தில் கொண்டும், ஏற்கனவே டெண்டர் மூலம் விலை நிர்ணயம் செய்யப்பட்ட பட்டியலிலுள்ள பொருட்களை உள்ளூர் கொள்முதல் (Local Purchase) மூலம் உடனடியாக வாங்கிட அனுமதி வழங்குமாறு பணிவுடன் கேட்டுக்கொள்கிறேன்.
-    </p>
-    <div style="font-weight:800; font-size:14px;">இணைப்பு: தேவையான பொருட்களின் பட்டியல் (Auto-Matched Current Quarter Approved Rate).</div>
-    <table class="items-table" id="indentItemsTable">
+
+    <table class="items-table">
       <thead>
         <tr>
-          <th class="col-sl">Sl.No.</th>
-          <th class="col-item">Item Name</th>
-          <th class="col-qty">Qty</th>
-          <th class="col-unit">Unit</th>
-          <th class="col-qty">Required Qty</th>
-          <th class="col-rate">Approved Rate (₹)</th>
-          <th class="col-amt">Estimated Amount (₹)</th>
+          <th style="width:52px; text-align:center;">Sl.No.</th>
+          <th style="width:88px; text-align:center;">Drug Code<br/>No.</th>
+          <th style="text-align:center;">Item Name</th>
+          <th style="width:58px; text-align:center;">Unit</th>
+          <th style="width:94px; text-align:center;">Approved<br/>Rate (₹)</th>
+          <th style="width:86px; text-align:center;">Required<br/>Quantity</th>
+          <th style="width:110px; text-align:center;">Estimated<br/>Amount (₹)</th>
         </tr>
       </thead>
       <tbody>
-        ${
-          (itemsList || []).filter((it) => !it?.removedByPharmacist).length === 0
-            ? `<tr><td colspan="7" style="text-align:center; padding:12px; white-space:nowrap;">No items selected yet.</td></tr>`
-            : (itemsList || [])
-                .filter((it) => !it?.removedByPharmacist)
-                .map((it, i) => {
-                  const rate = Number(it.approvedRate || 0);
-                  const itemQtyVal = Number(it.itemQty ?? it.qty ?? it.requiredQty ?? 1);
-                  const qty = Number(it.requiredQty ?? itemQtyVal ?? 1);
-                  const amt = rate * qty;
-                  return `<tr>
-              <td class="col-sl" style="font-weight:800;">${i + 1}</td>
-              <td class="col-item" style="font-weight:700;">${it.itemName || '—'}</td>
-              <td class="col-qty" style="font-weight:800;">${itemQtyVal}</td>
-              <td class="col-unit">${it.unit || 'No'}</td>
-              <td class="col-qty" style="font-weight:800;">${qty}</td>
-              <td class="col-rate" style="font-weight:800;">₹${rate.toFixed(2)}</td>
-              <td class="col-amt" style="font-weight:900; color:#14532d;">₹${amt.toFixed(2)}</td>
-            </tr>`;
-                })
-                .join('')
-        }
-        <tr style="background:#f0fdf4; font-weight:900;">
-          <td colspan="6" style="text-align:right; white-space:nowrap;">Total Estimated Amount (₹):</td>
-          <td class="col-amt" style="color:#14532d;">₹${totalAmt.toFixed(2)}</td>
+        ${grp.items
+          .map(
+            (it, i) => `<tr>
+          <td style="text-align:center; font-weight:700;">${i + 1}</td>
+          <td style="text-align:center; font-weight:700;">${escHtml(it.drugCode)}</td>
+          <td style="text-align:left; font-weight:700;">${escHtml(it.itemName)}</td>
+          <td style="text-align:center; font-weight:600;">${escHtml(it.unit)}</td>
+          <td style="text-align:right; font-weight:700;">${Number(it.approvedRate).toFixed(2)}</td>
+          <td style="text-align:center; font-weight:700;">${Number(it.requiredQty)}</td>
+          <td style="text-align:right; font-weight:800;">${Number(it.estimatedAmount).toFixed(2)}</td>
+        </tr>`
+          )
+          .join('')}
+        <tr style="background:#dbeafe;">
+          <td colspan="6" style="text-align:right; font-weight:900; color:#0b235a; font-size:15px; padding:9px 12px;">Total Amount (₹) :</td>
+          <td style="text-align:right; font-weight:900; color:#0b235a; font-size:15px; padding:9px 10px;">${Number(grp.totalAmount).toFixed(2)}</td>
         </tr>
       </tbody>
     </table>
-    <div style="display:flex; justify-content:flex-end; margin-top:28px;">
-      <div style="text-align:center; font-size:14px; font-weight:800;">
-        <div>இப்படிக்கு,</div>
-        <div style="margin-top:26px;"><strong>${doctorLine}</strong></div>
-        <div>Ward Medical Officer (${wardLine})</div>
-        <div>Government Hospital, Vridhachalam.</div>
+
+    <div style="display:flex; justify-content:flex-end; margin-top:64px;">
+      <div style="text-align:center; font-size:15px; font-weight:900; color:#0b235a; line-height:1.45; min-width:260px;">
+        <div>THE CHIEF CIVIL SURGEON</div>
+        <div>MEDICAL OFFICER,</div>
+        <div>GOVERNMENT HOSPITAL,</div>
+        <div>VIRUDHACHALAM.</div>
       </div>
     </div>
-  </div>
-  <script>
-    function autoFitIndentTable() {
-      var box = document.getElementById('indentPageBox');
-      var tbl = document.getElementById('indentItemsTable');
-      if (!box || !tbl) return;
-      var availWidth = box.clientWidth - 56;
-      var fontSize = 13;
-      while (tbl.scrollWidth > availWidth && fontSize > 9.5) {
-        fontSize -= 0.5;
-        tbl.style.fontSize = fontSize + 'px';
-        var cells = tbl.querySelectorAll('th, td');
-        for (var i = 0; i < cells.length; i++) {
-          cells[i].style.padding = fontSize < 11.5 ? '5px 6px' : '6px 8px';
-        }
-      }
-    }
-    window.onload = function() {
-      autoFitIndentTable();
-      window.addEventListener('resize', autoFitIndentTable);
-      window.addEventListener('beforeprint', autoFitIndentTable);
-      setTimeout(function() {
-        autoFitIndentTable();
-        window.print();
-      }, 250);
+  </div>`;
     };
-  </script>
+
+    const letterCssStyles = `
+    @page { size: A4; margin: 10mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: Arial, 'Segoe UI', 'Noto Sans Tamil', sans-serif;
+      color: #0f172a;
+      margin: 0;
+      padding: 18px;
+      background: #f1f5f9;
+    }
+    .page-box {
+      width: 794px;
+      min-height: 1080px;
+      margin: 0 auto 24px auto;
+      background: #ffffff;
+      border: 2.5px solid #0b235a;
+      padding: 28px 30px;
+      page-break-after: always;
+      break-after: page;
+    }
+    .page-box:last-child {
+      page-break-after: auto;
+      break-after: auto;
+      margin-bottom: 0;
+    }
+    table.items-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      margin-top: 8px;
+    }
+    table.items-table th,
+    table.items-table td {
+      border: 1.5px solid #1e3a8a;
+      padding: 8px 8px;
+      vertical-align: middle;
+    }
+    table.items-table th {
+      background: #dbeafe;
+      color: #0b235a;
+      font-weight: 900;
+    }
+    .action-bar {
+      width: 794px;
+      margin: 0 auto 14px auto;
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+    .btn-print {
+      padding: 8px 18px;
+      border-radius: 6px;
+      border: none;
+      background: #0b235a;
+      color: #fff;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .action-bar { display: none !important; }
+      .page-box { width: 100%; min-height: auto; border: 2px solid #0b235a; margin: 0; padding: 22px 24px; }
+    }`;
+
+    const companyLetters = Array.from(companyGroupMap.values()).map((grp, idx) => {
+      const pageBoxHtml = buildSingleCompanyPageBoxHtml(grp);
+      const printableHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Supply Requisition - ${escHtml(grp.companyName)} (${escHtml(indentRefHeader)})</title>
+  <style>${letterCssStyles}</style>
+</head>
+<body>
+  <div class="action-bar">
+    <button class="btn-print" onclick="window.print()">Print Individual Letter</button>
+  </div>
+  ${pageBoxHtml}
+</body>
+</html>`;
+      return {
+        letterIndex: idx + 1,
+        companyName: grp.companyName,
+        companyAddress: grp.companyAddress,
+        companyEmail: grp.companyEmail,
+        quotationRefNo: Array.from(grp.quotationRefs).join(', ') || 'Approved Tender Quotation',
+        quotationPeriod:
+          Array.from(grp.quotationPeriods).join(', ') ||
+          `${currentAutoQuarterKey} – ${getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)}`,
+        items: grp.items,
+        totalAmount: grp.totalAmount,
+        pageBoxHtml,
+        printableHtml,
+      };
+    });
+
+    const combinedPagesHtml =
+      companyLetters.length > 0
+        ? companyLetters.map((l) => l.pageBoxHtml).join('\n')
+        : `<div class="page-box"><div style="text-align:center; padding:40px; font-weight:800; color:#64748b;">No approved items selected for requisition letter generation.</div></div>`;
+
+    const htmlContent = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Company-Wise Requisition Letters - ${escHtml(indentRefHeader)}</title>
+  <style>${letterCssStyles}</style>
+</head>
+<body>
+  <div class="action-bar">
+    <button class="btn-print" onclick="window.print()">Print All Letters</button>
+  </div>
+  ${combinedPagesHtml}
 </body>
 </html>`;
 
@@ -4239,9 +4369,10 @@ export default function ETenderSystemPage() {
       wardName: wardLine,
       doctorName: doctorLine,
       category: (customTender && customTender.category) || 'Indent Preparation (Approved Items Local Purchase)',
-      letterDate: rawDateStr,
+      letterDate: displayDateSlash,
       subject: subjectStr,
-      items: Array.isArray(itemsList) ? itemsList : [],
+      items: activeItems,
+      companyLetters,
       pdfHtml: htmlContent,
     };
   };
@@ -5303,19 +5434,101 @@ export default function ETenderSystemPage() {
     showToast(`✓ Official Quotation Letter generated & stored permanently in Database (${built.referenceNo})!`);
   };
 
-  // Official Indent Letter – Local Purchase (உள்ளூர் கொள்முதல் கடிதம்) for Indent Preparation Side
-  // Automatically stores the completed PDF Letter permanently in Database
-  const handleDownloadIndentLocalPurchaseLetter = (customItems = null, customTender = null) => {
-    const built = buildIndentLetterHtmlAndMeta(customItems, customTender);
-    saveWmoCompletedPdfLetterToDb(built, true);
-    const htmlContent = built.pdfHtml;
+  // Fast PDF download for Individual or All Company-Wise Requisition Letters (isolated iframe -> ~1-2s)
+  const downloadCompanyWiseIndentPdf = async (lettersArray, fileName = 'Company_Wise_Requisition_Letters.pdf') => {
+    const list = Array.isArray(lettersArray) ? lettersArray : [];
+    if (list.length === 0) {
+      showToast('No company-wise letters available to download.');
+      return;
+    }
+    setDownloadingCompanyLetterPdf(true);
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.left = '-10000px';
+    iframe.style.top = '0';
+    iframe.style.width = '794px';
+    iframe.style.height = '1125px';
+    iframe.style.border = '0';
+    iframe.style.background = '#ffffff';
+    iframe.style.zIndex = '-1';
+    document.body.appendChild(iframe);
+
+    try {
+      const iframeDoc = iframe.contentDocument || iframe.contentWindow.document;
+      iframeDoc.open();
+      iframeDoc.write(`<!DOCTYPE html><html><head><meta charset="utf-8"/><style>*{box-sizing:border-box;}body{margin:0;padding:0;background:#ffffff;font-family:Arial,'Segoe UI','Noto Sans Tamil',sans-serif;}.page-box{width:794px;min-height:1080px;background:#ffffff;border:2.5px solid #0b235a;padding:28px 30px;}table.items-table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:8px;}table.items-table th,table.items-table td{border:1.5px solid #1e3a8a;padding:8px 8px;vertical-align:middle;}table.items-table th{background:#dbeafe;color:#0b235a;font-weight:900;}</style></head><body><div id="cw-pdf-root" style="width:794px;background:#ffffff;"></div></body></html>`);
+      iframeDoc.close();
+      const rootEl = iframeDoc.getElementById('cw-pdf-root');
+
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+
+      for (let i = 0; i < list.length; i += 1) {
+        if (i > 0) pdf.addPage();
+        rootEl.innerHTML = list[i].pageBoxHtml;
+        const node = rootEl.firstElementChild;
+        const canvas = await html2canvas(node, {
+          scale: 2.0,
+          useCORS: true,
+          backgroundColor: '#ffffff',
+          logging: false,
+          width: 794,
+          windowWidth: 794,
+        });
+        const imgData = canvas.toDataURL('image/jpeg', 0.95);
+        const ratio = Math.min(pageWidth / canvas.width, pageHeight / canvas.height);
+        const drawW = canvas.width * ratio;
+        const drawH = canvas.height * ratio;
+        const offsetX = (pageWidth - drawW) / 2;
+        pdf.addImage(imgData, 'JPEG', offsetX, 0, drawW, drawH, undefined, 'FAST');
+      }
+
+      pdf.save(fileName);
+      showToast(`✓ Downloaded PDF: ${fileName} (${list.length} ${list.length === 1 ? 'letter' : 'letters'})`);
+    } catch (err) {
+      console.error('Company-wise PDF download error:', err);
+      showToast('⚠️ PDF download failed. Please use Print option.');
+    } finally {
+      document.body.removeChild(iframe);
+      setDownloadingCompanyLetterPdf(false);
+    }
+  };
+
+  const printCompanyWiseIndentHtml = (htmlStr) => {
     const printWin = window.open('', '_blank', 'width=900,height=800');
     if (printWin) {
       printWin.document.open();
-      printWin.document.write(htmlContent);
+      printWin.document.write(htmlStr);
       printWin.document.close();
+      setTimeout(() => {
+        try {
+          printWin.focus();
+          printWin.print();
+        } catch {}
+      }, 300);
     }
-    showToast(`✓ Official Indent Letter generated & stored permanently in Database (${built.referenceNo})!`);
+  };
+
+  // Automatic Company-Wise Requisition Letter Generation (Opens Preview / Download / Print Modal)
+  const handleDownloadIndentLocalPurchaseLetter = (customItems = null, customTender = null) => {
+    const built = buildIndentLetterHtmlAndMeta(customItems, customTender);
+    if (!built.companyLetters || built.companyLetters.length === 0) {
+      showToast('⚠️ Please add at least one approved item before generating company-wise letters.');
+      return;
+    }
+    saveWmoCompletedPdfLetterToDb(built, true);
+    setCompanyWiseLettersModalData({
+      referenceNo: built.referenceNo,
+      letterDate: built.letterDate,
+      wardName: built.wardName,
+      companyLetters: built.companyLetters,
+      combinedHtml: built.pdfHtml,
+      activeIdx: 0,
+    });
+    showToast(
+      `✓ Generated ${built.companyLetters.length} Company-Wise Requisition Letter(s) for ${built.referenceNo}!`
+    );
   };
 
   // Resolve Company Full Details (Name, Address, Email ID, Verified Status) from Company Management by Company Name
@@ -12400,22 +12613,23 @@ export default function ETenderSystemPage() {
     new Set(globalApprovedCatalogItems.map((it) => String(it.referenceNo || '').trim()).filter(Boolean))
   );
 
-  const globalFilteredApprovedPriceList = globalApprovedCatalogItems.filter((it) => {
+  const globalBaseFilteredApprovedPriceList = globalApprovedCatalogItems.filter((it) => {
     const matchCode =
       !indentSearchDrugCode.trim() ||
       String(it.drugCode || '').toLowerCase().includes(indentSearchDrugCode.trim().toLowerCase());
-    const matchName =
-      !indentSearchName.trim() ||
-      String(it.itemName || '').toLowerCase().includes(indentSearchName.toLowerCase()) ||
-      String(it.drugCode || '').toLowerCase().includes(indentSearchName.trim().toLowerCase());
     const matchComp = indentSearchCompany === 'ALL' || it.approvedCompany === indentSearchCompany;
     const matchUnit = indentSearchUnit === 'ALL' || String(it.unit || '').toLowerCase().includes(indentSearchUnit.toLowerCase());
     const matchRef =
       !approvedPriceListRefFilter ||
       approvedPriceListRefFilter === 'ALL' ||
       String(it.referenceNo || '').trim() === String(approvedPriceListRefFilter).trim();
-    return matchCode && matchName && matchComp && matchUnit && matchRef;
+    return matchCode && matchComp && matchUnit && matchRef;
   });
+  const globalFilteredApprovedPriceList = applyPriorityItemSearch(
+    globalBaseFilteredApprovedPriceList,
+    indentSearchName,
+    indentSearchBy
+  ).results;
 
   const renderApprovedPriceListWindow = ({ showSelectedCart = false } = {}) => {
     const totalCartAmount = indentCartItems.reduce(
@@ -14252,22 +14466,25 @@ export default function ETenderSystemPage() {
                 }));
               })();
 
-              const filteredIndentCatalog = approvedCatalogItems.filter((it) => {
+              const baseFilteredIndentCatalog = approvedCatalogItems.filter((it) => {
                 const matchCode =
                   !indentSearchDrugCode.trim() ||
                   String(it.drugCode || '').toLowerCase().includes(indentSearchDrugCode.trim().toLowerCase());
-                const matchName =
-                  !indentSearchName.trim() ||
-                  it.itemName.toLowerCase().includes(indentSearchName.toLowerCase()) ||
-                  String(it.drugCode || '').toLowerCase().includes(indentSearchName.trim().toLowerCase());
                 const matchComp = indentSearchCompany === 'ALL' || it.approvedCompany === indentSearchCompany;
                 const matchUnit = indentSearchUnit === 'ALL' || it.unit.toLowerCase().includes(indentSearchUnit.toLowerCase());
                 const matchCat =
                   indentCategoryFilter === 'ALL' ||
                   indentCategoryFilter === 'TENDER_TABLE' ||
                   it.itemCategory === indentCategoryFilter;
-                return matchCode && matchName && matchComp && matchUnit && matchCat;
+                return matchCode && matchComp && matchUnit && matchCat;
               });
+              const prioritySearchOutput = applyPriorityItemSearch(
+                baseFilteredIndentCatalog,
+                indentSearchName,
+                indentSearchBy
+              );
+              const filteredIndentCatalog = prioritySearchOutput.results;
+              const indentSearchNeedsMin3 = prioritySearchOutput.minCharsNeeded;
               const totalIndentAmount = indentCartItems.reduce((sum, it) => sum + Number(it.approvedRate || 0) * Number(it.requiredQty || 0), 0);
               const isEntryWindowActive = wmoActiveWindow === 'INDENT_PREP' || wmoActiveWindow === 'QUOTATION_ENTRY';
 
@@ -15300,7 +15517,7 @@ export default function ETenderSystemPage() {
                             onClick={() => handleDownloadIndentLocalPurchaseLetter()}
                             style={{ backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                           >
-                            <Download size={15} /> Download / Print Indent Letter (Local Purchase)
+                            <Download size={15} /> Generate Company-Wise Letters
                           </button>
                         </div>
                       </div>
@@ -15308,116 +15525,280 @@ export default function ETenderSystemPage() {
                       {/* Category / Requirement Title Selection (+ Add Title & Edit Title) */}
                       {renderWmoCategoryTitleSelector({ isLocked: false })}
 
-                      {/* 1. Search & Select Approved Items by Permanent 4-Digit Drug Code (0001, 0002...) or Item Name */}
-                      <div style={{ border: '1px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>
-                        <div style={{ backgroundColor: '#0284c7', color: '#ffffff', padding: '0.55rem 1rem', fontWeight: '900', fontSize: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      {/* 1. Advanced Item Name Search (Min 3 Chars, Beginning -> Middle -> Ending Priority) & Auto-Fill Card */}
+                      <div style={{ border: '1.5px solid #0284c7', borderRadius: '10px', backgroundColor: '#ffffff', overflow: 'visible' }}>
+                        <div style={{ backgroundColor: '#0284c7', color: '#ffffff', padding: '0.55rem 1rem', fontWeight: '900', fontSize: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', borderTopLeftRadius: '8px', borderTopRightRadius: '8px' }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
-                            <Search size={16} /> Search &amp; Auto-Fill Approved Items by Drug Code No. (0001, 0002...) or Item Name
+                            <Search size={16} /> Search &amp; Auto-Fill Approved Items by Drug Code No. / Item Code No. / Item Name
                           </span>
                           <span style={{ fontSize: '0.75rem', backgroundColor: 'rgba(255,255,255,0.2)', padding: '2px 10px', borderRadius: '999px' }}>
-                            Drug Code No. தேர்வு செய்தால் Item Name, Unit, Approved Rate, Company Name தானாகவே நிரப்பப்படும்
+                            Priority Order: Beginning Match → Middle Match → Ending Match (Min 3 Chars)
                           </span>
                         </div>
-                        <div style={{ padding: '0.85rem 1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '800', marginBottom: '3px', color: '#4c1d95' }}>
-                              Drug Code No. (0001, 0002...) *
-                            </label>
-                            <select
-                              value={indentSearchDrugCode}
-                              onChange={(e) => {
-                                const codeVal = e.target.value;
-                                setIndentSearchDrugCode(codeVal);
-                                if (codeVal) {
-                                  const matched = approvedCatalogItems.find((it) => String(it.drugCode) === String(codeVal));
-                                  if (matched) {
-                                    const autoQInfo = matched.qRates?.[currentAutoQuarterKey] || matched.qRates?.Q1 || { rate: matched.approvedRate, company: matched.approvedCompany };
-                                    if (!indentCartItems.some((c) => c.itemName === matched.itemName && c.unit === matched.unit)) {
+
+                        <div style={{ padding: '0.85rem 1rem', display: 'grid', gridTemplateColumns: 'minmax(320px, 1.35fr) minmax(300px, 1fr)', gap: '1rem', alignItems: 'start' }}>
+                          {/* Left: Search By Radio + Priority Partial Search Box + Dropdown */}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', position: 'relative' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', flexWrap: 'wrap', fontSize: '0.8rem', fontWeight: '800', color: '#0f172a' }}>
+                              <span>Search By :</span>
+                              {[
+                                { id: 'DRUG_CODE', label: 'Drug Code' },
+                                { id: 'ITEM_CODE', label: 'Item Code' },
+                                { id: 'ITEM_NAME', label: 'Item Name' },
+                              ].map((opt) => (
+                                <label key={opt.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer', color: indentSearchBy === opt.id ? '#1d4ed8' : '#334155' }}>
+                                  <input
+                                    type="radio"
+                                    name="indentSearchByMode"
+                                    checked={indentSearchBy === opt.id}
+                                    onChange={() => {
+                                      setIndentSearchBy(opt.id);
+                                      setIndentSearchDropdownOpen(true);
+                                    }}
+                                  />
+                                  {opt.label}
+                                </label>
+                              ))}
+                            </div>
+
+                            <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+                              <div style={{ position: 'relative', flex: 1 }}>
+                                <input
+                                  type="text"
+                                  placeholder={
+                                    indentSearchBy === 'ITEM_NAME'
+                                      ? '🔍 Type at least 3 chars of Item Name (e.g. ACE, PARA, TAB)...'
+                                      : '🔍 Type Drug Code / Item Code (e.g. 0001, 0012)...'
+                                  }
+                                  value={indentSearchName}
+                                  onFocus={() => setIndentSearchDropdownOpen(true)}
+                                  onChange={(e) => {
+                                    setIndentSearchName(e.target.value);
+                                    setIndentSearchDropdownOpen(true);
+                                  }}
+                                  style={{ width: '100%', padding: '0.5rem 2rem 0.5rem 0.75rem', borderRadius: '7px', border: '1.8px solid #2563eb', fontSize: '0.85rem', fontWeight: '700', boxSizing: 'border-box' }}
+                                />
+                                {indentSearchName && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setIndentSearchName('');
+                                      setIndentSearchDropdownOpen(false);
+                                    }}
+                                    style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#64748b', fontWeight: '900', fontSize: '1rem', cursor: 'pointer' }}
+                                    title="Clear search"
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setIndentSearchDropdownOpen(true)}
+                                style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.52rem 0.95rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap' }}
+                              >
+                                <Search size={14} /> Search
+                              </button>
+                            </div>
+
+                            {indentSearchNeedsMin3 && (
+                              <div style={{ fontSize: '0.76rem', fontWeight: '800', color: '#b45309', backgroundColor: '#fef3c7', border: '1px solid #fcd34d', borderRadius: '6px', padding: '4px 10px' }}>
+                                Enter at least 3 characters to trigger partial Item Name search (currently {indentSearchName.trim().length}/3).
+                              </div>
+                            )}
+
+                            {/* Live Priority-Sorted Search Dropdown (Beginning -> Middle -> Ending Match) */}
+                            {indentSearchDropdownOpen && !indentSearchNeedsMin3 && indentSearchName.trim().length > 0 && (
+                              <div
+                                style={{
+                                  position: 'relative',
+                                  zIndex: 25,
+                                  maxHeight: '260px',
+                                  overflowY: 'auto',
+                                  backgroundColor: '#ffffff',
+                                  border: '1.5px solid #93c5fd',
+                                  borderRadius: '8px',
+                                  boxShadow: '0 8px 20px rgba(15,23,42,0.14)',
+                                }}
+                              >
+                                {filteredIndentCatalog.length === 0 ? (
+                                  <div style={{ padding: '0.75rem', fontSize: '0.8rem', fontWeight: '700', color: '#64748b', textAlign: 'center' }}>
+                                    No matching approved items found for &quot;{indentSearchName.trim()}&quot;.
+                                  </div>
+                                ) : (
+                                  filteredIndentCatalog.slice(0, 40).map((it, idx) => {
+                                    const badgeStyle =
+                                      it._matchPriority === 1
+                                        ? { backgroundColor: '#dcfce7', color: '#166534', border: '1px solid #86efac' }
+                                        : it._matchPriority === 2
+                                        ? { backgroundColor: '#dbeafe', color: '#1e40af', border: '1px solid #93c5fd' }
+                                        : { backgroundColor: '#ffedd5', color: '#9a3412', border: '1px solid #fdba74' };
+                                    return (
+                                      <div
+                                        key={`${it.drugCode || it.id}-${it.referenceNo || idx}`}
+                                        onClick={() => {
+                                          setIndentSelectedPreviewItem(it);
+                                          setIndentPreviewQty(100);
+                                          setIndentPreviewRemarks('For ward use');
+                                          setIndentSearchDropdownOpen(false);
+                                        }}
+                                        style={{
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'space-between',
+                                          gap: '0.5rem',
+                                          padding: '0.5rem 0.7rem',
+                                          borderBottom: '1px solid #e2e8f0',
+                                          cursor: 'pointer',
+                                          backgroundColor: indentSelectedPreviewItem?.id === it.id ? '#eff6ff' : '#ffffff',
+                                        }}
+                                      >
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap', flex: 1 }}>
+                                          <span style={{ backgroundColor: '#f3e8ff', color: '#4c1d95', fontWeight: '900', fontSize: '0.76rem', padding: '2px 8px', borderRadius: '5px', whiteSpace: 'nowrap' }}>
+                                            {it.drugCode || '0001'}
+                                          </span>
+                                          <span style={{ fontWeight: '800', fontSize: '0.82rem', color: '#0f172a' }}>
+                                            {renderHighlightedItemText(it.itemName, indentSearchName)}
+                                          </span>
+                                          <span style={{ fontSize: '0.75rem', fontWeight: '700', color: '#475569' }}>
+                                            Unit: {it.unit} • ₹{Number(it.approvedRate || 0).toFixed(2)} • {it.approvedCompany}
+                                          </span>
+                                        </div>
+                                        {it._matchType && (
+                                          <span style={{ ...badgeStyle, fontSize: '0.7rem', fontWeight: '800', padding: '2px 8px', borderRadius: '999px', whiteSpace: 'nowrap' }}>
+                                            {it._matchType}
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            )}
+
+                            {/* Secondary Filters Row: Company, Unit, Drug Code Select, Show All */}
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '0.5rem', alignItems: 'end' }}>
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', marginBottom: '2px', color: '#0f172a' }}>Company Name</label>
+                                <select
+                                  value={indentSearchCompany}
+                                  onChange={(e) => setIndentSearchCompany(e.target.value)}
+                                  style={{ width: '100%', padding: '0.4rem 0.55rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
+                                >
+                                  <option value="ALL">All Companies</option>
+                                  {Array.from(new Set(approvedCatalogItems.map((i) => i.approvedCompany).filter(Boolean))).map((cName) => (
+                                    <option key={cName} value={cName}>{cName}</option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', marginBottom: '2px', color: '#0f172a' }}>Unit</label>
+                                <select
+                                  value={indentSearchUnit}
+                                  onChange={(e) => setIndentSearchUnit(e.target.value)}
+                                  style={{ width: '100%', padding: '0.4rem 0.55rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
+                                >
+                                  <option value="ALL">All Units</option>
+                                  <option value="Nos">Nos</option>
+                                  <option value="Box">Box</option>
+                                  <option value="Pkt">Pkt</option>
+                                  <option value="Bottle">Bottle</option>
+                                  <option value="Pcs">Pcs</option>
+                                  <option value="Vial">Vial</option>
+                                  <option value="No">No</option>
+                                </select>
+                              </div>
+                              <div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIndentSearchDrugCode('');
+                                    setIndentSearchName('');
+                                    setIndentSearchCompany('ALL');
+                                    setIndentSearchUnit('ALL');
+                                    setIndentSearchDropdownOpen(false);
+                                  }}
+                                  style={{ width: '100%', backgroundColor: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.44rem 0.75rem', fontWeight: '800', fontSize: '0.78rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
+                                >
+                                  <Search size={13} /> Show All ({approvedCatalogItems.length})
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Right: Selected Approved Item Auto-Fill Preview Card */}
+                          <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '9px', padding: '0.75rem 0.9rem', display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                            {indentSelectedPreviewItem ? (
+                              <>
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem', fontSize: '0.78rem' }}>
+                                  <div><strong>Drug Code No.:</strong> <span style={{ color: '#4c1d95', fontWeight: '900' }}>{indentSelectedPreviewItem.drugCode || '0001'}</span></div>
+                                  <div><strong>Quotation Period:</strong> {indentSelectedPreviewItem.quotePeriod || currentAutoQuarterKey}</div>
+                                  <div style={{ gridColumn: '1 / -1' }}><strong>Item Name:</strong> <span style={{ fontWeight: '900', color: '#0f172a' }}>{indentSelectedPreviewItem.itemName}</span></div>
+                                  <div><strong>Unit:</strong> {indentSelectedPreviewItem.unit}</div>
+                                  <div><strong>Approved Rate:</strong> <span style={{ color: '#15803d', fontWeight: '900' }}>₹{Number(indentSelectedPreviewItem.approvedRate || 0).toFixed(2)}</span></div>
+                                  <div><strong>Company Name:</strong> <span style={{ color: '#1e3a8a', fontWeight: '900' }}>{indentSelectedPreviewItem.approvedCompany}</span></div>
+                                  <div><strong>Quotation Ref.:</strong> {indentSelectedPreviewItem.referenceNo || 'Approved'}</div>
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: '100px 1fr auto', gap: '0.5rem', alignItems: 'end', marginTop: '2px' }}>
+                                  <div>
+                                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>Required Qty *</label>
+                                    <input
+                                      type="number"
+                                      min="1"
+                                      value={indentPreviewQty}
+                                      onChange={(e) => setIndentPreviewQty(Math.max(1, Number(e.target.value || 1)))}
+                                      style={{ width: '100%', padding: '0.4rem 0.5rem', borderRadius: '6px', border: '1.5px solid #2563eb', fontWeight: '900', textAlign: 'center', boxSizing: 'border-box' }}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>Required Supply Details *</label>
+                                    <input
+                                      type="text"
+                                      value={indentPreviewRemarks}
+                                      onChange={(e) => setIndentPreviewRemarks(e.target.value)}
+                                      style={{ width: '100%', padding: '0.4rem 0.55rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', boxSizing: 'border-box' }}
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const matched = indentSelectedPreviewItem;
+                                      const autoQInfo = matched.qRates?.[currentAutoQuarterKey] || matched.qRates?.Q1 || { rate: matched.approvedRate, company: matched.approvedCompany };
                                       setIndentCartItems((prev) => [
                                         ...prev,
                                         {
-                                          id: `ind-${Date.now()}`,
+                                          id: `ind-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                                           drugCode: matched.drugCode,
                                           itemName: matched.itemName,
                                           unit: matched.unit,
                                           quarter: currentAutoQuarterKey,
+                                          quotePeriod: matched.quotePeriod,
+                                          referenceNo: matched.referenceNo,
                                           approvedCompany: matched.approvedCompany || autoQInfo.company,
                                           approvedRate: Number(autoQInfo.rate || matched.approvedRate),
-                                          requiredQty: 1,
-                                          remarks: 'For ward use',
+                                          requiredQty: Number(indentPreviewQty || 1),
+                                          remarks: indentPreviewRemarks || 'For ward use',
                                           batchNo: `B-${nextIndentSeq}-${String(prev.length + 1).padStart(2, '0')}`,
                                           tnmscRate: Number(autoQInfo.rate || matched.approvedRate),
                                           qRates: matched.qRates,
                                         },
                                       ]);
-                                      showToast(`✓ Drug Code ${matched.drugCode} (${matched.itemName}) auto-filled! Enter Required Quantity below.`);
-                                    }
-                                  }
-                                }
-                              }}
-                              style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #7c3aed', fontSize: '0.82rem', fontWeight: '800', backgroundColor: '#f5f3ff', color: '#3b0764' }}
-                            >
-                              <option value="">-- Select by Drug Code (0001...) --</option>
-                              {approvedCatalogItems.map((it) => (
-                                <option key={it.drugCode || it.id} value={it.drugCode}>
-                                  {it.drugCode} — {it.itemName} (₹{Number(it.approvedRate).toFixed(2)} | {it.approvedCompany})
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px', color: '#0f172a' }}>Item Name / Drug Code</label>
-                            <input
-                              type="text"
-                              placeholder="🔍 Search 0001 or item name..."
-                              value={indentSearchName}
-                              onChange={(e) => setIndentSearchName(e.target.value)}
-                              style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem', boxSizing: 'border-box' }}
-                            />
-                          </div>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px', color: '#0f172a' }}>Company Name</label>
-                            <select
-                              value={indentSearchCompany}
-                              onChange={(e) => setIndentSearchCompany(e.target.value)}
-                              style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
-                            >
-                              <option value="ALL">All Companies</option>
-                              {Array.from(new Set(approvedCatalogItems.map((i) => i.approvedCompany).filter(Boolean))).map((cName) => (
-                                <option key={cName} value={cName}>{cName}</option>
-                              ))}
-                            </select>
-                          </div>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '3px', color: '#0f172a' }}>Unit</label>
-                            <select
-                              value={indentSearchUnit}
-                              onChange={(e) => setIndentSearchUnit(e.target.value)}
-                              style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
-                            >
-                              <option value="ALL">All Units</option>
-                              <option value="Nos">Nos</option>
-                              <option value="Box">Box</option>
-                              <option value="Pkt">Pkt</option>
-                              <option value="Bottle">Bottle</option>
-                              <option value="Pcs">Pcs</option>
-                              <option value="Vial">Vial</option>
-                              <option value="No">No</option>
-                            </select>
-                          </div>
-                          <div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIndentSearchDrugCode('');
-                                setIndentSearchName('');
-                                setIndentSearchCompany('ALL');
-                                setIndentSearchUnit('ALL');
-                              }}
-                              style={{ width: '100%', backgroundColor: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.5rem 1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
-                            >
-                              <Search size={14} /> Show All ({approvedCatalogItems.length})
-                            </button>
+                                      showToast(`✓ Added "${matched.itemName}" (${matched.approvedCompany}) to Indent!`);
+                                    }}
+                                    style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.46rem 0.95rem', fontWeight: '900', fontSize: '0.82rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                                  >
+                                    + Add Item
+                                  </button>
+                                </div>
+                                <div style={{ fontSize: '0.78rem', fontWeight: '900', color: '#166534', backgroundColor: '#dcfce7', padding: '4px 10px', borderRadius: '6px', textAlign: 'right' }}>
+                                  Estimated Amount (₹): ₹{(Number(indentSelectedPreviewItem.approvedRate || 0) * Number(indentPreviewQty || 1)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </div>
+                              </>
+                            ) : (
+                              <div style={{ padding: '1rem 0.5rem', textAlign: 'center', color: '#64748b', fontSize: '0.8rem', fontWeight: '700' }}>
+                                Type 3+ characters in Item Name (e.g. <strong>ACE</strong>, <strong>PARA</strong>) and select an item from the priority dropdown to auto-fill Drug Code, Unit, Approved Rate &amp; Company Name.
+                              </div>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -15501,6 +15882,8 @@ export default function ETenderSystemPage() {
                                                 itemName: item.itemName,
                                                 unit: item.unit,
                                                 quarter: currentAutoQuarterKey,
+                                                quotePeriod: item.quotePeriod,
+                                                referenceNo: item.referenceNo,
                                                 approvedCompany: item.approvedCompany || autoQInfo.company,
                                                 approvedRate: Number(autoQInfo.rate || item.approvedRate),
                                                 requiredQty: 100,
@@ -29067,6 +29450,279 @@ export default function ETenderSystemPage() {
                     backgroundColor: '#ffffff',
                   }}
                 />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Automatic Company-Wise Requisition Letters Modal (English-Only Action Buttons) */}
+        {companyWiseLettersModalData && (
+          <div
+            onClick={() => setCompanyWiseLettersModalData(null)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              backgroundColor: 'rgba(15, 23, 42, 0.78)',
+              zIndex: 10000,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '1rem',
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: 'min(1100px, 97vw)',
+                height: 'min(92vh, 900px)',
+                backgroundColor: '#ffffff',
+                borderRadius: '14px',
+                border: '2px solid #0b235a',
+                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.4)',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+              }}
+            >
+              {/* Modal Top Bar */}
+              <div
+                style={{
+                  backgroundColor: '#0b235a',
+                  color: '#ffffff',
+                  padding: '0.8rem 1.15rem',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.6rem',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '0.96rem', fontWeight: '900' }}>
+                    Company-Wise Requisition Letters ({companyWiseLettersModalData.companyLetters.length}{' '}
+                    {companyWiseLettersModalData.companyLetters.length === 1 ? 'Company' : 'Companies'})
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: '#bfdbfe', fontWeight: '700' }}>
+                    Indent Ref: {companyWiseLettersModalData.referenceNo} • Date: {companyWiseLettersModalData.letterDate}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    disabled={downloadingCompanyLetterPdf}
+                    onClick={() => {
+                      const safeRef = String(companyWiseLettersModalData.referenceNo || 'Indent').replace(/[^a-zA-Z0-9_-]/g, '_');
+                      downloadCompanyWiseIndentPdf(
+                        companyWiseLettersModalData.companyLetters,
+                        `Company_Wise_Requisition_Letters_${safeRef}.pdf`
+                      );
+                    }}
+                    style={{
+                      backgroundColor: '#16a34a',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '7px',
+                      padding: '6px 12px',
+                      fontSize: '0.78rem',
+                      fontWeight: '900',
+                      cursor: downloadingCompanyLetterPdf ? 'wait' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                    }}
+                  >
+                    <Download size={14} /> {downloadingCompanyLetterPdf ? 'Generating PDF...' : 'Download All Letters (PDF)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => printCompanyWiseIndentHtml(companyWiseLettersModalData.combinedHtml)}
+                    style={{
+                      backgroundColor: '#2563eb',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '7px',
+                      padding: '6px 12px',
+                      fontSize: '0.78rem',
+                      fontWeight: '900',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                    }}
+                  >
+                    <Printer size={14} /> Print All Letters
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCompanyWiseLettersModalData(null)}
+                    style={{
+                      backgroundColor: '#ef4444',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '7px',
+                      padding: '6px 12px',
+                      fontSize: '0.78rem',
+                      fontWeight: '900',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    <X size={14} /> Close
+                  </button>
+                </div>
+              </div>
+
+              {/* Company Selector List + Individual Actions */}
+              <div
+                style={{
+                  backgroundColor: '#eff6ff',
+                  borderBottom: '1.5px solid #bfdbfe',
+                  padding: '0.65rem 1rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.5rem',
+                }}
+              >
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  {companyWiseLettersModalData.companyLetters.map((ltr, idx) => {
+                    const isActive = idx === companyWiseLettersModalData.activeIdx;
+                    return (
+                      <button
+                        key={`${ltr.companyName}-${idx}`}
+                        type="button"
+                        onClick={() =>
+                          setCompanyWiseLettersModalData((prev) => (prev ? { ...prev, activeIdx: idx } : prev))
+                        }
+                        style={{
+                          backgroundColor: isActive ? '#0b235a' : '#ffffff',
+                          color: isActive ? '#ffffff' : '#0f172a',
+                          border: isActive ? '2px solid #0b235a' : '1.5px solid #93c5fd',
+                          borderRadius: '8px',
+                          padding: '5px 12px',
+                          fontSize: '0.78rem',
+                          fontWeight: '800',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                        }}
+                      >
+                        <span>
+                          Letter {idx + 1} – {ltr.companyName} ({ltr.items.length}{' '}
+                          {ltr.items.length === 1 ? 'Item' : 'Items'})
+                        </span>
+                        <span
+                          style={{
+                            backgroundColor: isActive ? 'rgba(255,255,255,0.2)' : '#dcfce7',
+                            color: isActive ? '#ffffff' : '#166534',
+                            padding: '1px 7px',
+                            borderRadius: '999px',
+                            fontSize: '0.72rem',
+                            fontWeight: '900',
+                          }}
+                        >
+                          ₹{Number(ltr.totalAmount || 0).toFixed(2)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(() => {
+                  const activeLtr =
+                    companyWiseLettersModalData.companyLetters[companyWiseLettersModalData.activeIdx] ||
+                    companyWiseLettersModalData.companyLetters[0];
+                  if (!activeLtr) return null;
+                  const safeComp = String(activeLtr.companyName || 'Company').replace(/[^a-zA-Z0-9_-]/g, '_');
+                  const safeRef = String(companyWiseLettersModalData.referenceNo || 'Indent').replace(/[^a-zA-Z0-9_-]/g, '_');
+                  return (
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '0.5rem',
+                        backgroundColor: '#ffffff',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: '8px',
+                        padding: '0.45rem 0.75rem',
+                      }}
+                    >
+                      <div style={{ fontSize: '0.8rem', fontWeight: '800', color: '#0b235a' }}>
+                        Preview Letter: <span style={{ color: '#1d4ed8' }}>M/s. {activeLtr.companyName}</span> ({activeLtr.items.length}{' '}
+                        {activeLtr.items.length === 1 ? 'Item' : 'Items'} • Total: ₹{Number(activeLtr.totalAmount || 0).toFixed(2)})
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          disabled={downloadingCompanyLetterPdf}
+                          onClick={() =>
+                            downloadCompanyWiseIndentPdf([activeLtr], `Indent_Letter_${safeComp}_${safeRef}.pdf`)
+                          }
+                          style={{
+                            backgroundColor: '#0284c7',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '5px 11px',
+                            fontSize: '0.76rem',
+                            fontWeight: '800',
+                            cursor: downloadingCompanyLetterPdf ? 'wait' : 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
+                        >
+                          <Download size={13} /> Download Individual Letter
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => printCompanyWiseIndentHtml(activeLtr.printableHtml)}
+                          style={{
+                            backgroundColor: '#475569',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '5px 11px',
+                            fontSize: '0.76rem',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
+                        >
+                          <Printer size={13} /> Print Individual Letter
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Live Letter Preview */}
+              <div style={{ flex: 1, backgroundColor: '#f1f5f9', padding: '0.6rem' }}>
+                {(() => {
+                  const activeLtr =
+                    companyWiseLettersModalData.companyLetters[companyWiseLettersModalData.activeIdx] ||
+                    companyWiseLettersModalData.companyLetters[0];
+                  return (
+                    <iframe
+                      title={`Company Letter Preview - ${activeLtr?.companyName || ''}`}
+                      srcDoc={activeLtr?.printableHtml || ''}
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: '8px',
+                        backgroundColor: '#ffffff',
+                      }}
+                    />
+                  );
+                })()}
               </div>
             </div>
           </div>
