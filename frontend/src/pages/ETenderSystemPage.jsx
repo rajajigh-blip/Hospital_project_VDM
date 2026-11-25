@@ -1081,6 +1081,30 @@ export default function ETenderSystemPage() {
   const [companyWiseLettersModalData, setCompanyWiseLettersModalData] = useState(null);
   const [downloadingCompanyLetterPdf, setDownloadingCompanyLetterPdf] = useState(false);
 
+  // Centre-Screen Notification / Warning / Success Modal (stays visible until user clicks OK / Close)
+  const [centerNoticeModal, setCenterNoticeModal] = useState(null);
+  const showCenterNotice = (message, type = 'info', title = '') => {
+    const resolvedTitle =
+      title ||
+      (type === 'success'
+        ? 'Success (வெற்றி)'
+        : type === 'warning'
+        ? 'Warning / குறிப்பு'
+        : type === 'error'
+        ? 'Error / பிழை'
+        : 'Notification / அறிவிப்பு');
+    setCenterNoticeModal({
+      type,
+      title: resolvedTitle,
+      message: String(message || ''),
+    });
+  };
+
+  // Indent Preparation Image-1 Header Search / Selection / Lock State
+  const [indentRefSearchQuery, setIndentRefSearchQuery] = useState('');
+  const [indentSelectedActiveRefId, setIndentSelectedActiveRefId] = useState('');
+  const [indentFormLocked, setIndentFormLocked] = useState(false);
+
   // Dedicated 3-Dashboard DB File, SQL DB File, Hard Cascade Delete (DB + SQL) & Audit History State
   const [dashboardDbAuditTabOpen, setDashboardDbAuditTabOpen] = useState(false);
   const [storageMgmtTabOpen, setStorageMgmtTabOpen] = useState(false);
@@ -15766,30 +15790,139 @@ export default function ETenderSystemPage() {
                       {/* ONLY the Selected Option's Auto Reference Number is Generated & Displayed */}
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                         {wmoActiveWindow === 'INDENT_PREP' ? (
-                          <div
-                            style={{
-                              backgroundColor: '#dcfce7',
-                              color: '#14532d',
-                              padding: '0.5rem 1rem',
-                              borderRadius: '8px',
-                              fontSize: '0.86rem',
-                              fontWeight: '900',
-                              border: '2px solid #22c55e',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '2px',
-                            }}
-                          >
-                            <span>
-                              Indent Reference Number:{' '}
-                              <strong>
-                                {wmoLockedIndentRef?.refNo || `R.No:${nextIndentSeq || '001'}/Indent/${activeWardCode}/${new Date().getFullYear()}`}
-                              </strong>
-                            </span>
-                            <span style={{ fontSize: '0.78rem', color: '#166534' }}>
-                              Dated: <strong>{wmoLockedIndentRef?.dateStr || getBritishDateNow()}</strong> (Locked in Database)
-                            </span>
-                          </div>
+                          (() => {
+                            const activeIndentRefStr =
+                              wmoLockedIndentRef?.refNo ||
+                              `R.No:${nextIndentSeq || '001'}/Indent/${activeWardCode}/${new Date().getFullYear()}`;
+                            const indentDateDot = toDotDateFormat(wmoLockedIndentRef?.dateStr || getBritishDateNow());
+                            const indentDateIso = toIsoDateForPicker(indentDateDot);
+                            const indentYearVal = Number(indentDateDot.split('.')[2]) || new Date().getFullYear();
+                            return (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                                {/* Red + New Entry Button (Image 1) */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIndentCartItems([]);
+                                    setWmoLastSavedIndentId(null);
+                                    setIndentSelectedActiveRefId('');
+                                    setIndentRefSearchQuery('');
+                                    setIndentFormLocked(false);
+                                    const nextObj = allocateLockedIndentRef(indentSelectedWard || wmoWardName || 'Male Ward – 1 (M1)', tenders);
+                                    showCenterNotice(
+                                      `New Indent Entry started cleanly.\nReference No.: ${nextObj.refNo}\nDate: ${nextObj.dateStr}`,
+                                      'success',
+                                      'New Entry Ready'
+                                    );
+                                  }}
+                                  title="Clear form and start a fresh New Indent Entry"
+                                  style={{
+                                    backgroundColor: '#dc2626',
+                                    color: '#ffffff',
+                                    border: '2px solid #fca5a5',
+                                    borderRadius: '10px',
+                                    padding: '0.52rem 1rem',
+                                    fontSize: '0.86rem',
+                                    fontWeight: '900',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.4rem',
+                                    boxShadow: '0 2px 8px rgba(220, 38, 38, 0.35)',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  <Plus size={16} />
+                                  <span>New Entry</span>
+                                </button>
+
+                                {/* Yellow R.No & Date Box (Image 1) */}
+                                <div
+                                  style={{
+                                    backgroundColor: '#fef9c3',
+                                    color: '#0f172a',
+                                    padding: '0.5rem 0.95rem',
+                                    borderRadius: '10px',
+                                    fontSize: '0.85rem',
+                                    fontWeight: '900',
+                                    border: '2px solid #eab308',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '5px',
+                                    boxShadow: '0 2px 8px rgba(0,0,0,0.18)',
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                      <span style={{ color: '#0f172a', whiteSpace: 'nowrap', fontWeight: '900' }}>1. R.No:</span>
+                                      <input
+                                        type="text"
+                                        readOnly
+                                        value={String(activeIndentRefStr).replace(/^R\.?\s*No\.?[:.\s]*/i, '').split('/')[0] || nextIndentSeq || '001'}
+                                        style={{
+                                          width: '92px',
+                                          padding: '0.32rem 0.45rem',
+                                          borderRadius: '6px',
+                                          border: '2px solid #1d4ed8',
+                                          backgroundColor: '#ffffff',
+                                          color: '#0f172a',
+                                          fontSize: '0.86rem',
+                                          fontWeight: '900',
+                                          textAlign: 'center',
+                                        }}
+                                      />
+                                      <span style={{ color: '#0f172a', fontWeight: '900', whiteSpace: 'nowrap' }}>/{indentYearVal}</span>
+                                    </div>
+                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                      <span style={{ color: '#0f172a', whiteSpace: 'nowrap', fontWeight: '900' }}>2. Date:</span>
+                                      <input
+                                        type="date"
+                                        disabled={indentFormLocked}
+                                        value={indentDateIso}
+                                        onChange={(e) => {
+                                          const v = e.target.value;
+                                          if (!v) return;
+                                          const [y, m, d] = v.split('-');
+                                          const dmy = `${d}-${m}-${y}`;
+                                          setWmoLockedIndentRef((prev) =>
+                                            prev ? { ...prev, dateStr: dmy, year: Number(y) || prev.year } : prev
+                                          );
+                                        }}
+                                        style={{
+                                          padding: '0.3rem 0.5rem',
+                                          borderRadius: '6px',
+                                          border: '2px solid #16a34a',
+                                          backgroundColor: indentFormLocked ? '#e2e8f0' : '#ffffff',
+                                          color: '#0f172a',
+                                          fontSize: '0.83rem',
+                                          fontWeight: '900',
+                                          cursor: indentFormLocked ? 'not-allowed' : 'pointer',
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                      gap: '12px',
+                                      backgroundColor: '#ffffff',
+                                      borderRadius: '6px',
+                                      padding: '3px 10px',
+                                      border: '1px solid #f59e0b',
+                                      fontSize: '0.78rem',
+                                      fontWeight: '900',
+                                      color: '#b91c1c',
+                                    }}
+                                  >
+                                    <span>{activeIndentRefStr}</span>
+                                    <span>Dated: {indentDateDot}</span>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })()
                         ) : (
                           (() => {
                             const rawRefDisplay = wmoLockedQuotationRef?.refNo || '';
@@ -16471,142 +16604,173 @@ export default function ETenderSystemPage() {
                         </div>
                       </div>
                     ) : (
-                    /* Common Ward Name List Box (24 Active Hospital Wards + Other) & Medical Officer Name & Designation Update Bar (For Indent Preparation) */
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem', backgroundColor: 'rgba(255,255,255,0.08)', padding: '0.65rem 0.85rem', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.18)' }}>
-                      <div>
-                        <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', color: '#bae6fd', marginBottom: '3px' }}>
-                          Ward Name List Box * ({HOSPITAL_WARD_MASTER_OPTIONS.length} Active Hospital Wards)
-                        </label>
-                        <select
-                          disabled={wmoFormLocked}
-                          value={wmoIsOtherWard ? '__OTHER__' : indentSelectedWard}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (val === '__OTHER__') {
-                              setWmoIsOtherWard(true);
-                              setWmoOtherWardInput('');
-                            } else {
-                              setWmoIsOtherWard(false);
-                              setWmoOtherWardInput('');
-                              setIndentSelectedWard(val);
-                              setWmoWardName(val);
-                              updateLockedRefWardOnly(val);
-                            }
-                          }}
-                          style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #93c5fd', fontWeight: '800', fontSize: '0.84rem', color: '#0b3558', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
-                        >
-                          {allWmoWardOptions.map((wOpt) => (
-                            <option key={`${wOpt.shortCode}-${wOpt.value}`} value={wOpt.value}>
-                              {wOpt.label}
-                            </option>
-                          ))}
-                          <option value="__OTHER__">Other</option>
-                        </select>
+                      /* Indent Preparation: Image 1 Layout (Reference Search Bar + From/To 3-Line Address Boxes) */
+                      (() => {
+                        const allIndentRecords = allNonDeletedTenders.filter((t) => isIndentRecord(t));
+                        const draftIndents = allIndentRecords.filter(
+                          (t) => !t.isLocked && String(t.requisitionWorkflowStatus || '').toUpperCase() !== 'FORWARDED' && String(t.status || '').toUpperCase() !== 'PENDING_PHARMACIST'
+                        );
+                        const lockedIndents = allIndentRecords.filter((t) => Boolean(t.isLocked) && String(t.requisitionWorkflowStatus || '').toUpperCase() !== 'FORWARDED');
+                        const forwardedIndents = allIndentRecords.filter(
+                          (t) => String(t.requisitionWorkflowStatus || '').toUpperCase() === 'FORWARDED' || String(t.status || '').toUpperCase() === 'PENDING_PHARMACIST' || Boolean(t.chiefPharmacistForwarded)
+                        );
+                        const cancelledIndents = tenders.filter((t) => isIndentRecord(t) && (t.isCancelled || String(t.status || '').toUpperCase() === 'CANCELLED'));
+                        const activeSelectableIndents = [...draftIndents, ...lockedIndents];
 
-                        {wmoIsOtherWard && (
-                          <div style={{ marginTop: '0.45rem', backgroundColor: '#fdf2f8', border: '1.5px solid #f472b6', borderRadius: '8px', padding: '0.45rem 0.6rem' }}>
-                            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '900', color: '#9d174d', marginBottom: '3px' }}>
-                              Other Ward Name (Type) <span style={{ color: '#dc2626' }}>*</span>
-                            </label>
-                            <div style={{ display: 'flex', gap: '6px' }}>
-                              <input
-                                type="text"
-                                autoFocus
-                                disabled={wmoFormLocked}
-                                placeholder="e.g. Dialysis Ward / Type New Ward Name..."
-                                value={wmoOtherWardInput}
-                                onChange={(e) => setWmoOtherWardInput(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    handleSaveOtherWardName(wmoOtherWardInput);
-                                  }
-                                }}
-                                style={{ flex: 1, padding: '0.4rem 0.6rem', borderRadius: '6px', border: '1.5px solid #f472b6', fontWeight: '800', fontSize: '0.82rem', color: '#0f172a', backgroundColor: '#ffffff' }}
-                              />
-                              <button
-                                type="button"
-                                disabled={wmoFormLocked}
-                                onClick={() => handleSaveOtherWardName(wmoOtherWardInput)}
-                                style={{ backgroundColor: '#db2777', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.4rem 0.75rem', fontWeight: '900', fontSize: '0.76rem', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                              >
-                                💾 Save Ward
-                              </button>
+                        const loadIndentIntoForm = (rec) => {
+                          if (!rec) return;
+                          setIndentSelectedActiveRefId(rec.id);
+                          setWmoLastSavedIndentId(rec.id);
+                          setIndentFormLocked(Boolean(rec.isLocked));
+                          if (rec.wardName) {
+                            setIndentSelectedWard(rec.wardName);
+                            setWmoWardName(rec.wardName);
+                          }
+                          if (rec.category) setWmoCategory(rec.category);
+                          const cleanRef = String(rec.indentRefNo || rec.originalRefNo || rec.tenderFileNo || '').split(/\s+Dated:/i)[0].trim();
+                          setWmoLockedIndentRef({
+                            seqNum: rec.refCode || extractSerialNumberFromRefString(cleanRef) || '001',
+                            refNo: cleanRef,
+                            dateStr: rec.requisitionDate || getBritishDateNow(),
+                            year: new Date().getFullYear(),
+                            fullLine: rec.originalRefNo || cleanRef,
+                          });
+                          setIndentCartItems(Array.isArray(rec.items) ? rec.items : []);
+                          showCenterNotice(
+                            `Loaded Indent "${cleanRef}" (${(rec.items || []).length} item(s)).`,
+                            'info',
+                            'Indent Loaded'
+                          );
+                        };
+
+                        return (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                            {/* White Reference Selection & Search Bar (Image 1) */}
+                            <div style={{ backgroundColor: '#ffffff', borderRadius: '10px', padding: '0.65rem 0.9rem', border: '2px solid #93c5fd', color: '#0f172a', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.65rem' }}>
+                              <div style={{ flex: '1 1 520px', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                <div style={{ fontSize: '0.76rem', fontWeight: '900', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                  <Search size={13} /> Indent Reference Number Selection &amp; Search (Active Draft / Locked Indents)
+                                </div>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center' }}>
+                                  <select
+                                    value={indentSelectedActiveRefId}
+                                    onChange={(e) => {
+                                      const id = e.target.value;
+                                      setIndentSelectedActiveRefId(id);
+                                      if (id) {
+                                        const found = activeSelectableIndents.find((x) => x.id === id);
+                                        if (found) loadIndentIntoForm(found);
+                                      }
+                                    }}
+                                    style={{ flex: '1 1 220px', padding: '0.42rem 0.65rem', borderRadius: '7px', border: '1.5px solid #94a3b8', fontWeight: '800', fontSize: '0.8rem', color: '#0f172a', backgroundColor: '#ffffff' }}
+                                  >
+                                    <option value="">-- Select Active Indent Reference Number --</option>
+                                    {activeSelectableIndents.map((r) => (
+                                      <option key={r.id} value={r.id}>
+                                        {String(r.indentRefNo || r.originalRefNo || r.tenderFileNo || '').split(/\s+Dated:/i)[0]} ({(r.items || []).length} Items{r.isLocked ? ' • Locked' : ' • Draft'})
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <input
+                                    type="text"
+                                    placeholder="Type Ref. No. to Search..."
+                                    value={indentRefSearchQuery}
+                                    onChange={(e) => setIndentRefSearchQuery(e.target.value)}
+                                    style={{ flex: '1 1 170px', padding: '0.42rem 0.65rem', borderRadius: '7px', border: '1.5px solid #93c5fd', fontSize: '0.8rem', fontWeight: '700' }}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const q = String(indentRefSearchQuery || '').trim().toLowerCase();
+                                      if (!q) {
+                                        showCenterNotice('Please type an Indent Reference Number to search.', 'warning', 'Search Input Required');
+                                        return;
+                                      }
+                                      const found = allIndentRecords.find((r) =>
+                                        String(r.indentRefNo || r.originalRefNo || r.tenderFileNo || '').toLowerCase().includes(q)
+                                      );
+                                      if (found) {
+                                        loadIndentIntoForm(found);
+                                      } else {
+                                        showCenterNotice(`No Indent found matching "${indentRefSearchQuery}".`, 'warning', 'Not Found');
+                                      }
+                                    }}
+                                    style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.44rem 0.85rem', fontWeight: '800', fontSize: '0.78rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                  >
+                                    <Search size={13} /> Search
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (indentCartItems.length === 0) {
+                                        showCenterNotice('Please add at least one item or select an existing Indent to View Letters.', 'warning', 'No Items to View');
+                                        return;
+                                      }
+                                      handleDownloadIndentLocalPurchaseLetter();
+                                    }}
+                                    style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.44rem 0.85rem', fontWeight: '800', fontSize: '0.78rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                  >
+                                    <Eye size={13} /> View
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setIndentRefSearchQuery('');
+                                      setIndentSelectedActiveRefId('');
+                                      showCenterNotice('Search filter cleared.', 'info', 'Cleared');
+                                    }}
+                                    style={{ backgroundColor: '#f8fafc', color: '#0f172a', border: '1.5px solid #cbd5e1', borderRadius: '7px', padding: '0.42rem 0.8rem', fontWeight: '800', fontSize: '0.78rem', cursor: 'pointer' }}
+                                  >
+                                    🧹 Clear
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Recent Indents Pill */}
+                              <div style={{ backgroundColor: '#f0f9ff', border: '1.5px solid #bae6fd', borderRadius: '8px', padding: '0.45rem 0.75rem', fontSize: '0.74rem', fontWeight: '800', color: '#0f172a' }}>
+                                <div style={{ color: '#1e3a8a', fontWeight: '900', marginBottom: '2px' }}>📄 Recent Indents</div>
+                                <div>
+                                  Draft : <span style={{ color: '#1d4ed8' }}>{draftIndents.length}</span> | Locked : <span style={{ color: '#6d28d9' }}>{lockedIndents.length}</span> | Forwarded : <span style={{ color: '#15803d' }}>{forwardedIndents.length}</span> | Cancelled : <span style={{ color: '#dc2626' }}>{cancelledIndents.length}</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* From / To 3-Line Editable Address Card (Image 1) */}
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '0.85rem', backgroundColor: '#ffffff', padding: '0.8rem 0.95rem', borderRadius: '10px', border: '2px solid #93c5fd', color: '#0f172a' }}>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.42rem', backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '8px', padding: '0.6rem 0.8rem' }}>
+                                <div style={{ fontSize: '0.88rem', fontWeight: '900', color: '#991b1b' }}>அனுப்புநர் / From (முதல் மூன்று வரி உள்ளீடு)</div>
+                                <input type="text" disabled={indentFormLocked} placeholder="வரி 1 (Line 1) – பெயர் / பதவி / பிரிவு..." value={wmoFromAddressLines?.line1 ?? ''} onChange={(e) => handleUpdateFromAddressLine('line1', e.target.value)} style={{ width: '100%', padding: '0.4rem 0.6rem', borderRadius: '6px', border: '1.5px solid #94a3b8', fontWeight: '800', fontSize: '0.82rem', boxSizing: 'border-box' }} />
+                                <input type="text" disabled={indentFormLocked} placeholder="வரி 2 (Line 2) – பிரிவு / முகவரி வரி 2..." value={wmoFromAddressLines?.line2 ?? ''} onChange={(e) => handleUpdateFromAddressLine('line2', e.target.value)} style={{ width: '100%', padding: '0.4rem 0.6rem', borderRadius: '6px', border: '1.5px solid #94a3b8', fontWeight: '800', fontSize: '0.82rem', boxSizing: 'border-box' }} />
+                                <input type="text" disabled={indentFormLocked} placeholder="அரசு மருத்துவமனை, விருத்தாசலம்." value={wmoFromAddressLines?.line3 ?? ''} onChange={(e) => handleUpdateFromAddressLine('line3', e.target.value)} style={{ width: '100%', padding: '0.4rem 0.6rem', borderRadius: '6px', border: '1.5px solid #94a3b8', fontWeight: '800', fontSize: '0.82rem', boxSizing: 'border-box' }} />
+                              </div>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.42rem', backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '8px', padding: '0.6rem 0.8rem' }}>
+                                <div style={{ fontSize: '0.88rem', fontWeight: '900', color: '#991b1b' }}>பெறுநர் / To</div>
+                                <input type="text" disabled={indentFormLocked} placeholder="முதன்மை குடிமை மருத்துவ அலுவலர்," value={wmoToAddressLines?.line1 ?? ''} onChange={(e) => handleUpdateToAddressLine('line1', e.target.value)} style={{ width: '100%', padding: '0.4rem 0.6rem', borderRadius: '6px', border: '1.5px solid #94a3b8', fontWeight: '800', fontSize: '0.82rem', boxSizing: 'border-box' }} />
+                                <input type="text" disabled={indentFormLocked} placeholder="அரசு மருத்துவமனை," value={wmoToAddressLines?.line2 ?? ''} onChange={(e) => handleUpdateToAddressLine('line2', e.target.value)} style={{ width: '100%', padding: '0.4rem 0.6rem', borderRadius: '6px', border: '1.5px solid #94a3b8', fontWeight: '800', fontSize: '0.82rem', boxSizing: 'border-box' }} />
+                                <input type="text" disabled={indentFormLocked} placeholder="விருத்தாசலம், கடலூர் மாவட்டம்." value={wmoToAddressLines?.line3 ?? ''} onChange={(e) => handleUpdateToAddressLine('line3', e.target.value)} style={{ width: '100%', padding: '0.4rem 0.6rem', borderRadius: '6px', border: '1.5px solid #94a3b8', fontWeight: '800', fontSize: '0.82rem', boxSizing: 'border-box' }} />
+                              </div>
                             </div>
                           </div>
-                        )}
-                      </div>
-
-                      <div>
-                        <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '800', color: '#bae6fd', marginBottom: '3px' }}>
-                          Ward Medical Officer Name &amp; Designation (Manual Entry – Saved Permanently in Database) *
-                        </label>
-                        <div style={{ display: 'flex', gap: '6px' }}>
-                          <input
-                            type="text"
-                            disabled={wmoFormLocked}
-                            placeholder="Type Ward Medical Officer Name & Designation (e.g. Dr. K. Ramesh, MBBS, MD – Ward Medical Officer)..."
-                            value={wmoDoctorName}
-                            onChange={(e) => setWmoDoctorName(e.target.value)}
-                            style={{ flex: 1, padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1.5px solid #93c5fd', fontWeight: '800', fontSize: '0.84rem', color: '#0f172a', backgroundColor: wmoFormLocked ? '#e2e8f0' : '#ffffff' }}
-                          />
-                          <button
-                            type="button"
-                            disabled={wmoFormLocked}
-                            onClick={() => handleUpdateWmoDoctorName(wmoDoctorName)}
-                            style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.45rem 0.85rem', fontWeight: '900', fontSize: '0.78rem', cursor: wmoFormLocked ? 'not-allowed' : 'pointer', whiteSpace: 'nowrap' }}
-                          >
-                            💾 Save Name &amp; Designation
-                          </button>
-                        </div>
-                      </div>
-                    </div>
+                        );
+                      })()
                     )}
                   </div>
                   )}
 
                   {/* Separate Window #1: Indent Preparation */}
                   {wmoActiveWindow === 'INDENT_PREP' && (
-                    <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.15rem', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
-                      {/* Top Indent Banner: Auto Reference Number, Auto-Matched Quarter Rate & Official Local Purchase Letter */}
-                      <div style={{ backgroundColor: '#f0fdf4', border: '2px solid #16a34a', borderRadius: '10px', padding: '0.85rem 1.1rem', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
-                        <div>
-                          <div style={{ fontSize: '0.76rem', fontWeight: '900', color: '#166534', textTransform: 'uppercase' }}>
-                            Indent Preparation (Local Purchase) — Auto Reference Number &amp; Current Quarter Rate Match
-                          </div>
-                          <div style={{ fontSize: '1rem', fontWeight: '900', color: '#0f172a', marginTop: '2px' }}>
-                            {wmoLockedIndentRef?.refNo || `R.No:${nextIndentSeq || '001'}/Indent/${activeWardCode}/${new Date().getFullYear()}`}{' '}
-                            | Dated: {wmoLockedIndentRef?.dateStr || getBritishDateNow()} •{' '}
-                            <span style={{ color: '#1d4ed8' }}>
-                              Auto-Matched Quarter: {currentAutoQuarterKey} ({getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)})
-                            </span>
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIndentCartItems([]);
-                              setWmoLastSavedIndentId(null);
-                              const nextObj = allocateLockedIndentRef(indentSelectedWard || wmoWardName || 'Male Ward – 1 (M1)', tenders);
-                              showToast(`✓ New Indent Entry started (${nextObj.refNo} | Dated: ${nextObj.dateStr})!`);
-                            }}
-                            style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
-                          >
-                            <Plus size={15} /> New Entry (Blank Page)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadIndentLocalPurchaseLetter()}
-                            style={{ backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.1rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                          >
-                            <Download size={15} /> Generate Company-Wise Letters
-                          </button>
-                        </div>
+                    <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.05rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                      {/* Clean Compact Category + Company-Wise Letters Strip (Red Box 2 Removed!) */}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+                        <div style={{ flex: '1 1 360px' }}>{renderWmoCategoryTitleSelector({ isLocked: indentFormLocked })}</div>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadIndentLocalPurchaseLetter()}
+                          style={{ backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.15rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}
+                        >
+                          <Download size={15} /> Generate Company-Wise Letters
+                        </button>
                       </div>
-
-                      {/* Category / Requirement Title Selection (+ Add Title & Edit Title) */}
-                      {renderWmoCategoryTitleSelector({ isLocked: false })}
 
                       {/* 1. Advanced Item Name Search (Min 3 Chars, Beginning -> Middle -> Ending Priority) & Auto-Fill Card */}
                       <div style={{ border: '1.5px solid #0284c7', borderRadius: '10px', backgroundColor: '#ffffff', overflow: 'visible' }}>
@@ -17085,305 +17249,262 @@ export default function ETenderSystemPage() {
                         </div>
                       </div>
 
-                      {/* Bottom Action Buttons for Indent Preparation */}
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-                        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            onClick={() => setIndentCartItems([])}
-                            style={{ backgroundColor: '#fff', color: '#0f172a', border: '1.5px solid #cbd5e1', borderRadius: '8px', padding: '0.55rem 1.15rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer' }}
-                          >
-                            ↻ Clear All (Blank Page)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (indentCartItems.length === 0) { alert('Please add at least one item.'); return; }
-                              if (isOthersCategorySelected(wmoCategory) && !String(wmoCustomCategory || '').trim()) {
-                                alert('தயவுசெய்து "Others (மற்றவை)" பிரிவுக்கான Category பெயரைத் தட்டச்சு செய்யவும் (Please type the Custom Category Name).');
-                                return;
-                              }
-                              const effectiveIndentCategory = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
-                              const wardCode = extractWardCode(indentSelectedWard);
-                              const fullWardName = resolveFullWardName(indentSelectedWard, wardCode);
-                              const lockedInd =
-                                wmoLockedIndentRef && wmoLockedIndentRef.seqNum
-                                  ? wmoLockedIndentRef
-                                  : allocateLockedIndentRef(indentSelectedWard, tenders);
-                              const seqNum = lockedInd.seqNum;
-                              const dateStr = lockedInd.dateStr || getBritishDateNow();
-                              const cleanRefOnly = `R.No:${String(seqNum).padStart(3, '0')}/Indent/${wardCode}/${lockedInd.year || new Date().getFullYear()}`;
-                              const formattedRef = `${cleanRefOnly} Dated:${dateStr}`;
-                              const existingIndentIdx = tenders.findIndex(
-                                (t) =>
-                                  (wmoLastSavedIndentId && t.id === wmoLastSavedIndentId) ||
-                                  String(t.originalRefNo || t.indentRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase() === cleanRefOnly.toLowerCase()
-                              );
-                              const resolvedIndentId = existingIndentIdx !== -1 ? tenders[existingIndentIdx].id : `tnd-${Date.now()}`;
-                              try {
-                                localStorage.setItem('ghvdm_etender_indent_serial_v1', String(parseInt(seqNum, 10) || 1));
-                                localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
-                                recordPermanentAllocatedSerial(cleanRefOnly, {
-                                  wardCode,
-                                  entryType: 'Indent',
-                                  recordId: resolvedIndentId,
-                                });
-                              } catch {}
-                              allocateGlobalSerialInSql({
-                                entryType: 'Indent',
-                                wardCode,
-                                wardName: fullWardName,
-                                year: lockedInd.year || new Date().getFullYear(),
-                                recordId: resolvedIndentId,
-                                requestedSerial: parseInt(seqNum, 10) || 1,
-                                referenceNo: cleanRefOnly,
-                                status: 'DRAFT_SAVED',
-                                createdBy: wmoDoctorName.trim() || 'Ward Medical Officer',
-                              }).catch(() => {});
-                              const newTender = {
-                                ...(existingIndentIdx !== -1 ? tenders[existingIndentIdx] : {}),
-                                id: resolvedIndentId,
-                                refCode: String(seqNum),
-                                isIndentRequisition: true,
-                                indentRefNo: formattedRef,
-                                wardCode,
-                                fullWardName,
-                                requisitionDate: dateStr,
-                                tenderFileNo: formattedRef,
-                                originalRefNo: formattedRef,
-                                title: `${fullWardName} (${wardCode}) – Local Purchase Indent Requisition`,
-                                wardName: fullWardName,
-                                doctorName: wmoDoctorName.trim() || 'Dr. R. Karthikeyan, MBBS, MD',
-                                requirementDate: dateStr.replace(/-/g, '/'),
-                                category: effectiveIndentCategory,
-                                status: 'WARD_PENDING',
-                                workflowStatus: 'WARD_PENDING',
-                                requisitionWorkflowStatus: 'DRAFT',
-                                forwardedToPharmacist: true,
-                                chiefPharmacistForwarded: false,
-                                taForwardedToSuperintendent: false,
-                                supForwardedToJAO: false,
-                                jaoApproved: false,
-                                itemsIssuedCompleted: false,
-                                pharmacistNote: DEFAULT_CP_TNMS_DECLARATION,
-                                remarks: DEFAULT_CP_TNMS_DECLARATION,
-                                quarterPeriod: `Quarter ${currentAutoQuarterKey.replace('Q', '')}`,
-                                tenderOpeningStatus: 'Opened',
-                                tenderOpeningDate: '26/10/2026',
-                                items: indentCartItems.map((it, i) => ({
-                                  id: it.id || `ti-${Date.now()}-${i}`,
-                                  batchNo: it.batchNo || `B-${seqNum}-0${i + 1}`,
-                                  itemName: it.itemName,
-                                  unit: it.unit,
-                                  quarter: it.quarter || currentAutoQuarterKey,
-                                  availableStock: 0,
-                                  requiredQty: Number(it.requiredQty || 1),
-                                  issuedQty: Number(it.requiredQty || 1),
-                                  issueStatus: 'Pending',
-                                  approvedRate: Number(it.approvedRate || 0),
-                                  tnmscRate: Number(it.approvedRate || 0),
-                                  marketRate: Number(it.approvedRate || 0),
-                                  lowestRate: Number(it.approvedRate || 0),
-                                  approvedCompany: it.approvedCompany,
-                                  lowestCompany: it.approvedCompany,
-                                  remarks: it.remarks || '',
-                                })),
-                                quotations: [],
-                                companyDispatches: {},
-                              };
-                              setGeneratedIndentSeqNo(seqNum);
-                              setGeneratedIndentAutoNo(formattedRef);
-                              setWmoLastSavedIndentId(resolvedIndentId);
-                              setTenders((prev) =>
-                                existingIndentIdx !== -1
-                                  ? prev.map((t, i) => (i === existingIndentIdx ? newTender : t))
-                                  : [newTender, ...prev]
-                              );
-                              setSelectedTenderId(newTender.id);
-                              setWmoExpandedRefId(newTender.id);
-                              setWmoReqListFilter('ALL');
-                              const builtIndentDraftPdf = buildIndentLetterHtmlAndMeta(newTender.items, newTender);
-                              saveWmoCompletedPdfLetterToDb(builtIndentDraftPdf, true);
-                              fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                  requirementId: newTender.id,
-                                  originalRequirementRefNo: newTender.originalRefNo,
-                                  wardCode: newTender.wardCode,
-                                  fullWardName: newTender.fullWardName,
-                                  wardName: newTender.wardName,
-                                  doctorName: newTender.doctorName,
-                                  category: newTender.category,
-                                  items: newTender.items,
-                                  documents: newTender,
-                                  chiefPharmacistForwarded: false,
-                                }),
-                              }).catch(() => {});
-                              appendIndentAuditLog(
-                                'WMO_INDENT_DRAFT_SAVED',
-                                formattedRef,
-                                wmoDoctorName.trim() || 'Ward Medical Officer',
-                                `Saved Indent Preparation Draft for Ward "${fullWardName}" with ${indentCartItems.length} Approved Rate item(s).`
-                              );
-                              showToast(`✓ Indent Draft & PDF Letter Saved Permanently with Reference Number: ${formattedRef}`);
-                            }}
-                            style={{ backgroundColor: '#15803d', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.55rem 1.25rem', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer' }}
-                          >
-                            💾 Save Draft
-                          </button>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (indentCartItems.length === 0) {
-                              alert('Selected Items for Requisition பட்டியல் காலியாக உள்ளது. முதலில் பொருட்களை "+ Add" மூலம் சேர்க்கவும்.');
-                              return;
-                            }
-                            if (isOthersCategorySelected(wmoCategory) && !String(wmoCustomCategory || '').trim()) {
-                              alert('தயவுசெய்து "Others (மற்றவை)" பிரிவுக்கான Category பெயரைத் தட்டச்சு செய்யவும் (Please type the Custom Category Name).');
-                              return;
-                            }
-                            const effectiveIndentCategory = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
-                            const wardCode = extractWardCode(indentSelectedWard);
-                            const fullWardName = resolveFullWardName(indentSelectedWard, wardCode);
-                            const lockedInd =
-                              wmoLockedIndentRef && wmoLockedIndentRef.seqNum
-                                ? wmoLockedIndentRef
-                                : allocateLockedIndentRef(indentSelectedWard, tenders);
-                            const seqNum = lockedInd.seqNum;
-                            const dateStr = lockedInd.dateStr || getBritishDateNow();
-                            const cleanRefOnly = `R.No:${String(seqNum).padStart(3, '0')}/Indent/${wardCode}/${lockedInd.year || new Date().getFullYear()}`;
-                            const formattedRef = `${cleanRefOnly} Dated:${dateStr}`;
-                            const existingIndentIdx = tenders.findIndex(
-                              (t) =>
-                                (wmoLastSavedIndentId && t.id === wmoLastSavedIndentId) ||
-                                String(t.originalRefNo || t.indentRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase() === cleanRefOnly.toLowerCase()
+                      {/* Bottom Action Buttons for Indent Preparation (Image 2: 4 Full-Width Functional Pill Buttons) */}
+                      {(() => {
+                        const executeIndentSaveAction = (mode) => {
+                          if (indentCartItems.length === 0) {
+                            showCenterNotice(
+                              'Selected Items for Requisition பட்டியல் காலியாக உள்ளது. முதலில் பொருட்களை "+ Add Item" மூலம் சேர்க்கவும்.',
+                              'warning',
+                              'Items Required'
                             );
-                            const resolvedIndentId = existingIndentIdx !== -1 ? tenders[existingIndentIdx].id : `tnd-${Date.now()}`;
-                            try {
-                              localStorage.setItem('ghvdm_etender_indent_serial_v1', String(parseInt(seqNum, 10) || 1));
-                              localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
-                              recordPermanentAllocatedSerial(cleanRefOnly, {
-                                wardCode,
-                                entryType: 'Indent',
-                                recordId: resolvedIndentId,
-                              });
-                            } catch {}
-                            allocateGlobalSerialInSql({
+                            return;
+                          }
+                          if (isOthersCategorySelected(wmoCategory) && !String(wmoCustomCategory || '').trim()) {
+                            showCenterNotice(
+                              'தயவுசெய்து "Others (மற்றவை)" பிரிவுக்கான Category பெயரைத் தட்டச்சு செய்யவும் (Please type the Custom Category Name).',
+                              'warning',
+                              'Category Required'
+                            );
+                            return;
+                          }
+                          if (mode !== 'FORWARD' && indentFormLocked) {
+                            showCenterNotice(
+                              'இந்த Indent பதிவு ஏற்கனவே Permanently Lock செய்யப்பட்டுவிட்டது. Forward செய்யவும் அல்லது New Entry தொடங்கவும்.',
+                              'warning',
+                              'Record Locked'
+                            );
+                            return;
+                          }
+
+                          const effectiveIndentCategory = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
+                          const wardCode = extractWardCode(indentSelectedWard);
+                          const fullWardName = resolveFullWardName(indentSelectedWard, wardCode);
+                          const lockedInd =
+                            wmoLockedIndentRef && wmoLockedIndentRef.seqNum
+                              ? wmoLockedIndentRef
+                              : allocateLockedIndentRef(indentSelectedWard, tenders);
+                          const seqNum = lockedInd.seqNum;
+                          const dateStr = lockedInd.dateStr || getBritishDateNow();
+                          const cleanRefOnly = `R.No:${String(seqNum).padStart(3, '0')}/Indent/${wardCode}/${lockedInd.year || new Date().getFullYear()}`;
+                          const formattedRef = `${cleanRefOnly} Dated:${dateStr}`;
+                          const existingIndentIdx = tenders.findIndex(
+                            (t) =>
+                              (wmoLastSavedIndentId && t.id === wmoLastSavedIndentId) ||
+                              String(t.originalRefNo || t.indentRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase() === cleanRefOnly.toLowerCase()
+                          );
+                          const resolvedIndentId = existingIndentIdx !== -1 ? tenders[existingIndentIdx].id : `tnd-${Date.now()}`;
+                          try {
+                            localStorage.setItem('ghvdm_etender_indent_serial_v1', String(parseInt(seqNum, 10) || 1));
+                            localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
+                            recordPermanentAllocatedSerial(cleanRefOnly, {
+                              wardCode,
                               entryType: 'Indent',
-                              wardCode,
-                              wardName: fullWardName,
-                              year: lockedInd.year || new Date().getFullYear(),
                               recordId: resolvedIndentId,
-                              requestedSerial: parseInt(seqNum, 10) || 1,
-                              referenceNo: cleanRefOnly,
-                              status: 'FORWARDED',
-                              createdBy: wmoDoctorName.trim() || 'Ward Medical Officer',
-                            }).catch(() => {});
-                            const newTender = {
-                              ...(existingIndentIdx !== -1 ? tenders[existingIndentIdx] : {}),
-                              id: resolvedIndentId,
-                              refCode: String(seqNum),
-                              isIndentRequisition: true,
-                              indentRefNo: formattedRef,
-                              wardCode,
-                              fullWardName,
-                              requisitionDate: dateStr,
-                              tenderFileNo: formattedRef,
-                              originalRefNo: formattedRef,
-                              title: `${fullWardName} (${wardCode}) – Local Purchase Indent Requisition`,
-                              wardName: fullWardName,
-                              doctorName: wmoDoctorName.trim() || 'Dr. R. Karthikeyan, MBBS, MD',
-                              requirementDate: dateStr.replace(/-/g, '/'),
-                              category: effectiveIndentCategory,
-                              status: 'PENDING_PHARMACIST',
-                              workflowStatus: 'PHARMACIST_PENDING',
-                              requisitionWorkflowStatus: 'FORWARDED',
-                              isDraft: false,
-                              isTemporaryRef: false,
-                              isDeleted: false,
-                              isCancelled: false,
-                              forwardedToPharmacist: true,
+                            });
+                          } catch {}
+
+                          const isForward = mode === 'FORWARD';
+                          const isLock = mode === 'LOCK';
+                          allocateGlobalSerialInSql({
+                            entryType: 'Indent',
+                            wardCode,
+                            wardName: fullWardName,
+                            year: lockedInd.year || new Date().getFullYear(),
+                            recordId: resolvedIndentId,
+                            requestedSerial: parseInt(seqNum, 10) || 1,
+                            referenceNo: cleanRefOnly,
+                            status: isForward ? 'FORWARDED' : isLock ? 'LOCKED' : 'DRAFT_SAVED',
+                            createdBy: wmoDoctorName.trim() || 'Ward Medical Officer',
+                          }).catch(() => {});
+
+                          const newTender = {
+                            ...(existingIndentIdx !== -1 ? tenders[existingIndentIdx] : {}),
+                            id: resolvedIndentId,
+                            refCode: String(seqNum),
+                            isIndentRequisition: true,
+                            indentRefNo: formattedRef,
+                            wardCode,
+                            fullWardName,
+                            requisitionDate: dateStr,
+                            tenderFileNo: formattedRef,
+                            originalRefNo: formattedRef,
+                            title: `${fullWardName} (${wardCode}) – Local Purchase Indent Requisition`,
+                            wardName: fullWardName,
+                            doctorName: wmoDoctorName.trim() || 'Dr. R. Karthikeyan, MBBS, MD',
+                            requirementDate: dateStr.replace(/-/g, '/'),
+                            category: effectiveIndentCategory,
+                            status: isForward ? 'PENDING_PHARMACIST' : 'WARD_PENDING',
+                            workflowStatus: isForward ? 'PHARMACIST_PENDING' : 'WARD_PENDING',
+                            requisitionWorkflowStatus: isForward ? 'FORWARDED' : isLock ? 'LOCKED' : 'DRAFT',
+                            isDraft: !isForward && !isLock,
+                            isLocked: isLock || isForward,
+                            isTemporaryRef: false,
+                            isDeleted: false,
+                            isCancelled: false,
+                            forwardedToPharmacist: isForward,
+                            chiefPharmacistForwarded: false,
+                            taForwardedToSuperintendent: false,
+                            supForwardedToJAO: false,
+                            jaoApproved: false,
+                            itemsIssuedCompleted: false,
+                            pharmacistNote: DEFAULT_CP_TNMS_DECLARATION,
+                            remarks: DEFAULT_CP_TNMS_DECLARATION,
+                            quarterPeriod: `Quarter ${currentAutoQuarterKey.replace('Q', '')}`,
+                            tenderOpeningStatus: 'Opened',
+                            tenderOpeningDate: '26/10/2026',
+                            items: indentCartItems.map((it, i) => ({
+                              id: it.id || `ti-${Date.now()}-${i}`,
+                              drugCode: it.drugCode || String(i + 1).padStart(4, '0'),
+                              batchNo: it.batchNo || `B-${seqNum}-0${i + 1}`,
+                              itemName: it.itemName,
+                              unit: it.unit,
+                              quarter: it.quarter || currentAutoQuarterKey,
+                              quotePeriod: it.quotePeriod,
+                              referenceNo: it.referenceNo,
+                              availableStock: 0,
+                              requiredQty: Number(it.requiredQty || 1),
+                              issuedQty: Number(it.requiredQty || 1),
+                              issueStatus: 'Pending',
+                              approvedRate: Number(it.approvedRate || 0),
+                              tnmscRate: Number(it.approvedRate || 0),
+                              marketRate: Number(it.approvedRate || 0),
+                              lowestRate: Number(it.approvedRate || 0),
+                              approvedCompany: it.approvedCompany,
+                              lowestCompany: it.approvedCompany,
+                              remarks: it.remarks || '',
+                            })),
+                            quotations: [],
+                            companyDispatches: {},
+                          };
+
+                          const updatedIndentList =
+                            existingIndentIdx !== -1
+                              ? tenders.map((t, i) => (i === existingIndentIdx ? newTender : t))
+                              : [newTender, ...tenders];
+
+                          setGeneratedIndentSeqNo(seqNum);
+                          setGeneratedIndentAutoNo(formattedRef);
+                          setTenders(updatedIndentList);
+                          setSelectedTenderId(newTender.id);
+                          setWmoExpandedRefId(newTender.id);
+
+                          const builtPdf = buildIndentLetterHtmlAndMeta(newTender.items, newTender);
+                          saveWmoCompletedPdfLetterToDb(builtPdf, true);
+
+                          fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              requirementId: newTender.id,
+                              originalRequirementRefNo: newTender.originalRefNo,
+                              wardCode: newTender.wardCode,
+                              fullWardName: newTender.fullWardName,
+                              wardName: newTender.wardName,
+                              doctorName: newTender.doctorName,
+                              category: newTender.category,
+                              items: newTender.items,
+                              documents: newTender,
+                              status: newTender.status,
+                              workflowStatus: newTender.workflowStatus,
+                              forwardedToPharmacist: newTender.forwardedToPharmacist,
+                              isDraft: newTender.isDraft,
                               chiefPharmacistForwarded: false,
-                              taForwardedToSuperintendent: false,
-                              supForwardedToJAO: false,
-                              jaoApproved: false,
-                              itemsIssuedCompleted: false,
-                              pharmacistNote: DEFAULT_CP_TNMS_DECLARATION,
-                              remarks: DEFAULT_CP_TNMS_DECLARATION,
-                              quarterPeriod: `Quarter ${currentAutoQuarterKey.replace('Q', '')}`,
-                              tenderOpeningStatus: 'Opened',
-                              tenderOpeningDate: '26/10/2026',
-                              items: indentCartItems.map((it, i) => ({
-                                id: it.id || `ti-${Date.now()}-${i}`,
-                                batchNo: it.batchNo || `B-${seqNum}-0${i + 1}`,
-                                itemName: it.itemName,
-                                unit: it.unit,
-                                quarter: it.quarter || currentAutoQuarterKey,
-                                availableStock: 0,
-                                requiredQty: Number(it.requiredQty || 1),
-                                issuedQty: Number(it.requiredQty || 1),
-                                issueStatus: 'Pending',
-                                approvedRate: Number(it.approvedRate || 0),
-                                tnmscRate: Number(it.approvedRate || 0),
-                                marketRate: Number(it.approvedRate || 0),
-                                lowestRate: Number(it.approvedRate || 0),
-                                approvedCompany: it.approvedCompany,
-                                lowestCompany: it.approvedCompany,
-                                remarks: it.remarks || '',
-                              })),
-                              quotations: [],
-                              companyDispatches: {},
-                            };
-                            const updatedIndentList =
-                              existingIndentIdx !== -1
-                                ? tenders.map((t, i) => (i === existingIndentIdx ? newTender : t))
-                                : [newTender, ...tenders];
-                            setTenders(updatedIndentList);
-                            setSelectedTenderId(newTender.id);
-                            setWmoExpandedRefId(newTender.id);
-                            setWmoReqListFilter('INDENT');
+                            }),
+                          }).catch(() => {});
+
+                          if (isForward) {
                             setWmoLastSavedIndentId(null);
-                            const builtIndentForwardPdf = buildIndentLetterHtmlAndMeta(newTender.items, newTender);
-                            saveWmoCompletedPdfLetterToDb(builtIndentForwardPdf, true);
+                            setIndentSelectedActiveRefId('');
+                            setIndentFormLocked(false);
+                            setIndentCartItems([]);
+                            const nextIndentObj = allocateLockedIndentRef(indentSelectedWard, updatedIndentList);
                             appendIndentAuditLog(
                               'WMO_FORWARDED_TO_CP',
                               formattedRef,
                               wmoDoctorName.trim() || 'Ward Medical Officer',
-                              `Forwarded Indent Preparation Requirement (${indentCartItems.length} items) from Ward "${fullWardName}" to Chief Pharmacist Dashboard.`
+                              `Forwarded Indent (${indentCartItems.length} items) from "${fullWardName}" to Chief Pharmacist Dashboard.`
                             );
-                            // Clear Selected Items table to Blank Page and allocate next Global Serial Number ONLY now for the next entry
-                            setIndentCartItems([]);
-                            const nextIndentObj = allocateLockedIndentRef(indentSelectedWard, updatedIndentList);
-                            fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({
-                                requirementId: newTender.id,
-                                originalRequirementRefNo: newTender.originalRefNo,
-                                wardCode: newTender.wardCode,
-                                fullWardName: newTender.fullWardName,
-                                wardName: newTender.wardName,
-                                doctorName: newTender.doctorName,
-                                category: newTender.category,
-                                items: newTender.items,
-                                documents: newTender,
-                                status: 'PENDING_PHARMACIST',
-                                workflowStatus: 'PHARMACIST_PENDING',
-                                forwardedToPharmacist: true,
-                                isDraft: false,
-                                chiefPharmacistForwarded: false,
-                              }),
-                            }).catch(() => {});
-                            showToast(`✓ Forwarded to Chief Pharmacist & PDF Letter Stored under ${formattedRef}! Next Indent Entry ready (${nextIndentObj.refNo}).`);
-                          }}
-                          style={{ backgroundColor: '#6d28d9', color: '#fff', border: 'none', borderRadius: '8px', padding: '0.6rem 1.5rem', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.45rem', boxShadow: '0 4px 10px rgba(109,40,217,0.3)' }}
-                        >
-                          <Send size={15} /> Forward to Chief Pharmacist
-                        </button>
-                      </div>
+                            showCenterNotice(
+                              `✓ வெற்றிகரமாக Chief Pharmacist Dashboard-க்கு Forward செய்யப்பட்டது!\n\nReference No.: ${formattedRef}\nItems Forwarded: ${indentCartItems.length}\nActive table cleared. Next Entry Ready: ${nextIndentObj.refNo}`,
+                              'success',
+                              'Forwarded to Chief Pharmacist'
+                            );
+                          } else if (isLock) {
+                            setWmoLastSavedIndentId(resolvedIndentId);
+                            setIndentSelectedActiveRefId(resolvedIndentId);
+                            setIndentFormLocked(true);
+                            appendIndentAuditLog(
+                              'WMO_INDENT_SAVED_LOCKED',
+                              formattedRef,
+                              wmoDoctorName.trim() || 'Ward Medical Officer',
+                              `Saved & Permanently Locked Indent (${indentCartItems.length} items) for "${fullWardName}".`
+                            );
+                            showCenterNotice(
+                              `🔒 Indent Permanently Locked & Saved in Database!\n\nReference No.: ${formattedRef}\nItems: ${indentCartItems.length}`,
+                              'success',
+                              'Saved & Locked'
+                            );
+                          } else {
+                            setWmoLastSavedIndentId(resolvedIndentId);
+                            setIndentSelectedActiveRefId(resolvedIndentId);
+                            appendIndentAuditLog(
+                              'WMO_INDENT_DRAFT_SAVED',
+                              formattedRef,
+                              wmoDoctorName.trim() || 'Ward Medical Officer',
+                              `Saved Indent Draft (${indentCartItems.length} items) for "${fullWardName}".`
+                            );
+                            showCenterNotice(
+                              `💾 Indent Draft வெற்றிகரமாக Database-ல் சேமிக்கப்பட்டது!\n\nReference No.: ${formattedRef}\nItems: ${indentCartItems.length}`,
+                              'success',
+                              'Draft Saved'
+                            );
+                          }
+                        };
+
+                        return (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.65rem', marginTop: '0.25rem' }}>
+                            <button
+                              type="button"
+                              onClick={() => executeIndentSaveAction('DRAFT')}
+                              style={{ backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '10px', padding: '0.7rem 0.9rem', fontWeight: '900', fontSize: '0.84rem', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px', boxShadow: '0 3px 8px rgba(29,78,216,0.3)' }}
+                            >
+                              <span>💾 Save Draft</span>
+                              <span style={{ fontSize: '0.7rem', fontWeight: '700', opacity: 0.92 }}>(Draft – Continue Later)</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => executeIndentSaveAction('LOCK')}
+                              style={{ backgroundColor: '#6d28d9', color: '#ffffff', border: 'none', borderRadius: '10px', padding: '0.7rem 0.9rem', fontWeight: '900', fontSize: '0.84rem', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px', boxShadow: '0 3px 8px rgba(109,40,217,0.3)' }}
+                            >
+                              <span>🔒 Save &amp; Lock</span>
+                              <span style={{ fontSize: '0.7rem', fontWeight: '700', opacity: 0.92 }}>(Permanent Lock – No Unlock)</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => executeIndentSaveAction('FORWARD')}
+                              style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '10px', padding: '0.7rem 0.9rem', fontWeight: '900', fontSize: '0.84rem', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px', boxShadow: '0 3px 8px rgba(21,128,61,0.3)' }}
+                            >
+                              <span>» Save &amp; Forward &amp; this Reference Table Removed</span>
+                              <span style={{ fontSize: '0.7rem', fontWeight: '700', opacity: 0.92 }}>(One-Time Forward to Pharmacist)</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIndentCartItems([]);
+                                setWmoLastSavedIndentId(null);
+                                setIndentSelectedActiveRefId('');
+                                setIndentFormLocked(false);
+                                showCenterNotice('Unsaved draft discarded and active table cleared.', 'info', 'Cancelled');
+                              }}
+                              style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '10px', padding: '0.7rem 0.9rem', fontWeight: '900', fontSize: '0.84rem', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px', boxShadow: '0 3px 8px rgba(220,38,38,0.3)' }}
+                            >
+                              <span>✕ Cancel</span>
+                              <span style={{ fontSize: '0.7rem', fontWeight: '700', opacity: 0.92 }}>(Discard Unsaved Draft)</span>
+                            </button>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
 
@@ -30815,6 +30936,101 @@ export default function ETenderSystemPage() {
                     />
                   );
                 })()}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Centre-Screen Notification / Warning / Success Modal (Always Centered, Stays Open Until OK / Close) */}
+        {centerNoticeModal && (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              backgroundColor: 'rgba(15, 23, 42, 0.65)',
+              zIndex: 11000,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '1rem',
+            }}
+          >
+            <div
+              style={{
+                width: 'min(480px, 94vw)',
+                backgroundColor: '#ffffff',
+                borderRadius: '14px',
+                border: `2.5px solid ${
+                  centerNoticeModal.type === 'success'
+                    ? '#16a34a'
+                    : centerNoticeModal.type === 'warning'
+                    ? '#d97706'
+                    : centerNoticeModal.type === 'error'
+                    ? '#dc2626'
+                    : '#1d4ed8'
+                }`,
+                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.38)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  backgroundColor:
+                    centerNoticeModal.type === 'success'
+                      ? '#15803d'
+                      : centerNoticeModal.type === 'warning'
+                      ? '#b45309'
+                      : centerNoticeModal.type === 'error'
+                      ? '#dc2626'
+                      : '#0b3558',
+                  color: '#ffffff',
+                  padding: '0.8rem 1.15rem',
+                  fontSize: '0.96rem',
+                  fontWeight: '900',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <span>{centerNoticeModal.title}</span>
+                <button
+                  type="button"
+                  onClick={() => setCenterNoticeModal(null)}
+                  style={{ background: 'none', border: 'none', color: '#ffffff', fontWeight: '900', fontSize: '1.1rem', cursor: 'pointer' }}
+                >
+                  ✕
+                </button>
+              </div>
+              <div
+                style={{
+                  padding: '1.2rem 1.25rem',
+                  fontSize: '0.92rem',
+                  fontWeight: '700',
+                  color: '#0f172a',
+                  lineHeight: 1.65,
+                  whiteSpace: 'pre-line',
+                  textAlign: 'center',
+                }}
+              >
+                {centerNoticeModal.message}
+              </div>
+              <div style={{ padding: '0 1.25rem 1.15rem', display: 'flex', justifyContent: 'center' }}>
+                <button
+                  type="button"
+                  onClick={() => setCenterNoticeModal(null)}
+                  style={{
+                    backgroundColor: '#0b3558',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '0.55rem 2.2rem',
+                    fontSize: '0.88rem',
+                    fontWeight: '900',
+                    cursor: 'pointer',
+                  }}
+                >
+                  OK / Close
+                </button>
               </div>
             </div>
           </div>
