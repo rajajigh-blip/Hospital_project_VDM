@@ -1100,7 +1100,9 @@ export default function ETenderSystemPage() {
     });
   };
 
-  // Indent Preparation Image-1 Header Search / Selection / Lock State
+  // Indent Preparation Image-1 Header Search / Selection / Lock / Manual R.No State (No Auto Number!)
+  const [indentManualRefCore, setIndentManualRefCore] = useState('');
+  const [indentManualDateStr, setIndentManualDateStr] = useState(() => getBritishDateNow());
   const [indentRefSearchQuery, setIndentRefSearchQuery] = useState('');
   const [indentSelectedActiveRefId, setIndentSelectedActiveRefId] = useState('');
   const [indentFormLocked, setIndentFormLocked] = useState(false);
@@ -15791,12 +15793,13 @@ export default function ETenderSystemPage() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                         {wmoActiveWindow === 'INDENT_PREP' ? (
                           (() => {
-                            const activeIndentRefStr =
-                              wmoLockedIndentRef?.refNo ||
-                              `R.No:${nextIndentSeq || '001'}/Indent/${activeWardCode}/${new Date().getFullYear()}`;
-                            const indentDateDot = toDotDateFormat(wmoLockedIndentRef?.dateStr || getBritishDateNow());
+                            const typedCore = String(indentManualRefCore || '').trim();
+                            const indentDateDot = toDotDateFormat(indentManualDateStr || getBritishDateNow());
                             const indentDateIso = toIsoDateForPicker(indentDateDot);
                             const indentYearVal = Number(indentDateDot.split('.')[2]) || new Date().getFullYear();
+                            const previewIndentRef = typedCore
+                              ? `R.No:${typedCore}/Indent/${activeWardCode}/${indentYearVal}`
+                              : `R.No:XXXX/Indent/${activeWardCode}/${indentYearVal}`;
                             return (
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                                 {/* Red + New Entry Button (Image 1) */}
@@ -15808,10 +15811,11 @@ export default function ETenderSystemPage() {
                                     setIndentSelectedActiveRefId('');
                                     setIndentRefSearchQuery('');
                                     setIndentFormLocked(false);
-                                    const nextObj = allocateLockedIndentRef(indentSelectedWard || wmoWardName || 'Male Ward – 1 (M1)', tenders);
+                                    setIndentManualRefCore('');
+                                    setIndentManualDateStr(getBritishDateNow());
                                     showCenterNotice(
-                                      `New Indent Entry started cleanly.\nReference No.: ${nextObj.refNo}\nDate: ${nextObj.dateStr}`,
-                                      'success',
+                                      'New Indent Entry ready.\nதயவுசெய்து 1. R.No பெட்டியில் எண்ணை Manual-ஆக Type செய்யவும்.',
+                                      'info',
                                       'New Entry Ready'
                                     );
                                   }}
@@ -15836,7 +15840,7 @@ export default function ETenderSystemPage() {
                                   <span>New Entry</span>
                                 </button>
 
-                                {/* Yellow R.No & Date Box (Image 1) */}
+                                {/* Yellow Manual R.No & Date Box (NO Auto Number — Manual Entry Only!) */}
                                 <div
                                   style={{
                                     backgroundColor: '#fef9c3',
@@ -15857,16 +15861,18 @@ export default function ETenderSystemPage() {
                                       <span style={{ color: '#0f172a', whiteSpace: 'nowrap', fontWeight: '900' }}>1. R.No:</span>
                                       <input
                                         type="text"
-                                        readOnly
-                                        value={String(activeIndentRefStr).replace(/^R\.?\s*No\.?[:.\s]*/i, '').split('/')[0] || nextIndentSeq || '001'}
+                                        disabled={indentFormLocked}
+                                        placeholder="XXXX"
+                                        value={indentManualRefCore}
+                                        onChange={(e) => setIndentManualRefCore(e.target.value)}
                                         style={{
-                                          width: '92px',
+                                          width: '110px',
                                           padding: '0.32rem 0.45rem',
                                           borderRadius: '6px',
-                                          border: '2px solid #1d4ed8',
-                                          backgroundColor: '#ffffff',
+                                          border: indentFormLocked ? '1.5px solid #64748b' : '2px solid #1d4ed8',
+                                          backgroundColor: indentFormLocked ? '#e2e8f0' : '#ffffff',
                                           color: '#0f172a',
-                                          fontSize: '0.86rem',
+                                          fontSize: '0.88rem',
                                           fontWeight: '900',
                                           textAlign: 'center',
                                         }}
@@ -15883,10 +15889,7 @@ export default function ETenderSystemPage() {
                                           const v = e.target.value;
                                           if (!v) return;
                                           const [y, m, d] = v.split('-');
-                                          const dmy = `${d}-${m}-${y}`;
-                                          setWmoLockedIndentRef((prev) =>
-                                            prev ? { ...prev, dateStr: dmy, year: Number(y) || prev.year } : prev
-                                          );
+                                          setIndentManualDateStr(`${d}-${m}-${y}`);
                                         }}
                                         style={{
                                           padding: '0.3rem 0.5rem',
@@ -15916,7 +15919,7 @@ export default function ETenderSystemPage() {
                                       color: '#b91c1c',
                                     }}
                                   >
-                                    <span>{activeIndentRefStr}</span>
+                                    <span>{previewIndentRef}</span>
                                     <span>Dated: {indentDateDot}</span>
                                   </div>
                                 </div>
@@ -16628,8 +16631,11 @@ export default function ETenderSystemPage() {
                           }
                           if (rec.category) setWmoCategory(rec.category);
                           const cleanRef = String(rec.indentRefNo || rec.originalRefNo || rec.tenderFileNo || '').split(/\s+Dated:/i)[0].trim();
+                          const extractedCore = cleanRef.replace(/^R\.?\s*No\.?[:.\s]*/i, '').split('/')[0] || rec.refCode || '';
+                          setIndentManualRefCore(extractedCore);
+                          setIndentManualDateStr(rec.requisitionDate || getBritishDateNow());
                           setWmoLockedIndentRef({
-                            seqNum: rec.refCode || extractSerialNumberFromRefString(cleanRef) || '001',
+                            seqNum: extractedCore || '001',
                             refNo: cleanRef,
                             dateStr: rec.requisitionDate || getBritishDateNow(),
                             year: new Date().getFullYear(),
@@ -17251,7 +17257,16 @@ export default function ETenderSystemPage() {
 
                       {/* Bottom Action Buttons for Indent Preparation (Image 2: 4 Full-Width Functional Pill Buttons) */}
                       {(() => {
-                        const executeIndentSaveAction = (mode) => {
+                        const executeIndentSaveAction = async (mode) => {
+                          const typedCore = String(indentManualRefCore || '').trim();
+                          if (!typedCore) {
+                            showCenterNotice(
+                              'தயவுசெய்து 1. R.No பெட்டியில் எண்ணை Manual-ஆக Type செய்யவும்!\n(Please enter the Reference Number manually in the 1. R.No box.)',
+                              'warning',
+                              'Manual Reference Number Required'
+                            );
+                            return;
+                          }
                           if (indentCartItems.length === 0) {
                             showCenterNotice(
                               'Selected Items for Requisition பட்டியல் காலியாக உள்ளது. முதலில் பொருட்களை "+ Add Item" மூலம் சேர்க்கவும்.',
@@ -17280,13 +17295,9 @@ export default function ETenderSystemPage() {
                           const effectiveIndentCategory = resolveEffectiveWmoCategory(wmoCategory, wmoCustomCategory);
                           const wardCode = extractWardCode(indentSelectedWard);
                           const fullWardName = resolveFullWardName(indentSelectedWard, wardCode);
-                          const lockedInd =
-                            wmoLockedIndentRef && wmoLockedIndentRef.seqNum
-                              ? wmoLockedIndentRef
-                              : allocateLockedIndentRef(indentSelectedWard, tenders);
-                          const seqNum = lockedInd.seqNum;
-                          const dateStr = lockedInd.dateStr || getBritishDateNow();
-                          const cleanRefOnly = `R.No:${String(seqNum).padStart(3, '0')}/Indent/${wardCode}/${lockedInd.year || new Date().getFullYear()}`;
+                          const dateStr = indentManualDateStr || getBritishDateNow();
+                          const yearVal = Number(toDotDateFormat(dateStr).split('.')[2]) || new Date().getFullYear();
+                          const cleanRefOnly = `R.No:${typedCore}/Indent/${wardCode}/${yearVal}`;
                           const formattedRef = `${cleanRefOnly} Dated:${dateStr}`;
                           const existingIndentIdx = tenders.findIndex(
                             (t) =>
@@ -17294,34 +17305,13 @@ export default function ETenderSystemPage() {
                               String(t.originalRefNo || t.indentRefNo || t.tenderFileNo || '').split(/\s+Dated:/i)[0].trim().toLowerCase() === cleanRefOnly.toLowerCase()
                           );
                           const resolvedIndentId = existingIndentIdx !== -1 ? tenders[existingIndentIdx].id : `tnd-${Date.now()}`;
-                          try {
-                            localStorage.setItem('ghvdm_etender_indent_serial_v1', String(parseInt(seqNum, 10) || 1));
-                            localStorage.setItem('ghvdm_etender_global_serial_v1', String(parseInt(seqNum, 10) || 1));
-                            recordPermanentAllocatedSerial(cleanRefOnly, {
-                              wardCode,
-                              entryType: 'Indent',
-                              recordId: resolvedIndentId,
-                            });
-                          } catch {}
 
                           const isForward = mode === 'FORWARD';
                           const isLock = mode === 'LOCK';
-                          allocateGlobalSerialInSql({
-                            entryType: 'Indent',
-                            wardCode,
-                            wardName: fullWardName,
-                            year: lockedInd.year || new Date().getFullYear(),
-                            recordId: resolvedIndentId,
-                            requestedSerial: parseInt(seqNum, 10) || 1,
-                            referenceNo: cleanRefOnly,
-                            status: isForward ? 'FORWARDED' : isLock ? 'LOCKED' : 'DRAFT_SAVED',
-                            createdBy: wmoDoctorName.trim() || 'Ward Medical Officer',
-                          }).catch(() => {});
-
                           const newTender = {
                             ...(existingIndentIdx !== -1 ? tenders[existingIndentIdx] : {}),
                             id: resolvedIndentId,
-                            refCode: String(seqNum),
+                            refCode: typedCore,
                             isIndentRequisition: true,
                             indentRefNo: formattedRef,
                             wardCode,
@@ -17356,7 +17346,7 @@ export default function ETenderSystemPage() {
                             items: indentCartItems.map((it, i) => ({
                               id: it.id || `ti-${Date.now()}-${i}`,
                               drugCode: it.drugCode || String(i + 1).padStart(4, '0'),
-                              batchNo: it.batchNo || `B-${seqNum}-0${i + 1}`,
+                              batchNo: it.batchNo || `B-${typedCore}-0${i + 1}`,
                               itemName: it.itemName,
                               unit: it.unit,
                               quarter: it.quarter || currentAutoQuarterKey,
@@ -17383,50 +17373,57 @@ export default function ETenderSystemPage() {
                               ? tenders.map((t, i) => (i === existingIndentIdx ? newTender : t))
                               : [newTender, ...tenders];
 
-                          setGeneratedIndentSeqNo(seqNum);
+                          setGeneratedIndentSeqNo(typedCore);
                           setGeneratedIndentAutoNo(formattedRef);
                           setTenders(updatedIndentList);
                           setSelectedTenderId(newTender.id);
                           setWmoExpandedRefId(newTender.id);
+                          try {
+                            localStorage.setItem('ghvdm_etender_files', JSON.stringify(updatedIndentList));
+                          } catch {}
 
                           const builtPdf = buildIndentLetterHtmlAndMeta(newTender.items, newTender);
                           saveWmoCompletedPdfLetterToDb(builtPdf, true);
 
-                          fetch(`${ETENDER_API_BASE}/api/tenders/etender/requirements`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                              requirementId: newTender.id,
-                              originalRequirementRefNo: newTender.originalRefNo,
-                              wardCode: newTender.wardCode,
-                              fullWardName: newTender.fullWardName,
-                              wardName: newTender.wardName,
-                              doctorName: newTender.doctorName,
-                              category: newTender.category,
-                              items: newTender.items,
-                              documents: newTender,
-                              status: newTender.status,
-                              workflowStatus: newTender.workflowStatus,
-                              forwardedToPharmacist: newTender.forwardedToPharmacist,
-                              isDraft: newTender.isDraft,
-                              chiefPharmacistForwarded: false,
-                            }),
-                          }).catch(() => {});
+                          // Persist directly to Vercel PostgreSQL (/api/tenders/etender/requirements) so Chief Pharmacist Dashboard receives it immediately & permanently!
+                          try {
+                            await fetch('/api/tenders/etender/requirements', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                requirementId: newTender.id,
+                                originalRequirementRefNo: newTender.originalRefNo,
+                                wardCode: newTender.wardCode,
+                                fullWardName: newTender.fullWardName,
+                                wardName: newTender.wardName,
+                                doctorName: newTender.doctorName,
+                                category: newTender.category,
+                                items: newTender.items,
+                                documents: newTender,
+                                status: newTender.status,
+                                workflowStatus: newTender.workflowStatus,
+                                forwardedToPharmacist: newTender.forwardedToPharmacist,
+                                isDraft: newTender.isDraft,
+                                chiefPharmacistForwarded: false,
+                              }),
+                            });
+                          } catch {}
 
                           if (isForward) {
+                            syncDashboardRecordsToSqlDb('PHARMACIST', [newTender]).catch(() => {});
                             setWmoLastSavedIndentId(null);
                             setIndentSelectedActiveRefId('');
                             setIndentFormLocked(false);
                             setIndentCartItems([]);
-                            const nextIndentObj = allocateLockedIndentRef(indentSelectedWard, updatedIndentList);
+                            setIndentManualRefCore('');
                             appendIndentAuditLog(
                               'WMO_FORWARDED_TO_CP',
                               formattedRef,
                               wmoDoctorName.trim() || 'Ward Medical Officer',
-                              `Forwarded Indent (${indentCartItems.length} items) from "${fullWardName}" to Chief Pharmacist Dashboard.`
+                              `Forwarded Indent (${newTender.items.length} items) from "${fullWardName}" to Chief Pharmacist Dashboard.`
                             );
                             showCenterNotice(
-                              `✓ வெற்றிகரமாக Chief Pharmacist Dashboard-க்கு Forward செய்யப்பட்டது!\n\nReference No.: ${formattedRef}\nItems Forwarded: ${indentCartItems.length}\nActive table cleared. Next Entry Ready: ${nextIndentObj.refNo}`,
+                              `✓ வெற்றிகரமாக Chief Pharmacist Dashboard-க்கு Forward செய்யப்பட்டது!\n\nReference No.: ${formattedRef}\nItems Forwarded: ${newTender.items.length}\nஇப்போது 02. Chief Pharmacist Dashboard-ல் உடனடியாகக் காணலாம்.`,
                               'success',
                               'Forwarded to Chief Pharmacist'
                             );
@@ -17438,10 +17435,10 @@ export default function ETenderSystemPage() {
                               'WMO_INDENT_SAVED_LOCKED',
                               formattedRef,
                               wmoDoctorName.trim() || 'Ward Medical Officer',
-                              `Saved & Permanently Locked Indent (${indentCartItems.length} items) for "${fullWardName}".`
+                              `Saved & Permanently Locked Indent (${newTender.items.length} items) for "${fullWardName}".`
                             );
                             showCenterNotice(
-                              `🔒 Indent Permanently Locked & Saved in Database!\n\nReference No.: ${formattedRef}\nItems: ${indentCartItems.length}`,
+                              `🔒 Indent Permanently Locked & Saved in Database!\n\nReference No.: ${formattedRef}\nItems: ${newTender.items.length}`,
                               'success',
                               'Saved & Locked'
                             );
@@ -17452,10 +17449,10 @@ export default function ETenderSystemPage() {
                               'WMO_INDENT_DRAFT_SAVED',
                               formattedRef,
                               wmoDoctorName.trim() || 'Ward Medical Officer',
-                              `Saved Indent Draft (${indentCartItems.length} items) for "${fullWardName}".`
+                              `Saved Indent Draft (${newTender.items.length} items) for "${fullWardName}".`
                             );
                             showCenterNotice(
-                              `💾 Indent Draft வெற்றிகரமாக Database-ல் சேமிக்கப்பட்டது!\n\nReference No.: ${formattedRef}\nItems: ${indentCartItems.length}`,
+                              `💾 Indent Draft வெற்றிகரமாக Database-ல் சேமிக்கப்பட்டது!\n\nReference No.: ${formattedRef}\nItems: ${newTender.items.length}`,
                               'success',
                               'Draft Saved'
                             );
