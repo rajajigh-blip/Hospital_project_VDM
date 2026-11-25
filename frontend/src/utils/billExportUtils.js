@@ -508,15 +508,36 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
     { key: 'regNo', width: 22 },
   ];
 
-  // Row 1: Column Headings (Header Font Size Unchanged = 10pt, Wrap Text Enabled)
+  // Top 3 Title Rows matching the exact sample image
+  const titleRow1 = ws.addRow(['GOVERNMENT HOSPITAL VIRUDHACHALAM', '', '', '', '', '', '']);
+  ws.mergeCells(titleRow1.number, 1, titleRow1.number, 7);
+  titleRow1.height = 26;
+  titleRow1.getCell(1).font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FF000000' } };
+  titleRow1.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+
+  const titleRow2 = ws.addRow(['Supplier-wise Invoice Details', '', '', '', '', '', '']);
+  ws.mergeCells(titleRow2.number, 1, titleRow2.number, 7);
+  titleRow2.height = 20;
+  titleRow2.getCell(1).font = { name: 'Arial', size: 12, bold: true, color: { argb: 'FF000000' } };
+  titleRow2.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+
+  const titleRow3 = ws.addRow([`Generated Date: ${new Date().toLocaleDateString('en-IN')}  |  Total Bills: ${cleanBills.length}`, '', '', '', '', '', '']);
+  ws.mergeCells(titleRow3.number, 1, titleRow3.number, 7);
+  titleRow3.height = 18;
+  titleRow3.getCell(1).font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF000000' } };
+  titleRow3.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+
+  ws.pageSetup.printTitlesRow = '1:4';
+
+  // Row 4: Column Headings (Header Font Size Unchanged = 10pt, Wrap Text Enabled)
   const headerRow = ws.addRow([
     'Sl.No.',
     'Invoice Number',
     'Invoice Date',
-    'Invoice Amount (₹)',
-    'Running Total (₹)',
-    'No. of Days Pending',
-    'Bill Register Number',
+    'Invoice Amount',
+    'Running Total',
+    'No. of Days\nPending',
+    'Bill Register\nNumber',
   ]);
   headerRow.height = 34;
   headerRow.eachCell((cell) => {
@@ -530,14 +551,14 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
   let grandTotalAmt = 0;
 
   sortedSuppliers.forEach(([supplierName, groupBills]) => {
-    // Supplier Full Name Heading (Yellow across Cols 1-6; Col 7 separate)
+    // Supplier Full Name Heading (Full-Width Yellow across ALL 7 Columns matching sample image)
     const headingRow = ws.addRow([supplierName, '', '', '', '', '', '']);
     headingRow.height = 28;
-    ws.mergeCells(headingRow.number, 1, headingRow.number, 6);
+    ws.mergeCells(headingRow.number, 1, headingRow.number, 7);
     for (let c = 1; c <= 7; c += 1) {
       const cell = headingRow.getCell(c);
       cell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FF000000' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: c <= 6 ? 'FFFFF000' : 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF000' } };
       cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: false };
       cell.border = thinBorder;
     }
@@ -757,19 +778,19 @@ export const exportStandardBillsToPDF = (billsList, title = 'Supplier-wise Invoi
   doc.setTextColor(0, 0, 0);
   doc.text(`Generated Date: ${new Date().toLocaleDateString('en-IN')} | Total Bills: ${cleanBills.length}`, pageWidth / 2, 23, { align: 'center' });
 
-  // Clean ASCII headers (prevents jsPDF Helvetica garbling Unicode ₹) with clean multi-line wrapping
-  const headers = [['Sl.No.', 'Invoice Number', 'Invoice Date', 'Invoice Amount\n(Rs.)', 'Running Total\n(Rs.)', 'No. of Days\nPending', 'Bill Register\nNumber']];
+  // Clean headers matching exact reference image (wrapped onto 2 lines where needed, zero garbled glyphs)
+  const headers = [['Sl.No.', 'Invoice Number', 'Invoice Date', 'Invoice Amount', 'Running Total', 'No. of Days\nPending', 'Bill Register\nNumber']];
   const tableBody = [];
 
   let globalSlNo = 0;
   let grandTotalAmt = 0;
 
   sortedSuppliers.forEach(([supplierName, groupBills]) => {
-    // Supplier Full Name Heading (Yellow Highlight across Cols 1 to 6; Bill Register Number separate)
+    // Supplier Full Name Heading (Full-Width Bright Yellow across ALL 7 Columns matching sample image)
     tableBody.push([
       {
         content: supplierName,
-        colSpan: 6,
+        colSpan: 7,
         styles: {
           fillColor: [255, 240, 0],
           textColor: [0, 0, 0],
@@ -777,13 +798,6 @@ export const exportStandardBillsToPDF = (billsList, title = 'Supplier-wise Invoi
           fontSize: 13,
           halign: 'left',
           overflow: 'linebreak'
-        }
-      },
-      {
-        content: '',
-        styles: {
-          fillColor: [255, 255, 255],
-          textColor: [0, 0, 0]
         }
       }
     ]);
