@@ -482,11 +482,11 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
   const ws = workbook.addWorksheet((sheetName || 'Detailed_Bills').slice(0, 31), {
     pageSetup: {
       paperSize: 9, // A4 Paper Size
-      orientation: 'landscape',
+      orientation: 'portrait',
       fitToPage: true,
       fitToWidth: 1,
       fitToHeight: 0,
-      margins: { left: 0.35, right: 0.35, top: 0.45, bottom: 0.45, header: 0.2, footer: 0.2 },
+      margins: { left: 0.25, right: 0.25, top: 0.35, bottom: 0.35, header: 0.15, footer: 0.15 },
     },
   });
   ws.pageSetup.printTitlesRow = '1:1';
@@ -501,11 +501,11 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
   ws.columns = [
     { key: 'slNo', width: 10 },
     { key: 'invNo', width: 22 },
-    { key: 'invDate', width: 16 },
+    { key: 'invDate', width: 18 },
     { key: 'invAmt', width: 22 },
-    { key: 'runTotal', width: 22 },
-    { key: 'daysPending', width: 18 },
-    { key: 'regNo', width: 24 },
+    { key: 'runTotal', width: 24 },
+    { key: 'daysPending', width: 16 },
+    { key: 'regNo', width: 22 },
   ];
 
   // Row 1: Column Headings (Header Font Size Unchanged = 10pt, Wrap Text Enabled)
@@ -518,7 +518,7 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
     'No. of Days Pending',
     'Bill Register Number',
   ]);
-  headerRow.height = 32;
+  headerRow.height = 34;
   headerRow.eachCell((cell) => {
     cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
@@ -532,11 +532,11 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
   sortedSuppliers.forEach(([supplierName, groupBills]) => {
     // Supplier Full Name Heading (Yellow across Cols 1-6; Col 7 separate)
     const headingRow = ws.addRow([supplierName, '', '', '', '', '', '']);
-    headingRow.height = 24;
+    headingRow.height = 28;
     ws.mergeCells(headingRow.number, 1, headingRow.number, 6);
     for (let c = 1; c <= 7; c += 1) {
       const cell = headingRow.getCell(c);
-      cell.font = { name: 'Arial', size: 13.5, bold: true, color: { argb: 'FF000000' } };
+      cell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FF000000' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: c <= 6 ? 'FFFFF000' : 'FFFFFFFF' } };
       cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: false };
       cell.border = thinBorder;
@@ -554,11 +554,11 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
       const invNo = b.invoiceNo || '—';
       const regNo = b.billRegisterNo || (b.id != null ? `B-${b.id}` : '—');
 
-      // Data Row: Font Size +25% (13.5pt), Dark Black (#000000)
+      // Data Row: Font Size +50% (16pt), Bold, Dark Black (#000000)
       const dataRow = ws.addRow([globalSlNo, invNo, invDate, amt, supplierRunningTotal, pendingDays, regNo]);
-      dataRow.height = 22;
+      dataRow.height = 26;
       dataRow.eachCell((cell, colNumber) => {
-        cell.font = { name: 'Arial', size: 13.5, bold: colNumber === 1 || colNumber >= 4, color: { argb: 'FF000000' } };
+        cell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FF000000' } };
         cell.border = thinBorder;
         if (colNumber === 4 || colNumber === 5) {
           cell.numFmt = '#,##0.00';
@@ -571,10 +571,10 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
 
     // Supplier Subtotal Row
     const subRow = ws.addRow(['', `Subtotal (${supplierName})`, '', supplierRunningTotal, supplierRunningTotal, '', '']);
-    subRow.height = 23;
+    subRow.height = 26;
     ws.mergeCells(subRow.number, 2, subRow.number, 3);
     subRow.eachCell((cell, colNumber) => {
-      cell.font = { name: 'Arial', size: 13.5, bold: true, color: { argb: 'FF000000' } };
+      cell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FF000000' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
       cell.border = thinBorder;
       if (colNumber === 4 || colNumber === 5) {
@@ -588,10 +588,10 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
 
   // Grand Total Row
   const grandRow = ws.addRow(['', 'GRAND TOTAL', '', grandTotalAmt, grandTotalAmt, '', '']);
-  grandRow.height = 25;
+  grandRow.height = 28;
   ws.mergeCells(grandRow.number, 2, grandRow.number, 3);
   grandRow.eachCell((cell, colNumber) => {
-    cell.font = { name: 'Arial', size: 14, bold: true, color: { argb: 'FF000000' } };
+    cell.font = { name: 'Arial', size: 16.5, bold: true, color: { argb: 'FF000000' } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF08A' } };
     cell.border = thinBorder;
     if (colNumber === 4 || colNumber === 5) {
@@ -602,12 +602,12 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
     }
   });
 
-  // Sheet 2: Company Abstract (Same +25% Dark Black Data & Wrapped Header & A4 Print)
+  // Sheet 2: Company Abstract (Same +50% Bold Dark Black Data & Wrapped Header & A4 Portrait)
   const compAbstract = prepareCompanyAbstract(cleanBills);
   const wsAbs = workbook.addWorksheet('Company_Abstract', {
     pageSetup: {
       paperSize: 9,
-      orientation: 'landscape',
+      orientation: 'portrait',
       fitToPage: true,
       fitToWidth: 1,
       fitToHeight: 0,
@@ -619,10 +619,10 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
     { key: 'companyName', width: 38 },
     { key: 'totalBills', width: 16 },
     { key: 'totalAmount', width: 22 },
-    { key: 'runningTotal', width: 22 },
+    { key: 'runningTotal', width: 24 },
   ];
   const absHead = wsAbs.addRow(['Sl.No.', 'Company Name', 'Total Bills', 'Total Amount (₹)', 'Running Total (₹)']);
-  absHead.height = 30;
+  absHead.height = 32;
   absHead.eachCell((cell) => {
     cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
@@ -631,9 +631,9 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
   });
   compAbstract.forEach((c) => {
     const r = wsAbs.addRow([c.slNo, c.companyName, c.totalBills, c.totalAmount, c.runningTotal]);
-    r.height = 22;
+    r.height = 26;
     r.eachCell((cell, colNumber) => {
-      cell.font = { name: 'Arial', size: 13.5, bold: colNumber === 1 || colNumber >= 4, color: { argb: 'FF000000' } };
+      cell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FF000000' } };
       cell.border = thinBorder;
       if (colNumber === 4 || colNumber === 5) {
         cell.numFmt = '#,##0.00';
@@ -724,8 +724,8 @@ export const exportStandardBillsToPDF = (billsList, title = 'Supplier-wise Invoi
     return a[0].localeCompare(b[0]);
   });
 
-  // A4 Landscape document for clear, full-width print layout
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  // A4 Portrait document (exact reference design: +50% Bold Dark Black data, wrapped unchanged headers)
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
   // Optional Unicode Roboto font if available, fallback Arial / Helvetica
   if (RobotoRegular) {
@@ -741,23 +741,24 @@ export const exportStandardBillsToPDF = (billsList, title = 'Supplier-wise Invoi
 
   const pageWidth = doc.internal.pageSize.getWidth();
 
-  // Document Title (Arial / Helvetica, Size 15)
+  // Document Title (Bold Dark Black)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
   doc.setTextColor(0, 0, 0);
   doc.text('GOVERNMENT HOSPITAL VIRUDHACHALAM', pageWidth / 2, 12, { align: 'center' });
 
-  doc.setFontSize(11);
+  doc.setFontSize(11.5);
   doc.setTextColor(0, 0, 0);
   const cleanTitle = title || 'Supplier-wise Invoice Details';
   doc.text(cleanTitle, pageWidth / 2, 18, { align: 'center' });
 
-  doc.setFont('helvetica', 'normal');
+  doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(0, 0, 0);
   doc.text(`Generated Date: ${new Date().toLocaleDateString('en-IN')} | Total Bills: ${cleanBills.length}`, pageWidth / 2, 23, { align: 'center' });
 
-  const headers = [['Sl.No.', 'Invoice Number', 'Invoice Date', 'Invoice Amount (₹)', 'Running Total (₹)', 'No. of Days Pending', 'Bill Register Number']];
+  // Clean ASCII headers (prevents jsPDF Helvetica garbling Unicode ₹) with clean multi-line wrapping
+  const headers = [['Sl.No.', 'Invoice Number', 'Invoice Date', 'Invoice Amount\n(Rs.)', 'Running Total\n(Rs.)', 'No. of Days\nPending', 'Bill Register\nNumber']];
   const tableBody = [];
 
   let globalSlNo = 0;
@@ -773,7 +774,7 @@ export const exportStandardBillsToPDF = (billsList, title = 'Supplier-wise Invoi
           fillColor: [255, 240, 0],
           textColor: [0, 0, 0],
           fontStyle: 'bold',
-          fontSize: 11.5,
+          fontSize: 13,
           halign: 'left',
           overflow: 'linebreak'
         }
@@ -810,20 +811,20 @@ export const exportStandardBillsToPDF = (billsList, title = 'Supplier-wise Invoi
       ]);
     });
 
-    // Supplier Subtotal Row (Dark Black, +25% Data Font)
+    // Supplier Subtotal Row (+50% Bold Dark Black)
     tableBody.push([
       { content: '', styles: { fillColor: [241, 245, 249], textColor: [0, 0, 0] } },
-      { content: `Subtotal (${supplierName})`, colSpan: 2, styles: { fontStyle: 'bold', fontSize: 10.5, fillColor: [241, 245, 249], textColor: [0, 0, 0] } },
-      { content: supplierRunningTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), styles: { fontStyle: 'bold', fontSize: 10.5, halign: 'right', fillColor: [241, 245, 249], textColor: [0, 0, 0] } },
+      { content: `Subtotal (${supplierName})`, colSpan: 2, styles: { fontStyle: 'bold', fontSize: 11.5, fillColor: [241, 245, 249], textColor: [0, 0, 0] } },
+      { content: supplierRunningTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), styles: { fontStyle: 'bold', fontSize: 12, halign: 'right', fillColor: [241, 245, 249], textColor: [0, 0, 0] } },
       { content: '', colSpan: 3, styles: { fillColor: [241, 245, 249], textColor: [0, 0, 0] } }
     ]);
   });
 
-  // Grand Total Row at bottom (Dark Black)
+  // Grand Total Row at bottom (+50% Bold Dark Black)
   tableBody.push([
     { content: '', styles: { fillColor: [254, 240, 138], textColor: [0, 0, 0] } },
-    { content: 'GRAND TOTAL', colSpan: 2, styles: { fontStyle: 'bold', fontSize: 11.5, fillColor: [254, 240, 138], textColor: [0, 0, 0] } },
-    { content: grandTotalAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), styles: { fontStyle: 'bold', fontSize: 11.5, halign: 'right', fillColor: [254, 240, 138], textColor: [0, 0, 0] } },
+    { content: 'GRAND TOTAL', colSpan: 2, styles: { fontStyle: 'bold', fontSize: 12.5, fillColor: [254, 240, 138], textColor: [0, 0, 0] } },
+    { content: grandTotalAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), styles: { fontStyle: 'bold', fontSize: 12.5, halign: 'right', fillColor: [254, 240, 138], textColor: [0, 0, 0] } },
     { content: '', colSpan: 3, styles: { fillColor: [254, 240, 138], textColor: [0, 0, 0] } }
   ]);
 
@@ -841,26 +842,29 @@ export const exportStandardBillsToPDF = (billsList, title = 'Supplier-wise Invoi
       halign: 'center',
       valign: 'middle',
       overflow: 'linebreak',
-      cellPadding: 3
+      cellPadding: 2.5
     },
     styles: {
-      fontSize: 10, // Data Font Size +25% (8pt -> 10pt)
+      fontSize: 12, // Data Font Size +50% (8pt -> 12pt)
+      fontStyle: 'bold',
       textColor: [0, 0, 0], // Dark Black
-      cellPadding: 2.8,
+      lineColor: [71, 85, 105],
+      lineWidth: 0.25,
+      cellPadding: 2.5,
       valign: 'middle',
       overflow: 'linebreak',
       font: 'helvetica'
     },
     columnStyles: {
-      0: { cellWidth: 20, halign: 'center', fontStyle: 'bold', textColor: [0, 0, 0] },
-      1: { cellWidth: 44, halign: 'center', fontStyle: 'bold', textColor: [0, 0, 0] },
-      2: { cellWidth: 34, halign: 'center', fontStyle: 'bold', textColor: [0, 0, 0] },
-      3: { cellWidth: 44, halign: 'right', fontStyle: 'bold', textColor: [0, 0, 0] },
-      4: { cellWidth: 44, halign: 'right', fontStyle: 'bold', textColor: [0, 0, 0] },
-      5: { cellWidth: 37, halign: 'center', fontStyle: 'bold', textColor: [0, 0, 0] },
-      6: { cellWidth: 50, halign: 'center', fontStyle: 'bold', textColor: [0, 0, 0] }
+      0: { cellWidth: 14, halign: 'center', fontStyle: 'bold', textColor: [0, 0, 0] },
+      1: { cellWidth: 32, halign: 'center', fontStyle: 'bold', textColor: [0, 0, 0] },
+      2: { cellWidth: 27, halign: 'center', fontStyle: 'bold', textColor: [0, 0, 0] },
+      3: { cellWidth: 33, halign: 'right', fontStyle: 'bold', textColor: [0, 0, 0] },
+      4: { cellWidth: 36, halign: 'right', fontStyle: 'bold', textColor: [0, 0, 0] },
+      5: { cellWidth: 21, halign: 'center', fontStyle: 'bold', textColor: [0, 0, 0] },
+      6: { cellWidth: 31, halign: 'center', fontStyle: 'bold', textColor: [0, 0, 0] }
     },
-    margin: { left: 12, right: 12 }
+    margin: { left: 8, right: 8 }
   });
 
   const outName = filename.endsWith('.pdf') ? filename : filename + '.pdf';
