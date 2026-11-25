@@ -1083,6 +1083,192 @@ export default function ETenderSystemPage() {
 
   // Dedicated 3-Dashboard DB File, SQL DB File, Hard Cascade Delete (DB + SQL) & Audit History State
   const [dashboardDbAuditTabOpen, setDashboardDbAuditTabOpen] = useState(false);
+  const [storageMgmtTabOpen, setStorageMgmtTabOpen] = useState(false);
+  const [storageMgmtRecords, setStorageMgmtRecords] = useState([]);
+  const [storageMgmtAuditHistory, setStorageMgmtAuditHistory] = useState([]);
+  const [storageMgmtLoading, setStorageMgmtLoading] = useState(false);
+  const [storageMgmtForm, setStorageMgmtForm] = useState({
+    date: new Date().toISOString().slice(0, 10),
+    referenceNo: '',
+    itemName: '',
+    unit: 'Nos',
+    qty: '',
+    receivedDetails: '',
+    sendDetails: '',
+    otherDetails: '',
+  });
+
+  const fetchStorageManagementData = async () => {
+    setStorageMgmtLoading(true);
+    try {
+      const resp = await fetch('/api/storage-management');
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.success) {
+        const recs = Array.isArray(data.records) ? data.records : [];
+        const audits = Array.isArray(data.auditHistory) ? data.auditHistory : [];
+        setStorageMgmtRecords(recs);
+        setStorageMgmtAuditHistory(audits);
+        try {
+          localStorage.setItem('ghvdm_storage_mgmt_records_v1', JSON.stringify(recs));
+          localStorage.setItem('ghvdm_storage_mgmt_audit_v1', JSON.stringify(audits));
+        } catch {}
+      }
+    } catch {} finally {
+      setStorageMgmtLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchStorageManagementData();
+  }, []);
+
+  const handleSaveStorageRecord = async (e) => {
+    if (e) e.preventDefault();
+    const refNo = String(storageMgmtForm.referenceNo || '').trim();
+    const itemName = String(storageMgmtForm.itemName || '').trim();
+    if (!refNo || !itemName) {
+      showToast('⚠️ Reference No. and Item Name are required.');
+      return;
+    }
+    try {
+      const resp = await fetch('/api/storage-management', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'SAVE_RECORD',
+          ...storageMgmtForm,
+          qty: Number(storageMgmtForm.qty || 0),
+          createdBy: wmoDoctorName.trim() || 'Hospital Staff',
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.success) {
+        setStorageMgmtForm({
+          date: new Date().toISOString().slice(0, 10),
+          referenceNo: '',
+          itemName: '',
+          unit: 'Nos',
+          qty: '',
+          receivedDetails: '',
+          sendDetails: '',
+          otherDetails: '',
+        });
+        await fetchStorageManagementData();
+        showToast(`✓ Storage Record "${refNo}" saved & synchronised across Software, SQL DB & DB Excel!`);
+      } else {
+        showToast(`⚠️ Save failed: ${data.error || 'Server error'}`);
+      }
+    } catch {
+      showToast('⚠️ Server connection error while saving Storage Record.');
+    }
+  };
+
+  const handleDeleteStorageRecord = async (rec) => {
+    const refNo = String(rec?.referenceNo || '').trim();
+    if (!refNo) return;
+    const confirmed = window.confirm(
+      `Confirm Permanent Delete (Storage Management)?\n\nReference No.: ${refNo}\nItem: ${rec.itemName}\nQty: ${rec.qty}\n\nThis will permanently delete this record from:\n1. Main Software Records\n2. SQL Database\n3. DB File\n4. DB Excel File\n\nAudit History will be permanently preserved.`
+    );
+    if (!confirmed) return;
+
+    try {
+      const resp = await fetch('/api/storage-management', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'DELETE_RECORD',
+          referenceNo: refNo,
+          itemName: rec.itemName,
+          qty: rec.qty,
+          deletedBy: wmoDoctorName.trim() || 'Hospital Admin',
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.success && data.verifiedDeleted) {
+        await fetchStorageManagementData();
+        showToast(`✓ Verified Delete Complete! "${refNo}" removed from Software, SQL DB, DB File & DB Excel (Audit History updated).`);
+      } else {
+        showToast(`❌ Delete verification failed: ${data.error || 'Record was NOT deleted'}`);
+      }
+    } catch {
+      showToast('❌ Delete failed due to server error. Record NOT marked deleted.');
+    }
+  };
+
+  const downloadStorageDbJsonFile = () => {
+    const payload = {
+      hospital: 'Government Hospital, Virudhachalam',
+      module: 'Stock / Storage Management (சேமிப்புப் பணி)',
+      sqlTable: 'storage_management_records',
+      exportedAt: new Date().toISOString(),
+      totalActiveRecords: storageMgmtRecords.length,
+      records: storageMgmtRecords,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Storage_Management_DB_${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('✓ Downloaded Synchronised Storage Management DB File (.json)!');
+  };
+
+  const downloadStorageSqlFile = async () => {
+    try {
+      const resp = await fetch('/api/storage-management?format=sql');
+      const sqlText = await resp.text();
+      const blob = new Blob([sqlText], { type: 'application/sql;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Storage_Management_SQL_DB_${new Date().toISOString().slice(0, 10)}.sql`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('✓ Downloaded Synchronised Storage Management SQL DB File (.sql)!');
+    } catch {
+      showToast('⚠️ Failed to export Storage SQL file.');
+    }
+  };
+
+  const downloadStorageDbExcelFile = () => {
+    const wb = XLSX.utils.book_new();
+    const recRows = storageMgmtRecords.map((r, idx) => ({
+      'Sl.No.': idx + 1,
+      Date: r.date,
+      'Reference No.': r.referenceNo,
+      'Item Name': r.itemName,
+      Unit: r.unit,
+      'Quantity (Qty)': Number(r.qty || 0),
+      'Received Details': r.receivedDetails,
+      'Send Details': r.sendDetails,
+      'Other Required Details': r.otherDetails,
+    }));
+    const wsRec = XLSX.utils.json_to_sheet(recRows.length > 0 ? recRows : [{ Message: 'No active storage records' }]);
+    wsRec['!cols'] = [{ wch: 8 }, { wch: 14 }, { wch: 26 }, { wch: 30 }, { wch: 10 }, { wch: 14 }, { wch: 26 }, { wch: 26 }, { wch: 28 }];
+    XLSX.utils.book_append_sheet(wb, wsRec, 'Storage Records');
+
+    const auditRows = storageMgmtAuditHistory.map((a, idx) => ({
+      'Sl.No.': idx + 1,
+      'Reference No.': a.referenceNo,
+      'Item Name': a.itemName,
+      Qty: Number(a.qty || 0),
+      'Deleted By': a.deletedBy,
+      'Deleted Date': a.deletedDate,
+      'Deleted Time': a.deletedTime,
+    }));
+    const wsAudit = XLSX.utils.json_to_sheet(auditRows.length > 0 ? auditRows : [{ Message: 'No deletion audit records yet' }]);
+    wsAudit['!cols'] = [{ wch: 8 }, { wch: 26 }, { wch: 30 }, { wch: 12 }, { wch: 22 }, { wch: 16 }, { wch: 16 }];
+    XLSX.utils.book_append_sheet(wb, wsAudit, 'Delete Audit History');
+
+    const fileName = `Storage_Management_DB_Excel_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    XLSX.writeFile(wb, fileName);
+    showToast(`✓ Downloaded Synchronised Storage Management DB Excel: ${fileName}!`);
+  };
   const [activeDbManagerDash, setActiveDbManagerDash] = useState('WARD_MO'); // 'WARD_MO' | 'PHARMACIST' | 'TENDER_ASST'
   const [dashboardAuditFilter, setDashboardAuditFilter] = useState('ALL');
   const [dashboardSqlDbState, setDashboardSqlDbState] = useState({
@@ -2573,11 +2759,29 @@ export default function ETenderSystemPage() {
   const [taIndentSelectedCompanyTab, setTaIndentSelectedCompanyTab] = useState('ALL');
   const [taDownloadingIndentPdf, setTaDownloadingIndentPdf] = useState(false);
 
-  // Identify whether a record is an Indent Requisition or Quotation Requirement based on Reference Number / flag
+  // Identify whether a record is an Indent Requisition or Quotation Requirement based on Reference Number / metadata / flag
   const isIndentRecord = (t) => {
     if (!t) return false;
-    const ref = String(t.indentRefNo || t.originalRefNo || t.tenderFileNo || '');
-    return Boolean(t.isIndentRequisition || /INDENT/i.test(ref));
+    const ref = String(t.indentRefNo || t.originalRefNo || t.tenderFileNo || t.referenceNo || '');
+    const metaText = `${t.requirementType || ''} ${t.title || ''} ${t.category || ''}`;
+    if (Boolean(t.isIndentRequisition) || /\/indent\//i.test(ref) || /\bindent\b/i.test(ref)) return true;
+    if (/indent preparation|local purchase indent/i.test(metaText) && !/\/quotation\//i.test(ref)) return true;
+    return false;
+  };
+
+  // Deduplicate records by Unique Reference No. / ID so no Indent or Quotation is ever double-counted
+  const countUniqueRecordsByRef = (list) => {
+    const seen = new Set();
+    for (const t of list || []) {
+      if (!t || t.isPlaceholderTender || t.isDeleted || t.isCancelled) continue;
+      const rawRef = String(t.indentRefNo || t.originalRefNo || t.tenderFileNo || t.referenceNo || t.id || '')
+        .split(/\s+Dated:/i)[0]
+        .trim()
+        .toLowerCase();
+      if (!rawRef) continue;
+      seen.add(rawRef);
+    }
+    return seen.size;
   };
 
   // Single Global Auto Serial Number Generator for ALL Wards (001, 002, 003, 004, 005...)
@@ -4623,16 +4827,10 @@ export default function ETenderSystemPage() {
       const wardRefDetails = `${wardLine} • ${cleanRNo} (${currentAutoQuarterKey} – ${getQuarterDisplayName(`Quarter ${currentAutoQuarterKey.replace('Q', '')}`)})`;
       return `
   <div class="page-box" style="border:2.5px solid #1d4ed8; padding:22px 26px;">
-    <div style="display:flex; align-items:center; justify-content:space-between; gap:14px; padding-bottom:12px; border-bottom:3px solid #1d4ed8;">
-      <img src="/tn_logo.png" alt="TN Emblem" style="width:68px; height:68px; object-fit:contain;" />
-      <div style="flex:1; text-align:center;">
-        <div style="font-size:20px; font-weight:900; color:#0b235a; line-height:1.28;">THE CHIEF CIVIL SURGEON</div>
-        <div style="font-size:19px; font-weight:900; color:#0b235a; line-height:1.28;">MEDICAL OFFICER,</div>
-        <div style="display:inline-block; margin-top:5px; background:#0b235a; color:#ffffff; padding:4px 18px; border-radius:999px; font-size:14.5px; font-weight:900; letter-spacing:0.02em;">
-          GOVERNMENT HOSPITAL, VIRUDHACHALAM.
-        </div>
+    <div style="text-align:center; padding-bottom:12px; border-bottom:3px solid #1d4ed8;">
+      <div style="display:inline-block; background:#0b235a; color:#ffffff; padding:6px 26px; border-radius:999px; font-size:17px; font-weight:900; letter-spacing:0.03em;">
+        GOVERNMENT HOSPITAL, VIRUDHACHALAM.
       </div>
-      <div style="width:68px;"></div>
     </div>
 
     <div style="display:flex; justify-content:space-between; align-items:center; border:1.5px solid #60a5fa; border-radius:10px; background:#f8fafc; padding:8px 14px; margin:14px 0; font-size:14.5px; font-weight:900;">
@@ -13570,11 +13768,12 @@ export default function ETenderSystemPage() {
                 onClick={() => {
                   setDashboardApprovedPriceWindowOpen(false);
                   setDashboardDbAuditTabOpen(false);
+                  setStorageMgmtTabOpen(false);
                 }}
                 style={{
-                  backgroundColor: !dashboardApprovedPriceWindowOpen && !dashboardDbAuditTabOpen ? '#0b3558' : '#f8fafc',
-                  color: !dashboardApprovedPriceWindowOpen && !dashboardDbAuditTabOpen ? '#ffffff' : '#0f172a',
-                  border: `2px solid ${!dashboardApprovedPriceWindowOpen && !dashboardDbAuditTabOpen ? '#1d4ed8' : '#cbd5e1'}`,
+                  backgroundColor: !dashboardApprovedPriceWindowOpen && !dashboardDbAuditTabOpen && !storageMgmtTabOpen ? '#0b3558' : '#f8fafc',
+                  color: !dashboardApprovedPriceWindowOpen && !dashboardDbAuditTabOpen && !storageMgmtTabOpen ? '#ffffff' : '#0f172a',
+                  border: `2px solid ${!dashboardApprovedPriceWindowOpen && !dashboardDbAuditTabOpen && !storageMgmtTabOpen ? '#1d4ed8' : '#cbd5e1'}`,
                   borderRadius: '9px',
                   padding: '0.48rem 1rem',
                   fontSize: '0.82rem',
@@ -13592,6 +13791,7 @@ export default function ETenderSystemPage() {
                 onClick={() => {
                   setDashboardApprovedPriceWindowOpen(true);
                   setDashboardDbAuditTabOpen(false);
+                  setStorageMgmtTabOpen(false);
                 }}
                 style={{
                   backgroundColor: dashboardApprovedPriceWindowOpen ? '#15803d' : '#dcfce7',
@@ -13614,6 +13814,7 @@ export default function ETenderSystemPage() {
                 onClick={() => {
                   setDashboardApprovedPriceWindowOpen(false);
                   setDashboardDbAuditTabOpen(true);
+                  setStorageMgmtTabOpen(false);
                   Promise.all([
                     syncDashboardRecordsToSqlDb('WARD_MO', wmoTendersList),
                     syncDashboardRecordsToSqlDb('PHARMACIST', pharmacistTendersList),
@@ -13636,11 +13837,187 @@ export default function ETenderSystemPage() {
               >
                 <Database size={15} /> 3. 3-Dashboard SQL DB &amp; Audit History ({dashboardSqlDbState.auditHistory.length})
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDashboardApprovedPriceWindowOpen(false);
+                  setDashboardDbAuditTabOpen(false);
+                  setStorageMgmtTabOpen(true);
+                  fetchStorageManagementData();
+                }}
+                style={{
+                  backgroundColor: storageMgmtTabOpen ? '#0f766e' : '#f0fdfa',
+                  color: storageMgmtTabOpen ? '#ffffff' : '#115e59',
+                  border: `2px solid ${storageMgmtTabOpen ? '#0f766e' : '#5eead4'}`,
+                  borderRadius: '9px',
+                  padding: '0.48rem 1rem',
+                  fontSize: '0.82rem',
+                  fontWeight: '900',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                }}
+              >
+                <FileSpreadsheet size={15} /> 4. Storage Management / சேமிப்புப் பணி ({storageMgmtRecords.length})
+              </button>
             </div>
 
             {dashboardApprovedPriceWindowOpen ? (
               <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', border: '1px solid #cbd5e1', padding: '1.25rem', boxShadow: '0 4px 16px rgba(0,0,0,0.06)' }}>
                 {renderApprovedPriceListWindow({ showSelectedCart: true })}
+              </div>
+            ) : storageMgmtTabOpen ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+                <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '1.5px solid #5eead4', padding: '1.1rem', boxShadow: '0 4px 14px rgba(0,0,0,0.05)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '0.9rem' }}>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: '900', color: '#0f766e' }}>
+                        Stock / Storage Management (சேமிப்புப் பணி) — Synchronised SQL DB, DB File &amp; DB Excel
+                      </h3>
+                      <div style={{ fontSize: '0.76rem', color: '#475569', fontWeight: '700' }}>
+                        Isolated from Quotation Entry (100% protected). Deleting any record permanently removes it from Main Software, SQL DB, DB File &amp; DB Excel and logs to Permanent Audit History.
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                      <button type="button" onClick={downloadStorageDbExcelFile} style={{ backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.42rem 0.85rem', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <FileSpreadsheet size={13} /> Download DB Excel (.xlsx)
+                      </button>
+                      <button type="button" onClick={downloadStorageDbJsonFile} style={{ backgroundColor: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.42rem 0.85rem', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <Download size={13} /> Download DB File (.json)
+                      </button>
+                      <button type="button" onClick={downloadStorageSqlFile} style={{ backgroundColor: '#0b3558', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.42rem 0.85rem', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <Download size={13} /> Download SQL DB (.sql)
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 8-Field Storage Entry Form */}
+                  <form onSubmit={handleSaveStorageRecord} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.6rem', backgroundColor: '#f0fdfa', border: '1px solid #99f6e4', borderRadius: '10px', padding: '0.85rem', marginBottom: '1rem', alignItems: 'end' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '800', color: '#115e59' }}>1. Date *</label>
+                      <input type="date" required value={storageMgmtForm.date} onChange={(e) => setStorageMgmtForm((p) => ({ ...p, date: e.target.value }))} style={{ width: '100%', padding: '0.4rem', borderRadius: '6px', border: '1px solid #5eead4', fontSize: '0.8rem', boxSizing: 'border-box' }} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '800', color: '#115e59' }}>2. Reference No. *</label>
+                      <input type="text" required placeholder="e.g. STK/001/2026" value={storageMgmtForm.referenceNo} onChange={(e) => setStorageMgmtForm((p) => ({ ...p, referenceNo: e.target.value }))} style={{ width: '100%', padding: '0.4rem', borderRadius: '6px', border: '1px solid #5eead4', fontSize: '0.8rem', boxSizing: 'border-box' }} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '800', color: '#115e59' }}>3. Item Name *</label>
+                      <input type="text" required placeholder="Medicine / Material Name" value={storageMgmtForm.itemName} onChange={(e) => setStorageMgmtForm((p) => ({ ...p, itemName: e.target.value }))} style={{ width: '100%', padding: '0.4rem', borderRadius: '6px', border: '1px solid #5eead4', fontSize: '0.8rem', boxSizing: 'border-box' }} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '800', color: '#115e59' }}>4. Unit</label>
+                      <input type="text" placeholder="Nos / Box / Vial" value={storageMgmtForm.unit} onChange={(e) => setStorageMgmtForm((p) => ({ ...p, unit: e.target.value }))} style={{ width: '100%', padding: '0.4rem', borderRadius: '6px', border: '1px solid #5eead4', fontSize: '0.8rem', boxSizing: 'border-box' }} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '800', color: '#115e59' }}>5. Quantity (Qty) *</label>
+                      <input type="number" min="0" required placeholder="Qty" value={storageMgmtForm.qty} onChange={(e) => setStorageMgmtForm((p) => ({ ...p, qty: e.target.value }))} style={{ width: '100%', padding: '0.4rem', borderRadius: '6px', border: '1px solid #5eead4', fontSize: '0.8rem', boxSizing: 'border-box' }} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '800', color: '#115e59' }}>6. Received Details</label>
+                      <input type="text" placeholder="Supplier / Batch / Voucher" value={storageMgmtForm.receivedDetails} onChange={(e) => setStorageMgmtForm((p) => ({ ...p, receivedDetails: e.target.value }))} style={{ width: '100%', padding: '0.4rem', borderRadius: '6px', border: '1px solid #5eead4', fontSize: '0.8rem', boxSizing: 'border-box' }} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '800', color: '#115e59' }}>7. Send Details</label>
+                      <input type="text" placeholder="Issued Ward / Section" value={storageMgmtForm.sendDetails} onChange={(e) => setStorageMgmtForm((p) => ({ ...p, sendDetails: e.target.value }))} style={{ width: '100%', padding: '0.4rem', borderRadius: '6px', border: '1px solid #5eead4', fontSize: '0.8rem', boxSizing: 'border-box' }} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: '800', color: '#115e59' }}>8. Other Required Details</label>
+                      <input type="text" placeholder="Remarks / Expiry / Notes" value={storageMgmtForm.otherDetails} onChange={(e) => setStorageMgmtForm((p) => ({ ...p, otherDetails: e.target.value }))} style={{ width: '100%', padding: '0.4rem', borderRadius: '6px', border: '1px solid #5eead4', fontSize: '0.8rem', boxSizing: 'border-box' }} />
+                    </div>
+                    <div>
+                      <button type="submit" style={{ width: '100%', backgroundColor: '#0f766e', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '0.48rem 0.9rem', fontWeight: '900', fontSize: '0.8rem', cursor: 'pointer' }}>
+                        + Save to SQL &amp; DB
+                      </button>
+                    </div>
+                  </form>
+
+                  {/* Active Synchronised Storage Records Table */}
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.79rem' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#ccfbf1', color: '#115e59' }}>
+                          <th style={{ padding: '7px 8px', border: '1px solid #99f6e4' }}>Sl.No.</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #99f6e4' }}>Date</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #99f6e4', textAlign: 'left' }}>Reference No.</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #99f6e4', textAlign: 'left' }}>Item Name</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #99f6e4' }}>Unit</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #99f6e4' }}>Qty</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #99f6e4', textAlign: 'left' }}>Received Details</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #99f6e4', textAlign: 'left' }}>Send Details</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #99f6e4', textAlign: 'left' }}>Other Details</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #99f6e4' }}>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {storageMgmtLoading ? (
+                          <tr><td colSpan={10} style={{ padding: '1rem', textAlign: 'center', fontWeight: '700', color: '#64748b' }}>Loading Storage Management SQL records...</td></tr>
+                        ) : storageMgmtRecords.length === 0 ? (
+                          <tr><td colSpan={10} style={{ padding: '1rem', textAlign: 'center', fontWeight: '700', color: '#64748b' }}>No active Storage Management records yet. Add a record above.</td></tr>
+                        ) : (
+                          storageMgmtRecords.map((rec, idx) => (
+                            <tr key={`${rec.referenceNo}-${idx}`} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>{rec.date}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '900', color: '#0f766e' }}>{rec.referenceNo}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', fontWeight: '800' }}>{rec.itemName}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{rec.unit}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center', fontWeight: '900' }}>{rec.qty}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{rec.receivedDetails || '—'}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{rec.sendDetails || '—'}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{rec.otherDetails || '—'}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
+                                <button type="button" onClick={() => handleDeleteStorageRecord(rec)} style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '4px 10px', fontWeight: '800', fontSize: '0.73rem', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                                  🗑 Delete (All Storage)
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Permanent Deletion Audit History (NEVER Deleted) */}
+                <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '1.5px solid #fca5a5', padding: '1rem', boxShadow: '0 4px 14px rgba(0,0,0,0.05)' }}>
+                  <h3 style={{ margin: '0 0 0.7rem', fontSize: '0.96rem', fontWeight: '900', color: '#991b1b' }}>
+                    Storage Management – Permanent Deletion Audit History ({storageMgmtAuditHistory.length} Records)
+                  </h3>
+                  <div style={{ overflowX: 'auto', maxHeight: '280px', overflowY: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>
+                          <th style={{ padding: '7px 8px', border: '1px solid #fca5a5' }}>Sl.No.</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #fca5a5', textAlign: 'left' }}>Reference No.</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #fca5a5', textAlign: 'left' }}>Item Name</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #fca5a5' }}>Qty</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #fca5a5' }}>Deleted By</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #fca5a5' }}>Deleted Date</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #fca5a5' }}>Deleted Time</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {storageMgmtAuditHistory.length === 0 ? (
+                          <tr><td colSpan={7} style={{ padding: '0.9rem', textAlign: 'center', color: '#64748b', fontWeight: '700' }}>No deleted storage records logged yet.</td></tr>
+                        ) : (
+                          storageMgmtAuditHistory.map((a, idx) => (
+                            <tr key={`${a.id}-${idx}`} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fef2f2' }}>
+                              <td style={{ padding: '6px 8px', border: '1px solid #fecaca', textAlign: 'center', fontWeight: '800' }}>{idx + 1}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #fecaca', fontWeight: '900', color: '#991b1b' }}>{a.referenceNo}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #fecaca', fontWeight: '700' }}>{a.itemName}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #fecaca', textAlign: 'center', fontWeight: '800' }}>{a.qty}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #fecaca', textAlign: 'center', fontWeight: '700' }}>{a.deletedBy}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #fecaca', textAlign: 'center', whiteSpace: 'nowrap' }}>{a.deletedDate}</td>
+                              <td style={{ padding: '6px 8px', border: '1px solid #fecaca', textAlign: 'center', whiteSpace: 'nowrap' }}>{a.deletedTime}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
             ) : dashboardDbAuditTabOpen ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
@@ -15216,7 +15593,7 @@ export default function ETenderSystemPage() {
                         id: 'INDENT_PREP',
                         label: '1. Indent Preparation',
                         subLabel: 'Approved Items Supply',
-                        badge: allNonDeletedTenders.filter((t) => isIndentRecord(t)).length,
+                        badge: countUniqueRecordsByRef(allNonDeletedTenders.filter((t) => isIndentRecord(t))),
                         activeBg: '#15803d',
                         activeBorder: '#16a34a',
                         icon: <ClipboardCheck size={15} />,
@@ -15232,7 +15609,7 @@ export default function ETenderSystemPage() {
                         id: 'QUOTATION_ENTRY',
                         label: '2. Quotation Entry',
                         subLabel: 'New Medicine / Equipment',
-                        badge: allNonDeletedTenders.filter((t) => !isIndentRecord(t)).length,
+                        badge: countUniqueRecordsByRef(allNonDeletedTenders.filter((t) => !isIndentRecord(t))),
                         activeBg: '#b45309',
                         activeBorder: '#f59e0b',
                         icon: <Plus size={15} />,

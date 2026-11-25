@@ -3,6 +3,7 @@
   "rewrites": [
     { "source": "/api/companies-master-live", "destination": "/api/tenders-sql?route=companies-master-live" },
     { "source": "/api/dashboard-db", "destination": "/api/tenders-sql?route=dashboard-db" },
+    { "source": "/api/storage-management", "destination": "/api/tenders-sql?route=storage-management" },
     { "source": "/api/bulk-upload-staging", "destination": "/api/tenders-sql?route=bulk-upload-staging" },
     { "source": "/api/send-vendor-otp", "destination": "/api/send-vendor-otp" },
     { "source": "/api/bills-workflow-sync", "destination": "/api/tenders-sql?route=bills-workflow-sync" },

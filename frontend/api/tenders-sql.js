@@ -4595,6 +4595,220 @@ export default async function handler(req, res) {
       }
     }
 
+    // 20. Isolated Stock / Storage Management (`storage_management_records` & permanent `storage_management_audit_history`)
+    // Strictly isolated from Quotation Entry — never touches Quotation tables!
+    if (route === 'storage-management') {
+      await safeExec(
+        db,
+        `CREATE TABLE IF NOT EXISTS storage_management_records (
+          id BIGSERIAL PRIMARY KEY,
+          entry_date VARCHAR(64) NOT NULL,
+          reference_no VARCHAR(255) NOT NULL,
+          item_name VARCHAR(500) NOT NULL,
+          unit VARCHAR(64) DEFAULT 'No',
+          qty NUMERIC(14,2) DEFAULT 0,
+          received_details TEXT DEFAULT '',
+          send_details TEXT DEFAULT '',
+          other_details TEXT DEFAULT '',
+          created_by VARCHAR(255) DEFAULT 'Hospital Staff',
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );`
+      );
+      await safeExec(
+        db,
+        `CREATE TABLE IF NOT EXISTS storage_management_audit_history (
+          id BIGSERIAL PRIMARY KEY,
+          reference_no VARCHAR(255) NOT NULL,
+          item_name VARCHAR(500) DEFAULT '',
+          qty NUMERIC(14,2) DEFAULT 0,
+          action_type VARCHAR(120) DEFAULT 'PERMANENT_DELETE',
+          deleted_by VARCHAR(255) DEFAULT 'Hospital Admin',
+          deleted_date VARCHAR(64) NOT NULL,
+          deleted_time VARCHAR(64) NOT NULL,
+          details TEXT DEFAULT '',
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );`
+      );
+
+      const sqlEsc = (val) => (val === null || val === undefined ? 'NULL' : `'${String(val).replace(/'/g, "''")}'`);
+
+      if (req.method === 'GET') {
+        const formatParam = String(req.query?.format || 'json').trim().toLowerCase();
+        const recQ = await db.query(`SELECT * FROM storage_management_records ORDER BY updated_at DESC, id DESC LIMIT 2000`);
+        if (formatParam === 'sql') {
+          const lines = [
+            `-- Government Hospital, Virudhachalam — Stock / Storage Management SQL DB File`,
+            `-- Table: storage_management_records`,
+            `-- Exported At: ${new Date().toISOString()}`,
+            `-- Total Active Records: ${recQ.rows.length}`,
+            ``,
+            `CREATE TABLE IF NOT EXISTS storage_management_records (`,
+            `  id BIGSERIAL PRIMARY KEY,`,
+            `  entry_date VARCHAR(64) NOT NULL,`,
+            `  reference_no VARCHAR(255) NOT NULL,`,
+            `  item_name VARCHAR(500) NOT NULL,`,
+            `  unit VARCHAR(64) DEFAULT 'No',`,
+            `  qty NUMERIC(14,2) DEFAULT 0,`,
+            `  received_details TEXT DEFAULT '',`,
+            `  send_details TEXT DEFAULT '',`,
+            `  other_details TEXT DEFAULT '',`,
+            `  created_by VARCHAR(255) DEFAULT 'Hospital Staff',`,
+            `  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,`,
+            `  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP`,
+            `);`,
+            ``,
+          ];
+          for (const r of recQ.rows) {
+            lines.push(
+              `INSERT INTO storage_management_records (entry_date, reference_no, item_name, unit, qty, received_details, send_details, other_details, created_by) VALUES (${sqlEsc(r.entry_date)}, ${sqlEsc(r.reference_no)}, ${sqlEsc(r.item_name)}, ${sqlEsc(r.unit)}, ${Number(r.qty || 0)}, ${sqlEsc(r.received_details)}, ${sqlEsc(r.send_details)}, ${sqlEsc(r.other_details)}, ${sqlEsc(r.created_by)});`
+            );
+          }
+          res.setHeader('Content-Type', 'application/sql; charset=utf-8');
+          res.setHeader('Content-Disposition', `attachment; filename="Storage_Management_SQL_DB_${new Date().toISOString().slice(0, 10)}.sql"`);
+          return res.status(200).send(lines.join('\n'));
+        }
+
+        const auditQ = await db.query(`SELECT * FROM storage_management_audit_history ORDER BY created_at DESC, id DESC LIMIT 1000`);
+        return res.status(200).json({
+          success: true,
+          records: recQ.rows.map((r) => ({
+            id: Number(r.id),
+            date: r.entry_date || '',
+            referenceNo: r.reference_no || '',
+            itemName: r.item_name || '',
+            unit: r.unit || 'No',
+            qty: Number(r.qty || 0),
+            receivedDetails: r.received_details || '',
+            sendDetails: r.send_details || '',
+            otherDetails: r.other_details || '',
+            createdBy: r.created_by || '',
+            updatedAt: formatDateTimeCol(r.updated_at),
+          })),
+          auditHistory: auditQ.rows.map((a) => ({
+            id: Number(a.id),
+            referenceNo: a.reference_no || '',
+            itemName: a.item_name || '',
+            qty: Number(a.qty || 0),
+            actionType: a.action_type || 'PERMANENT_DELETE',
+            deletedBy: a.deleted_by || '',
+            deletedDate: a.deleted_date || '',
+            deletedTime: a.deleted_time || '',
+            details: a.details || '',
+          })),
+        });
+      }
+
+      if (req.method === 'POST') {
+        const action = String(body.action || '').trim().toUpperCase();
+
+        if (action === 'SAVE_RECORD') {
+          const entryDate = String(body.date || new Date().toLocaleDateString('en-GB')).trim();
+          const refNo = String(body.referenceNo || '').trim();
+          const itemName = String(body.itemName || '').trim();
+          const unit = String(body.unit || 'No').trim();
+          const qty = Number(body.qty || 0);
+          const receivedDetails = String(body.receivedDetails || '').trim();
+          const sendDetails = String(body.sendDetails || '').trim();
+          const otherDetails = String(body.otherDetails || '').trim();
+          const createdBy = String(body.createdBy || 'Hospital Staff').trim();
+
+          if (!refNo || !itemName) {
+            return res.status(400).json({ success: false, error: 'Reference No. and Item Name are required.' });
+          }
+
+          const existing = await db.query(
+            `SELECT id FROM storage_management_records WHERE LOWER(reference_no) = LOWER($1) LIMIT 1`,
+            [refNo]
+          );
+          if (existing.rows.length > 0) {
+            await db.query(
+              `UPDATE storage_management_records
+               SET entry_date = $2, item_name = $3, unit = $4, qty = $5,
+                   received_details = $6, send_details = $7, other_details = $8,
+                   created_by = $9, updated_at = NOW()
+               WHERE id = $1`,
+              [existing.rows[0].id, entryDate, itemName, unit, qty, receivedDetails, sendDetails, otherDetails, createdBy]
+            );
+          } else {
+            await db.query(
+              `INSERT INTO storage_management_records
+                (entry_date, reference_no, item_name, unit, qty, received_details, send_details, other_details, created_by, created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW(),NOW())`,
+              [entryDate, refNo, itemName, unit, qty, receivedDetails, sendDetails, otherDetails, createdBy]
+            );
+          }
+          return res.status(200).json({ success: true, referenceNo: refNo });
+        }
+
+        if (action === 'DELETE_RECORD') {
+          const refNo = String(body.referenceNo || '').trim();
+          if (!refNo) {
+            return res.status(400).json({ success: false, error: 'Reference No. is required for deletion.' });
+          }
+
+          const targetQ = await db.query(
+            `SELECT * FROM storage_management_records WHERE LOWER(reference_no) = LOWER($1) LIMIT 1`,
+            [refNo]
+          );
+          const targetRow = targetQ.rows[0] || null;
+          const itemName = String(targetRow?.item_name || body.itemName || '').trim();
+          const qty = Number(targetRow?.qty ?? body.qty ?? 0);
+          const deletedBy = String(body.deletedBy || 'Hospital Admin').trim();
+
+          await db.query(`DELETE FROM storage_management_records WHERE LOWER(reference_no) = LOWER($1)`, [refNo]);
+
+          // Verify deletion status in SQL before reporting success
+          const verifyQ = await db.query(
+            `SELECT COUNT(*)::int AS cnt FROM storage_management_records WHERE LOWER(reference_no) = LOWER($1)`,
+            [refNo]
+          );
+          if (Number(verifyQ.rows[0]?.cnt || 0) > 0) {
+            return res.status(500).json({
+              success: false,
+              error: `Verification failed: Record "${refNo}" still exists in SQL Database.`,
+            });
+          }
+
+          // Permanent Audit History record (NEVER deleted)
+          const nowIst = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+          const dd = String(nowIst.getUTCDate()).padStart(2, '0');
+          const mm = String(nowIst.getUTCMonth() + 1).padStart(2, '0');
+          const yyyy = nowIst.getUTCFullYear();
+          const hh = String(nowIst.getUTCHours()).padStart(2, '0');
+          const min = String(nowIst.getUTCMinutes()).padStart(2, '0');
+          const sec = String(nowIst.getUTCSeconds()).padStart(2, '0');
+          const deletedDate = `${dd}-${mm}-${yyyy}`;
+          const deletedTime = `${hh}:${min}:${sec} IST`;
+
+          await db.query(
+            `INSERT INTO storage_management_audit_history
+              (reference_no, item_name, qty, action_type, deleted_by, deleted_date, deleted_time, details, created_at)
+             VALUES ($1,$2,$3,'PERMANENT_DELETE',$4,$5,$6,$7,NOW())`,
+            [
+              refNo,
+              itemName,
+              qty,
+              deletedBy,
+              deletedDate,
+              deletedTime,
+              'Verified Permanent Deletion from Main Software, SQL DB, DB File & DB Excel',
+            ]
+          );
+
+          return res.status(200).json({
+            success: true,
+            verifiedDeleted: true,
+            referenceNo: refNo,
+            deletedDate,
+            deletedTime,
+          });
+        }
+
+        return res.status(400).json({ success: false, error: `Unsupported action: ${action}` });
+      }
+    }
+
     return res.status(404).json({ error: `Unknown route: ${route}` });
   } catch (err) {
     console.error('tenders-sql error:', err);
