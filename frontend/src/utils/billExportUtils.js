@@ -112,6 +112,29 @@ export const calculateNoOfDays = (billOrDate) => {
 };
 
 /**
+ * Uniform Bill Sorting Comparator across Screen, PDF, and Excel (B1 & CMCHIS Dashboards):
+ * ORDER BY
+ *   number_of_days_pending DESC,
+ *   invoice_number ASC (Natural Numeric Ascending),
+ *   bill_register_number ASC (Natural Numeric Ascending);
+ * NOTE: Received Date / Received Time MUST NOT be used for sorting.
+ */
+export const compareBillsByPendingDaysAndInvoice = (a, b) => {
+  const daysA = calculateNoOfDays(a);
+  const daysB = calculateNoOfDays(b);
+  if (daysB !== daysA) return daysB - daysA;
+
+  const invA = String(a?.invoiceNo || a?.invoiceNumber || '').trim();
+  const invB = String(b?.invoiceNo || b?.invoiceNumber || '').trim();
+  const cmpInv = invA.localeCompare(invB, undefined, { numeric: true, sensitivity: 'base' });
+  if (cmpInv !== 0) return cmpInv;
+
+  const brA = String(a?.billRegisterNo || a?.billRegisterNumber || '').trim();
+  const brB = String(b?.billRegisterNo || b?.billRegisterNumber || '').trim();
+  return brA.localeCompare(brB, undefined, { numeric: true, sensitivity: 'base' });
+};
+
+/**
  * Sorts bills by company, company with pending days descending, batch, date, or amount
  */
 export const sortBillsList = (billsList, sortBy = 'company_pending_days') => {
@@ -131,33 +154,17 @@ export const sortBillsList = (billsList, sortBy = 'company_pending_days') => {
     // 2. Sort companies alphabetically
     const sortedCompKeys = Array.from(compGroups.keys()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
 
-    // 3. Within each company: sort from highest Pending Days to lowest Pending Days (Descending)
+    // 3. Within each company: sort by Pending Days DESC, Invoice No Natural Numeric ASC, Bill Register No Natural Numeric ASC
     const result = [];
     sortedCompKeys.forEach(k => {
       const groupBills = compGroups.get(k);
-      groupBills.sort((a, b) => {
-        const daysA = calculateNoOfDays(a);
-        const daysB = calculateNoOfDays(b);
-        if (daysB !== daysA) return daysB - daysA;
-        const dA = String(a.invoiceDate || a.receivedDate || '').trim();
-        const dB = String(b.invoiceDate || b.receivedDate || '').trim();
-        const cmpDate = dA.localeCompare(dB);
-        if (cmpDate !== 0) return cmpDate;
-        return String(a.invoiceNo || '').localeCompare(String(b.invoiceNo || ''), undefined, { numeric: true });
-      });
+      groupBills.sort(compareBillsByPendingDaysAndInvoice);
       result.push(...groupBills);
     });
     return result;
   }
   if (sortBy === 'pending_days' || sortBy === 'days_pending') {
-    return copy.sort((a, b) => {
-      const daysA = calculateNoOfDays(a);
-      const daysB = calculateNoOfDays(b);
-      if (daysB !== daysA) return daysB - daysA;
-      const dA = String(a.invoiceDate || a.receivedDate || '').trim();
-      const dB = String(b.invoiceDate || b.receivedDate || '').trim();
-      return dA.localeCompare(dB);
-    });
+    return copy.sort(compareBillsByPendingDaysAndInvoice);
   }
   if (sortBy === 'batch') {
     return copy.sort((a, b) => {
@@ -461,13 +468,9 @@ export const exportStandardBillsToExcel = async (billsList, filename = 'Bills_Re
     supplierGroups.get(baseComp).push(b);
   });
 
-  // Sort bills inside each supplier group by pending days descending
+  // Uniform Sorting: number_of_days_pending DESC, invoice_number ASC (Natural Numeric), bill_register_number ASC (Natural Numeric) — NO Received Date/Time
   supplierGroups.forEach((groupBills) => {
-    groupBills.sort((a, b) => {
-      const daysA = calculateNoOfDays(a);
-      const daysB = calculateNoOfDays(b);
-      return daysB - daysA;
-    });
+    groupBills.sort(compareBillsByPendingDaysAndInvoice);
   });
 
   // Sort suppliers by highest pending days descending, then alphabetical
@@ -728,13 +731,9 @@ export const exportStandardBillsToPDF = (billsList, title = 'Supplier-wise Invoi
     supplierGroups.get(baseComp).push(b);
   });
 
-  // Sort bills inside each supplier group by pending days descending
+  // Uniform Sorting: number_of_days_pending DESC, invoice_number ASC (Natural Numeric), bill_register_number ASC (Natural Numeric) — NO Received Date/Time
   supplierGroups.forEach((groupBills) => {
-    groupBills.sort((a, b) => {
-      const daysA = calculateNoOfDays(a);
-      const daysB = calculateNoOfDays(b);
-      return daysB - daysA;
-    });
+    groupBills.sort(compareBillsByPendingDaysAndInvoice);
   });
 
   // Sort suppliers by highest pending days descending, then alphabetical

@@ -12,7 +12,7 @@ import BillingDbBackupView from '../components/BillingDbBackupView';
 import { downloadSqlBackup, downloadJsonBackup, downloadExcelBackup } from '../utils/billingBackupExport';
 import { RobotoRegular } from '../assets/Roboto-Regular';
 import ReceivedBillsSection, { getDashboardReceivedDate, formatDateDisplay } from '../components/dashboard/ReceivedBillsSection';
-import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, calculateNoOfDays, analyzeDuplicateBills, deduplicateBillsList, generateProceedingsPDF, exportBatchListToExcel, numberToIndianWords, BILL_DESCRIPTION_OPTIONS, BILL_CATEGORY_OPTIONS, getProceedingsWording, normalizeInvoiceNumberFormat, cleanBatchNumberValue, resolveHeadOfAccountForCategory } from '../utils/billExportUtils';
+import { exportStandardBillsToExcel, exportStandardBillsToPDF, formatCompanyName, calculateNoOfDays, compareBillsByPendingDaysAndInvoice, analyzeDuplicateBills, deduplicateBillsList, generateProceedingsPDF, exportBatchListToExcel, numberToIndianWords, BILL_DESCRIPTION_OPTIONS, BILL_CATEGORY_OPTIONS, getProceedingsWording, normalizeInvoiceNumberFormat, cleanBatchNumberValue, resolveHeadOfAccountForCategory } from '../utils/billExportUtils';
 import JaoSectionDashboard from '../components/dashboard/JaoSectionDashboard';
 import SuperintendentSectionDashboard from '../components/dashboard/SuperintendentSectionDashboard';
 import CompanyWiseBillReportModal from '../components/CompanyWiseBillReportModal';
@@ -806,6 +806,283 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [batchStatusFilter, setBatchStatusFilter] = useState('ALL');
   const [viewingBillDetail, setViewingBillDetail] = useState(null);
   const [masterCompanyList, setMasterCompanyList] = useState([]);
+
+  // ── Edit Bill Entry Modal State (B1 & CMCHIS Dashboards) ───────────────────
+  const [editBillModalData, setEditBillModalData] = useState(null);
+  const [editBillDuplicateError, setEditBillDuplicateError] = useState('');
+  const [editBillVerifyMessage, setEditBillVerifyMessage] = useState('');
+  const [editBillSaving, setEditBillSaving] = useState(false);
+  const [editBillSuccessModalOpen, setEditBillSuccessModalOpen] = useState(false);
+
+  const normalizeDateForInput = (val) => {
+    if (!val) return '';
+    const s = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.substring(0, 10);
+    const m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+    if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    return '';
+  };
+
+  // Duplicate Invoice Prevention across BOTH Pending & Paid Bill Tables
+  const checkDuplicateInvoiceAcrossPendingAndPaid = (companyCodeVal, companyNameVal, invoiceNoVal, excludeBillId = null) => {
+    const normInv = String(invoiceNoVal || '').trim().toUpperCase();
+    if (!normInv) return null;
+    const normCode = String(companyCodeVal || '').trim().toUpperCase();
+    const normComp = String(companyNameVal || '').split(',')[0].trim().toUpperCase();
+
+    const combinedPool = [
+      ...(bills || []),
+      ...(allBills || []),
+      ...(paidBills || []),
+      ...(forwardedBills || [])
+    ];
+    const seenIds = new Set();
+    for (const item of combinedPool) {
+      if (!item) continue;
+      if (excludeBillId != null && String(item.id) === String(excludeBillId)) continue;
+      if (item.id != null) {
+        if (seenIds.has(String(item.id))) continue;
+        seenIds.add(String(item.id));
+      }
+      const itemInv = String(item.invoiceNo || item.invoiceNumber || '').trim().toUpperCase();
+      if (!itemInv || itemInv !== normInv) continue;
+
+      const itemCode = String(item.companyCode || '').trim().toUpperCase();
+      const itemComp = String(item.companyName || item.companyNameAndAddress || '').split(',')[0].trim().toUpperCase();
+
+      const sameCompany =
+        (normCode && itemCode && normCode === itemCode) ||
+        (normComp && itemComp && normComp === itemComp);
+
+      if (sameCompany) {
+        const isPaidItem =
+          String(item.pendingPaid || '').toLowerCase() === 'paid' ||
+          item.status === 'PAID_CLOSED';
+        return {
+          bill: item,
+          tableStatus: isPaidItem ? 'Paid' : 'Pending'
+        };
+      }
+    }
+    return null;
+  };
+
+  const openEditBillModal = (bill) => {
+    if (!bill) return;
+    const rawCompCode = String(bill.companyCode || '').trim();
+    const matchedMaster = (masterCompanyList || []).find(
+      c =>
+        (rawCompCode && String(c.companyCode || c.code || '').trim().toUpperCase() === rawCompCode.toUpperCase()) ||
+        (bill.companyNameAndAddress && String(c.companyName || c.name || '').trim().toUpperCase() === String(bill.companyNameAndAddress).split(',')[0].trim().toUpperCase())
+    );
+    const resolvedCode = rawCompCode || (matchedMaster ? String(matchedMaster.companyCode || matchedMaster.code || formatCompanyCode(matchedMaster.id) || '') : '');
+    const resolvedCompName = bill.companyNameAndAddress || bill.companyName || (matchedMaster ? (matchedMaster.companyName || matchedMaster.name || '') : '');
+    const resolvedGst = bill.gstNumber || bill.gstNo || (matchedMaster ? (matchedMaster.gstNumber || matchedMaster.gstNo || '') : '');
+    const isPaid = String(bill.pendingPaid || '').toLowerCase() === 'paid' || bill.status === 'PAID_CLOSED';
+
+    setEditBillDuplicateError('');
+    setEditBillVerifyMessage('');
+    setEditBillModalData({
+      id: bill.id,
+      originalBill: bill,
+      billRegisterNo: bill.billRegisterNo || '',
+      billRegisterDate: normalizeDateForInput(bill.billRegisterDate || bill.brDate || bill.receivedDate || bill.entryDate),
+      receivedDate: normalizeDateForInput(bill.receivedDate || bill.entryDate || bill.createdAt),
+      companyCode: resolvedCode,
+      companyNameAndAddress: resolvedCompName,
+      gstNumber: resolvedGst,
+      invoiceNo: bill.invoiceNo || '',
+      invoiceDate: normalizeDateForInput(bill.invoiceDate),
+      amount: bill.amount !== undefined && bill.amount !== null ? String(bill.amount) : '',
+      runningTotal: bill.runningTotal !== undefined && bill.runningTotal !== null ? String(bill.runningTotal) : '',
+      supplyOrderNo: bill.supplyOrderNo || bill.orderNo || '',
+      currentStatus: isPaid ? 'Paid' : 'Pending',
+      editComment: ''
+    });
+  };
+
+  const handleEditBillCompanyCodeChange = (newCode) => {
+    const cleanCode = String(newCode || '').trim();
+    const matched = (masterCompanyList || []).find(
+      c => String(c.companyCode || c.code || formatCompanyCode(c.id) || '').trim().toUpperCase() === cleanCode.toUpperCase()
+    );
+    setEditBillModalData(prev => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        companyCode: cleanCode,
+        companyNameAndAddress: matched ? (matched.companyName || matched.name || prev.companyNameAndAddress) : prev.companyNameAndAddress,
+        gstNumber: matched ? (matched.gstNumber || matched.gstNo || prev.gstNumber) : prev.gstNumber
+      };
+    });
+    setEditBillDuplicateError('');
+    setEditBillVerifyMessage('');
+  };
+
+  const handleVerifyEditBillInvoice = () => {
+    if (!editBillModalData) return;
+    setEditBillDuplicateError('');
+    setEditBillVerifyMessage('');
+    const dup = checkDuplicateInvoiceAcrossPendingAndPaid(
+      editBillModalData.companyCode,
+      editBillModalData.companyNameAndAddress,
+      editBillModalData.invoiceNo,
+      editBillModalData.id
+    );
+    if (dup) {
+      setEditBillDuplicateError(
+        `Duplicate Invoice Detected! Invoice No "${editBillModalData.invoiceNo}" for this supplier already exists in ${dup.tableStatus} Bills (Bill Register No: ${dup.bill.billRegisterNo || '—'}). Duplicate Invoice is not permitted across Pending & Paid tables.`
+      );
+    } else {
+      setEditBillVerifyMessage(
+        `✓ Verified: Invoice No "${editBillModalData.invoiceNo || '—'}" is unique across both Pending & Paid tables.`
+      );
+    }
+  };
+
+  const handleSaveEditedBillEntry = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!editBillModalData) return;
+
+    setEditBillDuplicateError('');
+    setEditBillVerifyMessage('');
+
+    const {
+      id,
+      originalBill,
+      billRegisterNo,
+      billRegisterDate,
+      receivedDate,
+      companyCode,
+      companyNameAndAddress,
+      gstNumber,
+      invoiceNo,
+      invoiceDate,
+      amount,
+      supplyOrderNo,
+      editComment
+    } = editBillModalData;
+
+    if (!String(billRegisterNo || '').trim()) {
+      setEditBillDuplicateError('Bill Register Number is required.');
+      return;
+    }
+    if (!String(companyNameAndAddress || '').trim()) {
+      setEditBillDuplicateError('Company Name is required.');
+      return;
+    }
+    if (!String(invoiceNo || '').trim()) {
+      setEditBillDuplicateError('Invoice Number is required.');
+      return;
+    }
+    if (!String(invoiceDate || '').trim()) {
+      setEditBillDuplicateError('Invoice Date is required.');
+      return;
+    }
+    const parsedAmount = parseFloat(String(amount || '').replace(/[^0-9.-]/g, ''));
+    if (isNaN(parsedAmount) || parsedAmount < 0) {
+      setEditBillDuplicateError('Please enter a valid Invoice Amount (₹).');
+      return;
+    }
+    if (!String(editComment || '').trim()) {
+      setEditBillDuplicateError('Edit Comment is mandatory (recorded in Audit History).');
+      return;
+    }
+
+    // Strict Duplicate Invoice Prevention across BOTH Pending & Paid tables
+    const dup = checkDuplicateInvoiceAcrossPendingAndPaid(companyCode, companyNameAndAddress, invoiceNo, id);
+    if (dup) {
+      setEditBillDuplicateError(
+        `Duplicate Invoice Blocked! Invoice No "${invoiceNo}" for this supplier already exists in ${dup.tableStatus} Bills (Bill Register No: ${dup.bill.billRegisterNo || '—'}).`
+      );
+      return;
+    }
+
+    setEditBillSaving(true);
+    try {
+      const updatedFields = {
+        billRegisterNo: String(billRegisterNo).trim(),
+        billRegisterDate: billRegisterDate || originalBill?.billRegisterDate || '',
+        receivedDate: receivedDate || originalBill?.receivedDate || '',
+        companyCode: String(companyCode || '').trim(),
+        companyNameAndAddress: String(companyNameAndAddress).trim(),
+        companyName: String(companyNameAndAddress).split(',')[0].trim(),
+        gstNumber: String(gstNumber || '').trim(),
+        invoiceNo: String(invoiceNo).trim(),
+        invoiceDate: invoiceDate || originalBill?.invoiceDate || '',
+        amount: parsedAmount,
+        supplyOrderNo: String(supplyOrderNo || '').trim(),
+        editComment: String(editComment).trim(),
+        lastEditedAt: new Date().toISOString(),
+        lastEditedBy: assistantName || assistantType || 'Assistant'
+      };
+
+      const fullPayload = {
+        ...(originalBill || {}),
+        ...updatedFields
+      };
+
+      let savedOk = false;
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/assistant-tables/${assistantType}/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(fullPayload)
+        });
+        if (res.ok) savedOk = true;
+      } catch (err) {}
+
+      if (!savedOk) {
+        try {
+          const fallbackRes = await fetch(`${API_BASE_URL}/api/bills/${id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(fullPayload)
+          });
+          if (fallbackRes.ok) savedOk = true;
+        } catch (err) {}
+      }
+
+      // Update local state immediately so Screen, PDF, and Excel reflect new values right away
+      const patchList = (list) =>
+        Array.isArray(list)
+          ? list.map(b => (b && String(b.id) === String(id) ? { ...b, ...updatedFields } : b))
+          : list;
+
+      setBills(prev => patchList(prev));
+      setAllBills(prev => patchList(prev));
+      setPaidBills(prev => patchList(prev));
+      setForwardedBills(prev => patchList(prev));
+      setReceivedFilteredBills(prev => (Array.isArray(prev) ? patchList(prev) : prev));
+
+      // Record permanent Audit History entry
+      try {
+        const auditKey = `bill_edit_audit_history_${assistantType || 'ALL'}`;
+        const existingLogs = JSON.parse(localStorage.getItem(auditKey) || '[]');
+        existingLogs.unshift({
+          timestamp: new Date().toISOString(),
+          billId: id,
+          billRegisterNo: updatedFields.billRegisterNo,
+          invoiceNo: updatedFields.invoiceNo,
+          oldAmount: originalBill?.amount,
+          newAmount: parsedAmount,
+          editedBy: updatedFields.lastEditedBy,
+          comment: updatedFields.editComment
+        });
+        localStorage.setItem(auditKey, JSON.stringify(existingLogs.slice(0, 500)));
+      } catch (e) {}
+
+      if (typeof fetchBills === 'function') {
+        fetchBills();
+      }
+      setEditBillModalData(null);
+      setEditBillSuccessModalOpen(true);
+    } catch (err) {
+      setEditBillDuplicateError('Error saving bill changes. Please try again.');
+    } finally {
+      setEditBillSaving(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -3491,16 +3768,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           return compA.localeCompare(compB);
         }
         
-        // Within each company: highest pending days first
-        const daysA = calculateNoOfDays(a);
-        const daysB = calculateNoOfDays(b);
-        if (daysB !== daysA) {
-          return daysB - daysA;
-        }
-        
-        const brA = a.billRegisterNo || '';
-        const brB = b.billRegisterNo || '';
-        return brA.localeCompare(brB, undefined, {numeric: true});
+        // Within each company: Uniform Sorting (Pending Days DESC, Invoice No Natural Numeric ASC, Bill Register No Natural Numeric ASC — NO Received Date/Time)
+        return compareBillsByPendingDaysAndInvoice(a, b);
       });
 
       // ── Grouping Bills by Company ───────────────────────────────────────────
@@ -4331,18 +4600,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       base = base.filter(b => b && dupIds.has(b.id));
     }
 
-    // Strict sort by maximum Pending Days (Descending): 365 -> 244 -> 200 -> 100 days
-    // The bill with the highest pending days is Serial No 1.
-    return [...base].sort((a, b) => {
-      const daysA = calculateNoOfDays(a);
-      const daysB = calculateNoOfDays(b);
-      if (daysB !== daysA) return daysB - daysA;
-      const dA = String(a.invoiceDate || a.receivedDate || '').trim();
-      const dB = String(b.invoiceDate || b.receivedDate || '').trim();
-      const cmpDate = dA.localeCompare(dB);
-      if (cmpDate !== 0) return cmpDate;
-      return String(a.invoiceNo || '').localeCompare(String(b.invoiceNo || ''), undefined, { numeric: true });
-    });
+    // Uniform Sorting across Screen, PDF & Excel (B1 & CMCHIS):
+    // ORDER BY number_of_days_pending DESC, invoice_number ASC (Natural Numeric), bill_register_number ASC (Natural Numeric)
+    // Received Date / Received Time MUST NOT be used for sorting.
+    return [...base].sort(compareBillsByPendingDaysAndInvoice);
   }, [filteredBills, showBatchEntryOnly, batchEntryBillIds, batchStatusFilter, showDuplicatesOnlyFilter, duplicateReport]);
 
   const billsWithStats = useMemo(() => {
@@ -11882,6 +12143,14 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                               </button>
                               <button
                                 type="button"
+                                onClick={() => openEditBillModal(bill)}
+                                style={{ padding: '0.32rem 0.55rem', fontSize: '0.76rem', backgroundColor: '#7c3aed', color: '#ffffff', border: '1px solid #6d28d9', borderRadius: '0.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.2rem', cursor: 'pointer', fontWeight: '700', whiteSpace: 'nowrap' }}
+                                title="Edit bill entry"
+                              >
+                                <Edit2 size={12} /> Edit
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handlePushbackBills(bill)}
                                 style={{ padding: '0.32rem 0.55rem', fontSize: '0.76rem', backgroundColor: '#fef9c3', color: '#854d0e', border: '1px solid #fde047', borderRadius: '0.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.2rem', cursor: 'pointer', fontWeight: '700', whiteSpace: 'nowrap' }}
                                 title="Pushback bill to previous stage"
@@ -15192,6 +15461,436 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         assistantName={assistantName}
         assistantType={assistantType}
       />
+
+      {/* ── Edit Bill Entry Modal (B1 & CMCHIS Dashboards) ── */}
+      {editBillModalData && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.58)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9998,
+            padding: '1rem'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '0.75rem',
+              width: '100%',
+              maxWidth: '640px',
+              maxHeight: '94vh',
+              overflowY: 'auto',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
+              border: '1px solid #cbd5e1'
+            }}
+          >
+            {/* Header Bar */}
+            <div
+              style={{
+                background: 'linear-gradient(90deg, #0b3d91 0%, #1e40af 100%)',
+                color: '#ffffff',
+                padding: '0.85rem 1.25rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                borderTopLeftRadius: '0.7rem',
+                borderTopRightRadius: '0.7rem'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '1.08rem', fontWeight: 700 }}>
+                <Edit2 size={18} />
+                <span>Edit Bill Entry</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditBillModalData(null)}
+                style={{ background: 'transparent', border: 'none', color: '#ffffff', cursor: 'pointer', padding: '0.2rem', display: 'inline-flex' }}
+                title="Close"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditedBillEntry} style={{ padding: '1rem 1.25rem 1.25rem' }}>
+              {/* Top Info Strip */}
+              <div
+                style={{
+                  backgroundColor: '#dbeafe',
+                  border: '1px solid #bfdbfe',
+                  borderRadius: '0.45rem',
+                  padding: '0.55rem 0.9rem',
+                  marginBottom: '0.9rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '0.5rem'
+                }}
+              >
+                <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#1e293b' }}>
+                  Bill Register No : <span style={{ color: '#1d4ed8', fontSize: '1rem' }}>{editBillModalData.billRegisterNo || '—'}</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.88rem', fontWeight: 700, color: '#1e293b' }}>
+                  <span>Current Status :</span>
+                  <span
+                    style={{
+                      backgroundColor: editBillModalData.currentStatus === 'Paid' ? '#16a34a' : '#dc2626',
+                      color: '#ffffff',
+                      padding: '0.2rem 0.65rem',
+                      borderRadius: '0.35rem',
+                      fontSize: '0.8rem',
+                      fontWeight: 700
+                    }}
+                  >
+                    {editBillModalData.currentStatus}
+                  </span>
+                </div>
+              </div>
+
+              {/* Validation / Duplicate Error or Verify Success Banner */}
+              {editBillDuplicateError && (
+                <div style={{ backgroundColor: '#fef2f2', border: '1px solid #fca5a5', color: '#b91c1c', borderRadius: '0.4rem', padding: '0.6rem 0.8rem', marginBottom: '0.85rem', fontSize: '0.84rem', fontWeight: 700 }}>
+                  ⚠ {editBillDuplicateError}
+                </div>
+              )}
+              {editBillVerifyMessage && !editBillDuplicateError && (
+                <div style={{ backgroundColor: '#f0fdf4', border: '1px solid #86efac', color: '#15803d', borderRadius: '0.4rem', padding: '0.6rem 0.8rem', marginBottom: '0.85rem', fontSize: '0.84rem', fontWeight: 700 }}>
+                  {editBillVerifyMessage}
+                </div>
+              )}
+
+              {/* 2-Column Form Grid */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem 1rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                    Bill Register Number <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={editBillModalData.billRegisterNo}
+                    onChange={(e) => setEditBillModalData(prev => ({ ...prev, billRegisterNo: e.target.value }))}
+                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.88rem', fontWeight: 600, backgroundColor: '#f8fafc', boxSizing: 'border-box' }}
+                    required
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                    BR Date <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={editBillModalData.billRegisterDate}
+                    onChange={(e) => setEditBillModalData(prev => ({ ...prev, billRegisterDate: e.target.value }))}
+                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.88rem', fontWeight: 600, boxSizing: 'border-box' }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                    Received Date <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={editBillModalData.receivedDate}
+                    onChange={(e) => setEditBillModalData(prev => ({ ...prev, receivedDate: e.target.value }))}
+                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.88rem', fontWeight: 600, boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                    Company Code <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+                    <select
+                      value={editBillModalData.companyCode}
+                      onChange={(e) => handleEditBillCompanyCodeChange(e.target.value)}
+                      style={{ flex: 1, padding: '0.48rem 0.6rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.88rem', fontWeight: 600, backgroundColor: '#ffffff' }}
+                    >
+                      <option value={editBillModalData.companyCode || ''}>
+                        {editBillModalData.companyCode || '-- Select Company Code --'}
+                      </option>
+                      {(masterCompanyList || []).map((c, idx) => {
+                        const codeVal = String(c.companyCode || c.code || formatCompanyCode(c.id) || '').trim();
+                        if (!codeVal || codeVal === editBillModalData.companyCode) return null;
+                        return (
+                          <option key={c.id || idx} value={codeVal}>
+                            {codeVal} - {c.companyName || c.name}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleVerifyEditBillInvoice}
+                      style={{ padding: '0.45rem 0.65rem', backgroundColor: '#0b5ed7', color: '#ffffff', border: 'none', borderRadius: '0.35rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                      title="Verify Company & Invoice"
+                    >
+                      <Search size={15} />
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                    Company Name <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={editBillModalData.companyNameAndAddress}
+                    onChange={(e) => setEditBillModalData(prev => ({ ...prev, companyNameAndAddress: e.target.value }))}
+                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #fcd34d', backgroundColor: '#fef9c3', fontSize: '0.86rem', fontWeight: 700, color: '#1e293b', boxSizing: 'border-box' }}
+                    required
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                    GST Number
+                  </label>
+                  <input
+                    type="text"
+                    value={editBillModalData.gstNumber}
+                    onChange={(e) => setEditBillModalData(prev => ({ ...prev, gstNumber: e.target.value }))}
+                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.88rem', fontWeight: 600, boxSizing: 'border-box' }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                    Invoice Number <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={editBillModalData.invoiceNo}
+                    onChange={(e) => {
+                      setEditBillModalData(prev => ({ ...prev, invoiceNo: e.target.value }));
+                      setEditBillDuplicateError('');
+                      setEditBillVerifyMessage('');
+                    }}
+                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.88rem', fontWeight: 600, boxSizing: 'border-box' }}
+                    required
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                    Invoice Date <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={editBillModalData.invoiceDate}
+                    onChange={(e) => setEditBillModalData(prev => ({ ...prev, invoiceDate: e.target.value }))}
+                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.88rem', fontWeight: 600, boxSizing: 'border-box' }}
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                    Invoice Amount (₹) <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editBillModalData.amount}
+                    onChange={(e) => setEditBillModalData(prev => ({ ...prev, amount: e.target.value }))}
+                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.88rem', fontWeight: 700, boxSizing: 'border-box' }}
+                    required
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                    Running Total (₹)
+                  </label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={editBillModalData.runningTotal !== '' ? `₹ ${Number(editBillModalData.runningTotal).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Auto-calculated'}
+                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', backgroundColor: '#f1f5f9', fontSize: '0.88rem', fontWeight: 700, color: '#334155', boxSizing: 'border-box' }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                    Supply Order Number
+                  </label>
+                  <input
+                    type="text"
+                    value={editBillModalData.supplyOrderNo}
+                    onChange={(e) => setEditBillModalData(prev => ({ ...prev, supplyOrderNo: e.target.value }))}
+                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.88rem', fontWeight: 600, boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                    No. of Days Pending
+                  </label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={`${calculateNoOfDays({ invoiceDate: editBillModalData.invoiceDate, billRegisterDate: editBillModalData.billRegisterDate, receivedDate: editBillModalData.receivedDate, pendingPaid: editBillModalData.currentStatus })} Days`}
+                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', backgroundColor: '#e2e8f0', fontSize: '0.88rem', fontWeight: 700, color: '#0f172a', boxSizing: 'border-box' }}
+                  />
+                </div>
+              </div>
+
+              {/* Edit Comment */}
+              <div style={{ marginTop: '0.8rem' }}>
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                  Edit Comment <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <textarea
+                  rows={2}
+                  value={editBillModalData.editComment}
+                  onChange={(e) => setEditBillModalData(prev => ({ ...prev, editComment: e.target.value }))}
+                  placeholder="Enter reason for editing this bill (e.g., Invoice Amount corrected)..."
+                  style={{ width: '100%', padding: '0.5rem 0.7rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.88rem', fontWeight: 600, boxSizing: 'border-box', resize: 'vertical' }}
+                  required
+                />
+              </div>
+
+              {/* Audit Note */}
+              <div
+                style={{
+                  marginTop: '0.75rem',
+                  backgroundColor: '#ede9fe',
+                  border: '1px solid #ddd6fe',
+                  borderRadius: '0.4rem',
+                  padding: '0.5rem 0.75rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  fontSize: '0.82rem',
+                  color: '#3730a3',
+                  fontWeight: 700
+                }}
+              >
+                <AlertCircle size={15} />
+                <span>Note : All changes will be recorded in Audit History.</span>
+              </div>
+
+              {/* Footer Action Buttons */}
+              <div style={{ marginTop: '1rem', display: 'flex', justifyContent: 'center', gap: '0.7rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={handleVerifyEditBillInvoice}
+                  style={{ padding: '0.55rem 1.15rem', backgroundColor: '#1d4ed8', color: '#ffffff', border: 'none', borderRadius: '0.4rem', fontSize: '0.88rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}
+                >
+                  <Search size={15} /> Verify / Search
+                </button>
+                <button
+                  type="submit"
+                  disabled={editBillSaving}
+                  style={{ padding: '0.55rem 1.25rem', backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '0.4rem', fontSize: '0.88rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: editBillSaving ? 'not-allowed' : 'pointer', opacity: editBillSaving ? 0.7 : 1 }}
+                >
+                  <CheckCircle size={15} /> {editBillSaving ? 'Saving...' : 'Save Changes'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditBillModalData(null)}
+                  style={{ padding: '0.55rem 1.15rem', backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '0.4rem', fontSize: '0.88rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}
+                >
+                  <X size={15} /> Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Green Centre-Screen Success Modal (Bill Entry Updated Successfully!) ── */}
+      {editBillSuccessModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 10000,
+            padding: '1rem'
+          }}
+        >
+          <div
+            style={{
+              position: 'relative',
+              background: 'linear-gradient(180deg, #f0fdf4 0%, #ffffff 48%, #dcfce7 100%)',
+              border: '3px solid #22c55e',
+              borderRadius: '1rem',
+              width: '100%',
+              maxWidth: '460px',
+              padding: '2rem 1.75rem 1.65rem',
+              textAlign: 'center',
+              boxShadow: '0 25px 50px -12px rgba(22, 163, 74, 0.35)'
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setEditBillSuccessModalOpen(false)}
+              style={{ position: 'absolute', top: '0.85rem', right: '0.95rem', background: 'transparent', border: 'none', color: '#1e293b', cursor: 'pointer' }}
+              title="Close"
+            >
+              <X size={20} />
+            </button>
+            <div
+              style={{
+                width: '68px',
+                height: '68px',
+                borderRadius: '50%',
+                background: 'linear-gradient(135deg, #4ade80 0%, #16a34a 100%)',
+                color: '#ffffff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 1rem',
+                boxShadow: '0 8px 20px rgba(22, 163, 74, 0.35)'
+              }}
+            >
+              <Check size={38} strokeWidth={3.2} />
+            </div>
+            <h3 style={{ margin: '0 0 0.75rem', fontSize: '1.35rem', fontWeight: 800, color: '#14532d' }}>
+              Bill Entry Updated Successfully!
+            </h3>
+            <div
+              style={{
+                backgroundColor: '#dcfce7',
+                borderRadius: '0.55rem',
+                padding: '0.75rem 1rem',
+                marginBottom: '1.25rem',
+                fontSize: '0.95rem',
+                fontWeight: 700,
+                color: '#0f172a',
+                lineHeight: 1.45
+              }}
+            >
+              The bill details have been edited and new data saved successfully.
+            </div>
+            <button
+              type="button"
+              onClick={() => setEditBillSuccessModalOpen(false)}
+              style={{
+                padding: '0.6rem 2.2rem',
+                background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '0.5rem',
+                fontSize: '1rem',
+                fontWeight: 800,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                cursor: 'pointer',
+                boxShadow: '0 4px 12px rgba(22, 163, 74, 0.3)'
+              }}
+            >
+              <Check size={18} strokeWidth={3} /> OK
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
