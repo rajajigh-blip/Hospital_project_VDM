@@ -111,6 +111,42 @@ const RecordRoomDashboard = () => {
   const [historyRecordId, setHistoryRecordId] = useState(null);
   const [issueHistory, setIssueHistory] = useState([]);
 
+  // Admin-Only Default Password Settings (Temporary – Testing Only)
+  const isRecordRoomAdmin = user?.role === 'ADMIN' && user?.username === 'Admin';
+  const [adminPwForm, setAdminPwForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [adminPwMsg, setAdminPwMsg] = useState({ type: '', text: '' });
+
+  const handleUpdateAdminDefaultPassword = (e) => {
+    e.preventDefault();
+    if (!isRecordRoomAdmin) {
+      setAdminPwMsg({ type: 'error', text: 'Admin-க்கு மட்டுமே Default Password Settings அனுமதி உள்ளது.' });
+      return;
+    }
+    const activePw = localStorage.getItem('recordRoomAdminPassword') || 'Admin';
+    if (adminPwForm.currentPassword !== activePw) {
+      setAdminPwMsg({ type: 'error', text: 'தற்போதைய கடவுச்சொல் தவறானது (Case-sensitive) / Current password does not match.' });
+      return;
+    }
+    if (!adminPwForm.newPassword || adminPwForm.newPassword.length < 4) {
+      setAdminPwMsg({ type: 'error', text: 'புதிய கடவுச்சொல் குறைந்தது 4 எழுத்துக்கள் இருக்க வேண்டும்.' });
+      return;
+    }
+    if (adminPwForm.newPassword !== adminPwForm.confirmPassword) {
+      setAdminPwMsg({ type: 'error', text: 'புதிய கடவுச்சொற்கள் பொருந்தவில்லை / New passwords do not match.' });
+      return;
+    }
+    localStorage.setItem('recordRoomAdminPassword', adminPwForm.newPassword);
+    setAdminPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    setAdminPwMsg({ type: 'success', text: 'Admin Default Password வெற்றிகரமாக மாற்றப்பட்டது! (Case-sensitive)' });
+  };
+
+  const handleResetAdminDefaultPassword = () => {
+    if (!isRecordRoomAdmin) return;
+    localStorage.setItem('recordRoomAdminPassword', 'Admin');
+    setAdminPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    setAdminPwMsg({ type: 'success', text: 'Default Password மீண்டும் "Admin" (Temporary – Testing Only) என அமைக்கப்பட்டது.' });
+  };
+
   // Autocomplete state for Record Name
   const [recordNameSearch, setRecordNameSearch] = useState('');
   const [showRecordDropdown, setShowRecordDropdown] = useState(false);
@@ -1146,6 +1182,11 @@ const RecordRoomDashboard = () => {
           <div className={`rr-nav-item ${activeTab === 'BACKUP' ? 'active' : ''}`} onClick={() => setActiveTab('BACKUP')}>
             <Database size={18} /> Backup &amp; Restore
           </div>
+          {isRecordRoomAdmin && (
+            <div className={`rr-nav-item ${activeTab === 'PASSWORD_SETTINGS' ? 'active' : ''}`} onClick={() => setActiveTab('PASSWORD_SETTINGS')}>
+              <Settings size={18} /> Default Password Settings
+            </div>
+          )}
         </div>
         <div className="rr-nav-item" onClick={handleLogout} style={{ marginTop: 'auto', borderTop: '1px solid #334155', paddingTop: '1rem' }}>
           <LogOut size={18} /> Log Out
@@ -1167,6 +1208,81 @@ const RecordRoomDashboard = () => {
 
         {/* LOADING INDICATOR */}
         {loading && <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#38bdf8' }}><RefreshCw className="animate-spin" size={16} /> Syncing database...</div>}
+
+        {/* ADMIN-ONLY DEFAULT PASSWORD SETTINGS */}
+        {activeTab === 'PASSWORD_SETTINGS' && isRecordRoomAdmin && (
+          <div style={{ maxWidth: '560px', backgroundColor: '#ffffff', borderRadius: '0.85rem', padding: '1.5rem', boxShadow: '0 4px 16px rgba(15,23,42,0.08)', border: '1px solid #e2e8f0' }}>
+            <h2 style={{ margin: '0 0 0.4rem', fontSize: '1.2rem', fontWeight: 800, color: '#0f172a' }}>
+              Admin Default Password Settings
+            </h2>
+            <p style={{ margin: '0 0 1rem', fontSize: '0.85rem', color: '#475569', fontWeight: 600 }}>
+              Temporary – Testing Only (Admin-க்கு மட்டுமே அனுமதி • Username &amp; Password இரண்டும் Case-sensitive)
+            </p>
+            {adminPwMsg.text && (
+              <div style={{
+                padding: '0.65rem 0.85rem',
+                borderRadius: '0.45rem',
+                marginBottom: '1rem',
+                fontSize: '0.86rem',
+                fontWeight: 700,
+                backgroundColor: adminPwMsg.type === 'success' ? '#f0fdf4' : '#fef2f2',
+                color: adminPwMsg.type === 'success' ? '#15803d' : '#b91c1c',
+                border: `1px solid ${adminPwMsg.type === 'success' ? '#86efac' : '#fca5a5'}`
+              }}>
+                {adminPwMsg.text}
+              </div>
+            )}
+            <form onSubmit={handleUpdateAdminDefaultPassword} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                  Current Password (Case-sensitive) *
+                </label>
+                <input
+                  type="password"
+                  value={adminPwForm.currentPassword}
+                  onChange={(e) => setAdminPwForm(prev => ({ ...prev, currentPassword: e.target.value }))}
+                  placeholder="Enter current password (default: Admin)"
+                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', fontSize: '0.9rem', boxSizing: 'border-box' }}
+                  required
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                  New Password (Case-sensitive) *
+                </label>
+                <input
+                  type="password"
+                  value={adminPwForm.newPassword}
+                  onChange={(e) => setAdminPwForm(prev => ({ ...prev, newPassword: e.target.value }))}
+                  placeholder="Enter new password"
+                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', fontSize: '0.9rem', boxSizing: 'border-box' }}
+                  required
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.25rem' }}>
+                  Confirm New Password *
+                </label>
+                <input
+                  type="password"
+                  value={adminPwForm.confirmPassword}
+                  onChange={(e) => setAdminPwForm(prev => ({ ...prev, confirmPassword: e.target.value }))}
+                  placeholder="Re-enter new password"
+                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', fontSize: '0.9rem', boxSizing: 'border-box' }}
+                  required
+                />
+              </div>
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.35rem', flexWrap: 'wrap' }}>
+                <button type="submit" className="rr-btn rr-btn-primary">
+                  Update Default Password
+                </button>
+                <button type="button" className="rr-btn rr-btn-secondary" onClick={handleResetAdminDefaultPassword}>
+                  Reset to Default (Admin)
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         {/* 1. DASHBOARD OVERVIEW */}
         {activeTab === 'DASHBOARD' && !selectedAlmirah && (

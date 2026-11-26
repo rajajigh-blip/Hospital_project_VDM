@@ -44,6 +44,25 @@ function LoginForm({ onSwitch }) {
     setError('');
     setLoading(true);
 
+    // Temporary Testing Admin Login (Strict Case-Sensitive: Username "Admin", Password "Admin" or Admin-updated password)
+    const activeAdminPassword = localStorage.getItem('recordRoomAdminPassword') || 'Admin';
+    if (username === 'Admin' && password === activeAdminPassword) {
+      localStorage.setItem('recordRoomToken', 'rr-admin-testing-session');
+      localStorage.setItem('recordRoomUsername', 'Admin');
+      localStorage.setItem('recordRoomRole', 'ADMIN');
+      localStorage.setItem('recordRoomName', 'Admin');
+      setSuccess('Admin உள்நுழைவு வெற்றிகரமாக முடிந்தது! / Admin Login successful!');
+      setLoading(false);
+      setTimeout(() => navigate('/record-room-dashboard'), 700);
+      return;
+    }
+
+    if (username.toLowerCase() === 'admin') {
+      setError('தவறான பயனர் பெயர் அல்லது கடவுச்சொல் (Case-sensitive: Admin / Admin) / Invalid credentials — Username & Password are case-sensitive.');
+      setLoading(false);
+      return;
+    }
+
     try {
       const res = await fetch(`${API_BASE_URL}/api/record-room/login`, {
         method: 'POST',
