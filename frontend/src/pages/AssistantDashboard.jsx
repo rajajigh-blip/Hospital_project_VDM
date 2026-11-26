@@ -811,6 +811,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
   const [editBillModalData, setEditBillModalData] = useState(null);
   const [editBillDuplicateError, setEditBillDuplicateError] = useState('');
   const [editBillVerifyMessage, setEditBillVerifyMessage] = useState('');
+  const [editBillDuplicatePopup, setEditBillDuplicatePopup] = useState(null);
   const [editBillSaving, setEditBillSaving] = useState(false);
   const [editBillSuccessModalOpen, setEditBillSuccessModalOpen] = useState(false);
 
@@ -860,12 +861,31 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
           item.status === 'PAID_CLOSED';
         return {
           bill: item,
+          invoiceNo: String(invoiceNoVal || item.invoiceNo || '').trim(),
+          billRegisterNo: String(item.billRegisterNo || item.billRegisterNumber || '—').trim(),
           tableStatus: isPaidItem ? 'Paid' : 'Pending'
         };
       }
     }
     return null;
   };
+
+  // Live Duplicate Check for Edit Bill Entry Modal (B1 & CMCHIS)
+  const liveEditBillDuplicate = useMemo(() => {
+    if (!editBillModalData) return null;
+    return checkDuplicateInvoiceAcrossPendingAndPaid(
+      editBillModalData.companyCode,
+      editBillModalData.companyNameAndAddress,
+      editBillModalData.invoiceNo,
+      editBillModalData.id
+    );
+  }, [editBillModalData, bills, allBills, paidBills, forwardedBills]);
+
+  const isEditBillSaveDisabled =
+    editBillSaving ||
+    Boolean(liveEditBillDuplicate) ||
+    !String(editBillModalData?.invoiceNo || '').trim() ||
+    !String(editBillModalData?.companyNameAndAddress || '').trim();
 
   const openEditBillModal = (bill) => {
     if (!bill) return;
@@ -880,8 +900,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const resolvedGst = bill.gstNumber || bill.gstNo || (matchedMaster ? (matchedMaster.gstNumber || matchedMaster.gstNo || '') : '');
     const isPaid = String(bill.pendingPaid || '').toLowerCase() === 'paid' || bill.status === 'PAID_CLOSED';
 
+    const initialDup = checkDuplicateInvoiceAcrossPendingAndPaid(
+      resolvedCode,
+      resolvedCompName,
+      bill.invoiceNo || '',
+      bill.id
+    );
+
     setEditBillDuplicateError('');
     setEditBillVerifyMessage('');
+    setEditBillDuplicatePopup(initialDup || null);
     setEditBillModalData({
       id: bill.id,
       originalBill: bill,
@@ -906,6 +934,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     const matched = (masterCompanyList || []).find(
       c => String(c.companyCode || c.code || formatCompanyCode(c.id) || '').trim().toUpperCase() === cleanCode.toUpperCase()
     );
+    const nextCompName = matched ? (matched.companyName || matched.name || editBillModalData?.companyNameAndAddress || '') : (editBillModalData?.companyNameAndAddress || '');
     setEditBillModalData(prev => {
       if (!prev) return prev;
       return {
@@ -917,6 +946,10 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     });
     setEditBillDuplicateError('');
     setEditBillVerifyMessage('');
+    if (editBillModalData) {
+      const dup = checkDuplicateInvoiceAcrossPendingAndPaid(cleanCode, nextCompName, editBillModalData.invoiceNo, editBillModalData.id);
+      if (dup) setEditBillDuplicatePopup(dup);
+    }
   };
 
   const handleVerifyEditBillInvoice = () => {
@@ -930,12 +963,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       editBillModalData.id
     );
     if (dup) {
-      setEditBillDuplicateError(
-        `Duplicate Invoice Detected! Invoice No "${editBillModalData.invoiceNo}" for this supplier already exists in ${dup.tableStatus} Bills (Bill Register No: ${dup.bill.billRegisterNo || '—'}). Duplicate Invoice is not permitted across Pending & Paid tables.`
-      );
+      setEditBillDuplicatePopup(dup);
     } else {
+      setEditBillDuplicatePopup(null);
       setEditBillVerifyMessage(
-        `✓ Verified: Invoice No "${editBillModalData.invoiceNo || '—'}" is unique across both Pending & Paid tables.`
+        `✓ சரிபார்க்கப்பட்டது: Invoice எண் "${editBillModalData.invoiceNo || '—'}" Pending & Paid பட்டியல்களில் நகல் இல்லை. Save Changes செயல்படுத்தப்பட்டது.`
       );
     }
   };
@@ -992,9 +1024,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     // Strict Duplicate Invoice Prevention across BOTH Pending & Paid tables
     const dup = checkDuplicateInvoiceAcrossPendingAndPaid(companyCode, companyNameAndAddress, invoiceNo, id);
     if (dup) {
-      setEditBillDuplicateError(
-        `Duplicate Invoice Blocked! Invoice No "${invoiceNo}" for this supplier already exists in ${dup.tableStatus} Bills (Bill Register No: ${dup.bill.billRegisterNo || '—'}).`
-      );
+      setEditBillDuplicatePopup(dup);
       return;
     }
 
@@ -15551,13 +15581,77 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </div>
               </div>
 
-              {/* Validation / Duplicate Error or Verify Success Banner */}
-              {editBillDuplicateError && (
+              {/* Validation / Duplicate Tamil Red Alert Card or Verify Success Banner */}
+              {liveEditBillDuplicate && (
+                <div
+                  style={{
+                    backgroundColor: '#fef2f2',
+                    border: '1.5px solid #f87171',
+                    borderRadius: '0.55rem',
+                    padding: '0.75rem 0.9rem',
+                    marginBottom: '0.9rem'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
+                    <div
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        minWidth: '34px',
+                        borderRadius: '0.45rem',
+                        backgroundColor: '#dc2626',
+                        color: '#ffffff',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '1.25rem',
+                        fontWeight: 900,
+                        marginTop: '0.1rem'
+                      }}
+                    >
+                      !
+                    </div>
+                    <div style={{ flex: 1, borderLeft: '1px solid #fecaca', paddingLeft: '0.75rem' }}>
+                      <div style={{ fontSize: '0.98rem', fontWeight: 800, color: '#991b1b', marginBottom: '0.35rem' }}>
+                        நகல் Invoice Number கண்டறியப்பட்டது!
+                      </div>
+                      <div style={{ marginBottom: '0.35rem' }}>
+                        <span style={{ display: 'inline-block', backgroundColor: '#fef08a', border: '1px solid #facc15', borderRadius: '0.3rem', padding: '0.15rem 0.5rem', fontSize: '0.88rem', fontWeight: 800, color: '#991b1b' }}>
+                          Invoice எண்: {liveEditBillDuplicate.invoiceNo}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#1e293b', lineHeight: 1.45, marginBottom: '0.35rem' }}>
+                        இந்த நிறுவனத்திற்கு (Supplier) இதே Invoice Number ஏற்கனவே{' '}
+                        <span style={{ color: '#dc2626', fontWeight: 800 }}>
+                          {liveEditBillDuplicate.tableStatus === 'Paid' ? 'Paid Bills' : 'Pending Bills'}
+                        </span>{' '}
+                        பட்டியலில் பதிவு செய்யப்பட்டுள்ளது.
+                      </div>
+                      <div>
+                        <span style={{ display: 'inline-block', backgroundColor: '#fef08a', border: '1px solid #facc15', borderRadius: '0.3rem', padding: '0.15rem 0.5rem', fontSize: '0.86rem', fontWeight: 800, color: '#1e3a8a' }}>
+                          Bill Register Number: <span style={{ color: '#1d4ed8' }}>{liveEditBillDuplicate.billRegisterNo}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'center', fontSize: '0.82rem', fontWeight: 700, color: '#0f172a', marginTop: '0.6rem', lineHeight: 1.45 }}>
+                    எனவே, Pending Bills மற்றும் Paid Bills ஆகிய இரண்டு பட்டியல்களிலும்
+                    <br />
+                    ஒரே நிறுவனத்திற்கு ஒரே Invoice Number மீண்டும் பதிவு செய்ய அனுமதி இல்லை.
+                  </div>
+                  <div style={{ textAlign: 'center', marginTop: '0.5rem' }}>
+                    <span style={{ display: 'inline-block', backgroundColor: '#b91c1c', color: '#ffffff', borderRadius: '0.35rem', padding: '0.28rem 0.9rem', fontSize: '0.85rem', fontWeight: 800 }}>
+                      இந்த Invoice Number-ஐ மீண்டும் பதிவு செய்ய முடியாது.
+                    </span>
+                  </div>
+                </div>
+              )}
+              {editBillDuplicateError && !liveEditBillDuplicate && (
                 <div style={{ backgroundColor: '#fef2f2', border: '1px solid #fca5a5', color: '#b91c1c', borderRadius: '0.4rem', padding: '0.6rem 0.8rem', marginBottom: '0.85rem', fontSize: '0.84rem', fontWeight: 700 }}>
                   ⚠ {editBillDuplicateError}
                 </div>
               )}
-              {editBillVerifyMessage && !editBillDuplicateError && (
+              {editBillVerifyMessage && !liveEditBillDuplicate && !editBillDuplicateError && (
                 <div style={{ backgroundColor: '#f0fdf4', border: '1px solid #86efac', color: '#15803d', borderRadius: '0.4rem', padding: '0.6rem 0.8rem', marginBottom: '0.85rem', fontSize: '0.84rem', fontWeight: 700 }}>
                   {editBillVerifyMessage}
                 </div>
@@ -15670,7 +15764,16 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                       setEditBillDuplicateError('');
                       setEditBillVerifyMessage('');
                     }}
-                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.88rem', fontWeight: 600, boxSizing: 'border-box' }}
+                    onBlur={() => {
+                      const dup = checkDuplicateInvoiceAcrossPendingAndPaid(
+                        editBillModalData.companyCode,
+                        editBillModalData.companyNameAndAddress,
+                        editBillModalData.invoiceNo,
+                        editBillModalData.id
+                      );
+                      if (dup) setEditBillDuplicatePopup(dup);
+                    }}
+                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '0.35rem', border: liveEditBillDuplicate ? '1.5px solid #dc2626' : '1px solid #cbd5e1', backgroundColor: liveEditBillDuplicate ? '#fef2f2' : '#ffffff', fontSize: '0.88rem', fontWeight: 600, boxSizing: 'border-box' }}
                     required
                   />
                 </div>
@@ -15782,20 +15885,139 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
                 </button>
                 <button
                   type="submit"
-                  disabled={editBillSaving}
-                  style={{ padding: '0.55rem 1.25rem', backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '0.4rem', fontSize: '0.88rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: editBillSaving ? 'not-allowed' : 'pointer', opacity: editBillSaving ? 0.7 : 1 }}
+                  disabled={isEditBillSaveDisabled}
+                  title={liveEditBillDuplicate ? 'நகல் Invoice Number கண்டறியப்பட்டுள்ளதால் Save Changes முடக்கப்பட்டுள்ளது.' : 'Save Changes'}
+                  style={{
+                    padding: '0.55rem 1.25rem',
+                    backgroundColor: isEditBillSaveDisabled ? '#9ca3af' : '#16a34a',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '0.4rem',
+                    fontSize: '0.88rem',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    cursor: isEditBillSaveDisabled ? 'not-allowed' : 'pointer',
+                    opacity: isEditBillSaveDisabled ? 0.85 : 1
+                  }}
                 >
                   <CheckCircle size={15} /> {editBillSaving ? 'Saving...' : 'Save Changes'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEditBillModalData(null)}
+                  onClick={() => {
+                    setEditBillModalData(null);
+                    setEditBillDuplicatePopup(null);
+                  }}
                   style={{ padding: '0.55rem 1.15rem', backgroundColor: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '0.4rem', fontSize: '0.88rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}
                 >
                   <X size={15} /> Cancel
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Centre-Screen Red Alert Popup in Tamil (Duplicate Invoice Detected!) ── */}
+      {editBillDuplicatePopup && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.62)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 10001,
+            padding: '1rem'
+          }}
+        >
+          <div
+            style={{
+              position: 'relative',
+              background: 'linear-gradient(180deg, #fef2f2 0%, #ffffff 50%, #fee2e2 100%)',
+              border: '3px solid #dc2626',
+              borderRadius: '1rem',
+              width: '100%',
+              maxWidth: '500px',
+              padding: '1.65rem 1.5rem 1.4rem',
+              textAlign: 'center',
+              boxShadow: '0 25px 50px -12px rgba(220, 38, 38, 0.42)'
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setEditBillDuplicatePopup(null)}
+              style={{ position: 'absolute', top: '0.75rem', right: '0.85rem', background: 'transparent', border: 'none', color: '#7f1d1d', cursor: 'pointer' }}
+              title="Close"
+            >
+              <X size={20} />
+            </button>
+            <div
+              style={{
+                width: '60px',
+                height: '60px',
+                borderRadius: '50%',
+                background: 'linear-gradient(135deg, #ef4444 0%, #b91c1c 100%)',
+                color: '#ffffff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 0.85rem',
+                fontSize: '2rem',
+                fontWeight: 900,
+                boxShadow: '0 8px 20px rgba(220, 38, 38, 0.35)'
+              }}
+            >
+              !
+            </div>
+            <h3 style={{ margin: '0 0 0.65rem', fontSize: '1.22rem', fontWeight: 800, color: '#991b1b' }}>
+              நகல் Invoice Number கண்டறியப்பட்டது!
+            </h3>
+            <div style={{ marginBottom: '0.6rem' }}>
+              <span style={{ display: 'inline-block', backgroundColor: '#fef08a', border: '1px solid #facc15', borderRadius: '0.35rem', padding: '0.2rem 0.65rem', fontSize: '0.95rem', fontWeight: 800, color: '#991b1b' }}>
+                Invoice எண்: {editBillDuplicatePopup.invoiceNo}
+              </span>
+            </div>
+            <p style={{ margin: '0 0 0.6rem', fontSize: '0.9rem', fontWeight: 700, color: '#1e293b', lineHeight: 1.5 }}>
+              இந்த நிறுவனத்திற்கு (Supplier) இதே Invoice Number ஏற்கனவே{' '}
+              <span style={{ color: '#dc2626', fontWeight: 800 }}>
+                {editBillDuplicatePopup.tableStatus === 'Paid' ? 'Paid Bills' : 'Pending Bills'}
+              </span>{' '}
+              பட்டியலில் பதிவு செய்யப்பட்டுள்ளது.
+            </p>
+            <div style={{ marginBottom: '0.7rem' }}>
+              <span style={{ display: 'inline-block', backgroundColor: '#fef08a', border: '1px solid #facc15', borderRadius: '0.35rem', padding: '0.2rem 0.65rem', fontSize: '0.9rem', fontWeight: 800, color: '#1e3a8a' }}>
+                Bill Register Number: <span style={{ color: '#1d4ed8' }}>{editBillDuplicatePopup.billRegisterNo}</span>
+              </span>
+            </div>
+            <p style={{ margin: '0 0 0.75rem', fontSize: '0.84rem', fontWeight: 700, color: '#0f172a', lineHeight: 1.45 }}>
+              எனவே, Pending Bills மற்றும் Paid Bills ஆகிய இரண்டு பட்டியல்களிலும் ஒரே நிறுவனத்திற்கு ஒரே Invoice Number மீண்டும் பதிவு செய்ய அனுமதி இல்லை.
+            </p>
+            <div style={{ marginBottom: '1rem' }}>
+              <span style={{ display: 'inline-block', backgroundColor: '#b91c1c', color: '#ffffff', borderRadius: '0.35rem', padding: '0.3rem 0.9rem', fontSize: '0.88rem', fontWeight: 800 }}>
+                இந்த Invoice Number-ஐ மீண்டும் பதிவு செய்ய முடியாது.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setEditBillDuplicatePopup(null)}
+              style={{
+                padding: '0.55rem 2rem',
+                background: 'linear-gradient(180deg, #ef4444 0%, #b91c1c 100%)',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '0.45rem',
+                fontSize: '0.95rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+                boxShadow: '0 4px 12px rgba(220, 38, 38, 0.3)'
+              }}
+            >
+              சரி / OK
+            </button>
           </div>
         </div>
       )}
