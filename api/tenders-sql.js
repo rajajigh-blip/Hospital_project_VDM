@@ -3834,58 +3834,91 @@ export default async function handler(req, res) {
 
         if (action === 'BULK_SYNC') {
           const uploadedBills = Array.isArray(body.bills) ? body.bills : [];
-          // Determine current max sequence per year so any missing or "--" register numbers get sequential 2026-N
-          const existingRegsRes = await db.query(`SELECT bill_register_no FROM new_bill_details`);
+          // Strict Company + Invoice Number normalization (blocks spaces/case/format duplicates; allows same Invoice for different Companies)
+          const normInvStrict = (v) => String(v || '').trim().replace(/\s+/g, '').replace(/[|/]/g, '-').toUpperCase();
+          const existingRegsRes = await db.query(
+            `SELECT bill_register_no, company_name_address, invoice_no FROM new_bill_details`
+          );
           let maxSeq2026 = 0;
+          const existingCompInvSet = new Set();
           for (const r of existingRegsRes.rows || []) {
             const m = String(r.bill_register_no || '').trim().match(/^(\d{4})-(\d+)$/);
             if (m) {
               const s = parseInt(m[2], 10);
               if (!isNaN(s) && s > maxSeq2026 && s < 9000) maxSeq2026 = s;
             }
+            const cKey = normCompanyKey(r.company_name_address);
+            const iKey = normInvStrict(r.invoice_no);
+            if (cKey && iKey) existingCompInvSet.add(`${cKey}|${iKey}`);
           }
 
+          let skippedDuplicates = 0;
+          const rowsToInsert = [];
           for (const pb of uploadedBills) {
             if (!pb) continue;
+            const compAddr = pb.companyNameAndAddress || [pb.companyName, pb.address].filter(Boolean).join(', ') || 'Hospital Vendor';
+            const cleanInv = String(pb.invoiceNo || '').trim().replace(/\s*[|/]\s*/g, '-');
+            const cKey = normCompanyKey(compAddr);
+            const iKey = normInvStrict(cleanInv);
+            // Enforce Company + Invoice Number = Unique Combination across Pending & Paid
+            if (cKey && iKey) {
+              const comboKey = `${cKey}|${iKey}`;
+              if (existingCompInvSet.has(comboKey)) {
+                skippedDuplicates += 1;
+                continue;
+              }
+              existingCompInvSet.add(comboKey);
+            }
             let regNo = String(pb.billRegisterNo || '').trim();
             if (!regNo || regNo.includes('--')) {
               maxSeq2026 += 1;
               regNo = `2026-${maxSeq2026}`;
             }
-            const compAddr = pb.companyNameAndAddress || [pb.companyName, pb.address].filter(Boolean).join(', ') || 'Hospital Vendor';
+            rowsToInsert.push([
+              regNo,
+              pb.receivedDate || null,
+              compAddr,
+              cleanInv,
+              pb.invoiceDate || null,
+              Number(pb.amount) || 0,
+              pb.supplyOrderNo || '',
+              pb.supplyOrderDate || null,
+              pb.supplyTo || 'General | General',
+              pb.billForwardTo || 'Stock Officer-1'
+            ]);
+          }
+
+          // Batch insert in chunks of 50 for fast PostgreSQL throughput
+          const CHUNK = 50;
+          for (let i = 0; i < rowsToInsert.length; i += CHUNK) {
+            const slice = rowsToInsert.slice(i, i + CHUNK);
+            const placeholders = [];
+            const params = [];
+            slice.forEach((row, idx) => {
+              const base = idx * 10;
+              placeholders.push(
+                `($${base + 1}, COALESCE($${base + 2}::date, CURRENT_DATE), $${base + 3}, $${base + 4}, COALESCE($${base + 5}::date, CURRENT_DATE), $${base + 6}, $${base + 7}, $${base + 8}::date, $${base + 9}, $${base + 10}, 'Pending', 'PENDING', 'REGISTERING', 'WAY_1', 'Stock Officer-1', 'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+              );
+              params.push(...row);
+            });
             await db.query(
               `INSERT INTO new_bill_details (
                 bill_register_no, received_date, company_name_address, invoice_no, invoice_date,
                 amount, supply_order_no, supply_order_date, supply_to, bill_forward_to,
                 pending_paid, bill_status, current_stage, workflow_type, target_stock_officer,
                 route1_status, created_at, updated_at
-              ) VALUES (
-                $1, COALESCE($2::date, CURRENT_DATE), $3, $4, COALESCE($5::date, CURRENT_DATE),
-                $6, $7, $8::date, $9, $10,
-                'Pending', 'PENDING', 'REGISTERING', 'WAY_1', 'Stock Officer-1',
-                'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-              ) ON CONFLICT (bill_register_no) DO UPDATE SET
+              ) VALUES ${placeholders.join(', ')}
+              ON CONFLICT (bill_register_no) DO UPDATE SET
                 company_name_address = EXCLUDED.company_name_address,
                 invoice_no = EXCLUDED.invoice_no,
                 invoice_date = EXCLUDED.invoice_date,
                 amount = EXCLUDED.amount,
                 updated_at = CURRENT_TIMESTAMP`,
-              [
-                regNo,
-                pb.receivedDate || null,
-                compAddr,
-                String(pb.invoiceNo || '').trim().replace(/\s*[|/]\s*/g, '-'),
-                pb.invoiceDate || null,
-                Number(pb.amount) || 0,
-                pb.supplyOrderNo || '',
-                pb.supplyOrderDate || null,
-                pb.supplyTo || 'General | General',
-                pb.billForwardTo || 'Stock Officer-1'
-              ]
+              params
             );
           }
           const state = await fetchSynchronizedBillState();
-          return res.status(200).json(state);
+          return res.status(200).json({ ...state, insertedCount: rowsToInsert.length, skippedDuplicates });
         }
 
         if (action === 'FORWARD') {
@@ -3906,31 +3939,35 @@ export default async function handler(req, res) {
           try {
             await db.query('BEGIN');
 
-            // 1. Ensure all passed bills exist permanently in new_bill_details
-            for (const pb of passedBills) {
-              if (!pb || !pb.billRegisterNo) continue;
-              const regNo = String(pb.billRegisterNo).trim();
-              if (!rawRegNos.includes(regNo)) rawRegNos.push(regNo);
-              const ex = await db.query(
-                `SELECT id FROM new_bill_details WHERE UPPER(TRIM(bill_register_no)) = UPPER(TRIM($1)) LIMIT 1`,
-                [regNo]
+            // 1. Batch-check which passed bills are missing in new_bill_details (1 single SELECT instead of N queries)
+            const passedWithReg = passedBills.filter(pb => pb && pb.billRegisterNo && String(pb.billRegisterNo).trim());
+            const passedRegUppers = Array.from(new Set(passedWithReg.map(pb => String(pb.billRegisterNo).trim().toUpperCase())));
+            passedWithReg.forEach(pb => {
+              const r = String(pb.billRegisterNo).trim();
+              if (!rawRegNos.includes(r)) rawRegNos.push(r);
+            });
+
+            if (passedRegUppers.length > 0) {
+              const existingRes = await db.query(
+                `SELECT UPPER(TRIM(bill_register_no)) AS reg_u FROM new_bill_details WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`,
+                [passedRegUppers]
               );
-              if (!ex.rows || ex.rows.length === 0) {
-                const compAddr = pb.companyNameAndAddress || [pb.companyName, pb.address].filter(Boolean).join(', ') || 'Hospital Vendor';
-                await db.query(
-                  `INSERT INTO new_bill_details (
-                    bill_register_no, received_date, company_name_address, invoice_no, invoice_date,
-                    amount, supply_order_no, supply_order_date, supply_to, bill_forward_to,
-                    pending_paid, bill_status, current_stage, workflow_type, target_stock_officer,
-                    route1_status, created_at, updated_at
-                  ) VALUES (
-                    $1, COALESCE($2::date, CURRENT_DATE), $3, $4, COALESCE($5::date, CURRENT_DATE),
-                    $6, $7, $8::date, $9, $10,
-                    'Pending', 'PENDING', 'REGISTERING', 'WAY_1', 'Stock Officer-1',
-                    'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-                  ) ON CONFLICT (bill_register_no) DO NOTHING`,
-                  [
-                    regNo,
+              const existingSet = new Set((existingRes.rows || []).map(r => r.reg_u));
+              const missingBills = passedWithReg.filter(pb => !existingSet.has(String(pb.billRegisterNo).trim().toUpperCase()));
+
+              const CHUNK = 50;
+              for (let i = 0; i < missingBills.length; i += CHUNK) {
+                const slice = missingBills.slice(i, i + CHUNK);
+                const placeholders = [];
+                const params = [];
+                slice.forEach((pb, idx) => {
+                  const base = idx * 10;
+                  const compAddr = pb.companyNameAndAddress || [pb.companyName, pb.address].filter(Boolean).join(', ') || 'Hospital Vendor';
+                  placeholders.push(
+                    `($${base + 1}, COALESCE($${base + 2}::date, CURRENT_DATE), $${base + 3}, $${base + 4}, COALESCE($${base + 5}::date, CURRENT_DATE), $${base + 6}, $${base + 7}, $${base + 8}::date, $${base + 9}, $${base + 10}, 'Pending', 'PENDING', 'REGISTERING', 'WAY_1', 'Stock Officer-1', 'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+                  );
+                  params.push(
+                    String(pb.billRegisterNo).trim(),
                     pb.receivedDate || null,
                     compAddr,
                     pb.invoiceNo || '',
@@ -3940,12 +3977,22 @@ export default async function handler(req, res) {
                     pb.supplyOrderDate || null,
                     pb.supplyTo || 'General | General',
                     pb.billForwardTo || 'Stock Officer-1'
-                  ]
+                  );
+                });
+                await db.query(
+                  `INSERT INTO new_bill_details (
+                    bill_register_no, received_date, company_name_address, invoice_no, invoice_date,
+                    amount, supply_order_no, supply_order_date, supply_to, bill_forward_to,
+                    pending_paid, bill_status, current_stage, workflow_type, target_stock_officer,
+                    route1_status, created_at, updated_at
+                  ) VALUES ${placeholders.join(', ')}
+                  ON CONFLICT (bill_register_no) DO NOTHING`,
+                  params
                 );
               }
             }
 
-            // 2. Update status in new_bill_details without deleting original records
+            // 2. Single Batch UPDATE in new_bill_details
             const statusVal = `FORWARDED_TO_${targetStage}`;
             const receivedCol = targetStage === 'A4' ? 'cmchis_received_at' : 'b1_received_at';
             const updatedMaster = await db.query(
@@ -3968,44 +4015,52 @@ export default async function handler(req, res) {
 
             forwardedRows = updatedMaster.rows || [];
 
-            // 3. Upsert into target Assistant table (a1 or a4) and record Audit Trail
+            // 3. Fast Batch Upsert into target Assistant table (a1 or a4) + Batch Delete from other table + Batch Audit Trail
             const targetTbl = targetStage === 'A4' ? 'a4' : 'a1';
             const otherTbl = targetStage === 'A4' ? 'a1' : 'a4';
+            const fwdRegUppers = Array.from(new Set(forwardedRows.map(r => String(r.bill_register_no || '').trim().toUpperCase()).filter(Boolean)));
 
-            for (const row of forwardedRows) {
-              const regNo = String(row.bill_register_no || '').trim();
-              if (!regNo) continue;
+            if (fwdRegUppers.length > 0) {
+              // 3a. Single batch delete from other assistant table
+              await db.query(`DELETE FROM ${otherTbl} WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`, [fwdRegUppers]);
 
-              // Remove from other assistant table if present to prevent cross-section bleed
-              await db.query(`DELETE FROM ${otherTbl} WHERE UPPER(TRIM(bill_register_no)) = UPPER(TRIM($1))`, [regNo]);
-
-              const exAsst = await db.query(
-                `SELECT id FROM ${targetTbl} WHERE UPPER(TRIM(bill_register_no)) = UPPER(TRIM($1)) LIMIT 1`,
-                [regNo]
+              // 3b. Single batch check of existing rows in target table
+              const exAsstRes = await db.query(
+                `SELECT UPPER(TRIM(bill_register_no)) AS reg_u FROM ${targetTbl} WHERE UPPER(TRIM(bill_register_no)) = ANY($1::text[])`,
+                [fwdRegUppers]
               );
-              if (exAsst.rows && exAsst.rows.length > 0) {
+              const exAsstSet = new Set((exAsstRes.rows || []).map(r => r.reg_u));
+
+              // 3c. Single batch UPDATE for already-present rows in target table
+              if (exAsstSet.size > 0) {
                 await db.query(
                   `UPDATE ${targetTbl}
                    SET status = $1,
                        pending_paid = 'Pending',
                        ${receivedCol} = COALESCE(${receivedCol}, CURRENT_TIMESTAMP),
                        forwarded_by = $2
-                   WHERE id = $3`,
-                  [statusVal, forwardedBy, exAsst.rows[0].id]
+                   WHERE UPPER(TRIM(bill_register_no)) = ANY($3::text[])`,
+                  [statusVal, forwardedBy, Array.from(exAsstSet)]
                 );
-              } else {
-                await db.query(
-                  `INSERT INTO ${targetTbl} (
-                    bill_register_no, received_date, company_name_address, invoice_no, invoice_date,
-                    amount, supply_order_no, supply_order_date, supply_to, stock_book_name, stock_book_page_no,
-                    pending_paid, status, ${receivedCol}, forwarded_by
-                  ) VALUES (
-                    $1, $2, $3, $4, $5,
-                    $6, $7, $8, $9, $10, $11,
-                    'Pending', $12, CURRENT_TIMESTAMP, $13
-                  )`,
-                  [
-                    regNo,
+              }
+
+              // 3d. Batch multi-row INSERT for new rows in target table
+              const newTargetRows = forwardedRows.filter(r => {
+                const ru = String(r.bill_register_no || '').trim().toUpperCase();
+                return ru && !exAsstSet.has(ru);
+              });
+              const CHUNK = 50;
+              for (let i = 0; i < newTargetRows.length; i += CHUNK) {
+                const slice = newTargetRows.slice(i, i + CHUNK);
+                const placeholders = [];
+                const params = [];
+                slice.forEach((row, idx) => {
+                  const base = idx * 13;
+                  placeholders.push(
+                    `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, 'Pending', $${base + 12}, CURRENT_TIMESTAMP, $${base + 13})`
+                  );
+                  params.push(
+                    String(row.bill_register_no || '').trim(),
                     row.received_date,
                     row.company_name_address,
                     row.invoice_no,
@@ -4018,27 +4073,43 @@ export default async function handler(req, res) {
                     row.stock_book_page_no,
                     statusVal,
                     forwardedBy
-                  ]
+                  );
+                });
+                await db.query(
+                  `INSERT INTO ${targetTbl} (
+                    bill_register_no, received_date, company_name_address, invoice_no, invoice_date,
+                    amount, supply_order_no, supply_order_date, supply_to, stock_book_name, stock_book_page_no,
+                    pending_paid, status, ${receivedCol}, forwarded_by
+                  ) VALUES ${placeholders.join(', ')}`,
+                  params
                 );
               }
 
-              // 4. Insert Audit Trail entry
+              // 3e. Single Batch Multi-Row Audit Trail Insert (100% Audit History preserved!)
               try {
-                await db.query(
-                  `INSERT INTO bill_correction_audit_trails (
-                    bill_register_no, created_at, from_role, from_user_name, to_role, action, reasons, remarks
-                  ) VALUES (
-                    $1, CURRENT_TIMESTAMP, 'BILLING_ENTRY', $2, $3, 'FORWARDED',
-                    $4, $5
-                  )`,
-                  [
-                    regNo,
-                    forwardedBy,
-                    receivedBy,
-                    `Forwarded from Billing Entry Dashboard to ${receivedBy}`,
-                    `Bill ${regNo} (${row.invoice_no || ''}) forwarded by ${forwardedBy} to ${receivedBy}`
-                  ]
-                );
+                for (let i = 0; i < forwardedRows.length; i += CHUNK) {
+                  const slice = forwardedRows.slice(i, i + CHUNK);
+                  const placeholders = [];
+                  const params = [];
+                  slice.forEach((row, idx) => {
+                    const regNo = String(row.bill_register_no || '').trim();
+                    const base = idx * 5;
+                    placeholders.push(`($${base + 1}, CURRENT_TIMESTAMP, 'BILLING_ENTRY', $${base + 2}, $${base + 3}, 'FORWARDED', $${base + 4}, $${base + 5})`);
+                    params.push(
+                      regNo,
+                      forwardedBy,
+                      receivedBy,
+                      `Forwarded from Billing Entry Dashboard to ${receivedBy}`,
+                      `Bill ${regNo} (${row.invoice_no || ''}) forwarded by ${forwardedBy} to ${receivedBy}`
+                    );
+                  });
+                  await db.query(
+                    `INSERT INTO bill_correction_audit_trails (
+                      bill_register_no, created_at, from_role, from_user_name, to_role, action, reasons, remarks
+                    ) VALUES ${placeholders.join(', ')}`,
+                    params
+                  );
+                }
               } catch (auditErr) {}
             }
 

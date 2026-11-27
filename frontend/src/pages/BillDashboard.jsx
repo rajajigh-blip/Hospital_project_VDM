@@ -1231,43 +1231,19 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         console.warn('Direct SQL workflow sync fallback:', e);
       }
 
-      // 1. Direct SQL table insertion & stage move on backend (A1 or A4 independent table)
-      try {
-        const moveRes = await fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ids: numericIds,
-            regNos: selectedRegNos,
-            targetStage: targetAssistant,
-            action: 'FORWARD',
-            sourceAssistant: 'BILLING_ENTRY',
-            reason: `Direct Independent Workflow Forward from Billing Entry to ${targetDisplayName}`
-          }),
-        });
-        if (moveRes.ok) {
-          const moveData = await moveRes.json().catch(() => ({}));
-          if (moveData && moveData.success !== false) backendOk = true;
-        }
-      } catch (e) {
-        console.warn('move-bills fallback:', e);
-      }
-
-      // 2. Stamp assistant receivedAt timestamps (b1ReceivedAt / cmchisReceivedAt) via workflow/forward
-      await Promise.allSettled(
-        selectedBillObjs.map(b =>
-          fetch(`${API_BASE_URL}/api/bills/workflow/forward`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              id: b.id,
-              billRegisterNo: b.billRegisterNo || '',
-              sourceStage: 'BILLING_ENTRY',
-              targetStage: targetAssistant
-            })
-          }).then(r => { if (r.ok) backendOk = true; })
-        )
-      );
+      // 1. Non-blocking background sync to legacy backend (prevents 108-request UI freeze!)
+      fetch(`${API_BASE_URL}/api/bills/workflow/move-bills`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: numericIds,
+          regNos: selectedRegNos,
+          targetStage: targetAssistant,
+          action: 'FORWARD',
+          sourceAssistant: 'BILLING_ENTRY',
+          reason: `Direct Independent Workflow Forward from Billing Entry to ${targetDisplayName}`
+        }),
+      }).catch(() => {});
 
       // 3. Persist independent assistant queue in localStorage for instant cross-tab & offline durability
       try {

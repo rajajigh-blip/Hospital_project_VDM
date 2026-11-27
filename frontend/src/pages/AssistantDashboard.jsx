@@ -2960,17 +2960,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         cleanData = [];
         const nowTs = Date.now();
 
-        // Execute all fetches concurrently with strict timeouts so no single endpoint can ever block loading for 5 minutes
+        // Fast Receiving Optimisation: prioritise direct PostgreSQL (/api/bills-workflow-sync) with tight non-blocking timeouts on legacy Render endpoints
         const [syncSettled, tableSettled, masterSettled, rcSettled] = await Promise.allSettled([
           ['A1', 'A2', 'A3', 'A4'].includes(apiTableEndpoint)
-            ? fetchWithTimeout(`/api/bills-workflow-sync?_t=${nowTs}`, { cache: 'no-store' }, 9000)
+            ? fetchWithTimeout(`/api/bills-workflow-sync?_t=${nowTs}`, { cache: 'no-store' }, 5000)
             : Promise.resolve(null),
-          fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/${apiTableEndpoint}?size=10000&_t=${nowTs}`, { headers, cache: 'no-store' }, 6000),
+          fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/${apiTableEndpoint}?size=10000&_t=${nowTs}`, { headers, cache: 'no-store' }, 2500),
           ['A1', 'A2', 'A3', 'A4'].includes(apiTableEndpoint)
-            ? fetchWithTimeout(`${API_BASE_URL}/api/bills/master?size=10000&_t=${nowTs}`, { headers, cache: 'no-store' }, 6000)
+            ? fetchWithTimeout(`${API_BASE_URL}/api/bills/master?size=10000&_t=${nowTs}`, { headers, cache: 'no-store' }, 2500)
             : Promise.resolve(null),
           apiTableEndpoint === 'A1'
-            ? fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/RC?size=10000&_t=${nowTs}`, { headers, cache: 'no-store' }, 5000)
+            ? fetchWithTimeout(`${API_BASE_URL}/api/assistant-tables/RC?size=10000&_t=${nowTs}`, { headers, cache: 'no-store' }, 2000)
             : Promise.resolve(null)
         ]);
 
