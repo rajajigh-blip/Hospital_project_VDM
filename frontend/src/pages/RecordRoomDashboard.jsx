@@ -9,7 +9,7 @@ import {
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import tnLogo from '../asserts/tn_logo.jpg';
+import tnLogo from '../../asserts/tn_logo.jpg';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://api.ghvdm.org';
 

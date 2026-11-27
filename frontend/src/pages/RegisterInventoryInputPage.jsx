@@ -8,7 +8,7 @@ import {
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import tnLogo from '../asserts/tn_logo.jpg';
+import tnLogo from '../../asserts/tn_logo.jpg';
 
 const DEPARTMENTS_LIST = [
   'Administration',
