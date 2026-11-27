@@ -3994,7 +3994,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => { setEntryMode('single'); setError(''); setSuccessMsg(''); }}
+                        onClick={() => { setEntryMode('single'); setIsSidebarCollapsed(false); setError(''); setSuccessMsg(''); }}
                         style={{ padding: '0.3rem 0.75rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', color: '#334155', fontWeight: '700', fontSize: '0.76rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
                       >
                         <ArrowLeft size={13} /> Back to Single Bill Entry
@@ -4055,9 +4055,25 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 </div>
               )}
 
-            <div className="bill-entry-split-layout" style={{ flex: 1, minHeight: 0 }}>
-              {/* Left Column: Form Section */}
-              <div className="bill-form-scroll-container">
+            <div
+              className="bill-entry-split-layout"
+              style={{
+                flex: 1,
+                minHeight: 0,
+                ...(entryMode === 'bulk'
+                  ? { display: 'flex', flexDirection: 'column', gridTemplateColumns: '1fr', width: '100%', maxWidth: '100%' }
+                  : {})
+              }}
+            >
+              {/* Left Column: Form Section (Expands to Full Screen Width in Bulk Upload Mode) */}
+              <div
+                className="bill-form-scroll-container"
+                style={
+                  entryMode === 'bulk'
+                    ? { width: '100%', maxWidth: '100%', flex: '1 1 100%', minWidth: 0, borderRight: 'none', paddingRight: '0.5rem' }
+                    : undefined
+                }
+              >
                 <div className="bill-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '1.1rem' }}>
                   <div>
                     <h1 style={{ margin: 0, fontSize: '1.45rem', fontWeight: '800', color: '#1e293b' }}>New Bill Entry</h1>
@@ -4077,7 +4093,11 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        setEntryMode(prev => prev === 'bulk' ? 'single' : 'bulk');
+                        setEntryMode(prev => {
+                const nextMode = prev === 'bulk' ? 'single' : 'bulk';
+                setIsSidebarCollapsed(nextMode === 'bulk');
+                return nextMode;
+              });
                         setError('');
                         setSuccessMsg('');
                       }}
@@ -5658,7 +5678,8 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 )}
               </div>
 
-              {/* Right Column: Registered Bills Box */}
+              {/* Right Column: Registered Bills Box (Hidden in Bulk Upload Mode so Bulk Screen expands to full width) */}
+              {entryMode !== 'bulk' && (
               <div className="bill-table-list-container">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexShrink: 0, flexWrap: 'wrap', gap: '0.6rem' }}>
                   <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '700', color: '#1e293b' }}>Registered Bills</h3>
@@ -5996,6 +6017,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                   </table>
                 </div>
               </div>
+              )}
             </div>
             </div>
           )}
