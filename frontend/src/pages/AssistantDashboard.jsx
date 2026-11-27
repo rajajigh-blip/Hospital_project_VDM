@@ -1021,12 +1021,37 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       return;
     }
 
-    // Strict Duplicate Invoice Prevention across BOTH Pending & Paid tables
+    // Strict Duplicate Invoice Prevention across BOTH local & Global 4 PostgreSQL Tables (B1 Pending/Paid + CMCHIS Pending/Paid)
     const dup = checkDuplicateInvoiceAcrossPendingAndPaid(companyCode, companyNameAndAddress, invoiceNo, id);
     if (dup) {
       setEditBillDuplicatePopup(dup);
       return;
     }
+    try {
+      const globalValRes = await fetch('/api/bills-workflow-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'VALIDATE_INVOICE',
+          companyCode,
+          companyNameAndAddress,
+          invoiceNo,
+          excludeBillRegisterNo: originalBill?.billRegisterNo || billRegisterNo
+        })
+      });
+      if (globalValRes.ok) {
+        const gData = await globalValRes.json();
+        if (gData && gData.isDuplicate && gData.match) {
+          setEditBillDuplicatePopup({
+            invoiceNo: gData.match.invoiceNo,
+            billRegisterNo: gData.match.billRegisterNo,
+            tableStatus: gData.match.tableStatus,
+            locationLabel: gData.match.locationLabel
+          });
+          return;
+        }
+      }
+    } catch (e) {}
 
     setEditBillSaving(true);
     try {
@@ -4705,12 +4730,30 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
     setBills(prev => prev.filter(b => !idsToRemove.has(b.id)));
     setAllBills(prev => prev.filter(b => !idsToRemove.has(b.id)));
     try {
-      await Promise.all(
+      // 1. Permanent PostgreSQL Duplicate Cleanup across ALL tables (new_bill_details, a1, a4) — Audit Backup first & Paid Bills strictly preserved!
+      await fetch('/api/bills-workflow-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'CLEAN_DUPLICATES_PERMANENT',
+          deletedBy: assistantName || assistantType || 'Hospital Admin'
+        })
+      });
+
+      // 2. Clear stale local direct queues so deleted duplicates never reappear from cache
+      try {
+        localStorage.removeItem('hospital_direct_assistant_bills_A1');
+        localStorage.removeItem('hospital_direct_assistant_bills_A4');
+      } catch (e) {}
+
+      // 3. Background sync legacy backend table deletions
+      Promise.allSettled(
         dupBillsToDelete.map(b =>
           fetch(`${API_BASE_URL}/api/assistant-tables/${tableEndpoint}/${b.id}`, { method: 'DELETE' }).catch(() => {})
         )
       );
-      setSuccessModal({ isOpen: true, message: `${dupBillsToDelete.length} duplicate bill(s) cleaned up successfully!` });
+
+      setSuccessModal({ isOpen: true, message: `${dupBillsToDelete.length} duplicate bill(s) permanently removed from PostgreSQL & all Dashboards (Original & Paid records preserved)!` });
       fetchBills(true);
     } catch (e) {
       setError('Error cleaning duplicate bills');

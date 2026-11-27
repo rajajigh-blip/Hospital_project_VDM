@@ -2539,7 +2539,35 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         billForwardTo: formData.billForwardTo || 'Stock Officer-1'
       };
 
-      // 1. Direct PostgreSQL insert/upsert into new_bill_details so bill is guaranteed saved in PostgreSQL immediately
+      // 0. Global 4-Table Duplicate Invoice Validation (B1 Pending, B1 Paid, CMCHIS Pending, CMCHIS Paid + Billing Entry)
+      try {
+        const valRes = await fetch('/api/bills-workflow-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'VALIDATE_INVOICE',
+            companyCode: matchedMasterComp?.companyCode || matchedMasterComp?.code || '',
+            companyName: formData.companyName,
+            companyNameAndAddress: directSqlBillPayload.companyNameAndAddress,
+            invoiceNo: directSqlBillPayload.invoiceNo
+          })
+        });
+        if (valRes.ok) {
+          const valData = await valRes.json();
+          if (valData && valData.isDuplicate && valData.match) {
+            const m = valData.match;
+            setError(
+              `நகல் Invoice Number கண்டறியப்பட்டது! Invoice எண் "${m.invoiceNo}" இந்த நிறுவனத்திற்கு ஏற்கனவே ${m.locationLabel} பட்டியலில் (Bill Register No: ${m.billRegisterNo}) பதிவு செய்யப்பட்டுள்ளது. புதிய Bill Entry தடுக்கப்பட்டது.`
+            );
+            setIsSubmitting(false);
+            return;
+          }
+        }
+      } catch (valErr) {
+        console.warn('Global duplicate validation warning:', valErr);
+      }
+
+      // 1. Direct PostgreSQL insert/upsert into new_bill_details (with Advisory Lock + 4-Table Uniqueness)
       let sqlSavedOk = false;
       try {
         const sqlRes = await fetch('/api/bills-workflow-sync', {
@@ -2551,6 +2579,15 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           })
         });
         if (sqlRes.ok) {
+          const sqlJson = await sqlRes.json().catch(() => ({}));
+          if (sqlJson && sqlJson.duplicateBlocked && sqlJson.duplicateMatch) {
+            const m = sqlJson.duplicateMatch;
+            setError(
+              `நகல் Invoice Number தடுக்கப்பட்டது! Invoice எண் "${m.invoiceNo}" ஏற்கனவே ${m.locationLabel} பட்டியலில் (Bill Register No: ${m.billRegisterNo}) உள்ளது.`
+            );
+            setIsSubmitting(false);
+            return;
+          }
           sqlSavedOk = true;
         }
       } catch (sqlErr) {
