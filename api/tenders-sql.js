@@ -4809,6 +4809,206 @@ export default async function handler(req, res) {
       }
     }
 
+    // 21. Record Room Master Register Inventory (`record_room_register_inventory`)
+    // Shared Master DB between standalone Register Inventory Input (/register-input) & Record Room Dashboard
+    if (route === 'record-room-inventory') {
+      await safeExec(
+        db,
+        `CREATE TABLE IF NOT EXISTS record_room_register_inventory (
+          id BIGSERIAL PRIMARY KEY,
+          ref_no VARCHAR(100) NOT NULL,
+          record_type VARCHAR(32) DEFAULT 'DEPARTMENT',
+          employee_name VARCHAR(255) NOT NULL,
+          designation VARCHAR(255) DEFAULT '',
+          department_or_ward VARCHAR(255) NOT NULL,
+          register_name VARCHAR(500) NOT NULL,
+          received_date VARCHAR(32) DEFAULT '',
+          period_from VARCHAR(32) DEFAULT '',
+          period_to VARCHAR(32) DEFAULT '',
+          rack_no VARCHAR(64) DEFAULT '',
+          shelf_no VARCHAR(64) DEFAULT '',
+          retention_period VARCHAR(64) DEFAULT '5 Years',
+          source VARCHAR(64) DEFAULT 'REGISTER_INPUT',
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );`
+      );
+
+      if (req.method === 'GET') {
+        const format = String(req.query.format || '').toLowerCase();
+        const result = await db.query(
+          `SELECT * FROM record_room_register_inventory ORDER BY id DESC`
+        );
+        const rows = (result.rows || []).map((r) => ({
+          id: Number(r.id),
+          refNo: r.ref_no || '',
+          recordType: r.record_type || 'DEPARTMENT',
+          submittedBy: r.employee_name || '',
+          employeeName: r.employee_name || '',
+          designation: r.designation || '',
+          department: r.department_or_ward || '',
+          departmentOrWard: r.department_or_ward || '',
+          registerName: r.register_name || '',
+          receivedDate: r.received_date || '',
+          periodFrom: r.period_from || '',
+          periodTo: r.period_to || '',
+          rackNo: r.rack_no || '',
+          shelfNo: r.shelf_no || '',
+          retentionPeriod: r.retention_period || '5 Years',
+          source: r.source || 'REGISTER_INPUT',
+          createdAt: r.created_at,
+          updatedAt: r.updated_at
+        }));
+
+        if (format === 'sql') {
+          const esc = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`;
+          const lines = [
+            '-- GHVDM Record Room Master Register Inventory SQL Backup',
+            `-- Generated At: ${new Date().toISOString()}`,
+            `-- Total Records: ${rows.length}`,
+            '',
+            `CREATE TABLE IF NOT EXISTS record_room_register_inventory (`,
+            `  id BIGSERIAL PRIMARY KEY,`,
+            `  ref_no VARCHAR(100) NOT NULL,`,
+            `  record_type VARCHAR(32) DEFAULT 'DEPARTMENT',`,
+            `  employee_name VARCHAR(255) NOT NULL,`,
+            `  designation VARCHAR(255) DEFAULT '',`,
+            `  department_or_ward VARCHAR(255) NOT NULL,`,
+            `  register_name VARCHAR(500) NOT NULL,`,
+            `  received_date VARCHAR(32) DEFAULT '',`,
+            `  period_from VARCHAR(32) DEFAULT '',`,
+            `  period_to VARCHAR(32) DEFAULT '',`,
+            `  rack_no VARCHAR(64) DEFAULT '',`,
+            `  shelf_no VARCHAR(64) DEFAULT '',`,
+            `  retention_period VARCHAR(64) DEFAULT '5 Years',`,
+            `  source VARCHAR(64) DEFAULT 'REGISTER_INPUT',`,
+            `  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP`,
+            `);`,
+            ''
+          ];
+          rows.forEach((r) => {
+            lines.push(
+              `INSERT INTO record_room_register_inventory (ref_no, record_type, employee_name, designation, department_or_ward, register_name, received_date, period_from, period_to, rack_no, shelf_no, retention_period, source) VALUES (${esc(r.refNo)}, ${esc(r.recordType)}, ${esc(r.employeeName)}, ${esc(r.designation)}, ${esc(r.departmentOrWard)}, ${esc(r.registerName)}, ${esc(r.receivedDate)}, ${esc(r.periodFrom)}, ${esc(r.periodTo)}, ${esc(r.rackNo)}, ${esc(r.shelfNo)}, ${esc(r.retentionPeriod)}, ${esc(r.source)});`
+            );
+          });
+          res.setHeader('Content-Type', 'application/sql; charset=utf-8');
+          res.setHeader('Content-Disposition', `attachment; filename="GHVDM_Record_Room_Master_DB_${new Date().toISOString().slice(0, 10)}.sql"`);
+          return res.status(200).send(lines.join('\n'));
+        }
+
+        return res.status(200).json({ success: true, records: rows, total: rows.length });
+      }
+
+      if (req.method === 'POST') {
+        const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+        const recordType = String(body.recordType || 'DEPARTMENT').toUpperCase() === 'WARD' ? 'WARD' : 'DEPARTMENT';
+        const employeeName = String(body.employeeName || body.submittedBy || '').trim();
+        const designation = String(body.designation || '').trim();
+        const departmentOrWard = String(body.departmentOrWard || body.department || '').trim();
+        const registerName = String(body.registerName || '').trim();
+        const receivedDate = String(body.receivedDate || new Date().toISOString().slice(0, 10)).trim();
+        const periodFrom = String(body.periodFrom || '').trim();
+        const periodTo = String(body.periodTo || '').trim();
+        const rackNo = String(body.rackNo || '').trim();
+        const shelfNo = String(body.shelfNo || '').trim();
+        const retentionPeriod = String(body.retentionPeriod || '5 Years').trim();
+        const source = String(body.source || 'REGISTER_INPUT').trim();
+
+        if (!employeeName || !departmentOrWard || !registerName) {
+          return res.status(400).json({ success: false, error: 'Employee Name, Department/Ward, and Register Name are required.' });
+        }
+
+        // Auto-generate sequential Ref No if not provided
+        let refNo = String(body.refNo || '').trim();
+        if (!refNo) {
+          const year = new Date().getFullYear();
+          const countRes = await db.query(`SELECT COUNT(*)::int AS cnt FROM record_room_register_inventory`);
+          const nextNum = Number(countRes.rows[0]?.cnt || 0) + 1;
+          refNo = `RR/${year}/${String(nextNum).padStart(4, '0')}`;
+        }
+
+        const ins = await db.query(
+          `INSERT INTO record_room_register_inventory
+            (ref_no, record_type, employee_name, designation, department_or_ward, register_name, received_date, period_from, period_to, rack_no, shelf_no, retention_period, source, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW(),NOW())
+           RETURNING *`,
+          [refNo, recordType, employeeName, designation, departmentOrWard, registerName, receivedDate, periodFrom, periodTo, rackNo, shelfNo, retentionPeriod, source]
+        );
+        const r = ins.rows[0];
+        return res.status(200).json({
+          success: true,
+          record: {
+            id: Number(r.id),
+            refNo: r.ref_no,
+            recordType: r.record_type,
+            submittedBy: r.employee_name,
+            employeeName: r.employee_name,
+            designation: r.designation,
+            department: r.department_or_ward,
+            departmentOrWard: r.department_or_ward,
+            registerName: r.register_name,
+            receivedDate: r.received_date,
+            periodFrom: r.period_from,
+            periodTo: r.period_to,
+            rackNo: r.rack_no,
+            shelfNo: r.shelf_no,
+            retentionPeriod: r.retention_period,
+            source: r.source,
+            createdAt: r.created_at
+          }
+        });
+      }
+
+      if (req.method === 'PUT') {
+        const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+        const id = Number(body.id || req.query.id);
+        if (!id) return res.status(400).json({ success: false, error: 'Record ID is required.' });
+        const upd = await db.query(
+          `UPDATE record_room_register_inventory
+           SET ref_no = COALESCE(NULLIF($2, ''), ref_no),
+               record_type = COALESCE(NULLIF($3, ''), record_type),
+               employee_name = COALESCE(NULLIF($4, ''), employee_name),
+               designation = $5,
+               department_or_ward = COALESCE(NULLIF($6, ''), department_or_ward),
+               register_name = COALESCE(NULLIF($7, ''), register_name),
+               received_date = $8,
+               period_from = $9,
+               period_to = $10,
+               rack_no = $11,
+               shelf_no = $12,
+               retention_period = COALESCE(NULLIF($13, ''), retention_period),
+               updated_at = NOW()
+           WHERE id = $1
+           RETURNING *`,
+          [
+            id,
+            String(body.refNo || '').trim(),
+            String(body.recordType || '').trim(),
+            String(body.employeeName || body.submittedBy || '').trim(),
+            String(body.designation || '').trim(),
+            String(body.departmentOrWard || body.department || '').trim(),
+            String(body.registerName || '').trim(),
+            String(body.receivedDate || '').trim(),
+            String(body.periodFrom || '').trim(),
+            String(body.periodTo || '').trim(),
+            String(body.rackNo || '').trim(),
+            String(body.shelfNo || '').trim(),
+            String(body.retentionPeriod || '').trim()
+          ]
+        );
+        return res.status(200).json({ success: true, record: upd.rows[0] || null });
+      }
+
+      if (req.method === 'DELETE') {
+        const id = Number(req.query.id || (req.body && req.body.id));
+        if (!id) return res.status(400).json({ success: false, error: 'Record ID is required.' });
+        await db.query(`DELETE FROM record_room_register_inventory WHERE id = $1`, [id]);
+        return res.status(200).json({ success: true, deletedId: id });
+      }
+
+      return res.status(405).json({ error: 'Method not allowed' });
+    }
+
     return res.status(404).json({ error: `Unknown route: ${route}` });
   } catch (err) {
     console.error('tenders-sql error:', err);

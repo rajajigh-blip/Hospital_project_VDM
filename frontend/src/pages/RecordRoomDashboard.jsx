@@ -85,6 +85,22 @@ const formatDateDMY = (val) => {
   return s;
 };
 
+const computeDestructionDate = (periodTo, retentionPeriod) => {
+  const ret = String(retentionPeriod || '').trim();
+  if (!ret) return '—';
+  if (ret.toLowerCase().includes('permanent') || ret.includes('நிரந்தரம்')) {
+    return 'நிரந்தரம் (Permanent)';
+  }
+  const yearsMatch = ret.match(/(\d+)/);
+  if (!yearsMatch) return ret;
+  const yrs = parseInt(yearsMatch[1], 10);
+  if (!periodTo || !/^\d{4}-\d{2}-\d{2}/.test(String(periodTo))) {
+    return `${yrs} ஆண்டுகளுக்குப் பிறகு`;
+  }
+  const [y, m, d] = String(periodTo).substring(0, 10).split('-').map(Number);
+  return `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y + yrs}`;
+};
+
 const generateNextRefNo = (list) => {
   const year = new Date().getFullYear();
   const prefix = `RR/${year}/`;
@@ -209,6 +225,17 @@ const RecordRoomDashboard = () => {
 
     setToken(savedToken);
     setUser({ username: savedUsername, role: savedRole, name: savedName });
+
+    // Sync with Shared Master PostgreSQL DB (/api/record-room-inventory)
+    fetch('/api/record-room-inventory')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.records)) {
+          setEntries(data.records);
+          localStorage.setItem(STORAGE_KEYS.ENTRIES, JSON.stringify(data.records));
+        }
+      })
+      .catch(() => {});
   }, [navigate]);
 
   // Keep auto Ref No synced when not editing
@@ -253,7 +280,7 @@ const RecordRoomDashboard = () => {
     return null;
   };
 
-  const handleSaveNew = (e) => {
+  const handleSaveNew = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (editingId) {
       showToast('error', 'தற்போது Edit நிலையில் உள்ளது. புதுப்பிக்க "Update / புதுப்பி" பொத்தானை அழுத்தவும்.');
@@ -264,20 +291,35 @@ const RecordRoomDashboard = () => {
       showToast('error', err);
       return;
     }
-    const newRecord = {
+    let newRecord = {
       id: Date.now(),
       ...form,
+      employeeName: form.submittedBy,
+      departmentOrWard: form.department,
+      recordType: 'DEPARTMENT',
+      source: 'RECORD_ROOM',
       refNo: form.refNo || generateNextRefNo(entries),
       createdAt: new Date().toISOString()
     };
+    try {
+      const res = await fetch('/api/record-room-inventory', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newRecord)
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.record) newRecord = { ...newRecord, ...data.record };
+      }
+    } catch {}
     const nextList = [newRecord, ...entries];
     persistEntries(nextList);
     logAudit('SAVE_REGISTER', `Saved ${newRecord.refNo} (${newRecord.department} - ${newRecord.registerName}, Rack ${newRecord.rackNo}, Shelf ${newRecord.shelfNo})`);
-    showToast('success', `பதிவு வெற்றிகரமாகச் சேமிக்கப்பட்டது! (${newRecord.refNo})`);
+    showToast('success', `பதிவு வெற்றிகரமாக Master Database-ல் சேமிக்கப்பட்டது! (${newRecord.refNo})`);
     handleClearForm();
   };
 
-  const handleUpdateExisting = () => {
+  const handleUpdateExisting = async () => {
     if (!editingId) {
       showToast('error', 'புதுப்பிக்க கீழே உள்ள பட்டியலில் Edit (பென்சில்) பொத்தானைத் தேர்ந்தெடுக்கவும்.');
       return;
@@ -287,6 +329,13 @@ const RecordRoomDashboard = () => {
       showToast('error', err);
       return;
     }
+    try {
+      await fetch('/api/record-room-inventory', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: editingId, ...form, employeeName: form.submittedBy, departmentOrWard: form.department })
+      });
+    } catch {}
     const nextList = entries.map((item) =>
       item.id === editingId ? { ...item, ...form, updatedAt: new Date().toISOString() } : item
     );
@@ -315,8 +364,11 @@ const RecordRoomDashboard = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleDeleteRow = (row) => {
+  const handleDeleteRow = async (row) => {
     if (!window.confirm(`"${row.refNo} — ${row.registerName}" பதிவை நீக்க வேண்டுமா?`)) return;
+    try {
+      await fetch(`/api/record-room-inventory?id=${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+    } catch {}
     const nextList = entries.filter((item) => item.id !== row.id);
     persistEntries(nextList);
     if (editingId === row.id) handleClearForm();
@@ -652,22 +704,43 @@ const RecordRoomDashboard = () => {
             </div>
           </div>
 
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              backgroundColor: '#172d4d',
-              border: '1px solid #2b4c7e',
-              padding: '0.45rem 0.95rem',
-              borderRadius: '999px',
-              color: '#e2e8f0',
-              fontSize: '0.86rem',
-              fontWeight: 700
-            }}
-          >
-            <Users size={15} style={{ color: '#38bdf8' }} />
-            <span>{user?.name || 'Admin'} ({user?.role || 'ADMIN'})</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+            <a
+              href="/register-input"
+              target="_blank"
+              rel="noreferrer"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                backgroundColor: '#facc15',
+                color: '#0b1c36',
+                padding: '0.42rem 0.9rem',
+                borderRadius: '999px',
+                fontSize: '0.82rem',
+                fontWeight: 900,
+                textDecoration: 'none'
+              }}
+            >
+              <BookOpen size={14} /> Register Input (QR / Link)
+            </a>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                backgroundColor: '#172d4d',
+                border: '1px solid #2b4c7e',
+                padding: '0.45rem 0.95rem',
+                borderRadius: '999px',
+                color: '#e2e8f0',
+                fontSize: '0.86rem',
+                fontWeight: 700
+              }}
+            >
+              <Users size={15} style={{ color: '#38bdf8' }} />
+              <span>{user?.name || 'Admin'} ({user?.role || 'ADMIN'})</span>
+            </div>
           </div>
         </header>
 
@@ -1214,61 +1287,227 @@ const RecordRoomDashboard = () => {
             </div>
           )}
 
-          {/* ACKNOWLEDGEMENT LETTER (ஒப்புதல்கடிதம்) */}
+          {/* ACKNOWLEDGEMENT LETTER (அழகான தமிழ் ஒப்புதல் கடிதம் + பாதுகாக்க வேண்டிய காலம் & அழிக்கப்படும் காலம்) */}
           {activeTab === 'ACKNOWLEDGEMENT' && (
             <div style={{ backgroundColor: '#ffffff', borderRadius: '0.85rem', border: '2px solid #60a5fa', padding: '1.25rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
                 <div>
                   <h2 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 900, color: '#0f294a' }}>
-                    Acknowledgement Letter (ஒப்புதல்கடிதம்)
+                    Acknowledgement Letter (பதிவேடுகள் பெற்றமைக்கான ஒப்புதல் கடிதம்)
                   </h2>
                   <p style={{ margin: 0, fontSize: '0.84rem', color: '#475569', fontWeight: 600 }}>
-                    பதிவேடு ஒப்படைத்ததற்கான ஒப்புதல் கடிதம் அச்சிடவும்.
+                    பாதுகாக்க வேண்டிய காலம் &amp; அழிக்கப்படும் காலம் விவரங்களுடன் அழகான வடிவில் ஒப்புதல் கடிதம்.
                   </p>
                 </div>
-                <select
-                  value={selectedAckRecord?.id || ''}
-                  onChange={(e) => setSelectedAckRecord(entries.find((x) => String(x.id) === e.target.value) || null)}
-                  style={{ ...inputStyle, width: '320px' }}
-                >
-                  <option value="">-- Select Register Entry --</option>
-                  {entries.map((r) => (
-                    <option key={r.id} value={r.id}>{r.refNo} — {r.department} — {r.registerName}</option>
-                  ))}
-                </select>
-              </div>
-
-              {selectedAckRecord ? (
-                <div style={{ border: '2px solid #0f294a', borderRadius: '0.5rem', padding: '1.5rem', maxWidth: '720px', margin: '0 auto', color: '#0f172a' }}>
-                  <div style={{ textAlign: 'center', borderBottom: '2px solid #0f294a', paddingBottom: '0.75rem', marginBottom: '1rem' }}>
-                    <div style={{ fontSize: '1.15rem', fontWeight: 900 }}>GOVERNMENT HOSPITAL, VIRUDHACHALAM</div>
-                    <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#1e3a8a' }}>RECORD ROOM – REGISTER RECEIVING ACKNOWLEDGEMENT (ஒப்புதல் கடிதம்)</div>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, marginBottom: '1rem', fontSize: '0.9rem' }}>
-                    <span>Ref. No.: {selectedAckRecord.refNo}</span>
-                    <span>Received Date: {formatDateDMY(selectedAckRecord.receivedDate)}</span>
-                  </div>
-                  <p style={{ fontSize: '0.92rem', lineHeight: 1.7, fontWeight: 600 }}>
-                    Received the register <strong>"{selectedAckRecord.registerName}"</strong> pertaining to <strong>{selectedAckRecord.department}</strong> Department for the period <strong>{formatDateDMY(selectedAckRecord.periodFrom)}</strong> to <strong>{formatDateDMY(selectedAckRecord.periodTo)}</strong> from <strong>{selectedAckRecord.submittedBy} ({selectedAckRecord.designation})</strong>.
-                  </p>
-                  <p style={{ fontSize: '0.92rem', lineHeight: 1.7, fontWeight: 700 }}>
-                    Storage Location: Rack No. <strong>{selectedAckRecord.rackNo}</strong> | Shelf No. <strong>{selectedAckRecord.shelfNo}</strong> | Retention Period: <strong>{selectedAckRecord.retentionPeriod}</strong>
-                  </p>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '2.5rem', fontWeight: 800, fontSize: '0.88rem' }}>
-                    <span>Submitted By Signature</span>
-                    <span>Record Room In-Charge Signature</span>
-                  </div>
-                  <div style={{ textAlign: 'center', marginTop: '1.25rem' }}>
+                <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <select
+                    value={selectedAckRecord?.id || ''}
+                    onChange={(e) => setSelectedAckRecord(entries.find((x) => String(x.id) === e.target.value) || null)}
+                    style={{ ...inputStyle, width: '320px' }}
+                  >
+                    <option value="">-- Select Register Entry --</option>
+                    {entries.map((r) => (
+                      <option key={r.id} value={r.id}>{r.refNo} — {r.department || r.departmentOrWard} — {r.registerName}</option>
+                    ))}
+                  </select>
+                  {selectedAckRecord && (
                     <button
                       type="button"
                       onClick={() => window.print()}
-                      style={{ padding: '0.5rem 1.25rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+                      style={{ padding: '0.5rem 1.15rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
                     >
-                      <Printer size={16} /> Print Acknowledgement
+                      <Printer size={16} /> Print / Save PDF
                     </button>
-                  </div>
+                  )}
                 </div>
-              ) : (
+              </div>
+
+              {selectedAckRecord ? (() => {
+                // Include all registers submitted by the same employee on the same received date (or just the selected one)
+                const relatedRows = entries.filter(
+                  (r) =>
+                    r.id === selectedAckRecord.id ||
+                    (selectedAckRecord.submittedBy &&
+                      r.submittedBy === selectedAckRecord.submittedBy &&
+                      r.receivedDate === selectedAckRecord.receivedDate)
+                );
+                const letterRows = relatedRows.length > 0 ? relatedRows : [selectedAckRecord];
+                return (
+                  <div
+                    id="rr-ack-letter-sheet"
+                    style={{
+                      maxWidth: '790px',
+                      margin: '0 auto',
+                      padding: '8px',
+                      border: '3px solid #1e3a8a',
+                      borderRadius: '6px',
+                      backgroundColor: '#ffffff',
+                      boxShadow: '0 8px 28px rgba(15,23,42,0.12)'
+                    }}
+                  >
+                    <div
+                      style={{
+                        border: '1.5px solid #1e3a8a',
+                        borderRadius: '4px',
+                        padding: '1.35rem 1.6rem 1.8rem',
+                        color: '#0f172a',
+                        backgroundColor: '#ffffff'
+                      }}
+                    >
+                      {/* Top Title & Record Room Pill */}
+                      <div style={{ textAlign: 'center', marginBottom: '0.75rem' }}>
+                        <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#0f1e4a', letterSpacing: '0.02em', marginBottom: '0.4rem' }}>
+                          அரசு மருத்துவமனை, விருத்தாசலம்
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                          <img src={tnLogo} alt="TN Emblem" style={{ width: '48px', height: '48px', borderRadius: '50%', objectFit: 'cover', border: '1.5px solid #1e3a8a' }} />
+                          <div
+                            style={{
+                              backgroundColor: '#7a0c3b',
+                              color: '#ffffff',
+                              padding: '0.35rem 2.2rem',
+                              borderRadius: '999px',
+                              fontSize: '1.15rem',
+                              fontWeight: 900,
+                              letterSpacing: '0.08em',
+                              boxShadow: '0 3px 8px rgba(122,12,59,0.3)'
+                            }}
+                          >
+                            ( RECORD ROOM )
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ borderTop: '2px solid #9f1239', margin: '0.65rem 0 0.85rem' }} />
+
+                      {/* Peach Title Banner */}
+                      <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1rem' }}>
+                        <div
+                          style={{
+                            background: 'linear-gradient(180deg, #ffedd5 0%, #fed7aa 100%)',
+                            border: '1.5px solid #c2410c',
+                            borderRadius: '0.75rem',
+                            padding: '0.45rem 1.8rem',
+                            textAlign: 'center',
+                            boxShadow: '0 2px 6px rgba(194,65,12,0.15)'
+                          }}
+                        >
+                          <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#0f1e4a' }}>
+                            பதிவேடுகள் பெற்றமைக்கான ஒப்புதல் கடிதம்
+                          </div>
+                          <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#7c2d12' }}>
+                            (வழங்குதல் தொடர்பாக)
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Ref No & Dates */}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', borderBottom: '1.5px solid #cbd5e1', paddingBottom: '0.45rem', marginBottom: '0.75rem', fontSize: '0.92rem', fontWeight: 800 }}>
+                        <div>
+                          குறிப்பு எண் : <span style={{ color: '#b91c1c' }}>{selectedAckRecord.refNo}</span>
+                        </div>
+                        <div>
+                          தேதி : <span style={{ color: '#b91c1c' }}>{formatDateDMY(new Date().toISOString().slice(0, 10))}</span>
+                        </div>
+                      </div>
+
+                      {/* Recipient & Received Date */}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.9rem', fontSize: '0.9rem' }}>
+                        <div style={{ lineHeight: 1.55 }}>
+                          <div style={{ fontWeight: 800 }}>பெறுநர்,</div>
+                          <div style={{ paddingLeft: '1.2rem', fontWeight: 900, color: '#1e3a8a', fontSize: '0.98rem' }}>
+                            {selectedAckRecord.submittedBy || selectedAckRecord.employeeName},
+                          </div>
+                          <div style={{ paddingLeft: '1.2rem', fontWeight: 700 }}>
+                            {selectedAckRecord.designation}{selectedAckRecord.department ? ` (${selectedAckRecord.department})` : ''},
+                          </div>
+                          <div style={{ paddingLeft: '1.2rem', fontWeight: 700 }}>அரசு மருத்துவமனை,</div>
+                          <div style={{ paddingLeft: '1.2rem', fontWeight: 700 }}>விருத்தாசலம்.</div>
+                        </div>
+                        <div style={{ fontWeight: 800, fontSize: '0.92rem' }}>
+                          பெறப்பட்ட தேதி : <span style={{ color: '#b91c1c' }}>{formatDateDMY(selectedAckRecord.receivedDate)}</span>
+                        </div>
+                      </div>
+
+                      {/* Subject Pill Box */}
+                      <div
+                        style={{
+                          background: 'linear-gradient(90deg, #fff7ed 0%, #ffedd5 100%)',
+                          border: '1.5px solid #fdba74',
+                          borderRadius: '0.65rem',
+                          padding: '0.55rem 1rem',
+                          marginBottom: '0.7rem',
+                          fontSize: '0.9rem',
+                          fontWeight: 800,
+                          color: '#0f172a',
+                          display: 'flex',
+                          gap: '0.6rem'
+                        }}
+                      >
+                        <span style={{ color: '#1e3a8a', whiteSpace: 'nowrap' }}>பொருள் :</span>
+                        <span>பதிவறையில் வழங்கிய பதிவேடுகள் மற்றும் ஆவணங்கள் பெறுதல் – ஒப்புதல் கடிதம் வழங்குதல் தொடர்பாக.</span>
+                      </div>
+
+                      <div style={{ textAlign: 'center', fontWeight: 900, letterSpacing: '0.2em', color: '#475569', marginBottom: '0.6rem' }}>
+                        --- *** ---
+                      </div>
+
+                      {/* Opening Body Paragraph */}
+                      <p style={{ margin: '0 0 0.85rem', fontSize: '0.9rem', lineHeight: 1.65, fontWeight: 700, textIndent: '2.2rem', textAlign: 'justify' }}>
+                        விருத்தாசலம் அரசு மருத்துவமனையில் பதிவறையில், தாங்கள் வழங்கிய கீழ்க்கண்ட பதிவேடுகள் மற்றும் ஆவணங்கள் பெறப்பட்டு முறையாக ஒழுங்குபடுத்தி, குறிப்பிட்ட ரேக் மற்றும் அடுக்கில் பாதுகாப்பாக அடுக்கி வைத்து உள்ளேன் என்பதை இதன் மூலம் தெரிவித்துக் கொள்கிறேன்.
+                      </p>
+
+                      {/* Registers Table with பாதுகாக்க வேண்டிய காலம் & அழிக்கப்படும் காலம் */}
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', marginBottom: '1rem' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#bfdbfe', color: '#0f1e4a' }}>
+                            <th style={{ padding: '0.45rem 0.35rem', border: '1px solid #334155', textAlign: 'center', fontWeight: 900 }}>வ.எண்</th>
+                            <th style={{ padding: '0.45rem 0.45rem', border: '1px solid #334155', textAlign: 'left', fontWeight: 900 }}>பதிவேட்டின் பெயர்</th>
+                            <th style={{ padding: '0.45rem 0.35rem', border: '1px solid #334155', textAlign: 'center', fontWeight: 900 }}>தொடக்கம்<br />(Period From)</th>
+                            <th style={{ padding: '0.45rem 0.35rem', border: '1px solid #334155', textAlign: 'center', fontWeight: 900 }}>முடிவு<br />(Period To)</th>
+                            <th style={{ padding: '0.45rem 0.35rem', border: '1px solid #334155', textAlign: 'center', fontWeight: 900 }}>ரேக் எண்<br />(Rack - Shelf)</th>
+                            <th style={{ padding: '0.45rem 0.35rem', border: '1px solid #334155', textAlign: 'center', fontWeight: 900 }}>பாதுகாக்க வேண்டிய<br />காலம்</th>
+                            <th style={{ padding: '0.45rem 0.35rem', border: '1px solid #334155', textAlign: 'center', fontWeight: 900 }}>அழிக்கப்படும்<br />காலம்</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {letterRows.map((row, idx) => (
+                            <tr key={row.id || idx}>
+                              <td style={{ padding: '0.45rem 0.35rem', border: '1px solid #334155', textAlign: 'center', fontWeight: 800 }}>{idx + 1}.</td>
+                              <td style={{ padding: '0.45rem 0.45rem', border: '1px solid #334155', fontWeight: 800 }}>{row.registerName}</td>
+                              <td style={{ padding: '0.45rem 0.35rem', border: '1px solid #334155', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatDateDMY(row.periodFrom)}</td>
+                              <td style={{ padding: '0.45rem 0.35rem', border: '1px solid #334155', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatDateDMY(row.periodTo)}</td>
+                              <td style={{ padding: '0.45rem 0.35rem', border: '1px solid #334155', textAlign: 'center', fontWeight: 900, whiteSpace: 'nowrap' }}>
+                                {row.rackNo || '—'}{row.shelfNo ? ` - ${row.shelfNo}` : ''}
+                              </td>
+                              <td style={{ padding: '0.45rem 0.35rem', border: '1px solid #334155', textAlign: 'center', fontWeight: 800, color: '#1e3a8a', whiteSpace: 'nowrap' }}>
+                                {row.retentionPeriod || '—'}
+                              </td>
+                              <td style={{ padding: '0.45rem 0.35rem', border: '1px solid #334155', textAlign: 'center', fontWeight: 800, color: '#b91c1c', whiteSpace: 'nowrap' }}>
+                                {computeDestructionDate(row.periodTo, row.retentionPeriod)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+
+                      {/* Closing Paragraph */}
+                      <p style={{ margin: '0 0 2.2rem', fontSize: '0.88rem', lineHeight: 1.65, fontWeight: 700, textIndent: '2.2rem', textAlign: 'justify' }}>
+                        மேற்கண்ட பதிவேடுகள் மற்றும் ஆவணங்கள் பதிவறையில் முறையாகப் பெறப்பட்டு பாதுகாப்பாக வைத்துள்ளோம். மேற்கண்ட பதிவேடுகள் தேவைப்படும்பட்சத்தில், இக்கடிதத்தில் குறிப்பிட்ட குறிப்பு எண் மூலம் தொடர்பு கொள்ளுமாறு தெரிவிக்கின்றேன்.
+                      </p>
+
+                      {/* Right-aligned Signature Block */}
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', paddingRight: '1.2rem' }}>
+                        <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '0.92rem', lineHeight: 1.55, color: '#0f1e4a' }}>
+                          <div>பதிவறை எழுத்தர்</div>
+                          <div>அரசு மருத்துவமனை,</div>
+                          <div>விருத்தாசலம்.</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })() : (
                 <div style={{ textAlign: 'center', padding: '2rem', color: '#64748b', fontWeight: 700 }}>
                   மேலே உள்ள பட்டியலில் ஒரு பதிவேட்டைத் தேர்ந்தெடுக்கவும்.
                 </div>

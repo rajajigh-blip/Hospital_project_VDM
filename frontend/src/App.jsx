@@ -27,6 +27,7 @@ import LettersLoginPage from './pages/LettersLoginPage';
 import LettersDashboard from './pages/LettersDashboard';
 import RecordRoomLoginPage from './pages/RecordRoomLoginPage';
 import RecordRoomDashboard from './pages/RecordRoomDashboard';
+import RegisterInventoryInputPage from './pages/RegisterInventoryInputPage';
 import TenderLoginPage from './pages/TenderLoginPage';
 import TenderDashboard from './pages/TenderDashboard';
 import ETenderSystemPage from './pages/ETenderSystemPage';
@@ -348,7 +349,7 @@ const HIDE_HEADER_PATHS = [
   '/stock-login', '/stock-register',
   '/distribute-login', '/distribute-register',
   '/assistant-login', '/assistant-register',
-  '/letters-login', '/record-room-login', '/tender-login', '/e-tender', '/etender', '/e-tender-system',
+  '/letters-login', '/record-room-login', '/record-room-dashboard', '/register-input', '/tender-login', '/e-tender', '/etender', '/e-tender-system',
   '/accounts', '/accounts-login', '/accounts-register', '/tally-dashboard', '/cash-balance-tally',
   '/accounts-map', '/plan-map',
   '/bill-section-login', '/bill-section-register',
@@ -558,6 +559,8 @@ function AppLayout() {
               <RecordRoomDashboard />
             </RecordRoomProtectedRoute>
           } />
+          <Route path="/register-input" element={<RegisterInventoryInputPage />} />
+          <Route path="/register-input/:deptSlug" element={<RegisterInventoryInputPage />} />
 
           {/* Tender & Quotation Management */}
           <Route path="/e-tender" element={<ErrorBoundary><ETenderSystemPage /></ErrorBoundary>} />
