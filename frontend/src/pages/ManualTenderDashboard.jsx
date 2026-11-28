@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import {
   Plus,
@@ -1519,9 +1520,112 @@ export default function ManualTenderDashboard({
       currentManualRecord.isLocked
   );
 
-  // Unlock ONLY Adding NEW Companies (Old saved companies remain 100% locked & non-editable!)
+  // Unlock ONLY via Authorised OTP Verification (rajaji.gh@gmail.com)
   const [addNewCompanyUnlocked, setAddNewCompanyUnlocked] = useState(false);
   const isAddNewCompanyDisabled = isTopHalfRedRoundLocked && !addNewCompanyUnlocked;
+
+  // Save All Success Popup -> Save & Lock All -> Lock Confirmation Popup + Report Viewer Modal
+  const [saveAllSuccessPopup, setSaveAllSuccessPopup] = useState({ open: false, count: 0 });
+  const [lockAllSuccessPopup, setLockAllSuccessPopup] = useState({ open: false, count: 0 });
+  const [reportViewerModalOpen, setReportViewerModalOpen] = useState(false);
+  const [reportViewerRefFilter, setReportViewerRefFilter] = useState('ALL');
+  const [reportViewerSearch, setReportViewerSearch] = useState('');
+
+  const allReportViewerRows = useMemo(() => {
+    const rows = [];
+    const seen = new Set();
+    const recMap = manualRecords || {};
+    Object.values(recMap).forEach((rec) => {
+      if (!rec || rec.isClearedState) return;
+      const refNo = String(rec.referenceNo || '—').trim();
+      const ward = String(rec.wardName || '').trim();
+      const locked = Boolean(rec.isTopHalfLocked || rec.isDateLocked || rec.isLocked);
+      (rec.companies || []).forEach((c, idx) => {
+        if (!c || !c.name) return;
+        const k = `${refNo}|${String(c.companyId || c.id || idx)}|${String(c.name).trim().toUpperCase()}`;
+        if (seen.has(k)) return;
+        seen.add(k);
+        rows.push({
+          refNo,
+          ward,
+          locked,
+          companyId: c.companyId || `COMP-${String(idx + 1).padStart(3, '0')}`,
+          name: String(c.name || '').trim(),
+          address: String(c.address || '—').trim(),
+          phone: getCompanyPhoneFromMaster(c) || '—',
+          email: String(c.email || '—').trim(),
+          dispatchStatus: c.dispatchStatus || 'Letter Generated',
+          emailStatus: c.emailStatus || 'Pending'
+        });
+      });
+    });
+    return rows;
+  }, [manualRecords, billingMasterCompaniesList]);
+
+  const filteredReportViewerRows = useMemo(() => {
+    return allReportViewerRows.filter((r) => {
+      if (reportViewerRefFilter !== 'ALL' && r.refNo !== reportViewerRefFilter) return false;
+      if (reportViewerSearch.trim()) {
+        const q = reportViewerSearch.trim().toLowerCase();
+        const hay = `${r.refNo} ${r.companyId} ${r.name} ${r.address} ${r.phone} ${r.email}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allReportViewerRows, reportViewerRefFilter, reportViewerSearch]);
+
+  const handleDownloadReportViewerExcel = () => {
+    if (filteredReportViewerRows.length === 0) {
+      showToast('⚠️ பதிவிறக்கம் செய்ய எந்தப் பதிவும் இல்லை.');
+      return;
+    }
+    const ws = XLSX.utils.json_to_sheet(
+      filteredReportViewerRows.map((r, i) => ({
+        'Sl.No': i + 1,
+        'Reference No.': r.refNo,
+        'Company ID': r.companyId,
+        'Company Name': r.name,
+        'Company Address': r.address,
+        'Phone': r.phone,
+        'Email ID': r.email,
+        'Lock Status': r.locked ? 'Locked' : 'Draft',
+        'Mail Status': r.emailStatus
+      }))
+    );
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Companies_Report');
+    XLSX.writeFile(wb, `GHVDM_Companies_Report_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
+
+  const handleDownloadReportViewerPdf = () => {
+    if (filteredReportViewerRows.length === 0) {
+      showToast('⚠️ பதிவிறக்கம் செய்ய எந்தப் பதிவும் இல்லை.');
+      return;
+    }
+    const doc = new jsPDF('l', 'mm', 'a4');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.text('GOVERNMENT HOSPITAL, VIRUDHACHALAM', 148.5, 13, { align: 'center' });
+    doc.setFontSize(11);
+    doc.text(`Company List & Address Report (${reportViewerRefFilter === 'ALL' ? 'All Reference Numbers' : `Ref: ${reportViewerRefFilter}`})`, 148.5, 19, { align: 'center' });
+    autoTable(doc, {
+      startY: 24,
+      head: [['Sl.', 'Ref. No.', 'Company ID', 'Company Name', 'Address', 'Phone', 'Email ID', 'Status']],
+      body: filteredReportViewerRows.map((r, i) => [
+        i + 1,
+        r.refNo,
+        r.companyId,
+        r.name,
+        r.address,
+        r.phone,
+        r.email,
+        r.locked ? 'Locked' : 'Draft'
+      ]),
+      styles: { fontSize: 8, cellPadding: 2, textColor: [0, 0, 0] },
+      headStyles: { fillColor: [11, 28, 54], textColor: [255, 255, 255], fontStyle: 'bold' }
+    });
+    doc.save(`GHVDM_Companies_Report_${new Date().toISOString().slice(0, 10)}.pdf`);
+  };
 
   // Company Address Export Selection (deselected IDs set; empty = all selected)
   const [deselectedExportCompanyIds, setDeselectedExportCompanyIds] = useState(new Set());
@@ -1530,10 +1634,96 @@ export default function ManualTenderDashboard({
     if (!comp) return '';
     if (comp.phone || comp.phoneNumber || comp.mobile) return String(comp.phone || comp.phoneNumber || comp.mobile).trim();
     const normName = String(comp.name || '').split(',')[0].trim().toUpperCase();
-    const match = (billingMasterCompanies || []).find(
+    const match = (billingMasterCompaniesList || []).find(
       (m) => m && String(m.name || m.companyName || '').split(',')[0].trim().toUpperCase() === normName
     );
     return String(match?.phone || match?.phoneNumber || match?.mobile || match?.contactNumber || '').trim();
+  };
+
+  // Mail Sent Confirmation Popup State (Green: Company, Blue: Admin, Orange: Invalid Email, Red: Failed)
+  const [mailResultPopup, setMailResultPopup] = useState(null);
+  const [sendingTargetMailKey, setSendingTargetMailKey] = useState('');
+
+  const handleSendCompanyOrAdminMail = async (comp, mode = 'COMPANY') => {
+    if (!comp) return;
+    const isAdminMail = mode === 'ADMIN';
+    const targetEmail = isAdminMail
+      ? AUTHORISED_UNLOCK_OTP_EMAIL
+      : sanitizeEmailAddressClient(comp.email || '');
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!targetEmail || !emailRegex.test(targetEmail)) {
+      setMailResultPopup({
+        variant: 'INVALID',
+        title: 'Mail Not Sent!',
+        heading: 'Invalid Email ID!',
+        tamilMsg: 'தவறான மின்னஞ்சல் முகவரி! தயவுசெய்து சரிபார்க்கவும்.',
+        detail: targetEmail ? `Email: ${targetEmail}` : 'Email ID காலியாக உள்ளது.'
+      });
+      return;
+    }
+
+    const busyKey = `${comp.companyId || comp.id}_${mode}`;
+    setSendingTargetMailKey(busyKey);
+    try {
+      const refNo = String(currentManualRecord.referenceNo || 'Quotation').trim();
+      const compName = String(comp.name || 'Vendor').trim();
+      const resp = await fetch('/api/send-etender-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: targetEmail,
+          subject: isAdminMail
+            ? `[Admin Copy] Quotation Call Letter – Ref: ${refNo} (${compName})`
+            : `Quotation Call Letter – Government Hospital, Virudhachalam – Ref: ${refNo}`,
+          text: isAdminMail
+            ? `Admin Notification: Quotation Call Letter copy for ${compName} (Ref: ${refNo}, Company Email: ${comp.email || '—'}).`
+            : `Dear ${compName},\n\nPlease find the Quotation Call Letter (Ref: ${refNo}) from Government Hospital, Virudhachalam.\n\nRegards,\nGovernment Hospital, Virudhachalam.`,
+          companyName: compName,
+          referenceNo: refNo,
+          mailType: isAdminMail ? 'ADMIN_MAIL' : 'COMPANY_MAIL'
+        })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data && (data.sent === true || data.success === true || data.messageId)) {
+        if (!isAdminMail) {
+          handleUpdateAddedCompanyField(comp.id, 'emailStatus', 'Sent');
+          setMailResultPopup({
+            variant: 'COMPANY_SUCCESS',
+            title: 'Company Mail – Sent Successfully!',
+            heading: 'Mail sent to Company!',
+            tamilMsg: 'நிறுவனத்திற்கான மின்னஞ்சல் வெற்றிகரமாக அனுப்பப்பட்டது.',
+            detail: `${compName} (${targetEmail})`
+          });
+        } else {
+          setMailResultPopup({
+            variant: 'ADMIN_SUCCESS',
+            title: 'Admin Mail – Sent Successfully!',
+            heading: 'Mail sent to Admin!',
+            tamilMsg: 'நிர்வாகிக்கு மின்னஞ்சல் வெற்றிகரமாக அனுப்பப்பட்டது.',
+            detail: `Admin (${targetEmail}) • ${compName}`
+          });
+        }
+      } else {
+        setMailResultPopup({
+          variant: 'FAILED',
+          title: 'Mail Sending Failed!',
+          heading: 'Unable to send Mail!',
+          tamilMsg: 'மின்னஞ்சல் அனுப்ப முடியவில்லை! தயவுசெய்து பின்னர் முயற்சிக்கவும்.',
+          detail: data?.error || data?.message || `HTTP ${resp.status}`
+        });
+      }
+    } catch (err) {
+      setMailResultPopup({
+        variant: 'FAILED',
+        title: 'Mail Sending Failed!',
+        heading: 'Unable to send Mail!',
+        tamilMsg: 'மின்னஞ்சல் அனுப்ப முடியவில்லை! தயவுசெய்து பின்னர் முயற்சிக்கவும்.',
+        detail: err?.message || 'Network / Server Error'
+      });
+    } finally {
+      setSendingTargetMailKey('');
+    }
   };
 
   const getSelectedCompaniesForExport = () => {
@@ -7389,22 +7579,22 @@ export default function ManualTenderDashboard({
 
             <button
               type="button"
-              disabled={currentManualRecord.isClearedState}
+              disabled={currentManualRecord.isClearedState || isAddNewCompanyDisabled}
               onClick={handleOpenCancelAllModal}
               title="Cancel All items under the selected Quotation Reference Number and remove its table permanently"
               style={{
-                backgroundColor: currentManualRecord.isClearedState ? '#cbd5e1' : '#dc2626',
+                backgroundColor: (currentManualRecord.isClearedState || isAddNewCompanyDisabled) ? '#cbd5e1' : '#dc2626',
                 color: '#ffffff',
-                border: currentManualRecord.isClearedState ? '2px solid #94a3b8' : '2px solid #991b1b',
+                border: (currentManualRecord.isClearedState || isAddNewCompanyDisabled) ? '2px solid #94a3b8' : '2px solid #991b1b',
                 borderRadius: '6px',
                 padding: '5px 15px',
                 fontWeight: '900',
                 fontSize: '0.82rem',
-                cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                cursor: (currentManualRecord.isClearedState || isAddNewCompanyDisabled) ? 'not-allowed' : 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '6px',
-                boxShadow: currentManualRecord.isClearedState
+                boxShadow: (currentManualRecord.isClearedState || isAddNewCompanyDisabled)
                   ? 'none'
                   : '0 2px 6px rgba(220, 38, 38, 0.3)',
               }}
@@ -7487,6 +7677,33 @@ export default function ManualTenderDashboard({
               <FileText size={14} /> Request Letter
             </button>
 
+            {/* Report Viewer Button (Shows ALL Records by default — works even without selecting Reference No. or when Locked) */}
+            <button
+              type="button"
+              onClick={() => {
+                setReportViewerRefFilter('ALL');
+                setReportViewerSearch('');
+                setReportViewerModalOpen(true);
+              }}
+              style={{
+                background: 'linear-gradient(135deg, #0f766e 0%, #0d9488 100%)',
+                color: '#ffffff',
+                border: '2px solid #115e59',
+                borderRadius: '6px',
+                padding: '5px 14px',
+                fontWeight: '900',
+                fontSize: '0.82rem',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                boxShadow: '0 2px 6px rgba(15, 118, 110, 0.28)',
+              }}
+              title="View Report for All Reference Numbers (PDF / Excel / Print / Search)"
+            >
+              📊 View Report ({allReportViewerRows.length})
+            </button>
+
             {/* ── SAVE ALL (Save as Draft) & SAVE & LOCK ALL / UNLOCK ALL (OTP to rajaji.gh@gmail.com) ── */}
             <div style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
               <button
@@ -7506,10 +7723,8 @@ export default function ManualTenderDashboard({
                       savedBy: 'Tender Assistant',
                       isDraft: true
                     });
-                    showToast(`✓ SAVE ALL (Draft) வெற்றிகரமாகச் சேமிக்கப்பட்டது! (மொத்த நிறுவனங்கள்: ${comps.length} — பழைய & புதிய நிறுவனங்கள் இணைந்து சேமிக்கப்பட்டது)`);
-                  } catch {
-                    showToast(`✓ SAVE ALL (Draft) — ${comps.length} நிறுவனங்கள் சேமிக்கப்பட்டது!`);
-                  }
+                  } catch {}
+                  setSaveAllSuccessPopup({ open: true, count: comps.length });
                 }}
                 style={{
                   background: (currentManualRecord.isClearedState || isAddNewCompanyDisabled)
@@ -7571,7 +7786,13 @@ export default function ManualTenderDashboard({
                 <button
                   type="button"
                   disabled={currentManualRecord.isClearedState}
-                  onClick={handleSaveCompanyListToSql}
+                  onClick={async () => {
+                    const cnt = (currentManualRecord.companies || []).length;
+                    await handleSaveCompanyListToSql();
+                    if (cnt > 0) {
+                      setLockAllSuccessPopup({ open: true, count: cnt });
+                    }
+                  }}
                   style={{
                     background: currentManualRecord.isClearedState
                       ? '#94a3b8'
@@ -8254,37 +8475,14 @@ export default function ManualTenderDashboard({
                 >
                   <RotateCcw size={12} /> {restoringDbBackup ? 'Restoring...' : 'Restore Backup'}
                 </button>
-                {isTopHalfRedRoundLocked && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddNewCompanyUnlocked((prev) => !prev);
-                      if (!addNewCompanyUnlocked) {
-                        showToast('🔓 புதிய நிறுவனம் சேர்க்க மட்டும் திறக்கப்பட்டது (பழைய பதிவுகள் Lock-ல் பாதுகாப்பாக இருக்கும்).');
-                      }
-                    }}
-                    style={{
-                      backgroundColor: addNewCompanyUnlocked ? '#d97706' : '#0284c7',
-                      color: '#ffffff',
-                      border: '1.5px solid #0369a1',
-                      borderRadius: '6px',
-                      padding: '3px 10px',
-                      fontWeight: '900',
-                      fontSize: '0.73rem',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                    }}
-                    title="Unlock ONLY new company entry while keeping all existing saved companies strictly locked"
-                  >
-                    {addNewCompanyUnlocked ? '🔒 Lock Add New' : '🔓 Add New Company'}
-                  </button>
-                )}
                 <button
                   type="button"
                   disabled={isAddNewCompanyDisabled}
-                  onClick={handleSaveCompanyListToSql}
+                  onClick={async () => {
+                    const cnt = (currentManualRecord.companies || []).length;
+                    await handleSaveCompanyListToSql();
+                    if (cnt > 0) setLockAllSuccessPopup({ open: true, count: cnt });
+                  }}
                   style={{
                     backgroundColor: isAddNewCompanyDisabled ? '#94a3b8' : '#16a34a',
                     color: '#ffffff',
@@ -8577,28 +8775,51 @@ export default function ManualTenderDashboard({
                     <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: '800', color: '#0b3558' }}>
                       Company Email ID <span style={{ color: '#dc2626' }}>*</span>
                     </label>
-                    <input
-                      type="email"
-                      required
-                      disabled={isTopHalfRedRoundLocked}
-                      readOnly={isTopHalfRedRoundLocked}
-                      value={comp.email || ''}
-                      onChange={(e) => handleUpdateAddedCompanyField(comp.id, 'email', e.target.value)}
-                      placeholder="company@gmail.com"
-                      style={{
-                        width: '100%',
-                        padding: '4px 7px',
-                        borderRadius: '5px',
-                        border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #60a5fa',
-                        fontWeight: '700',
-                        fontSize: '0.78rem',
-                        boxSizing: 'border-box',
-                        backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                        color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                        opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                        cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
-                      }}
-                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <input
+                        type="email"
+                        required
+                        disabled={isTopHalfRedRoundLocked}
+                        readOnly={isTopHalfRedRoundLocked}
+                        value={comp.email || ''}
+                        onChange={(e) => handleUpdateAddedCompanyField(comp.id, 'email', e.target.value)}
+                        placeholder="company@gmail.com"
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          padding: '4px 7px',
+                          borderRadius: '5px',
+                          border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #60a5fa',
+                          fontWeight: '700',
+                          fontSize: '0.78rem',
+                          boxSizing: 'border-box',
+                          backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
+                          color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
+                          opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
+                          cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={sendingTargetMailKey === `${comp.companyId || comp.id}_COMPANY`}
+                        onClick={() => handleSendCompanyOrAdminMail(comp, 'COMPANY')}
+                        title={`Send Company Mail to ${comp.email || 'Company Email'}`}
+                        style={{
+                          backgroundColor: '#15803d',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '5px',
+                          padding: '4px 7px',
+                          fontSize: '0.7rem',
+                          fontWeight: '800',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {sendingTargetMailKey === `${comp.companyId || comp.id}_COMPANY` ? '...' : '✉️ Mail'}
+                      </button>
+                    </div>
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', paddingTop: '6px' }}>
@@ -8645,15 +8866,11 @@ export default function ManualTenderDashboard({
                       </button>
                       <button
                         type="button"
-                        disabled={sendingEmail || retryingEmailCompId === comp.id}
-                        onClick={() => handleRetryCompanyEmail(comp)}
-                        title={
-                          comp.emailStatus === 'Failed'
-                            ? `Retry Failed Email to ${comp.email}`
-                            : `Send Quotation Letter by Email to ${comp.email}`
-                        }
+                        disabled={sendingTargetMailKey === `${comp.companyId || comp.id}_ADMIN`}
+                        onClick={() => handleSendCompanyOrAdminMail(comp, 'ADMIN')}
+                        title={`Send Admin Mail Copy to ${AUTHORISED_UNLOCK_OTP_EMAIL}`}
                         style={{
-                          backgroundColor: comp.emailStatus === 'Failed' ? '#d97706' : '#15803d',
+                          backgroundColor: '#15803d',
                           color: '#ffffff',
                           border: 'none',
                           borderRadius: '5px',
@@ -8664,11 +8881,7 @@ export default function ManualTenderDashboard({
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {retryingEmailCompId === comp.id
-                          ? 'Sending...'
-                          : comp.emailStatus === 'Failed'
-                          ? '↻ Retry Mail'
-                          : '✉️ Mail'}
+                        {sendingTargetMailKey === `${comp.companyId || comp.id}_ADMIN` ? 'Sending...' : '✉️ Mail'}
                       </button>
                       <button
                         type="button"
@@ -11754,6 +11967,258 @@ export default function ManualTenderDashboard({
           </div>
         </div>
       )}
+
+      {/* ── 1. SAVE ALL SUCCESS POPUP (Contains SAVE & LOCK ALL Button) ── */}
+      {saveAllSuccessPopup.open && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.58)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10050, padding: '1rem' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '1.1rem', width: '100%', maxWidth: '470px', padding: '2rem 1.75rem 1.65rem', textAlign: 'center', boxShadow: '0 25px 55px rgba(15,23,42,0.32)', border: '1.5px solid #e2e8f0' }}>
+            <div style={{ width: '56px', height: '56px', borderRadius: '50%', backgroundColor: '#15803d', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 0.9rem', fontSize: '1.8rem', fontWeight: 900 }}>
+              ✓
+            </div>
+            <div style={{ fontSize: '1.1rem', fontWeight: 900, color: '#0f172a', letterSpacing: '0.04em', marginBottom: '0.45rem' }}>
+              SUCCESS
+            </div>
+            <h3 style={{ margin: '0 0 0.65rem', fontSize: '1.35rem', fontWeight: 800, color: '#15803d' }}>
+              All Companies Saved Successfully!
+            </h3>
+            <p style={{ margin: '0 0 0.95rem', fontSize: '0.96rem', fontWeight: 600, color: '#475569', lineHeight: 1.55 }}>
+              அனைத்து நிறுவனங்களின் விவரங்களும்
+              <br />
+              வெற்றிகரமாகச் சேமிக்கப்பட்டன.
+            </p>
+            <div style={{ marginBottom: '1.15rem' }}>
+              <span style={{ display: 'inline-block', backgroundColor: '#dcfce7', color: '#15803d', fontWeight: 800, fontSize: '0.88rem', padding: '0.28rem 0.95rem', borderRadius: '999px' }}>
+                {saveAllSuccessPopup.count} Companies Saved
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                const cnt = saveAllSuccessPopup.count;
+                setSaveAllSuccessPopup({ open: false, count: 0 });
+                await handleSaveCompanyListToSql();
+                setLockAllSuccessPopup({ open: true, count: cnt });
+              }}
+              style={{
+                width: '100%',
+                padding: '0.8rem 1.25rem',
+                borderRadius: '999px',
+                border: 'none',
+                background: 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
+                color: '#ffffff',
+                fontWeight: 900,
+                fontSize: '1.02rem',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.5rem',
+                boxShadow: '0 4px 14px rgba(21,128,61,0.35)'
+              }}
+            >
+              🔒 SAVE &amp; LOCK ALL
+            </button>
+            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#64748b', marginTop: '0.5rem', marginBottom: '0.75rem' }}>
+              Final Save &amp; Lock
+            </div>
+            <button
+              type="button"
+              onClick={() => setSaveAllSuccessPopup({ open: false, count: 0 })}
+              style={{ background: 'transparent', border: '1px solid #cbd5e1', borderRadius: '999px', padding: '0.35rem 1.25rem', color: '#475569', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
+            >
+              OK (Keep as Draft)
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── 2. FINAL LOCK CONFIRMATION POPUP (ALL COMPANIES LOCKED SUCCESSFULLY!) ── */}
+      {lockAllSuccessPopup.open && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10051, padding: '1rem' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '1.1rem', width: '100%', maxWidth: '470px', padding: '2rem 1.75rem 1.65rem', textAlign: 'center', boxShadow: '0 25px 55px rgba(15,23,42,0.35)', border: '2px solid #7c3aed' }}>
+            <div style={{ width: '60px', height: '60px', borderRadius: '50%', backgroundColor: '#15803d', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 0.9rem', fontSize: '1.85rem', fontWeight: 900 }}>
+              🔒
+            </div>
+            <h3 style={{ margin: '0 0 0.65rem', fontSize: '1.22rem', fontWeight: 900, color: '#15803d', letterSpacing: '0.02em' }}>
+              ALL COMPANIES LOCKED SUCCESSFULLY!
+            </h3>
+            <p style={{ margin: '0 0 0.95rem', fontSize: '0.94rem', fontWeight: 600, color: '#334155', lineHeight: 1.55 }}>
+              அனைத்து நிறுவன பதிவுகளும் இறுதியாகச் சேமிக்கப்பட்டு நிரந்தரமாக Lock செய்யப்பட்டுள்ளன.
+              <br />
+              மீண்டும் மாற்றம் செய்ய OTP Verification (rajaji.gh@gmail.com) கட்டாயம்.
+            </p>
+            <div style={{ marginBottom: '1.15rem' }}>
+              <span style={{ display: 'inline-block', backgroundColor: '#ede9fe', color: '#5b21b6', fontWeight: 800, fontSize: '0.88rem', padding: '0.28rem 0.95rem', borderRadius: '999px' }}>
+                {lockAllSuccessPopup.count} Companies Locked
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLockAllSuccessPopup({ open: false, count: 0 })}
+              style={{
+                width: '100%',
+                padding: '0.78rem 1.25rem',
+                borderRadius: '999px',
+                border: 'none',
+                background: 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
+                color: '#ffffff',
+                fontWeight: 900,
+                fontSize: '1rem',
+                cursor: 'pointer',
+                boxShadow: '0 4px 14px rgba(21,128,61,0.32)'
+              }}
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── 3. REPORT VIEWER MODAL (Shows ALL Records by default without Reference No. selection!) ── */}
+      {reportViewerModalOpen && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10052, padding: '1rem' }}>
+          <div style={{ backgroundColor: '#ffffff', borderRadius: '0.9rem', width: '100%', maxWidth: '1150px', maxHeight: '92vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 25px 55px rgba(0,0,0,0.35)' }}>
+            <div style={{ background: 'linear-gradient(90deg, #0b1c36 0%, #1e3a8a 100%)', color: '#ffffff', padding: '0.9rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 900 }}>📊 Company List &amp; Address Report Viewer (All Records)</h3>
+                <div style={{ fontSize: '0.78rem', color: '#bfdbfe', fontWeight: 600 }}>
+                  Reference No. தேர்வு செய்யாமலேயே அனைத்து பதிவுகளும் காட்டப்படுகின்றன • Showing {filteredReportViewerRows.length} of {allReportViewerRows.length} records
+                </div>
+              </div>
+              <button type="button" onClick={() => setReportViewerModalOpen(false)} style={{ background: 'transparent', border: 'none', color: '#ffffff', cursor: 'pointer', fontSize: '1.3rem', fontWeight: 900 }}>
+                ✕
+              </button>
+            </div>
+
+            <div style={{ padding: '0.85rem 1.2rem', borderBottom: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem' }}>
+              <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center', flex: 1 }}>
+                <select
+                  value={reportViewerRefFilter}
+                  onChange={(e) => setReportViewerRefFilter(e.target.value)}
+                  style={{ padding: '0.45rem 0.7rem', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontWeight: 700, fontSize: '0.84rem' }}
+                >
+                  <option value="ALL">All Reference Numbers ({allReportViewerRows.length})</option>
+                  {Array.from(new Set(allReportViewerRows.map((r) => r.refNo))).map((ref) => (
+                    <option key={ref} value={ref}>Ref. No.: {ref}</option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={reportViewerSearch}
+                  onChange={(e) => setReportViewerSearch(e.target.value)}
+                  placeholder="Search Company Name / Address / Phone / Email / Ref No..."
+                  style={{ flex: 1, minWidth: '220px', padding: '0.45rem 0.75rem', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontWeight: 600, fontSize: '0.84rem' }}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button type="button" onClick={handleDownloadReportViewerPdf} style={{ padding: '0.45rem 0.9rem', borderRadius: '6px', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer' }}>
+                  📥 Download PDF
+                </button>
+                <button type="button" onClick={handleDownloadReportViewerExcel} style={{ padding: '0.45rem 0.9rem', borderRadius: '6px', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer' }}>
+                  📊 Download Excel
+                </button>
+                <button type="button" onClick={() => window.print()} style={{ padding: '0.45rem 0.9rem', borderRadius: '6px', border: '1.5px solid #1d4ed8', backgroundColor: '#eff6ff', color: '#1d4ed8', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer' }}>
+                  🖨️ Print
+                </button>
+              </div>
+            </div>
+
+            <div style={{ overflowY: 'auto', padding: '0.85rem 1.2rem', flex: 1 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#e0e7ff', color: '#0f172a' }}>
+                    <th style={{ padding: '0.5rem', border: '1px solid #c7d2fe' }}>Sl.No</th>
+                    <th style={{ padding: '0.5rem', border: '1px solid #c7d2fe' }}>Ref. No.</th>
+                    <th style={{ padding: '0.5rem', border: '1px solid #c7d2fe' }}>Company ID</th>
+                    <th style={{ padding: '0.5rem', border: '1px solid #c7d2fe', textAlign: 'left' }}>Company Name</th>
+                    <th style={{ padding: '0.5rem', border: '1px solid #c7d2fe', textAlign: 'left' }}>Address</th>
+                    <th style={{ padding: '0.5rem', border: '1px solid #c7d2fe' }}>Phone</th>
+                    <th style={{ padding: '0.5rem', border: '1px solid #c7d2fe' }}>Email ID</th>
+                    <th style={{ padding: '0.5rem', border: '1px solid #c7d2fe' }}>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredReportViewerRows.length === 0 ? (
+                    <tr><td colSpan={8} style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>No records found.</td></tr>
+                  ) : (
+                    filteredReportViewerRows.map((r, i) => (
+                      <tr key={`${r.refNo}-${r.companyId}-${i}`} style={{ backgroundColor: i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                        <td style={{ padding: '0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700 }}>{i + 1}</td>
+                        <td style={{ padding: '0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 800, color: '#1d4ed8' }}>{r.refNo}</td>
+                        <td style={{ padding: '0.45rem', border: '1px solid #e2e8f0', textAlign: 'center', fontWeight: 700 }}>{r.companyId}</td>
+                        <td style={{ padding: '0.45rem', border: '1px solid #e2e8f0', fontWeight: 800 }}>{r.name}</td>
+                        <td style={{ padding: '0.45rem', border: '1px solid #e2e8f0' }}>{r.address}</td>
+                        <td style={{ padding: '0.45rem', border: '1px solid #e2e8f0', textAlign: 'center' }}>{r.phone}</td>
+                        <td style={{ padding: '0.45rem', border: '1px solid #e2e8f0' }}>{r.email}</td>
+                        <td style={{ padding: '0.45rem', border: '1px solid #e2e8f0', textAlign: 'center' }}>
+                          <span style={{ padding: '2px 7px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 800, backgroundColor: r.locked ? '#ede9fe' : '#dcfce7', color: r.locked ? '#5b21b6' : '#15803d' }}>
+                            {r.locked ? '🔒 Locked' : 'Draft'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── 4. MAIL SENT CONFIRMATION POPUP (Green: Company | Blue: Admin | Orange: Invalid | Red: Failed) ── */}
+      {mailResultPopup && (() => {
+        const cfg =
+          mailResultPopup.variant === 'COMPANY_SUCCESS'
+            ? { headerBg: 'linear-gradient(90deg, #15803d, #16a34a)', border: '#16a34a', bodyBg: 'linear-gradient(180deg, #ffffff 0%, #dcfce7 100%)', headColor: '#14532d', btnBg: 'linear-gradient(180deg, #22c55e, #15803d)', icon: '✉️', badge: '✓' }
+            : mailResultPopup.variant === 'ADMIN_SUCCESS'
+            ? { headerBg: 'linear-gradient(90deg, #1d4ed8, #2563eb)', border: '#2563eb', bodyBg: 'linear-gradient(180deg, #ffffff 0%, #dbeafe 100%)', headColor: '#1e3a8a', btnBg: 'linear-gradient(180deg, #3b82f6, #1d4ed8)', icon: '✉️', badge: '✓' }
+            : mailResultPopup.variant === 'INVALID'
+            ? { headerBg: 'linear-gradient(90deg, #d97706, #f59e0b)', border: '#d97706', bodyBg: 'linear-gradient(180deg, #ffffff 0%, #fef3c7 100%)', headColor: '#b45309', btnBg: 'linear-gradient(180deg, #f59e0b, #b45309)', icon: '⚠️', badge: '!' }
+            : { headerBg: 'linear-gradient(90deg, #b91c1c, #dc2626)', border: '#dc2626', bodyBg: 'linear-gradient(180deg, #ffffff 0%, #fee2e2 100%)', headColor: '#991b1b', btnBg: 'linear-gradient(180deg, #ef4444, #b91c1c)', icon: '✉️', badge: '✕' };
+
+        return (
+          <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.58)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10060, padding: '1rem' }}>
+            <div style={{ width: '100%', maxWidth: '450px', borderRadius: '0.85rem', overflow: 'hidden', border: `2px solid ${cfg.border}`, boxShadow: '0 24px 50px rgba(15,23,42,0.35)', background: cfg.bodyBg }}>
+              <div style={{ background: cfg.headerBg, color: '#ffffff', padding: '0.75rem 1.1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 900, fontSize: '0.98rem' }}>
+                <span>{cfg.icon} {mailResultPopup.title}</span>
+                <button type="button" onClick={() => setMailResultPopup(null)} style={{ background: 'transparent', border: 'none', color: '#ffffff', fontSize: '1.15rem', fontWeight: 900, cursor: 'pointer' }}>
+                  ×
+                </button>
+              </div>
+              <div style={{ padding: '1.35rem 1.4rem 1.25rem', textAlign: 'center' }}>
+                <div style={{ fontSize: '1.22rem', fontWeight: 900, color: cfg.headColor, marginBottom: '0.45rem' }}>
+                  {mailResultPopup.heading}
+                </div>
+                <div style={{ fontSize: '0.94rem', fontWeight: 700, color: '#1e293b', lineHeight: 1.5, marginBottom: '0.5rem' }}>
+                  {mailResultPopup.tamilMsg}
+                </div>
+                {mailResultPopup.detail && (
+                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#475569', marginBottom: '1rem', wordBreak: 'break-word' }}>
+                    {mailResultPopup.detail}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMailResultPopup(null)}
+                  style={{
+                    padding: '0.52rem 2.4rem',
+                    borderRadius: '0.45rem',
+                    border: 'none',
+                    background: cfg.btnBg,
+                    color: '#ffffff',
+                    fontWeight: 900,
+                    fontSize: '0.95rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 4px 10px rgba(0,0,0,0.18)'
+                  }}
+                >
+                  OK
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
