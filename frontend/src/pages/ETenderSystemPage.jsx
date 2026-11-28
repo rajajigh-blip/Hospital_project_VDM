@@ -809,20 +809,47 @@ export default function ETenderSystemPage() {
     }
   });
 
+  // Safe localStorage writer that prevents QuotaExceededError UI crashes (PostgreSQL remains authoritative)
+  const safeSetLocalStorageJson = (key, data) => {
+    try {
+      localStorage.setItem(key, JSON.stringify(data));
+    } catch (err) {
+      try {
+        if (key === 'ghvdm_etender_files' && Array.isArray(data)) {
+          // Strip large base64/data-URL PDFs or attachments from browser cache only (DB retains full records)
+          const slim = data.map((t) => {
+            if (!t || typeof t !== 'object') return t;
+            const copy = { ...t };
+            Object.keys(copy).forEach((k) => {
+              const v = copy[k];
+              if (typeof v === 'string' && v.length > 20000 && v.startsWith('data:')) {
+                copy[k] = '';
+              }
+            });
+            return copy;
+          });
+          localStorage.setItem(key, JSON.stringify(slim));
+        }
+      } catch {
+        // Quota still exceeded — silently skip localStorage cache without crashing UI
+      }
+    }
+  };
+
   useEffect(() => {
-    localStorage.setItem('ghvdm_etender_companies', JSON.stringify(companies));
+    safeSetLocalStorageJson('ghvdm_etender_companies', companies);
   }, [companies]);
 
   useEffect(() => {
-    localStorage.setItem('ghvdm_etender_files', JSON.stringify(tenders));
+    safeSetLocalStorageJson('ghvdm_etender_files', tenders);
   }, [tenders]);
 
   useEffect(() => {
-    localStorage.setItem('ghvdm_etender_master_items', JSON.stringify(masterItems));
+    safeSetLocalStorageJson('ghvdm_etender_master_items', masterItems);
   }, [masterItems]);
 
   useEffect(() => {
-    localStorage.setItem('ghvdm_etender_emails', JSON.stringify(emailLogs));
+    safeSetLocalStorageJson('ghvdm_etender_emails', emailLogs);
   }, [emailLogs]);
 
   // Active Sub-View ('HUB' = Image 2 Main Screen, or specific dashboard/portal)
