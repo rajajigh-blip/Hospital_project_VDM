@@ -1519,6 +1519,215 @@ export default function ManualTenderDashboard({
       currentManualRecord.isLocked
   );
 
+  // Unlock ONLY Adding NEW Companies (Old saved companies remain 100% locked & non-editable!)
+  const [addNewCompanyUnlocked, setAddNewCompanyUnlocked] = useState(false);
+  const isAddNewCompanyDisabled = isTopHalfRedRoundLocked && !addNewCompanyUnlocked;
+
+  // Company Address Export Selection (deselected IDs set; empty = all selected)
+  const [deselectedExportCompanyIds, setDeselectedExportCompanyIds] = useState(new Set());
+
+  const getCompanyPhoneFromMaster = (comp) => {
+    if (!comp) return '';
+    if (comp.phone || comp.phoneNumber || comp.mobile) return String(comp.phone || comp.phoneNumber || comp.mobile).trim();
+    const normName = String(comp.name || '').split(',')[0].trim().toUpperCase();
+    const match = (billingMasterCompanies || []).find(
+      (m) => m && String(m.name || m.companyName || '').split(',')[0].trim().toUpperCase() === normName
+    );
+    return String(match?.phone || match?.phoneNumber || match?.mobile || match?.contactNumber || '').trim();
+  };
+
+  const getSelectedCompaniesForExport = () => {
+    const comps = currentManualRecord.companies || [];
+    return comps.filter((c, idx) => {
+      const key = String(c.companyId || c.id || idx);
+      return !deselectedExportCompanyIds.has(key);
+    });
+  };
+
+  const handleExportAddressesTxt = () => {
+    const selected = getSelectedCompaniesForExport();
+    if (selected.length === 0) {
+      showToast('⚠️ Export செய்ய குறைந்தது ஒரு நிறுவனத்தைத் தேர்வு செய்யவும்.');
+      return;
+    }
+    const lines = selected.map((c, idx) => {
+      const phone = getCompanyPhoneFromMaster(c) || '—';
+      const email = String(c.email || '').trim() || '—';
+      const addr = String(c.address || '').trim() || '—';
+      return [
+        `${idx + 1}. ${String(c.name || '').trim().toUpperCase()}`,
+        `   ${addr}`,
+        `   Phone : ${phone}`,
+        `   Email : ${email}`,
+        '----------------------------------------------------------------------'
+      ].join('\n');
+    });
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Companies_Address_List_${String(currentManualRecord.referenceNo || 'Quotation').replace(/[^a-zA-Z0-9_-]/g, '_')}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast(`✓ ${selected.length} நிறுவனங்களின் முகவரிகள் Text (.txt) கோப்பாக பதிவிறக்கம் செய்யப்பட்டது!`);
+  };
+
+  const buildAddressLabelsHtml = (selected) => {
+    const themes = [
+      { border: '#2563eb', header: 'linear-gradient(90deg, #1d4ed8, #1e40af)', bg: 'linear-gradient(135deg, #eff6ff 0%, #ffffff 60%, #bfdbfe 100%)', footer: 'linear-gradient(90deg, #1e3a8a, #2563eb)' },
+      { border: '#16a34a', header: 'linear-gradient(90deg, #15803d, #166534)', bg: 'linear-gradient(135deg, #f0fdf4 0%, #ffffff 60%, #bbf7d0 100%)', footer: 'linear-gradient(90deg, #14532d, #16a34a)' },
+      { border: '#db2777', header: 'linear-gradient(90deg, #be185d, #9d174d)', bg: 'linear-gradient(135deg, #fdf2f8 0%, #ffffff 60%, #fbcfe8 100%)', footer: 'linear-gradient(90deg, #831843, #db2777)' },
+      { border: '#7c3aed', header: 'linear-gradient(90deg, #6d28d9, #5b21b6)', bg: 'linear-gradient(135deg, #f5f3ff 0%, #ffffff 60%, #ddd6fe 100%)', footer: 'linear-gradient(90deg, #4c1d95, #7c3aed)' },
+      { border: '#ea580c', header: 'linear-gradient(90deg, #c2410c, #9a3412)', bg: 'linear-gradient(135deg, #fff7ed 0%, #ffffff 60%, #fed7aa 100%)', footer: 'linear-gradient(90deg, #7c2d12, #ea580c)' },
+      { border: '#0284c7', header: 'linear-gradient(90deg, #0369a1, #075985)', bg: 'linear-gradient(135deg, #f0f9ff 0%, #ffffff 60%, #bae6fd 100%)', footer: 'linear-gradient(90deg, #0c4a6e, #0284c7)' },
+      { border: '#0d9488', header: 'linear-gradient(90deg, #0f766e, #115e59)', bg: 'linear-gradient(135deg, #f0fdfa 0%, #ffffff 60%, #99f6e4 100%)', footer: 'linear-gradient(90deg, #134e4a, #0d9488)' },
+      { border: '#be123c', header: 'linear-gradient(90deg, #9f1239, #881337)', bg: 'linear-gradient(135deg, #fff1f2 0%, #ffffff 60%, #fecdd3 100%)', footer: 'linear-gradient(90deg, #881337, #be123c)' },
+      { border: '#4338ca', header: 'linear-gradient(90deg, #3730a3, #312e81)', bg: 'linear-gradient(135deg, #eef2ff 0%, #ffffff 60%, #c7d2fe 100%)', footer: 'linear-gradient(90deg, #312e81, #4338ca)' },
+      { border: '#b45309', header: 'linear-gradient(90deg, #92400e, #78350f)', bg: 'linear-gradient(135deg, #fffbeb 0%, #ffffff 60%, #fde68a 100%)', footer: 'linear-gradient(90deg, #78350f, #b45309)' }
+    ];
+    const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const pages = [];
+    for (let i = 0; i < selected.length; i += 10) {
+      const pageItems = selected.slice(i, i + 10);
+      const cards = pageItems.map((c, idx) => {
+        const t = themes[(i + idx) % themes.length];
+        const phone = getCompanyPhoneFromMaster(c) || '—';
+        const email = String(c.email || '').trim() || '—';
+        const addr = String(c.address || '').trim() || '—';
+        return `
+          <div class="cut-cell">
+            <div class="label-card" style="border-color:${t.border}; background:${t.bg};">
+              <div class="label-header" style="background:${t.header};">${esc(String(c.name || '').toUpperCase())}</div>
+              <div class="label-addr">${esc(addr)}</div>
+              <div class="label-footer" style="background:${t.footer};">
+                <span class="lbl-key">Ph:</span> ${esc(phone)} &nbsp;|&nbsp; <span class="lbl-key">Email:</span> ${esc(email)}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+      pages.push(`<div class="a4-page">${cards}</div>`);
+    }
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Company Address Labels (A4 - 2x5)</title>
+      <style>
+        @page { size: A4 portrait; margin: 6mm; }
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: #fff; }
+        .a4-page { width: 198mm; height: 284mm; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(5, 1fr); page-break-after: always; }
+        .a4-page:last-child { page-break-after: auto; }
+        .cut-cell { border: 1px dashed #64748b; padding: 3.5mm; display: flex; align-items: stretch; position: relative; }
+        .label-card { flex: 1; border: 2px solid #2563eb; border-radius: 10px; padding: 3mm 3.5mm; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+        .label-header { color: #fff; font-weight: 900; font-size: 11.5pt; text-align: center; padding: 2.2mm 3mm; border-radius: 999px; letter-spacing: 0.4px; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .label-addr { font-style: italic; font-weight: 700; font-size: 9.2pt; color: #0f172a; line-height: 1.32; padding: 1.5mm 2mm; flex: 1; display: flex; align-items: center; }
+        .label-footer { color: #fff; font-family: 'Segoe UI', Arial, sans-serif; font-size: 7.5pt; font-weight: 700; padding: 1.6mm 3mm; border-radius: 999px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .lbl-key { color: #fde047; font-weight: 900; }
+      </style></head><body>${pages.join('')}</body></html>`;
+  };
+
+  const handleExportAddressesPdfLabels = () => {
+    const selected = getSelectedCompaniesForExport();
+    if (selected.length === 0) {
+      showToast('⚠️ PDF Labels உருவாக்க குறைந்தது ஒரு நிறுவனத்தைத் தேர்வு செய்யவும்.');
+      return;
+    }
+    const themes = [
+      { border: [37, 99, 235], header: [29, 78, 216], bg: [239, 246, 255], footer: [30, 58, 138] },
+      { border: [22, 163, 74], header: [21, 128, 61], bg: [240, 253, 244], footer: [20, 83, 45] },
+      { border: [219, 39, 119], header: [190, 24, 93], bg: [253, 242, 248], footer: [131, 24, 67] },
+      { border: [124, 58, 237], header: [109, 40, 217], bg: [245, 243, 255], footer: [76, 29, 149] },
+      { border: [234, 88, 12], header: [194, 65, 12], bg: [255, 247, 237], footer: [124, 45, 18] },
+      { border: [2, 132, 199], header: [3, 105, 161], bg: [240, 249, 255], footer: [12, 74, 110] },
+      { border: [13, 148, 136], header: [15, 118, 110], bg: [240, 253, 250], footer: [19, 78, 74] },
+      { border: [190, 18, 60], header: [159, 18, 57], bg: [255, 241, 242], footer: [136, 19, 55] },
+      { border: [67, 56, 202], header: [55, 48, 163], bg: [238, 242, 255], footer: [49, 46, 129] },
+      { border: [180, 83, 9], header: [146, 64, 14], bg: [255, 251, 235], footer: [120, 53, 15] }
+    ];
+
+    const doc = new jsPDF('p', 'mm', 'a4');
+    const pageW = 210;
+    const pageH = 297;
+    const marginX = 6;
+    const marginY = 6;
+    const cellW = (pageW - marginX * 2) / 2; // 99mm
+    const cellH = (pageH - marginY * 2) / 5; // 57mm
+
+    selected.forEach((comp, idx) => {
+      const posInPage = idx % 10;
+      if (idx > 0 && posInPage === 0) doc.addPage();
+
+      const col = posInPage % 2;
+      const row = Math.floor(posInPage / 2);
+      const cx = marginX + col * cellW;
+      const cy = marginY + row * cellH;
+      const t = themes[idx % themes.length];
+
+      // Dashed Cut Line around cell
+      doc.setDrawColor(100, 116, 139);
+      doc.setLineWidth(0.25);
+      doc.setLineDashPattern([1.6, 1.4], 0);
+      doc.rect(cx, cy, cellW, cellH);
+      doc.setLineDashPattern([], 0);
+
+      // Rounded Colorful Label Card
+      const pad = 2.8;
+      const lx = cx + pad;
+      const ly = cy + pad;
+      const lw = cellW - pad * 2;
+      const lh = cellH - pad * 2;
+      doc.setFillColor(...t.bg);
+      doc.setDrawColor(...t.border);
+      doc.setLineWidth(0.75);
+      doc.roundedRect(lx, ly, lw, lh, 4, 4, 'FD');
+
+      // Top Stylish Company Name Pill
+      doc.setFillColor(...t.header);
+      doc.roundedRect(lx + 2.5, ly + 2.5, lw - 5, 10, 4.5, 4.5, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('times', 'bold');
+      const compName = String(comp.name || 'COMPANY').trim().toUpperCase();
+      doc.setFontSize(compName.length > 26 ? 10 : 12);
+      doc.text(compName.slice(0, 34), lx + lw / 2, ly + 9, { align: 'center' });
+
+      // Middle Italic Address
+      doc.setTextColor(15, 23, 42);
+      doc.setFont('times', 'bolditalic');
+      doc.setFontSize(9.5);
+      const addrLines = doc.splitTextToSize(String(comp.address || '—').trim(), lw - 8).slice(0, 4);
+      doc.text(addrLines, lx + 4.5, ly + 18.5);
+
+      // Bottom Colored Bar (Phone & Email)
+      const fy = ly + lh - 10;
+      doc.setFillColor(...t.footer);
+      doc.roundedRect(lx + 2.5, fy, lw - 5, 7.8, 3.5, 3.5, 'F');
+      const phone = getCompanyPhoneFromMaster(comp) || '—';
+      const email = String(comp.email || '').trim() || '—';
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(254, 240, 138);
+      const footerLine = `Ph: ${phone}  |  Email: ${email}`;
+      doc.text(footerLine.slice(0, 56), lx + lw / 2, fy + 5.1, { align: 'center' });
+    });
+
+    doc.save(`GHVDM_Company_Address_Labels_A4_${String(currentManualRecord.referenceNo || 'Quotation').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
+    showToast(`✓ ${selected.length} நிறுவனங்களுக்கான 2×5 A4 Address Labels PDF உருவாக்கப்பட்டது!`);
+  };
+
+  const handlePrintAddressLabels = () => {
+    const selected = getSelectedCompaniesForExport();
+    if (selected.length === 0) {
+      showToast('⚠️ Print செய்ய குறைந்தது ஒரு நிறுவனத்தைத் தேர்வு செய்யவும்.');
+      return;
+    }
+    const win = window.open('', '_blank', 'width=900,height=1000');
+    if (!win) return;
+    win.document.open();
+    win.document.write(buildAddressLabelsHtml(selected));
+    win.document.close();
+    setTimeout(() => { win.focus(); win.print(); }, 350);
+  };
+
   // Reference Number Mapping: Unique No. → Reference No., Permanent No. → Reference No., Primary No. → Reference No.
   const isDuplicateReferenceNo = (candidateRefNo) => {
     const cleanCandidate = String(candidateRefNo || '').trim().toLowerCase();
@@ -1584,8 +1793,8 @@ export default function ManualTenderDashboard({
   };
 
   const handleAddSelectedBillingMasterCompany = (compOverride = null) => {
-    if (isTopHalfRedRoundLocked) {
-      showToast('🔒 To Be Red Round பகுதி Save செய்யப்பட்டு Lock செய்யப்பட்டுள்ளது. மீண்டும் Edit செய்ய அனுமதியில்லை.');
+    if (isAddNewCompanyDisabled) {
+      showToast('🔒 Lock செய்யப்பட்டுள்ளது. புதிய நிறுவனம் சேர்க்க "Unlock Add New Company" பொத்தானை அழுத்தவும் (பழைய பதிவுகள் மாறாது).');
       return;
     }
     if (selectedRefId === CLEARED_REF_ID || currentManualRecord.isClearedState) {
@@ -1691,8 +1900,8 @@ export default function ManualTenderDashboard({
   };
 
   const handleAddCompany = () => {
-    if (isTopHalfRedRoundLocked) {
-      showToast('🔒 To Be Red Round பகுதி Save செய்யப்பட்டு Lock செய்யப்பட்டுள்ளது. மீண்டும் Edit செய்ய அனுமதியில்லை.');
+    if (isAddNewCompanyDisabled) {
+      showToast('🔒 Lock செய்யப்பட்டுள்ளது. புதிய நிறுவனம் சேர்க்க "Unlock Add New Company" பொத்தானை அழுத்தவும் (பழைய பதிவுகள் மாறாது).');
       return;
     }
     if (selectedRefId === CLEARED_REF_ID || currentManualRecord.isClearedState) {
@@ -1837,10 +2046,11 @@ export default function ManualTenderDashboard({
   };
 
   const handleSaveCompanyListToSql = async () => {
-    if (isTopHalfRedRoundLocked) {
+    if (isAddNewCompanyDisabled) {
       showToast('🔒 To Be Red Round பகுதி ஏற்கனவே Save செய்யப்பட்டு Lock செய்யப்பட்டுள்ளது.');
       return;
     }
+    setAddNewCompanyUnlocked(false);
     if ((currentManualRecord.companies || []).length === 0) {
       showToast('⚠️ முதலில் குறைந்தது ஒரு நிறுவனத்தையாவது சேர்க்கவும்.');
       return;
@@ -7202,20 +7412,20 @@ export default function ManualTenderDashboard({
             {/* 1. New Company Search Button (Billing Entry Dashboard Company Search & Add Integration) */}
             <button
               type="button"
-              disabled={isTopHalfRedRoundLocked}
+              disabled={isAddNewCompanyDisabled}
               onClick={() => {
                 setCompanySearchPanelOpen((prev) => !prev);
                 setDuplicateCompanyWarning('');
               }}
               title="Search and select registered companies from Billing Entry Dashboard (Company Master Database)"
               style={{
-                backgroundColor: isTopHalfRedRoundLocked
+                backgroundColor: isAddNewCompanyDisabled
                   ? '#94a3b8'
                   : companySearchPanelOpen
                   ? '#0f766e'
                   : '#0284c7',
                 color: '#ffffff',
-                border: isTopHalfRedRoundLocked
+                border: isAddNewCompanyDisabled
                   ? '2px solid #64748b'
                   : companySearchPanelOpen
                   ? '2px solid #115e59'
@@ -7224,11 +7434,11 @@ export default function ManualTenderDashboard({
                 padding: '5px 15px',
                 fontWeight: '900',
                 fontSize: '0.82rem',
-                cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
+                cursor: isAddNewCompanyDisabled ? 'not-allowed' : 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '6px',
-                boxShadow: isTopHalfRedRoundLocked ? 'none' : '0 2px 6px rgba(2, 132, 199, 0.3)',
+                boxShadow: isAddNewCompanyDisabled ? 'none' : '0 2px 6px rgba(2, 132, 199, 0.3)',
               }}
             >
               <Search size={14} /> Search Company (Billing Entry Master)
@@ -7554,23 +7764,23 @@ export default function ManualTenderDashboard({
 
               <button
                 type="button"
-                disabled={isTopHalfRedRoundLocked}
+                disabled={isAddNewCompanyDisabled}
                 onClick={() => handleAddSelectedBillingMasterCompany()}
                 style={{
-                  backgroundColor: isTopHalfRedRoundLocked ? '#94a3b8' : '#16a34a',
+                  backgroundColor: isAddNewCompanyDisabled ? '#94a3b8' : '#16a34a',
                   color: '#ffffff',
                   border: 'none',
                   borderRadius: '8px',
                   padding: '0.58rem 1.25rem',
                   fontWeight: '900',
                   fontSize: '0.85rem',
-                  cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
+                  cursor: isAddNewCompanyDisabled ? 'not-allowed' : 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '6px',
                   whiteSpace: 'nowrap',
-                  boxShadow: isTopHalfRedRoundLocked ? 'none' : '0 2px 6px rgba(22, 163, 74, 0.28)',
+                  boxShadow: isAddNewCompanyDisabled ? 'none' : '0 2px 6px rgba(22, 163, 74, 0.28)',
                 }}
               >
                 <Plus size={16} /> Add Company
@@ -7646,8 +7856,8 @@ export default function ManualTenderDashboard({
             <input
               type="text"
               required
-              disabled={isTopHalfRedRoundLocked}
-              readOnly={isTopHalfRedRoundLocked}
+              disabled={isAddNewCompanyDisabled}
+              readOnly={isAddNewCompanyDisabled}
               placeholder="e.g. Sri Rajaya Agency"
               value={newCompanyName}
               onChange={(e) => {
@@ -7671,14 +7881,14 @@ export default function ManualTenderDashboard({
                 width: '100%',
                 padding: '0.52rem 0.7rem',
                 borderRadius: '8px',
-                border: isTopHalfRedRoundLocked ? '2px solid #94a3b8' : '2px solid #1d4ed8',
+                border: isAddNewCompanyDisabled ? '2px solid #94a3b8' : '2px solid #1d4ed8',
                 fontWeight: '800',
                 fontSize: '0.86rem',
                 boxSizing: 'border-box',
-                backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
+                backgroundColor: isAddNewCompanyDisabled ? '#e2e8f0' : '#ffffff',
+                color: isAddNewCompanyDisabled ? '#475569' : '#0f172a',
+                opacity: isAddNewCompanyDisabled ? 0.68 : 1,
+                cursor: isAddNewCompanyDisabled ? 'not-allowed' : 'text',
               }}
             />
           </div>
@@ -7698,8 +7908,8 @@ export default function ManualTenderDashboard({
             <input
               type="text"
               required
-              disabled={isTopHalfRedRoundLocked}
-              readOnly={isTopHalfRedRoundLocked}
+              disabled={isAddNewCompanyDisabled}
+              readOnly={isAddNewCompanyDisabled}
               placeholder="எண். 12, மருத்துவ உபகரணங்கள் விற்பனை மையம், அண்ணா சாலை, சென்னை – 600 002."
               value={newCompanyAddress}
               onChange={(e) => setNewCompanyAddress(e.target.value)}
@@ -7713,14 +7923,14 @@ export default function ManualTenderDashboard({
                 width: '100%',
                 padding: '0.52rem 0.7rem',
                 borderRadius: '8px',
-                border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #2563eb',
+                border: isAddNewCompanyDisabled ? '1.5px solid #94a3b8' : '1.5px solid #2563eb',
                 fontWeight: '700',
                 fontSize: '0.82rem',
                 boxSizing: 'border-box',
-                backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
+                backgroundColor: isAddNewCompanyDisabled ? '#e2e8f0' : '#ffffff',
+                color: isAddNewCompanyDisabled ? '#475569' : '#0f172a',
+                opacity: isAddNewCompanyDisabled ? 0.68 : 1,
+                cursor: isAddNewCompanyDisabled ? 'not-allowed' : 'text',
               }}
             />
           </div>
@@ -7740,8 +7950,8 @@ export default function ManualTenderDashboard({
             <input
               type="email"
               required
-              disabled={isTopHalfRedRoundLocked}
-              readOnly={isTopHalfRedRoundLocked}
+              disabled={isAddNewCompanyDisabled}
+              readOnly={isAddNewCompanyDisabled}
               placeholder="company@gmail.com"
               value={newCompanyEmail}
               onChange={(e) => setNewCompanyEmail(e.target.value)}
@@ -7755,14 +7965,14 @@ export default function ManualTenderDashboard({
                 width: '100%',
                 padding: '0.52rem 0.7rem',
                 borderRadius: '8px',
-                border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #93c5fd',
+                border: isAddNewCompanyDisabled ? '1.5px solid #94a3b8' : '1.5px solid #93c5fd',
                 fontWeight: '700',
                 fontSize: '0.82rem',
                 boxSizing: 'border-box',
-                backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
+                backgroundColor: isAddNewCompanyDisabled ? '#e2e8f0' : '#ffffff',
+                color: isAddNewCompanyDisabled ? '#475569' : '#0f172a',
+                opacity: isAddNewCompanyDisabled ? 0.68 : 1,
+                cursor: isAddNewCompanyDisabled ? 'not-allowed' : 'text',
               }}
             />
           </div>
@@ -7770,24 +7980,24 @@ export default function ManualTenderDashboard({
           <div>
             <button
               type="button"
-              disabled={isTopHalfRedRoundLocked}
+              disabled={isAddNewCompanyDisabled}
               onClick={handleAddCompany}
               style={{
                 width: '100%',
-                backgroundColor: isTopHalfRedRoundLocked ? '#94a3b8' : '#1d4ed8',
+                backgroundColor: isAddNewCompanyDisabled ? '#94a3b8' : '#1d4ed8',
                 color: '#ffffff',
                 border: 'none',
                 borderRadius: '8px',
                 padding: '0.56rem 1rem',
                 fontWeight: '900',
                 fontSize: '0.86rem',
-                cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
-                opacity: isTopHalfRedRoundLocked ? 0.65 : 1,
+                cursor: isAddNewCompanyDisabled ? 'not-allowed' : 'pointer',
+                opacity: isAddNewCompanyDisabled ? 0.65 : 1,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: '6px',
-                boxShadow: isTopHalfRedRoundLocked ? 'none' : '0 2px 6px rgba(29, 78, 216, 0.25)',
+                boxShadow: isAddNewCompanyDisabled ? 'none' : '0 2px 6px rgba(29, 78, 216, 0.25)',
               }}
             >
               <Plus size={16} /> Add Company (Company {(currentManualRecord.companies || []).length + 1})
@@ -7929,27 +8139,54 @@ export default function ManualTenderDashboard({
                 >
                   <RotateCcw size={12} /> {restoringDbBackup ? 'Restoring...' : 'Restore Backup'}
                 </button>
+                {isTopHalfRedRoundLocked && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddNewCompanyUnlocked((prev) => !prev);
+                      if (!addNewCompanyUnlocked) {
+                        showToast('🔓 புதிய நிறுவனம் சேர்க்க மட்டும் திறக்கப்பட்டது (பழைய பதிவுகள் Lock-ல் பாதுகாப்பாக இருக்கும்).');
+                      }
+                    }}
+                    style={{
+                      backgroundColor: addNewCompanyUnlocked ? '#d97706' : '#0284c7',
+                      color: '#ffffff',
+                      border: '1.5px solid #0369a1',
+                      borderRadius: '6px',
+                      padding: '3px 10px',
+                      fontWeight: '900',
+                      fontSize: '0.73rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                    }}
+                    title="Unlock ONLY new company entry while keeping all existing saved companies strictly locked"
+                  >
+                    {addNewCompanyUnlocked ? '🔒 Lock Add New' : '🔓 Add New Company'}
+                  </button>
+                )}
                 <button
                   type="button"
-                  disabled={isTopHalfRedRoundLocked}
+                  disabled={isAddNewCompanyDisabled}
                   onClick={handleSaveCompanyListToSql}
                   style={{
-                    backgroundColor: isTopHalfRedRoundLocked ? '#94a3b8' : '#16a34a',
+                    backgroundColor: isAddNewCompanyDisabled ? '#94a3b8' : '#16a34a',
                     color: '#ffffff',
-                    border: isTopHalfRedRoundLocked ? '1.5px solid #64748b' : '1.5px solid #15803d',
+                    border: isAddNewCompanyDisabled ? '1.5px solid #64748b' : '1.5px solid #15803d',
                     borderRadius: '6px',
                     padding: '3px 12px',
                     fontWeight: '900',
                     fontSize: '0.74rem',
-                    cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
-                    opacity: isTopHalfRedRoundLocked ? 0.65 : 1,
+                    cursor: isAddNewCompanyDisabled ? 'not-allowed' : 'pointer',
+                    opacity: isAddNewCompanyDisabled ? 0.65 : 1,
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '5px',
                   }}
                 >
                   <Save size={13} />{' '}
-                  {isTopHalfRedRoundLocked
+                  {isAddNewCompanyDisabled
                     ? '✓ Saved & Locked in SQL'
                     : 'Save Company List & Address to SQL'}
                 </button>
@@ -8007,6 +8244,72 @@ export default function ManualTenderDashboard({
                 </div>
                 <div style={{ fontSize: '0.7rem', color: '#0f766e', fontWeight: '900' }}>
                   🗄️ PostgreSQL Backup: {latestBk ? `✓ ${latestBk.backupStatus} (${latestBk.backupDateDisplay})` : '✓ Active Auto-Sync'}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ── 1-CLICK COMPANY ADDRESS EXPORT BAR: TEXT (.txt) & A4 2×5 PDF LABELS (.pdf) & PRINT ── */}
+          {(currentManualRecord.companies || []).length > 0 && (() => {
+            const allComps = currentManualRecord.companies || [];
+            const selectedCount = getSelectedCompaniesForExport().length;
+            const allChecked = selectedCount === allComps.length;
+            return (
+              <div
+                style={{
+                  backgroundColor: '#eff6ff',
+                  border: '1.5px solid #93c5fd',
+                  borderRadius: '8px',
+                  padding: '0.5rem 0.8rem',
+                  marginBottom: '0.6rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '0.6rem'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap', fontSize: '0.8rem', fontWeight: '800', color: '#0f172a' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={allChecked}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setDeselectedExportCompanyIds(new Set());
+                        } else {
+                          setDeselectedExportCompanyIds(new Set(allComps.map((c, i) => String(c.companyId || c.id || i))));
+                        }
+                      }}
+                    />
+                    <span>Select All ({allComps.length})</span>
+                  </label>
+                  <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '2px 9px', borderRadius: '999px', fontWeight: '900', fontSize: '0.76rem' }}>
+                    Selected Companies : {selectedCount}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={handleExportAddressesTxt}
+                    style={{ backgroundColor: '#15803d', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.4rem 0.85rem', fontWeight: '900', fontSize: '0.78rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                  >
+                    📄 Export Address – Text (.txt)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportAddressesPdfLabels}
+                    style={{ backgroundColor: '#b91c1c', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.4rem 0.85rem', fontWeight: '900', fontSize: '0.78rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                  >
+                    📑 Export Address – PDF Labels (.pdf)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePrintAddressLabels}
+                    style={{ backgroundColor: '#dbeafe', color: '#1e3a8a', border: '1.5px solid #93c5fd', borderRadius: '6px', padding: '0.38rem 0.85rem', fontWeight: '900', fontSize: '0.78rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                  >
+                    🖨️ Print Labels (A4 2×5)
+                  </button>
                 </div>
               </div>
             );

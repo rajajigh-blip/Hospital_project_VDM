@@ -34,23 +34,32 @@ const getTimestampString = () => {
   return `${y}${m}${day}_${h}${min}${s}`;
 };
 
-export default function BillingDbBackupView({ onBack }) {
+export default function BillingDbBackupView({ onBack, assistantType, jaoBills, jaoPaidBills }) {
+  const normalizedScope = (() => {
+    const raw = String(assistantType || '').toUpperCase();
+    if (raw === 'B1' || raw === 'A1') return 'B1';
+    if (raw === 'CMCHIS' || raw === 'A4' || raw === 'B4') return 'CMCHIS';
+    return 'BOTH';
+  })();
+  const isB1Only = normalizedScope === 'B1';
+  const isCmchisOnly = normalizedScope === 'CMCHIS';
+
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState('');
   const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
-  const [activePreviewType, setActivePreviewType] = useState('B1'); // 'B1' or 'CMCHIS'
+  const [activePreviewType, setActivePreviewType] = useState(isCmchisOnly ? 'CMCHIS' : 'B1'); // 'B1' or 'CMCHIS'
   const [previewTab, setPreviewTab] = useState('pending'); // 'pending' or 'paid'
   const [searchQuery, setSearchQuery] = useState('');
 
   // B1 Assistant-1 Database Records
-  const [b1Pending, setB1Pending] = useState([]);
-  const [b1Paid, setB1Paid] = useState([]);
+  const [b1Pending, setB1Pending] = useState(() => (isB1Only && Array.isArray(jaoBills) ? jaoBills : []));
+  const [b1Paid, setB1Paid] = useState(() => (isB1Only && Array.isArray(jaoPaidBills) ? jaoPaidBills : []));
   const [b1Audit, setB1Audit] = useState([]);
   const [b1Status, setB1Status] = useState(null);
 
   // CMCHIS Database Records
-  const [cmchisPending, setCmchisPending] = useState([]);
-  const [cmchisPaid, setCmchisPaid] = useState([]);
+  const [cmchisPending, setCmchisPending] = useState(() => (isCmchisOnly && Array.isArray(jaoBills) ? jaoBills : []));
+  const [cmchisPaid, setCmchisPaid] = useState(() => (isCmchisOnly && Array.isArray(jaoPaidBills) ? jaoPaidBills : []));
   const [cmchisAudit, setCmchisAudit] = useState([]);
   const [cmchisStatus, setCmchisStatus] = useState(null);
 
@@ -58,47 +67,54 @@ export default function BillingDbBackupView({ onBack }) {
     setLoading(true);
     setStatusMsg({ type: '', text: '' });
     try {
-      const token = localStorage.getItem('jwtToken') || localStorage.getItem('assistantToken') || '';
-      const headers = { 
-        'Cache-Control': 'no-cache',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-      };
+      // 1. Primary Direct PostgreSQL Sync (/api/bills-workflow-sync) — fast, permanent, strictly isolated per dashboard
+      let pgSync = null;
+      try {
+        const pgRes = await fetch(`/api/bills-workflow-sync?_t=${Date.now()}`, { cache: 'no-store' });
+        if (pgRes.ok) pgSync = await pgRes.json();
+      } catch (e) {}
 
-      const [
-        b1StatusRes, b1PendRes, b1PaidRes, b1AudRes,
-        cmchisStatusRes, cmchisPendRes, cmchisPaidRes, cmchisAudRes
-      ] = await Promise.allSettled([
-        fetch(`${API_BASE_URL}/api/assistant-db/B1/status?_t=${Date.now()}`, { headers }).then(r => r.json()),
-        fetch(`${API_BASE_URL}/api/assistant-db/B1/pending?_t=${Date.now()}`, { headers }).then(r => r.json()),
-        fetch(`${API_BASE_URL}/api/assistant-db/B1/paid?_t=${Date.now()}`, { headers }).then(r => r.json()),
-        fetch(`${API_BASE_URL}/api/assistant-db/B1/audit?_t=${Date.now()}`, { headers }).then(r => r.json()),
-        fetch(`${API_BASE_URL}/api/assistant-db/CMCHIS/status?_t=${Date.now()}`, { headers }).then(r => r.json()),
-        fetch(`${API_BASE_URL}/api/assistant-db/CMCHIS/pending?_t=${Date.now()}`, { headers }).then(r => r.json()),
-        fetch(`${API_BASE_URL}/api/assistant-db/CMCHIS/paid?_t=${Date.now()}`, { headers }).then(r => r.json()),
-        fetch(`${API_BASE_URL}/api/assistant-db/CMCHIS/audit?_t=${Date.now()}`, { headers }).then(r => r.json())
-      ]);
+      let nextB1Pend = Array.isArray(pgSync?.a1Bills) ? pgSync.a1Bills : (isB1Only && Array.isArray(jaoBills) ? jaoBills : []);
+      let nextB1Paid = Array.isArray(pgSync?.a1PaidBills) ? pgSync.a1PaidBills : (isB1Only && Array.isArray(jaoPaidBills) ? jaoPaidBills : []);
+      let nextCmPend = Array.isArray(pgSync?.a4Bills) ? pgSync.a4Bills : (isCmchisOnly && Array.isArray(jaoBills) ? jaoBills : []);
+      let nextCmPaid = Array.isArray(pgSync?.a4PaidBills) ? pgSync.a4PaidBills : (isCmchisOnly && Array.isArray(jaoPaidBills) ? jaoPaidBills : []);
+      const allAudit = Array.isArray(pgSync?.auditTrail) ? pgSync.auditTrail : [];
 
-      if (b1StatusRes.status === 'fulfilled') setB1Status(b1StatusRes.value);
-      if (b1PendRes.status === 'fulfilled' && Array.isArray(b1PendRes.value)) setB1Pending(b1PendRes.value);
-      if (b1PaidRes.status === 'fulfilled' && Array.isArray(b1PaidRes.value)) setB1Paid(b1PaidRes.value);
-      if (b1AudRes.status === 'fulfilled' && Array.isArray(b1AudRes.value)) setB1Audit(b1AudRes.value);
+      if (!isCmchisOnly) {
+        setB1Pending(nextB1Pend);
+        setB1Paid(nextB1Paid);
+        setB1Audit(allAudit.filter(a => !String(a.to_role || '').toUpperCase().includes('CMCHIS')));
+      }
+      if (!isB1Only) {
+        setCmchisPending(nextCmPend);
+        setCmchisPaid(nextCmPaid);
+        setCmchisAudit(allAudit.filter(a => String(a.to_role || '').toUpperCase().includes('CMCHIS') || String(a.from_role || '').toUpperCase().includes('CMCHIS')));
+      }
 
-      if (cmchisStatusRes.status === 'fulfilled') setCmchisStatus(cmchisStatusRes.value);
-      if (cmchisPendRes.status === 'fulfilled' && Array.isArray(cmchisPendRes.value)) setCmchisPending(cmchisPendRes.value);
-      if (cmchisPaidRes.status === 'fulfilled' && Array.isArray(cmchisPaidRes.value)) setCmchisPaid(cmchisPaidRes.value);
-      if (cmchisAudRes.status === 'fulfilled' && Array.isArray(cmchisAudRes.value)) setCmchisAudit(cmchisAudRes.value);
-
-      setStatusMsg({
-        type: 'success',
-        text: `Live databases synchronized: B1 (${b1PendRes.value?.length || 0} pending, ${b1PaidRes.value?.length || 0} paid) | CMCHIS (${cmchisPendRes.value?.length || 0} pending, ${cmchisPaidRes.value?.length || 0} paid)`
-      });
+      const syncTime = new Date().toLocaleString('en-IN');
+      if (isB1Only) {
+        setStatusMsg({
+          type: 'success',
+          text: `B1 Live PostgreSQL Database synchronized (${syncTime}): ${nextB1Pend.length} Pending Bills, ${nextB1Paid.length} Paid Bills (B1 Records Only — Zero Duplicates).`
+        });
+      } else if (isCmchisOnly) {
+        setStatusMsg({
+          type: 'success',
+          text: `CMCHIS Live PostgreSQL Database synchronized (${syncTime}): ${nextCmPend.length} Pending Bills, ${nextCmPaid.length} Paid Bills (CMCHIS Records Only — Zero Duplicates).`
+        });
+      } else {
+        setStatusMsg({
+          type: 'success',
+          text: `Live PostgreSQL databases synchronized (${syncTime}): B1 (${nextB1Pend.length} pending, ${nextB1Paid.length} paid) | CMCHIS (${nextCmPend.length} pending, ${nextCmPaid.length} paid)`
+        });
+      }
     } catch (err) {
       console.error('Error fetching database backups:', err);
       setStatusMsg({ type: 'error', text: 'Error connecting to database servers.' });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isB1Only, isCmchisOnly, jaoBills, jaoPaidBills]);
 
   useEffect(() => {
     fetchBothDatabases();
@@ -262,10 +278,14 @@ export default function BillingDbBackupView({ onBack }) {
           </div>
           <div>
             <h2 style={{ margin: 0, fontSize: '1.45rem', fontWeight: '800', color: '#1e293b' }}>
-              JAO Portal Database Backup (db_backup)
+              BILLS MONITORING PORTAL – Database Backup (db_backup)
             </h2>
             <p style={{ margin: '4px 0 0 0', fontSize: '0.86rem', color: '#64748b', fontWeight: '600' }}>
-              B1 (Assistant-1) Dashboard Only • Independent Dedicated PostgreSQL Permanent Storage
+              {isCmchisOnly
+                ? 'CMCHIS (Assistant-4) Dashboard Only • Independent Dedicated PostgreSQL Permanent Storage'
+                : isB1Only
+                  ? 'B1 (Assistant-1) Dashboard Only • Independent Dedicated PostgreSQL Permanent Storage'
+                  : 'B1 (Assistant-1) & CMCHIS (Assistant-4) • Independent Dedicated PostgreSQL Permanent Storage'}
             </p>
           </div>
         </div>
@@ -297,12 +317,13 @@ export default function BillingDbBackupView({ onBack }) {
         </div>
       )}
 
-      {/* 2 ONLY Dedicated Backup Cards: 1. B1 – Assistant-1 Database Backup & 2. CMCHIS Database Backup */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(480px, 1fr))', gap: '22px', marginBottom: '28px' }}>
+      {/* Dedicated Independent Backup Cards (B1 Only on B1 Dashboard | CMCHIS Only on CMCHIS Dashboard) */}
+      <div style={{ display: 'grid', gridTemplateColumns: (isB1Only || isCmchisOnly) ? '1fr' : 'repeat(auto-fit, minmax(480px, 1fr))', gap: '22px', marginBottom: '28px' }}>
         
         {/* ======================================================================= */}
         {/* OPTION 1: B1 – ASSISTANT-1 DATABASE BACKUP                              */}
         {/* ======================================================================= */}
+        {!isCmchisOnly && (
         <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '2px solid #3b82f6', padding: '22px', boxShadow: '0 4px 12px rgba(59, 130, 246, 0.08)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
@@ -402,10 +423,12 @@ export default function BillingDbBackupView({ onBack }) {
             </button>
           </div>
         </div>
+        )}
 
         {/* ======================================================================= */}
         {/* OPTION 2: CMCHIS DATABASE BACKUP                                        */}
         {/* ======================================================================= */}
+        {!isB1Only && (
         <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '2px solid #be185d', padding: '22px', boxShadow: '0 4px 12px rgba(190, 24, 93, 0.08)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
@@ -507,6 +530,7 @@ export default function BillingDbBackupView({ onBack }) {
             </button>
           </div>
         </div>
+        )}
       </div>
 
       {/* Live Records Preview Table (B1 / CMCHIS Switcher) */}

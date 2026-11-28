@@ -352,11 +352,11 @@ export const getAssistantDashboardInfo = (rawType, rawName) => {
     return {
       userType: 'JAO',
       dashboardTitle: 'JAO Dashboard',
-      portalTitle: 'JAO Portal',
+      portalTitle: 'BILLS MONITORING PORTAL',
       avatarText: 'JAO',
       profileName: 'Junior Accounts Officer',
       profileRole: 'JAO Approver',
-      docTitle: 'JAO Dashboard'
+      docTitle: 'BILLS MONITORING PORTAL'
     };
   }
   if (type === 'OS' || type === 'OS_VERIFIER' || type === 'SD' || type === 'DO' || type === 'SUPERINTENDENT') {
@@ -385,22 +385,22 @@ export const getAssistantDashboardInfo = (rawType, rawName) => {
     return {
       userType: 'CMCHIS',
       dashboardTitle: 'CMCHIS (Assistant-4) Dashboard',
-      portalTitle: 'CMCHIS (Assistant-4) Portal',
+      portalTitle: 'BILLS MONITORING PORTAL',
       avatarText: 'CMCHIS',
       profileName: 'CMCHIS (Assistant-4)',
       profileRole: 'CMCHIS Scrutiny (Assistant-4)',
-      docTitle: 'CMCHIS (Assistant-4) Dashboard'
+      docTitle: 'BILLS MONITORING PORTAL – CMCHIS (Assistant-4) Dashboard'
     };
   }
   if (type === 'A1' || type === 'ASSISTANT_1' || type === 'ASSISTANT 1' || type === 'BILL_SECTION_1') {
     return {
       userType: 'A1',
       dashboardTitle: 'B1 (Assistant-1) Dashboard',
-      portalTitle: 'B1 (Assistant-1) Portal',
+      portalTitle: 'BILLS MONITORING PORTAL',
       avatarText: 'B1',
       profileName: 'B1 (Assistant-1)',
       profileRole: 'Bill Scrutiny (B1)',
-      docTitle: 'B1 (Assistant-1) Dashboard'
+      docTitle: 'BILLS MONITORING PORTAL – B1 (Assistant-1) Dashboard'
     };
   }
   if (type === 'A2' || type === 'ASSISTANT_2' || type === 'ASSISTANT 2' || type === 'BILL_SECTION_2') {
@@ -7577,15 +7577,17 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       rawPool.push(b);
     });
 
-    // Strict deduplication by Bill Register Number AND Invoice Number so the same Invoice Number never appears repeatedly
+    // Strict deduplication by Bill Register Number AND (Company + Invoice Number) so different companies with the same Invoice Number are NEVER wrongly merged
     const seenRegs = new Map();
-    const seenInvs = new Map();
+    const seenCompInvs = new Map();
     const uniqueList = [];
 
     rawPool.forEach(item => {
       if (!item || isPurgedBill(item)) return;
       const regKey = item.billRegisterNo ? String(item.billRegisterNo).trim().toUpperCase() : '';
       const invKey = item.invoiceNo ? normalizeInvoiceNumberFormat(String(item.invoiceNo).trim()).toUpperCase() : '';
+      const compKey = String(item.companyCode || item.companyName || item.companyNameAndAddress || '').split(',')[0].trim().toUpperCase();
+      const compInvKey = (compKey && invKey && invKey !== '—' && invKey !== '-') ? `${compKey}|${invKey}` : '';
 
       if (regKey && seenRegs.has(regKey)) {
         const idx = seenRegs.get(regKey);
@@ -7598,8 +7600,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         return;
       }
 
-      if (invKey && invKey !== '—' && invKey !== '-' && seenInvs.has(invKey)) {
-        const idx = seenInvs.get(invKey);
+      if (compInvKey && seenCompInvs.has(compInvKey)) {
+        const idx = seenCompInvs.get(compInvKey);
         const existing = uniqueList[idx];
         const itemIsPaid = item.pendingPaid === 'Paid' || item.status === 'PAID_CLOSED';
         const existingIsPaid = existing.pendingPaid === 'Paid' || existing.status === 'PAID_CLOSED';
@@ -7612,7 +7614,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       const newIdx = uniqueList.length;
       uniqueList.push(item);
       if (regKey) seenRegs.set(regKey, newIdx);
-      if (invKey && invKey !== '—' && invKey !== '-') seenInvs.set(invKey, newIdx);
+      if (compInvKey) seenCompInvs.set(compInvKey, newIdx);
     });
 
     return uniqueList;
