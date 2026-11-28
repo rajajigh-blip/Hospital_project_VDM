@@ -28545,9 +28545,25 @@ export default function ETenderSystemPage() {
                 <h3 style={{ margin: '0 0 0.5rem', color: '#0b3558', fontWeight: '800' }}>
                   தற்போது Chief Pharmacist சரிபார்ப்புக்கு எந்தப் பதிவும் நிலுவையில் இல்லை.
                 </h3>
-                <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>
+                <p style={{ margin: '0 0 1rem', fontSize: '0.85rem', color: '#64748b' }}>
                   Ward Medical Officer Forward செய்யும் புதிய பதிவுகள் இங்கு காண்பிக்கப்படும். (JAO Approved செய்யப்பட்ட பதிவுகள் தானாகவே Approved Item List-க்கு மாற்றப்பட்டுவிட்டன).
                 </p>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  style={{
+                    backgroundColor: '#1d4ed8',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '0.5rem 1.25rem',
+                    fontSize: '0.84rem',
+                    fontWeight: '800',
+                    cursor: 'pointer',
+                  }}
+                >
+                  🔄 Refresh Pending Records from Database
+                </button>
               </div>
             )}
             {activeView === 'PHARMACIST' && activeTender && (() => {
@@ -28867,9 +28883,47 @@ export default function ETenderSystemPage() {
                           ? '💊 Chief Pharmacist Verification (Indent Preparation): Verify Approved Items, Remove Unnecessary Items & Confirm TNMS Non-Availability Remarks'
                           : '🏷 Chief Pharmacist Work: Fill TNMSC Rate (₹) and Old Rate (₹) in appropriate columns, Verify Stock'}
                       </span>
-                      <span style={{ backgroundColor: '#ffffff', padding: '3px 10px', borderRadius: '6px', border: '1px solid #fcd34d', color: '#b45309', fontSize: '0.78rem' }}>
-                        Mandatory before forwarding to Tender Assistant
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                        {!isPharmacistStageLocked && (activeTender.items || []).length > 0 && (() => {
+                          const totalRows = (activeTender.items || []).length;
+                          const checkedRows = (activeTender.items || []).filter((it) => Boolean(it.cpSelected)).length;
+                          const allSelectedNow = totalRows > 0 && checkedRows === totalRows;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextChecked = !allSelectedNow;
+                                updateActiveTender((t) => ({
+                                  ...t,
+                                  items: (t.items || []).map((it) => ({ ...it, cpSelected: nextChecked })),
+                                }));
+                                showToast(
+                                  nextChecked
+                                    ? `☑ Selected all ${totalRows} item(s)`
+                                    : `☐ Deselected all ${totalRows} item(s)`
+                                );
+                              }}
+                              style={{
+                                backgroundColor: allSelectedNow ? '#1e3a8a' : '#2563eb',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '6px',
+                                padding: '4px 12px',
+                                fontSize: '0.78rem',
+                                fontWeight: '900',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {allSelectedNow
+                                ? `☑ Deselect All (${checkedRows}/${totalRows})`
+                                : `☑ Select All (${checkedRows}/${totalRows})`}
+                            </button>
+                          );
+                        })()}
+                        <span style={{ backgroundColor: '#ffffff', padding: '3px 10px', borderRadius: '6px', border: '1px solid #fcd34d', color: '#b45309', fontSize: '0.78rem' }}>
+                          Mandatory before forwarding to Tender Assistant
+                        </span>
+                      </div>
                     </div>
 
                     {/* When Forwarded to Tender Assistant, remove all item rows from the page and show the centered Forwarded Successfully box + dimmed buttons */}
@@ -29141,8 +29195,8 @@ export default function ETenderSystemPage() {
                                       Old Rate (₹) *<br />
                                       <span style={{ fontSize: '0.68rem', fontWeight: '700' }}>(பழைய விலை - Chief Pharmacist Fill)</span>
                                     </th>
-                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '145px', textAlign: 'center', backgroundColor: '#f8fafc', color: '#0f172a' }}>
-                                      Edit / Save 🔒
+                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '110px', textAlign: 'center', backgroundColor: '#f8fafc', color: '#0f172a' }}>
+                                      Edit / Lock 🔒
                                     </th>
                                     <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '110px', textAlign: 'center' }}>Action</th>
                                   </tr>
@@ -29431,32 +29485,6 @@ export default function ETenderSystemPage() {
                                               }}
                                             >
                                               Edit
-                                            </button>
-                                            <button
-                                              type="button"
-                                              title={isRowLocked ? 'Row Already Saved & Locked' : 'Save & Lock Row'}
-                                              disabled={isRowLocked}
-                                              onClick={() => {
-                                                const updatedItems = (activeTender.items || []).map((it, i) =>
-                                                  i === idx ? { ...it, cpRowLocked: true } : it
-                                                );
-                                                updateActiveTender({ items: updatedItems });
-                                                syncUpdatedRequirementLetterForCp(updatedItems, true);
-                                                showToast(`💾 Row #${idx + 1} (${item.itemName || 'Item'}) saved & Updated Requirement Letter synced!`);
-                                              }}
-                                              style={{
-                                                backgroundColor: isRowLocked ? '#94a3b8' : '#dc2626',
-                                                color: '#ffffff',
-                                                border: 'none',
-                                                borderRadius: '5px',
-                                                padding: '4px 9px',
-                                                fontWeight: '900',
-                                                fontSize: '0.76rem',
-                                                cursor: isRowLocked ? 'not-allowed' : 'pointer',
-                                                opacity: isRowLocked ? 0.6 : 1,
-                                              }}
-                                            >
-                                              {isRowLocked ? 'Saved' : 'Save'}
                                             </button>
                                             <button
                                               type="button"
@@ -29911,49 +29939,6 @@ export default function ETenderSystemPage() {
                                   }}
                                 >
                                   🗑 Delete Selected
-                                </button>
-
-                                <button
-                                  type="button"
-                                  disabled={isCpSaveDone}
-                                  onClick={async () => {
-                                    const note =
-                                      activeTender.pharmacistNote ||
-                                      activeTender.remarks ||
-                                      (isIndentRecord
-                                        ? DEFAULT_CP_TNMS_DECLARATION
-                                        : 'மருந்தக இருப்பு மற்றும் TNMSC விலை சரிபார்க்கப்பட்டது.');
-                                    updateActiveTender({ pharmacistNote: note, remarks: note });
-                                    setCpBottomSaveCompletedId(activeTender.id);
-                                    await syncUpdatedRequirementLetterForCp(activeTender.items || [], true);
-                                    await syncCpVerificationToSql({
-                                      referenceNo: activeTender.originalRefNo || activeTender.tenderFileNo,
-                                      wardName: activeTender.wardName,
-                                      verifiedBy: loginEmail || 'Chief Pharmacist',
-                                      items: activeTender.items || [],
-                                      recommendation: note,
-                                      verificationStatus: 'SAVED_BY_CP',
-                                      forwardedToAssistant: false,
-                                      action: 'Save (Chief Pharmacist Verification)',
-                                    });
-                                    showToast(`✓ Chief Pharmacist verification note & rates saved in Central PostgreSQL Database for ${refNumberDisplay}`);
-                                  }}
-                                  style={{
-                                    backgroundColor: isCpSaveDone ? '#94a3b8' : '#1d4ed8',
-                                    color: '#ffffff',
-                                    border: 'none',
-                                    borderRadius: '8px',
-                                    padding: '0.58rem 1.35rem',
-                                    fontSize: '0.85rem',
-                                    fontWeight: '800',
-                                    cursor: isCpSaveDone ? 'not-allowed' : 'pointer',
-                                    opacity: isCpSaveDone ? 0.6 : 1,
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '0.35rem',
-                                  }}
-                                >
-                                  💾 {isCpSaveDone ? 'Saved' : 'Save'}
                                 </button>
 
                                 <button
