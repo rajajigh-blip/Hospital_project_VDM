@@ -1531,6 +1531,16 @@ export default function ManualTenderDashboard({
   const [reportViewerRefFilter, setReportViewerRefFilter] = useState('ALL');
   const [reportViewerSearch, setReportViewerSearch] = useState('');
 
+  const getCompanyPhoneFromMaster = (comp) => {
+    if (!comp) return '';
+    if (comp.phone || comp.phoneNumber || comp.mobile) return String(comp.phone || comp.phoneNumber || comp.mobile).trim();
+    const normName = String(comp.name || '').split(',')[0].trim().toUpperCase();
+    const match = (billingMasterCompaniesList || []).find(
+      (m) => m && String(m.name || m.companyName || '').split(',')[0].trim().toUpperCase() === normName
+    );
+    return String(match?.phone || match?.phoneNumber || match?.mobile || match?.contactNumber || '').trim();
+  };
+
   const allReportViewerRows = useMemo(() => {
     const rows = [];
     const seen = new Set();
@@ -1629,16 +1639,6 @@ export default function ManualTenderDashboard({
 
   // Company Address Export Selection (deselected IDs set; empty = all selected)
   const [deselectedExportCompanyIds, setDeselectedExportCompanyIds] = useState(new Set());
-
-  const getCompanyPhoneFromMaster = (comp) => {
-    if (!comp) return '';
-    if (comp.phone || comp.phoneNumber || comp.mobile) return String(comp.phone || comp.phoneNumber || comp.mobile).trim();
-    const normName = String(comp.name || '').split(',')[0].trim().toUpperCase();
-    const match = (billingMasterCompaniesList || []).find(
-      (m) => m && String(m.name || m.companyName || '').split(',')[0].trim().toUpperCase() === normName
-    );
-    return String(match?.phone || match?.phoneNumber || match?.mobile || match?.contactNumber || '').trim();
-  };
 
   // Mail Sent Confirmation Popup State (Green: Company, Blue: Admin, Orange: Invalid Email, Red: Failed)
   const [mailResultPopup, setMailResultPopup] = useState(null);
