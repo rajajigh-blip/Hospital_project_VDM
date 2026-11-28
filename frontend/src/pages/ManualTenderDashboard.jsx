@@ -2240,26 +2240,69 @@ export default function ManualTenderDashboard({
   const handleSaveCompanyListToSql = async () => {
     if (isAddNewCompanyDisabled) {
       showToast('🔒 To Be Red Round பகுதி ஏற்கனவே Save செய்யப்பட்டு Lock செய்யப்பட்டுள்ளது.');
-      return;
+      return false;
     }
-    setAddNewCompanyUnlocked(false);
-    if ((currentManualRecord.companies || []).length === 0) {
+    const comps = currentManualRecord.companies || [];
+    if (comps.length === 0) {
       showToast('⚠️ முதலில் குறைந்தது ஒரு நிறுவனத்தையாவது சேர்க்கவும்.');
-      return;
+      return false;
     }
-    await syncQuotationCompaniesToSql({
-      referenceNo: currentManualRecord.referenceNo,
-      companies: currentManualRecord.companies,
-      wardName: currentManualRecord.wardName,
-      financialYear: currentManualRecord.financialYear,
-      quotationPeriod: currentManualRecord.quotationPeriod,
-      savedBy: 'Tender Assistant',
-      action: 'Saved Company List (ID, Name, Full Address, Email) to SQL',
-      remarks: `Saved ${(currentManualRecord.companies || []).length} companies linked with ${currentManualRecord.referenceNo}`,
+    const cleanedCompanies = comps.map((c) => {
+      const { isNewlyAdded, ...rest } = c || {};
+      return rest;
     });
-    showToast(
-      `✓ Company List (${(currentManualRecord.companies || []).length} Companies – ID, Name, Full Address & Email ID) SQL Database-ல் (${currentManualRecord.referenceNo}) சேமிக்கப்பட்டது!`
-    );
+    try {
+      const [syncRes, lockRes] = await Promise.all([
+        syncQuotationCompaniesToSql({
+          referenceNo: currentManualRecord.referenceNo,
+          companies: cleanedCompanies,
+          wardName: currentManualRecord.wardName,
+          financialYear: currentManualRecord.financialYear,
+          quotationPeriod: currentManualRecord.quotationPeriod,
+          savedBy: 'Tender Assistant',
+          action: 'Final Save & Lock All Companies to SQL',
+          remarks: `Final Save & Lock of ${cleanedCompanies.length} companies linked with ${currentManualRecord.referenceNo}`,
+        }),
+        updateQuotationDateLockInSql({
+          referenceNo: currentManualRecord.referenceNo,
+          financialYear: currentManualRecord.financialYear,
+          lockStatus: true,
+          savedBy: 'Tender Assistant',
+          userRole: 'Tender Assistant',
+          remarks: `Final Save & Lock All (${cleanedCompanies.length} Companies)`,
+        }),
+      ]);
+
+      // Immediately Lock & Disable ALL Entry Fields in React State + localStorage persistence
+      updateCurrentManualRecord({
+        companies: cleanedCompanies,
+        isLocked: true,
+        isDateLocked: true,
+        isTopHalfLocked: true,
+        dateSaveStatus: 'Locked',
+      });
+      setAddNewCompanyUnlocked(false);
+      setCompanySearchPanelOpen(false);
+      setNewCompanyName('');
+      setNewCompanyAddress('');
+      setNewCompanyEmail('');
+      setQuotationDateSettingsList(loadLocalQuotationDateSettings());
+      setQuotationDateBackupsList(loadLocalQuotationDateBackups());
+      showToast(
+        `🔒 ${cleanedCompanies.length} Companies SQL Database-ல் சேமிக்கப்பட்டு நிரந்தரமாக Lock செய்யப்பட்டது!`
+      );
+      return true;
+    } catch (err) {
+      console.error('Final Save & Lock failed:', err);
+      setMailResultPopup({
+        variant: 'FAILED',
+        title: 'Save & Lock Failed!',
+        heading: 'Database Lock Failed!',
+        tamilMsg: 'Database-ல் Lock செய்ய முடியவில்லை! தயவுசெய்து மீண்டும் முயற்சிக்கவும்.',
+        detail: err?.message || 'Network / Database Error',
+      });
+      return false;
+    }
   };
 
   const handleRemoveCompany = (companyId, companyName) => {
@@ -7788,8 +7831,8 @@ export default function ManualTenderDashboard({
                   disabled={currentManualRecord.isClearedState}
                   onClick={async () => {
                     const cnt = (currentManualRecord.companies || []).length;
-                    await handleSaveCompanyListToSql();
-                    if (cnt > 0) {
+                    const lockedOk = await handleSaveCompanyListToSql();
+                    if (lockedOk && cnt > 0) {
                       setLockAllSuccessPopup({ open: true, count: cnt });
                     }
                   }}
@@ -8480,8 +8523,8 @@ export default function ManualTenderDashboard({
                   disabled={isAddNewCompanyDisabled}
                   onClick={async () => {
                     const cnt = (currentManualRecord.companies || []).length;
-                    await handleSaveCompanyListToSql();
-                    if (cnt > 0) setLockAllSuccessPopup({ open: true, count: cnt });
+                    const lockedOk = await handleSaveCompanyListToSql();
+                    if (lockedOk && cnt > 0) setLockAllSuccessPopup({ open: true, count: cnt });
                   }}
                   style={{
                     backgroundColor: isAddNewCompanyDisabled ? '#94a3b8' : '#16a34a',
@@ -11996,8 +12039,10 @@ export default function ManualTenderDashboard({
               onClick={async () => {
                 const cnt = saveAllSuccessPopup.count;
                 setSaveAllSuccessPopup({ open: false, count: 0 });
-                await handleSaveCompanyListToSql();
-                setLockAllSuccessPopup({ open: true, count: cnt });
+                const lockedOk = await handleSaveCompanyListToSql();
+                if (lockedOk) {
+                  setLockAllSuccessPopup({ open: true, count: cnt });
+                }
               }}
               style={{
                 width: '100%',
