@@ -4490,7 +4490,7 @@ export default function ETenderSystemPage() {
           <th class="col-batch">Batch No.</th>
           <th class="item-name">Item Name</th>
           <th class="col-qty">Qty</th>
-          <th class="col-unit">Unit</th>
+          <th class="col-unit">Per Unit</th>
           <th class="col-qty">Required Qty</th>
         </tr>
       </thead>
@@ -4714,7 +4714,7 @@ export default function ETenderSystemPage() {
           <th style="width:52px; text-align:center;">Sl.No.</th>
           <th style="width:88px; text-align:center;">Drug Code<br/>No.</th>
           <th style="text-align:center;">Item Name</th>
-          <th style="width:58px; text-align:center;">Unit</th>
+          <th style="width:58px; text-align:center;">Per Unit</th>
           <th style="width:94px; text-align:center;">Approved<br/>Rate (₹)</th>
           <th style="width:86px; text-align:center;">Required<br/>Quantity</th>
           <th style="width:110px; text-align:center;">Estimated<br/>Amount (₹)</th>
@@ -4899,7 +4899,7 @@ export default function ETenderSystemPage() {
           <th style="width:52px; text-align:center; background:#0b3b8c; color:#ffffff;">Sl.No.</th>
           <th style="width:125px; text-align:center; background:#0b3b8c; color:#ffffff;">Drug Code No. /<br/>Item Code</th>
           <th style="text-align:center; background:#0b3b8c; color:#ffffff;">Item Name</th>
-          <th style="width:68px; text-align:center; background:#0b3b8c; color:#ffffff;">Unit</th>
+          <th style="width:68px; text-align:center; background:#0b3b8c; color:#ffffff;">Per Unit</th>
           <th style="width:95px; text-align:center; background:#0b3b8c; color:#ffffff;">Required<br/>Quantity</th>
           <th style="width:130px; text-align:center; background:#0b3b8c; color:#ffffff;">Remarks</th>
         </tr>
@@ -6325,7 +6325,7 @@ export default function ETenderSystemPage() {
               <th style="width:1%; text-align:center;">Sl.No</th>
               <th class="item-name">Name of Items</th>
               <th style="width:1%; text-align:center;">Quantity</th>
-              <th style="width:1%; text-align:center;">Unit</th>
+              <th style="width:1%; text-align:center;">Per Unit</th>
               <th style="width:1%; text-align:right;">Approved Rate</th>
             </tr>
           </thead>
@@ -7300,7 +7300,7 @@ export default function ETenderSystemPage() {
               <tr style="background:#dbeafe;color:#0b3558;">
                 <th style="border:1px solid #334155;padding:8px;">Sl.No</th>
                 <th style="border:1px solid #334155;padding:8px;text-align:left;">Item Name</th>
-                <th style="border:1px solid #334155;padding:8px;">Unit</th>
+                <th style="border:1px solid #334155;padding:8px;">Per Unit</th>
                 <th style="border:1px solid #334155;padding:8px;">Required Qty</th>
                 <th style="border:1px solid #334155;padding:8px;text-align:right;">Quoted Rate (₹)</th>
               </tr>
@@ -9557,7 +9557,7 @@ export default function ETenderSystemPage() {
         { header: 'Equipment / Repair Item Name', key: 'itemName', width: 34 },
         { header: 'Category / Requirement Title', key: 'categoryTitle', width: 52 },
         { header: 'Qty', key: 'qty', width: 12 },
-        { header: 'Unit', key: 'unit', width: 16 },
+        { header: 'Per Unit', key: 'unit', width: 16 },
         { header: 'Available Stock', key: 'availableStock', width: 18 },
         { header: 'Required Qty', key: 'requiredQty', width: 16 },
         { header: 'Price / Rate (₹)', key: 'priceRate', width: 18 },
@@ -9623,8 +9623,8 @@ export default function ETenderSystemPage() {
           formulae: ['"No,Set,Box,Kg,Lr,Length,Other"'],
           showErrorMessage: false,
           showInputMessage: true,
-          promptTitle: 'Unit Selection',
-          prompt: 'Select Unit: No, Set, Box, Kg, Lr, Length, Other',
+          promptTitle: 'Per Unit Selection',
+          prompt: 'Select Per Unit: No, Set, Box, Kg, Lr, Length, Other',
         };
 
         ws.getCell(`K${r}`).numFmt = '0.00';
@@ -9797,9 +9797,7 @@ export default function ETenderSystemPage() {
               h === 'name'
             ) {
               matchedCols.itemName = cIdx;
-            } else if (h === 'per unit' || h.includes('per unit')) {
-              matchedCols.perUnit = cIdx;
-            } else if (h.includes('unit') || h === 'uom' || h === 'pack') {
+            } else if (h === 'per unit' || h.includes('per unit') || h.includes('unit') || h === 'uom' || h === 'pack') {
               matchedCols.unit = cIdx;
             } else if (h === 'qty' || h === 'qty *' || h === 'quantity' || h === 'item qty') {
               matchedCols.qty = cIdx;
@@ -14043,7 +14041,7 @@ export default function ETenderSystemPage() {
                           <th style={{ padding: '7px 8px', border: '1px solid #99f6e4' }}>Date</th>
                           <th style={{ padding: '7px 8px', border: '1px solid #99f6e4', textAlign: 'left' }}>Reference No.</th>
                           <th style={{ padding: '7px 8px', border: '1px solid #99f6e4', textAlign: 'left' }}>Item Name</th>
-                          <th style={{ padding: '7px 8px', border: '1px solid #99f6e4' }}>Unit</th>
+                          <th style={{ padding: '7px 8px', border: '1px solid #99f6e4' }}>Per Unit</th>
                           <th style={{ padding: '7px 8px', border: '1px solid #99f6e4' }}>Qty</th>
                           <th style={{ padding: '7px 8px', border: '1px solid #99f6e4', textAlign: 'left' }}>Received Details</th>
                           <th style={{ padding: '7px 8px', border: '1px solid #99f6e4', textAlign: 'left' }}>Send Details</th>
@@ -17087,7 +17085,7 @@ export default function ETenderSystemPage() {
                                 </select>
                               </div>
                               <div>
-                                <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', marginBottom: '2px', color: '#0f172a' }}>Unit</label>
+                                <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', marginBottom: '2px', color: '#0f172a' }}>Per Unit</label>
                                 <select
                                   value={indentSearchUnit}
                                   onChange={(e) => setIndentSearchUnit(e.target.value)}
@@ -17331,7 +17329,7 @@ export default function ETenderSystemPage() {
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '50px' }}>Sl.No</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '115px', backgroundColor: '#f3e8ff', color: '#4c1d95' }}>Drug Code No.</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'left' }}>Item Name</th>
-                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '95px' }}>Unit</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '95px', backgroundColor: '#fef9c3', color: '#713f12' }}>Per Unit <span style={{ color: '#dc2626' }}>*</span></th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '135px' }}>Approved Rate (₹)</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '125px' }}>Required Qty *</th>
                                 <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', width: '155px' }}>Company Name</th>
@@ -18065,7 +18063,7 @@ export default function ETenderSystemPage() {
 
                     {/* Table for New Requirement Entry */}
                     <div style={{ width: '100%', overflowX: 'auto', marginBottom: '0.85rem' }}>
-                    <table style={{ width: '100%', minWidth: '1540px', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: '15px', lineHeight: 1.4, backgroundColor: '#fff' }}>
+                    <table style={{ width: '100%', minWidth: '1440px', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: '15px', lineHeight: 1.4, backgroundColor: '#fff' }}>
                       <thead>
                         <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left', fontSize: '15px' }}>
                           <th style={{ padding: '10px 6px', border: '1px solid #cbd5e1', width: '58px', textAlign: 'center', fontSize: '15px' }}>Sl. No.</th>
@@ -18085,11 +18083,8 @@ export default function ETenderSystemPage() {
                           <th style={{ padding: '10px 6px', border: '1px solid #cbd5e1', width: '74px', textAlign: 'center', color: '#b91c1c', fontSize: '15px' }}>
                             Qty
                           </th>
-                          <th style={{ padding: '10px 6px', border: '1px solid #cbd5e1', width: '98px', textAlign: 'center', backgroundColor: '#fef9c3', color: '#713f12', fontSize: '14.5px' }}>
-                            Per Unit
-                          </th>
-                          <th style={{ padding: '10px 6px', border: '1px solid #cbd5e1', width: '122px', fontSize: '15px' }}>
-                            Unit <span style={{ color: '#dc2626' }}>*</span>
+                          <th style={{ padding: '10px 6px', border: '1px solid #cbd5e1', width: '126px', textAlign: 'center', backgroundColor: '#fef9c3', color: '#713f12', fontSize: '15px' }}>
+                            Per Unit <span style={{ color: '#dc2626' }}>*</span>
                           </th>
                           <th style={{ padding: '10px 6px', border: '1px solid #cbd5e1', width: '102px', fontSize: '15px' }}>Available Stock</th>
                           <th style={{ padding: '10px 6px', border: '1px solid #cbd5e1', width: '108px', fontSize: '15px' }}>Required Qty *</th>
@@ -18101,7 +18096,7 @@ export default function ETenderSystemPage() {
                         {wmoLockedQuotationRef?.entryStatus === 'FORWARDED' ? (
                           <tr>
                             <td
-                              colSpan={13}
+                              colSpan={12}
                               style={{
                                 padding: '1.85rem 1.25rem',
                                 border: '1px solid #cbd5e1',
@@ -18901,32 +18896,7 @@ export default function ETenderSystemPage() {
                                   }}
                                 />
                               </td>
-                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fefce8', verticalAlign: 'top' }} title="Per Unit (Approved Price List Unit)">
-                                <input
-                                  type="text"
-                                  disabled={wmoFormLocked}
-                                  placeholder="Amp / Box"
-                                  value={computedPerUnit}
-                                  onChange={(e) => {
-                                    const copy = [...wmoRows];
-                                    copy[i] = { ...copy[i], perUnit: e.target.value };
-                                    setWmoRows(copy);
-                                  }}
-                                  style={{
-                                    width: '100%',
-                                    padding: '6px 4px',
-                                    border: '1px solid #fde047',
-                                    borderRadius: '4px',
-                                    boxSizing: 'border-box',
-                                    fontWeight: '800',
-                                    fontSize: '14px',
-                                    color: '#713f12',
-                                    textAlign: 'center',
-                                    backgroundColor: wmoFormLocked ? '#e2e8f0' : '#fef9c3',
-                                  }}
-                                />
-                              </td>
-                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', verticalAlign: 'top' }}>
+                              <td style={{ padding: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fefce8', verticalAlign: 'top' }}>
                                 {(() => {
                                   const rawUnitVal = String(r.unit ?? (r.isExcelUploaded ? '' : 'Box')).trim();
                                   const isExcelCustomUnit =
@@ -19997,7 +19967,7 @@ export default function ETenderSystemPage() {
                                                         <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Full Item Name</th>
                                                         <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Category / Requirement Title</th>
                                                         <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Qty</th>
-                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Unit</th>
+                                                        <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Per Unit</th>
                                                         <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Required Qty</th>
                                                         <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Requirement Date</th>
                                                         <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Status</th>
@@ -20054,7 +20024,7 @@ export default function ETenderSystemPage() {
                                                     <tr style={{ backgroundColor: '#e2e8f0', textAlign: 'left', color: '#0f172a' }}>
                                                       <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '55px' }}>Sl.No.</th>
                                                       <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Item Name</th>
-                                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Unit</th>
+                                                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Per Unit</th>
                                                       <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center' }}>Quarter</th>
                                                       <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>Company</th>
                                                       <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right' }}>Required Qty</th>
@@ -21353,7 +21323,7 @@ export default function ETenderSystemPage() {
                               <tr style={{ backgroundColor: '#e0f2fe', color: '#0c4a6e' }}>
                                 <th style={{ padding: '8px', border: '1px solid #94a3b8', textAlign: 'center' }}>Sl.No</th>
                                 <th style={{ padding: '8px', border: '1px solid #94a3b8', textAlign: 'left' }}>Item Name</th>
-                                <th style={{ padding: '8px', border: '1px solid #94a3b8', textAlign: 'center' }}>Unit</th>
+                                <th style={{ padding: '8px', border: '1px solid #94a3b8', textAlign: 'center' }}>Per Unit</th>
                                 <th style={{ padding: '8px', border: '1px solid #94a3b8', textAlign: 'center' }}>Required Qty</th>
                                 {vendorMappedCompanies.map((c) => (
                                   <th key={c.id} style={{ padding: '8px', border: '1px solid #94a3b8', textAlign: 'right' }}>
@@ -21691,8 +21661,7 @@ export default function ETenderSystemPage() {
                                   <th style={{ padding: '8px 10px', border: '1px solid #94a3b8', width: '100px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                                     Quantity
                                   </th>
-                                  <th style={{ padding: '8px 10px', border: '1px solid #94a3b8', width: '90px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                                    Unit
+                                  <th style={{ padding: '8px 10px', border: '1px solid #94a3b8', width: '90px', textAlign: 'center', whiteSpace: 'nowrap' }}>Per Unit
                                   </th>
                                   <th style={{ padding: '8px 10px', border: '1px solid #94a3b8', width: '120px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                     Rate
@@ -21954,8 +21923,7 @@ export default function ETenderSystemPage() {
                                             <th style={{ border: '1px solid #334155', padding: '6px 8px', width: '95px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                                               Quantity
                                             </th>
-                                            <th style={{ border: '1px solid #334155', padding: '6px 8px', width: '85px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                                              Unit
+                                            <th style={{ border: '1px solid #334155', padding: '6px 8px', width: '85px', textAlign: 'center', whiteSpace: 'nowrap' }}>Per Unit
                                             </th>
                                             <th style={{ border: '1px solid #334155', padding: '6px 10px', width: '130px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                               Approved Rate
@@ -23642,7 +23610,7 @@ export default function ETenderSystemPage() {
                             {/* 3. Item Name */}
                             <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'left', minWidth: '210px' }}>Item Name</th>
                             {/* 4. Unit */}
-                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '70px' }}>Unit</th>
+                            <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'center', width: '70px' }}>Per Unit</th>
                             {/* 5. Available Stock */}
                             <th style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', width: '85px' }}>Available Stock</th>
                             {/* 6. Required Qty */}
@@ -25187,7 +25155,7 @@ export default function ETenderSystemPage() {
                                   <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', color: '#1e3a8a', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Sl. No.</th>
                                   <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', color: '#1e3a8a', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Batch No.</th>
                                   <th style={{ width: 'auto', border: '1px solid #475569', padding: '6px 10px', backgroundColor: '#dbeafe', color: '#1e3a8a', fontWeight: '800', textAlign: 'left', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Name of the Items</th>
-                                  <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', color: '#1e3a8a', fontWeight: '800', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Unit</th>
+                                  <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', color: '#1e3a8a', fontWeight: '800', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Per Unit</th>
                                   <th style={{ width: '1%', border: '1px solid #475569', padding: '6px 9px', backgroundColor: '#dbeafe', color: '#1e3a8a', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>Required Qty</th>
                                 </tr>
                               </thead>
@@ -27997,8 +27965,7 @@ export default function ETenderSystemPage() {
                                               fontWeight: '900',
                                               fontSize: '15px',
                                             }}
-                                          >
-                                            Unit
+                                          >Per Unit
                                           </th>
                                           <th
                                             style={{
@@ -28829,7 +28796,7 @@ export default function ETenderSystemPage() {
                                 <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '110px' }}>Batch No.</th>
                                 <th style={{ padding: '6px 10px', border: '1px solid #475569', textAlign: 'left', whiteSpace: 'nowrap' }}>Item Name</th>
                                 <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '75px' }}>Qty</th>
-                                <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '85px' }}>Unit</th>
+                                <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '85px' }}>Per Unit</th>
                                 <th style={{ padding: '6px 8px', border: '1px solid #475569', textAlign: 'center', width: '105px' }}>Required Qty</th>
                               </tr>
                             </thead>
@@ -29127,8 +29094,7 @@ export default function ETenderSystemPage() {
                                     <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '82px', textAlign: 'center', color: '#b91c1c', backgroundColor: '#fff7ed' }}>
                                       Qty *
                                     </th>
-                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '105px', textAlign: 'center', color: '#b45309', backgroundColor: '#fff7ed' }}>
-                                      Unit *
+                                    <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '105px', textAlign: 'center', color: '#b45309', backgroundColor: '#fff7ed' }}>Per Unit *
                                     </th>
                                     {isIndentRecord && (
                                       <th style={{ padding: '8px', border: '1px solid #cbd5e1', width: '150px', textAlign: 'center', backgroundColor: '#eff6ff', color: '#1e3a8a' }}>
@@ -30454,7 +30420,7 @@ export default function ETenderSystemPage() {
                         <tr style={{ backgroundColor: '#f1f5f9' }}>
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Sl</th>
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Item Name</th>
-                          <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Unit</th>
+                          <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Per Unit</th>
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Avail Stock</th>
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>Req Qty</th>
                           <th style={{ padding: '8px', border: '1px solid #cbd5e1' }}>TNMSC Rate</th>
@@ -30738,7 +30704,7 @@ export default function ETenderSystemPage() {
                               <th style={{ padding: '7px 8px', border: '1px solid #c4b5fd', width: '55px', textAlign: 'center' }}>Sl.No</th>
                               <th style={{ padding: '7px 8px', border: '1px solid #c4b5fd', width: '125px', textAlign: 'center' }}>Drug Code No.</th>
                               <th style={{ padding: '7px 10px', border: '1px solid #c4b5fd', textAlign: 'left' }}>Item Name</th>
-                              <th style={{ padding: '7px 8px', border: '1px solid #c4b5fd', width: '85px', textAlign: 'center' }}>Unit</th>
+                              <th style={{ padding: '7px 8px', border: '1px solid #c4b5fd', width: '85px', textAlign: 'center' }}>Per Unit</th>
                               <th style={{ padding: '7px 8px', border: '1px solid #c4b5fd', width: '135px', textAlign: 'right' }}>Approved Rate</th>
                               <th style={{ padding: '7px 8px', border: '1px solid #c4b5fd', width: '165px', textAlign: 'center' }}>Company Name</th>
                               <th style={{ padding: '7px 8px', border: '1px solid #c4b5fd', width: '155px', textAlign: 'center' }}>Quote Period</th>
