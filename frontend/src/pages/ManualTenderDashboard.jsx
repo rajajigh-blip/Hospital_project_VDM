@@ -1534,7 +1534,7 @@ export default function ManualTenderDashboard({
   const allReportViewerRows = useMemo(() => {
     const rows = [];
     const seen = new Set();
-    const recMap = manualRecords || {};
+    const recMap = manualTendersMap || {};
     Object.values(recMap).forEach((rec) => {
       if (!rec || rec.isClearedState) return;
       const refNo = String(rec.referenceNo || '—').trim();
@@ -1560,7 +1560,7 @@ export default function ManualTenderDashboard({
       });
     });
     return rows;
-  }, [manualRecords, billingMasterCompaniesList]);
+  }, [manualTendersMap, billingMasterCompaniesList]);
 
   const filteredReportViewerRows = useMemo(() => {
     return allReportViewerRows.filter((r) => {
