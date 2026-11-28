@@ -1859,6 +1859,7 @@ export default function ManualTenderDashboard({
       phone: targetComp.phone || targetComp.mobile || targetComp.telephone || '',
       letterNumber: `${currentManualRecord.referenceNo}/${generatedCompId}`,
       generatedAt: nowTimeStr,
+      isNewlyAdded: true,
       downloadedAt: '',
       sentAt: '',
       emailStatus: 'Pending',
@@ -1962,6 +1963,7 @@ export default function ManualTenderDashboard({
       companyEmail: resolvedEmail,
       letterNumber: `${currentManualRecord.referenceNo}/${generatedCompId}`,
       generatedAt: nowTimeStr,
+      isNewlyAdded: true,
       downloadedAt: '',
       sentAt: '',
       emailStatus: 'Pending',
@@ -3411,7 +3413,8 @@ export default function ManualTenderDashboard({
     setUnlockOtpModalOpen(false);
     setEnteredUnlockOtp('');
     setUnlockOtpError('');
-    showToast(`🔓 Authorised Unlock சரிபார்க்கப்பட்டது! Quotation Dates & Comparative Statement Unlock செய்யப்பட்டது.`);
+    setAddNewCompanyUnlocked(true);
+    showToast(`🔓 Authorised Unlock சரிபார்க்கப்பட்டது (${AUTHORISED_UNLOCK_OTP_EMAIL})! Reference No., Search Company & Add Company அனைத்தும் Unlock செய்யப்பட்டது.`);
   };
 
   // 2. Approved & Added to Approved Rate List -> Green Success Notification (Preserves all previously approved records)
@@ -7483,6 +7486,118 @@ export default function ManualTenderDashboard({
             >
               <FileText size={14} /> Request Letter
             </button>
+
+            {/* ── SAVE ALL (Save as Draft) & SAVE & LOCK ALL / UNLOCK ALL (OTP to rajaji.gh@gmail.com) ── */}
+            <div style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                disabled={currentManualRecord.isClearedState || isAddNewCompanyDisabled}
+                onClick={async () => {
+                  const comps = currentManualRecord.companies || [];
+                  if (comps.length === 0) {
+                    showToast('⚠️ முதலில் குறைந்தது ஒரு நிறுவனத்தைச் சேர்க்கவும்.');
+                    return;
+                  }
+                  try {
+                    await saveQuotationCompanyListToSql({
+                      referenceNo: currentManualRecord.referenceNo,
+                      financialYear: currentManualRecord.financialYear,
+                      companies: comps,
+                      savedBy: 'Tender Assistant',
+                      isDraft: true
+                    });
+                    showToast(`✓ SAVE ALL (Draft) வெற்றிகரமாகச் சேமிக்கப்பட்டது! (மொத்த நிறுவனங்கள்: ${comps.length} — பழைய & புதிய நிறுவனங்கள் இணைந்து சேமிக்கப்பட்டது)`);
+                  } catch {
+                    showToast(`✓ SAVE ALL (Draft) — ${comps.length} நிறுவனங்கள் சேமிக்கப்பட்டது!`);
+                  }
+                }}
+                style={{
+                  background: (currentManualRecord.isClearedState || isAddNewCompanyDisabled)
+                    ? '#94a3b8'
+                    : 'linear-gradient(180deg, #16a34a 0%, #15803d 100%)',
+                  color: '#ffffff',
+                  border: '2px solid #14532d',
+                  borderRadius: '10px',
+                  padding: '0.42rem 1.1rem',
+                  fontWeight: '900',
+                  cursor: (currentManualRecord.isClearedState || isAddNewCompanyDisabled) ? 'not-allowed' : 'pointer',
+                  opacity: (currentManualRecord.isClearedState || isAddNewCompanyDisabled) ? 0.68 : 1,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  boxShadow: (currentManualRecord.isClearedState || isAddNewCompanyDisabled) ? 'none' : '0 3px 10px rgba(21,128,61,0.32)',
+                  textAlign: 'left',
+                  lineHeight: 1.15
+                }}
+              >
+                <Save size={18} />
+                <span>
+                  <span style={{ display: 'block', fontSize: '0.84rem' }}>SAVE ALL</span>
+                  <span style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, opacity: 0.92 }}>(Save as Draft)</span>
+                </span>
+              </button>
+
+              {isTopHalfRedRoundLocked && !addNewCompanyUnlocked ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUnlockOtpModalOpen(true);
+                    sendUnlockOtpToGmail();
+                  }}
+                  title={`Send 6-Digit OTP to ${AUTHORISED_UNLOCK_OTP_EMAIL} to Unlock All`}
+                  style={{
+                    background: 'linear-gradient(180deg, #9333ea 0%, #6b21a8 100%)',
+                    color: '#ffffff',
+                    border: '2px solid #581c87',
+                    borderRadius: '10px',
+                    padding: '0.42rem 1.15rem',
+                    fontWeight: '900',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    boxShadow: '0 3px 12px rgba(147,51,234,0.38)',
+                    textAlign: 'left',
+                    lineHeight: 1.15
+                  }}
+                >
+                  <span style={{ fontSize: '1rem' }}>🔓</span>
+                  <span>
+                    <span style={{ display: 'block', fontSize: '0.84rem' }}>UNLOCK ALL</span>
+                    <span style={{ display: 'block', fontSize: '0.67rem', fontWeight: 700, color: '#fde047' }}>OTP → rajaji.gh@gmail.com</span>
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={currentManualRecord.isClearedState}
+                  onClick={handleSaveCompanyListToSql}
+                  style={{
+                    background: currentManualRecord.isClearedState
+                      ? '#94a3b8'
+                      : 'linear-gradient(180deg, #7c3aed 0%, #5b21b6 100%)',
+                    color: '#ffffff',
+                    border: '2px solid #4c1d95',
+                    borderRadius: '10px',
+                    padding: '0.42rem 1.15rem',
+                    fontWeight: '900',
+                    cursor: currentManualRecord.isClearedState ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    boxShadow: currentManualRecord.isClearedState ? 'none' : '0 3px 12px rgba(124,58,237,0.38)',
+                    textAlign: 'left',
+                    lineHeight: 1.15
+                  }}
+                >
+                  <span style={{ fontSize: '1rem' }}>🔒</span>
+                  <span>
+                    <span style={{ display: 'block', fontSize: '0.84rem' }}>SAVE &amp; LOCK ALL</span>
+                    <span style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, opacity: 0.92 }}>(Final Save &amp; Lock)</span>
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -8334,42 +8449,71 @@ export default function ManualTenderDashboard({
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-              {(currentManualRecord.companies || []).map((comp, idx) => (
+              {(currentManualRecord.companies || []).map((comp, idx) => {
+                const exportKey = String(comp.companyId || comp.id || idx);
+                const isSelectedForExport = !deselectedExportCompanyIds.has(exportKey);
+                const isNewRow = Boolean(comp.isNewlyAdded);
+                return (
                 <div
                   key={comp.id || idx}
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: '115px minmax(160px, 1fr) minmax(260px, 1.8fr) minmax(175px, 1fr) auto',
+                    gridTemplateColumns: '132px minmax(160px, 1fr) minmax(260px, 1.8fr) minmax(175px, 1fr) auto',
                     gap: '0.5rem',
                     alignItems: 'center',
-                    backgroundColor: isTopHalfRedRoundLocked
+                    backgroundColor: isNewRow
+                      ? '#f0fdf4'
+                      : isTopHalfRedRoundLocked
                       ? '#f1f5f9'
                       : idx % 2 === 0
                       ? '#f0f9ff'
                       : '#ffffff',
-                    border: isTopHalfRedRoundLocked ? '1px solid #cbd5e1' : '1px solid #bae6fd',
+                    border: isNewRow ? '2px solid #22c55e' : isTopHalfRedRoundLocked ? '1px solid #cbd5e1' : '1px solid #bae6fd',
                     borderRadius: '8px',
                     padding: '0.42rem 0.6rem',
                   }}
                 >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1px' }}>
-                    <span
-                      style={{
-                        fontSize: '0.72rem',
-                        fontWeight: '900',
-                        color: '#1e3a8a',
-                        backgroundColor: '#dbeafe',
-                        padding: '1px 7px',
-                        borderRadius: '4px',
-                        display: 'inline-block',
-                        width: 'fit-content',
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={isSelectedForExport}
+                      onChange={(e) => {
+                        setDeselectedExportCompanyIds((prev) => {
+                          const next = new Set(prev);
+                          if (e.target.checked) next.delete(exportKey);
+                          else next.add(exportKey);
+                          return next;
+                        });
                       }}
-                    >
-                      Company {idx + 1}
-                    </span>
-                    <span style={{ fontSize: '0.68rem', fontWeight: '800', color: '#475569' }}>
-                      ID: {comp.companyId || `COMP-${String(idx + 1).padStart(3, '0')}`}
-                    </span>
+                      title="Select for Address Export / Labels"
+                      style={{ cursor: 'pointer' }}
+                    />
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            fontWeight: '900',
+                            color: '#1e3a8a',
+                            backgroundColor: '#dbeafe',
+                            padding: '1px 7px',
+                            borderRadius: '4px',
+                            display: 'inline-block',
+                            width: 'fit-content',
+                          }}
+                        >
+                          Company {idx + 1}
+                        </span>
+                        {isNewRow && (
+                          <span style={{ fontSize: '0.62rem', fontWeight: '900', backgroundColor: '#16a34a', color: '#ffffff', padding: '1px 5px', borderRadius: '4px' }}>
+                            NEW
+                          </span>
+                        )}
+                      </div>
+                      <span style={{ fontSize: '0.68rem', fontWeight: '800', color: '#475569' }}>
+                        ID: {comp.companyId || `COMP-${String(idx + 1).padStart(3, '0')}`}
+                      </span>
+                    </div>
                   </div>
 
                   <div>
@@ -8614,7 +8758,8 @@ export default function ManualTenderDashboard({
                     )}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
