@@ -1829,6 +1829,32 @@ export default async function handler(req, res) {
 
     // 8. Approved Rate Master Database (`approved_rate_master`)
     if (route === 'approved-rates') {
+      // Ensure separate permanent columns for Hospital Auto Drug Code (D0001+) & Original TNMSC Drug Code
+      await safeExec(db, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS auto_drug_code VARCHAR(32)`);
+      await safeExec(db, `ALTER TABLE approved_rate_master ADD COLUMN IF NOT EXISTS tnmsc_drug_code VARCHAR(64)`);
+
+      const formatApprovedRateRow = (r, idx) => {
+        const autoCode = String(r.auto_drug_code || '').trim() || `D${String(idx + 1).padStart(4, '0')}`;
+        const rawTnmsc = String(r.tnmsc_drug_code || '').trim() || String(r.drug_code || '').trim() || String(idx + 1).padStart(4, '0');
+        return {
+          id: r.id,
+          slNo: idx + 1,
+          autoDrugCode: autoCode,
+          tnmscDrugCode: rawTnmsc,
+          drugCode: rawTnmsc,
+          itemName: r.item_name,
+          unit: r.unit || 'No',
+          approvedRate: Number(r.approved_rate),
+          companyName: r.company_name,
+          quotePeriod: r.quote_period,
+          referenceNo: r.reference_no,
+          category: r.category || 'MEDICINES',
+          tenderMode: r.tender_mode || 'Manual Tender',
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        };
+      };
+
       if (req.method === 'GET') {
         // Auto-backfill any approved comparative files from tender_assistant_comparative_files
         try {
@@ -1856,23 +1882,7 @@ export default async function handler(req, res) {
               [refFilter]
             )
           : await db.query(`SELECT * FROM approved_rate_master ORDER BY id ASC`);
-        return res.status(200).json(
-          q.rows.map((r, idx) => ({
-            id: r.id,
-            slNo: idx + 1,
-            drugCode: r.drug_code,
-            itemName: r.item_name,
-            unit: r.unit || 'Nos',
-            approvedRate: Number(r.approved_rate),
-            companyName: r.company_name,
-            quotePeriod: r.quote_period,
-            referenceNo: r.reference_no,
-            category: r.category || 'MEDICINES',
-            tenderMode: r.tender_mode || 'Manual Tender',
-            createdAt: r.created_at,
-            updatedAt: r.updated_at,
-          }))
-        );
+        return res.status(200).json(q.rows.map(formatApprovedRateRow));
       }
 
       if (req.method === 'POST') {
@@ -1883,19 +1893,7 @@ export default async function handler(req, res) {
         const allQ = await db.query(`SELECT * FROM approved_rate_master ORDER BY id ASC`);
         return res.status(200).json({
           success: true,
-          items: allQ.rows.map((r, idx) => ({
-            id: r.id,
-            slNo: idx + 1,
-            drugCode: r.drug_code,
-            itemName: r.item_name,
-            unit: r.unit || 'Nos',
-            approvedRate: Number(r.approved_rate),
-            companyName: r.company_name,
-            quotePeriod: r.quote_period,
-            referenceNo: r.reference_no,
-            category: r.category || 'MEDICINES',
-            tenderMode: r.tender_mode || 'Manual Tender',
-          })),
+          items: allQ.rows.map(formatApprovedRateRow),
         });
       }
     }
