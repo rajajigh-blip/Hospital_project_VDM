@@ -104,7 +104,7 @@ export default function DbMaster521View() {
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '900' }}>DB MASTER — Auto Save Registry ({summary.totalCount} Bills)</h2>
+              <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '900', color: '#ffffff' }}>DB MASTER — Auto Save Registry ({summary.totalCount} Bills)</h2>
               <span style={{ fontSize: '0.68rem', fontWeight: '900', backgroundColor: '#16a34a', color: '#ffffff', padding: '0.15rem 0.55rem', borderRadius: '999px' }}>
                 Auto Save • Status Synced
               </span>

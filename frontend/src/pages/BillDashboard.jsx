@@ -4063,30 +4063,41 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
               <span style={{ fontWeight: '900', color: '#0f172a' }}>DB Master</span>
             </button>
           </div>
-          <div className="bill-sidebar-footer">
-            <button 
-              className="btn btn-outline btn-block" 
-              onClick={handleLogout}
-              title={isSidebarCollapsed ? "Logout" : ""}
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-            >
-              <LogOut size={18} style={!isSidebarCollapsed ? { marginRight: '0.5rem', flexShrink: 0 } : { flexShrink: 0 }} />
-              <span>Logout</span>
-            </button>
-          </div>
         </aside>
       )}
 
       {/* Main Content */}
       <main className="bill-main-content" style={isUnifiedView ? { margin: 0, padding: 0 } : {}}>
-        <header className="bill-topbar">
+        <header className="bill-topbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingRight: '3.4rem' }}>
           {isUnifiedView && onBackToDash && (
             <button className="btn btn-outline" onClick={onBackToDash} style={{ marginRight: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem' }}>
               <ArrowLeft size={16} /> Back to Dashboard
             </button>
           )}
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <span style={{ fontWeight: '500', color: 'var(--text-light)' }}>Logged in as Billing Staff</span>
+            <span style={{ fontWeight: '600', color: 'var(--text-light)', fontSize: '0.88rem' }}>Logged in as Billing Staff</span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Logout"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.38rem 0.9rem',
+                borderRadius: '0.45rem',
+                border: '1.5px solid #1e3a8a',
+                backgroundColor: '#ffffff',
+                color: '#1e3a8a',
+                fontWeight: '800',
+                fontSize: '0.84rem',
+                cursor: 'pointer',
+                boxShadow: '0 1px 3px rgba(15, 23, 42, 0.1)',
+              }}
+            >
+              <LogOut size={15} />
+              <span>Logout</span>
+            </button>
           </div>
         </header>
 
