@@ -3759,6 +3759,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
       // 1. Primary Direct PostgreSQL Persistence (/api/bills-workflow-sync) — guarantees all uploaded bills are saved permanently in PostgreSQL new_bill_details
       let directSqlSaved = false;
+      let sqlSyncResult = null;
       try {
         const sqlSyncRes = await fetch('/api/bills-workflow-sync', {
           method: 'POST',
@@ -3770,6 +3771,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         });
         if (sqlSyncRes.ok) {
           directSqlSaved = true;
+          sqlSyncResult = await sqlSyncRes.json().catch(() => null);
         }
       } catch (e) {
         console.warn('Direct PostgreSQL bulk sync warning:', e);
@@ -3874,6 +3876,27 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         clearBulkFile(null, true);
         setActiveBulkModal(null);
         setBillSearchTerm('');
+        // Immediately hydrate Registered Bills from PostgreSQL BULK_SYNC response before forcing background refresh
+        if (sqlSyncResult && Array.isArray(sqlSyncResult.allMasterBills) && sqlSyncResult.allMasterBills.length > 0) {
+          const freshFwdSet = new Set();
+          (sqlSyncResult.a1Bills || []).forEach(ab => {
+            if (ab?.billRegisterNo) freshFwdSet.add(String(ab.billRegisterNo).trim().toUpperCase());
+            if (ab?.id != null) freshFwdSet.add(String(ab.id).trim().toUpperCase());
+          });
+          (sqlSyncResult.a4Bills || []).forEach(ab => {
+            if (ab?.billRegisterNo) freshFwdSet.add(String(ab.billRegisterNo).trim().toUpperCase());
+            if (ab?.id != null) freshFwdSet.add(String(ab.id).trim().toUpperCase());
+          });
+          setForwardedRegNosSet(freshFwdSet);
+          setAllBills(sqlSyncResult.allMasterBills);
+          if (Array.isArray(sqlSyncResult.pendingBills)) {
+            setBills(sqlSyncResult.pendingBills);
+          }
+          try {
+            localStorage.setItem('ghvdm_cached_master_bills_v1', JSON.stringify(sqlSyncResult.allMasterBills));
+            localStorage.setItem('hospital_direct_forwarded_ids', JSON.stringify(Array.from(freshFwdSet)));
+          } catch (e) {}
+        }
         // Automatically close Bulk Upload Window & refresh Main Billing Dashboard so ALL uploaded bills display immediately
         await fetchBills(true);
         fetchNextId();
@@ -3881,7 +3904,17 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         setEntryMode('single');
         setIsSidebarCollapsed(false);
         setShowBulkSuccessModal(false);
-        setSuccessMsg(`✅ ${totalUploaded} பில்கள் வெற்றிகரமாக Database-ல் சேமிக்கப்பட்டு Main Billing Dashboard-ல் ஏற்றப்பட்டுள்ளன! (All ${totalUploaded} uploaded bills are now visible below.)`);
+
+        const actualInserted = typeof sqlSyncResult?.insertedCount === 'number' ? sqlSyncResult.insertedCount : totalUploaded;
+        const actualSkipped = typeof sqlSyncResult?.skippedDuplicates === 'number' ? sqlSyncResult.skippedDuplicates : 0;
+        const dupWhere = sqlSyncResult?.duplicateMatch?.locationLabel || 'B1 Assistant-1 / Existing List';
+        if (actualInserted === 0 && actualSkipped > 0) {
+          setError(`⚠️ பதிவேற்றிய ${actualSkipped} பில்களும் ஏற்கனவே Database-ல் (${dupWhere}) உள்ளதால் புதிய பில்கள் சேர்க்கப்படவில்லை (0 new, ${actualSkipped} duplicate skipped).`);
+        } else if (actualInserted > 0 && actualSkipped > 0) {
+          setSuccessMsg(`✅ ${actualInserted} புதிய பில்(கள்) Database-ல் சேமிக்கப்பட்டு Registered Bills-ல் ஏற்றப்பட்டுள்ளன! ⚠️ ${actualSkipped} பில்(கள்) ஏற்கனவே Database-ல் (${dupWhere}) உள்ளதால் தவிர்க்கப்பட்டன.`);
+        } else {
+          setSuccessMsg(`✅ ${actualInserted} பில்கள் வெற்றிகரமாக Database-ல் சேமிக்கப்பட்டு Main Billing Dashboard-ல் ஏற்றப்பட்டுள்ளன! (All ${actualInserted} uploaded bills are now visible below.)`);
+        }
       }
     } catch (err) {
       setError(err.message || 'Could not connect to the server.');
