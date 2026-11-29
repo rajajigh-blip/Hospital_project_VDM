@@ -233,6 +233,29 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     }
   };
 
+  // Strict First-7-Letters Duplicate Key (1 Company = 1 Auto Number; First 7 letters same => Duplicate Not Allowed!)
+  const getCompanyFirst7Key = (name) =>
+    String(name || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 7);
+
+  const first7DuplicateMatch = useMemo(() => {
+    const rawName = String(formData.name || '').trim();
+    if (!rawName) return null;
+    const normFull = rawName.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const key7 = getCompanyFirst7Key(rawName);
+    return (
+      (companies || []).find((c) => {
+        if (!c || (isEditing && c.id === formData.id) || !c.name) return false;
+        const cFull = String(c.name || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (normFull && cFull === normFull) return true;
+        if (key7.length >= 7 && getCompanyFirst7Key(c.name) === key7) return true;
+        return false;
+      }) || null
+    );
+  }, [companies, formData.name, formData.id, isEditing]);
+
   // Strict Sequential Auto Company Code (Next = MAX + 1, NEVER jumps!)
   const nextAutoCompanyCode = useMemo(() => {
     let maxNum = 0;
@@ -354,6 +377,17 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
       }
     }
 
+    // Strict First-7-Letters Duplicate Block (1 Company = 1 Auto Number — NO Duplicate Company Allowed!)
+    if (first7DuplicateMatch) {
+      const existingCode = String(
+        first7DuplicateMatch.companyCode || formatCompanyCode(first7DuplicateMatch.id) || first7DuplicateMatch.id || ''
+      ).slice(0, 10);
+      setError(
+        `🚫 Duplicate Company Not Allowed! First 7 letters match existing company "${first7DuplicateMatch.name}" (${existingCode}). ஒரே நிறுவனத்திற்கு ஒரு Auto Number மட்டுமே — புதிய கம்பெனி உருவாக்க அனுமதியில்லை!`
+      );
+      return;
+    }
+
     setLoading(true);
     setError('');
     setSuccess('');
@@ -428,6 +462,17 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     if (e) e.preventDefault();
     if (!formData.name || !formData.name.trim()) {
       setError("Company Name is required.");
+      return;
+    }
+
+    // Strict First-7-Letters Duplicate Block (1 Company = 1 Auto Number — NO Duplicate Company Allowed!)
+    if (first7DuplicateMatch) {
+      const existingCode = String(
+        first7DuplicateMatch.companyCode || formatCompanyCode(first7DuplicateMatch.id) || first7DuplicateMatch.id || ''
+      ).slice(0, 10);
+      setError(
+        `🚫 Duplicate Company Not Allowed! First 7 letters match existing company "${first7DuplicateMatch.name}" (${existingCode}). ஒரே நிறுவனத்திற்கு ஒரு Auto Number மட்டுமே — புதிய கம்பெனி உருவாக்க அனுமதியில்லை!`
+      );
       return;
     }
 
@@ -1001,10 +1046,16 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
               />
             </div>
 
-            {dupResult && formData.name && formData.name.trim().length >= 2 && dupResult.score >= 70 && (
-              <div style={{ padding: '0.3rem 0.5rem', borderRadius: '0.35rem', fontSize: '0.72rem', fontWeight: '800', backgroundColor: '#fef2f2', border: '1px solid #fca5a5', color: '#991b1b' }}>
-                🔴 Duplicate ({dupResult.score}%): {dupResult.matchedCompany}
+            {first7DuplicateMatch ? (
+              <div style={{ padding: '0.35rem 0.55rem', borderRadius: '0.35rem', fontSize: '0.72rem', fontWeight: '800', backgroundColor: '#fef2f2', border: '1.5px solid #dc2626', color: '#991b1b', lineHeight: 1.35 }}>
+                🚫 Duplicate Not Allowed! First 7 letters match: <strong>{first7DuplicateMatch.name}</strong> ({String(first7DuplicateMatch.companyCode || formatCompanyCode(first7DuplicateMatch.id)).slice(0, 10)}). புதிய கம்பெனி உருவாக்க முடியாது!
               </div>
+            ) : (
+              dupResult && formData.name && formData.name.trim().length >= 2 && dupResult.score >= 70 && (
+                <div style={{ padding: '0.3rem 0.5rem', borderRadius: '0.35rem', fontSize: '0.72rem', fontWeight: '800', backgroundColor: '#fef2f2', border: '1px solid #fca5a5', color: '#991b1b' }}>
+                  🔴 Duplicate ({dupResult.score}%): {dupResult.matchedCompany}
+                </div>
+              )
             )}
 
             {/* Full Address */}
@@ -1146,16 +1197,17 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem', marginTop: '0.25rem' }}>
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || Boolean(first7DuplicateMatch)}
                 style={{
-                  backgroundColor: '#15803d',
+                  backgroundColor: (loading || Boolean(first7DuplicateMatch)) ? '#94a3b8' : '#15803d',
                   color: '#ffffff',
                   padding: '0.48rem 0.65rem',
                   borderRadius: '0.45rem',
                   border: 'none',
                   fontWeight: '900',
                   fontSize: '0.84rem',
-                  cursor: loading ? 'not-allowed' : 'pointer',
+                  cursor: (loading || Boolean(first7DuplicateMatch)) ? 'not-allowed' : 'pointer',
+                  opacity: (loading || Boolean(first7DuplicateMatch)) ? 0.65 : 1,
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',

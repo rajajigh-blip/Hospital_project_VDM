@@ -1339,12 +1339,22 @@ export default function ManualTenderDashboard({
       .toLowerCase()
       .replace(/\s+/g, ' ');
 
+  const getFirst7AlnumKey = (name) =>
+    String(name || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 7);
+
   const isCompanyDuplicateInCurrentRef = (candidateName) => {
     const normCand = normalizeCompanyNameForDuplicateCheck(candidateName);
-    if (!normCand) return false;
-    return (currentManualRecord.companies || []).some(
-      (c) => normalizeCompanyNameForDuplicateCheck(c?.name) === normCand
-    );
+    const cand7 = getFirst7AlnumKey(candidateName);
+    if (!normCand && !cand7) return false;
+    return (currentManualRecord.companies || []).some((c) => {
+      const cNorm = normalizeCompanyNameForDuplicateCheck(c?.name);
+      if (normCand && cNorm === normCand) return true;
+      if (cand7.length >= 7 && getFirst7AlnumKey(c?.name) === cand7) return true;
+      return false;
+    });
   };
 
   const resolveMasterCompanyEmail = (comp) => {
