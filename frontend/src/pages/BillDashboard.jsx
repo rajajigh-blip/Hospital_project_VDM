@@ -798,6 +798,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [skippedDupNavInfo, setSkippedDupNavInfo] = useState(null);
   const [invoiceDuplicateWarning, setInvoiceDuplicateWarning] = useState('');
   const [duplicateInvoiceDetails, setDuplicateInvoiceDetails] = useState(null);
   const [isManualEditAllowed, setIsManualEditAllowed] = useState(false);
@@ -3930,7 +3931,17 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
         const actualInserted = typeof sqlSyncResult?.insertedCount === 'number' ? sqlSyncResult.insertedCount : totalUploaded;
         const actualSkipped = typeof sqlSyncResult?.skippedDuplicates === 'number' ? sqlSyncResult.skippedDuplicates : 0;
+        const dupDashboard = sqlSyncResult?.duplicateMatch?.dashboard || 'Billing Entry';
         const dupWhere = sqlSyncResult?.duplicateMatch?.locationLabel || 'B1 Assistant-1 / Existing List';
+        if (actualSkipped > 0) {
+          setSkippedDupNavInfo({
+            count: actualSkipped,
+            dashboard: dupDashboard,
+            locationLabel: dupWhere
+          });
+        } else {
+          setSkippedDupNavInfo(null);
+        }
         if (actualInserted === 0 && actualSkipped > 0) {
           setError(`⚠️ பதிவேற்றிய ${actualSkipped} பில்களும் ஏற்கனவே Database-ல் (${dupWhere}) உள்ளதால் புதிய பில்கள் சேர்க்கப்படவில்லை (0 new, ${actualSkipped} duplicate skipped).`);
         } else if (actualInserted > 0 && actualSkipped > 0) {
@@ -6569,8 +6580,31 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
         subtitle={error || successMsg}
         statusBadge={error ? 'ATTENTION REQUIRED' : 'COMPLETED'}
         confirmationStrip={error ? 'Please review the details and try again' : 'Action completed safely'}
+        secondaryAction={skippedDupNavInfo ? {
+          label: `🔗 ஏற்கனவே Database-ல் உள்ளவை: ${skippedDupNavInfo.count} Bills ➔ திறக்கவும்`,
+          sublabel: `Click to open ${skippedDupNavInfo.locationLabel}`,
+          onClick: () => {
+            const targetDash = String(skippedDupNavInfo.dashboard || '').toUpperCase();
+            setError('');
+            setSuccessMsg('');
+            setSkippedDupNavInfo(null);
+            if (targetDash.includes('CMCHIS') || targetDash.includes('A4')) {
+              try { localStorage.setItem('assistantType', 'A4'); } catch (e) {}
+              window.open('/assistant-dashboard', '_blank', 'noopener,noreferrer');
+            } else if (targetDash.includes('B1') || targetDash.includes('A1')) {
+              try { localStorage.setItem('assistantType', 'A1'); } catch (e) {}
+              window.open('/assistant-dashboard', '_blank', 'noopener,noreferrer');
+            } else {
+              setActiveTab('NEW_BILL');
+              setEntryMode('single');
+              setIsSidebarCollapsed(false);
+              setBillSearchTerm('');
+              fetchBills(true);
+            }
+          }
+        } : null}
         confirmLabel="OK – CONTINUE"
-        onConfirm={() => { setError(''); setSuccessMsg(''); }}
+        onConfirm={() => { setError(''); setSuccessMsg(''); setSkippedDupNavInfo(null); }}
       />
 
       {/* Bulk Bill Upload Success Popup (Appears ONLY after successful SQL Database insertion) */}

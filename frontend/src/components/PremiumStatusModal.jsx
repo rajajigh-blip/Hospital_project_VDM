@@ -16,6 +16,7 @@ export default function PremiumStatusModal({
   detailsList = [],
   confirmLabel = 'OK – CONTINUE',
   cancelLabel = 'CANCEL',
+  secondaryAction = null, // { label, sublabel, onClick }
   onConfirm,
   onCancel,
 }) {
@@ -301,6 +302,40 @@ export default function PremiumStatusModal({
             <ShieldCheck size={17} color={palette.iconColor} />
             <span>{confirmationStrip}</span>
           </div>
+        )}
+
+        {/* Optional Clickable Secondary Action Card (e.g. Open Dashboard for already-existing duplicate bills) */}
+        {secondaryAction && typeof secondaryAction.onClick === 'function' && (
+          <button
+            type="button"
+            onClick={secondaryAction.onClick}
+            style={{
+              width: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '0.2rem',
+              padding: '0.78rem 1rem',
+              marginBottom: '0.85rem',
+              borderRadius: '14px',
+              border: '2px solid #f59e0b',
+              background: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
+              color: '#92400e',
+              cursor: 'pointer',
+              boxShadow: '0 4px 12px rgba(245, 158, 11, 0.22)',
+              transition: 'transform 0.15s ease',
+            }}
+          >
+            <span style={{ fontSize: '0.94rem', fontWeight: '900', color: '#92400e' }}>
+              {secondaryAction.label}
+            </span>
+            {secondaryAction.sublabel && (
+              <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#b45309' }}>
+                {secondaryAction.sublabel}
+              </span>
+            )}
+          </button>
         )}
 
         {/* Action Button(s) */}
