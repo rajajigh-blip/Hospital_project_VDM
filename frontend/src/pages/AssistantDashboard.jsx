@@ -3050,12 +3050,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
         // 3. Reconcile from Master / RC pool if needed for Assistant sections
         if (['A1', 'A2', 'A3', 'A4'].includes(apiTableEndpoint)) {
           const existingRegs = new Set(cleanData.map(b => b?.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '').filter(Boolean));
-          const buildCompInvKey = (b) => {
-            const invU = String(b?.invoiceNo || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-            const compU = String(b?.companyName || b?.companyNameAndAddress || '').split(',')[0].trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-            return (compU && invU) ? `${compU}|${invU}` : '';
-          };
-          const existingCompInvKeys = new Set(cleanData.map(buildCompInvKey).filter(Boolean));
           const batchByRegMap = new Map();
           try {
             const localBatches = JSON.parse(localStorage.getItem(`hospital_completed_batches_${apiTableEndpoint}`) || '[]');
@@ -3098,9 +3092,7 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
             combinedPool.forEach(mb => {
               if (!mb || !mb.billRegisterNo || isPurgedBill(mb)) return;
               const regU = String(mb.billRegisterNo).trim().toUpperCase();
-              const mbCompInvKey = buildCompInvKey(mb);
-              if (mbCompInvKey && existingCompInvKeys.has(mbCompInvKey)) return;
-              if (!mbCompInvKey && existingRegs.has(regU)) return;
+              if (existingRegs.has(regU)) return;
               const stU = String(mb.billStatus || mb.status || '').toUpperCase();
               const stgU = String(mb.currentStage || '').toUpperCase();
               const ppU = String(mb.pendingPaid || '').toUpperCase();
@@ -3124,7 +3116,6 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
               if (belongsToThisAsst) {
                 existingRegs.add(regU);
-                if (mbCompInvKey) existingCompInvKeys.add(mbCompInvKey);
                 const matchedBatchInfo = batchByRegMap.get(regU);
                 const restoredBatchNo = mb.batchNo || matchedBatchInfo?.batchNo || null;
                 cleanData.push({
@@ -3174,15 +3165,11 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
       const dedupMap = new Map();
       cleanData.forEach(b => {
         if (!b) return;
-        const regU = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : '';
-        const invU = b.invoiceNo ? String(b.invoiceNo).trim().toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
-        const compU = String(b.companyName || b.companyNameAndAddress || '').split(',')[0].trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-        const key = (compU && invU) ? `${compU}|${invU}` : (regU || String(b.id));
+        const key = b.billRegisterNo ? String(b.billRegisterNo).trim().toUpperCase() : String(b.id);
         if (!dedupMap.has(key)) {
           dedupMap.set(key, b);
         } else {
-          const existing = dedupMap.get(key);
-          if (b.status && b.status.startsWith('FORWARDED_TO_') && (!existing.status || !existing.status.startsWith('FORWARDED_TO_'))) {
+          if (b.status && b.status.startsWith('FORWARDED_TO_')) {
             dedupMap.set(key, b);
           }
         }
