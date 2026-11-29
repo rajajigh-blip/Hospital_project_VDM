@@ -233,6 +233,21 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     }
   };
 
+  // Strict Sequential Auto Company Code (Next = MAX + 1, NEVER jumps!)
+  const nextAutoCompanyCode = useMemo(() => {
+    let maxNum = 0;
+    (companies || []).forEach((c) => {
+      if (!c) return;
+      const rawCode = String(c.companyCode || formatCompanyCode(c.id) || c.id || '').trim().toUpperCase();
+      const m = rawCode.match(/(\d+)$/);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (Number.isFinite(n) && n > maxNum) maxNum = n;
+      }
+    });
+    return `C${maxNum + 1}`.slice(0, 10);
+  }, [companies]);
+
   const handleInputChange = (e) => {
     const { name, value } = e.target;
     if (name === 'emailId') {
@@ -344,9 +359,9 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
     setSuccess('');
 
     try {
-      const normalizedCode = formData.companyCode && formData.companyCode.trim()
-        ? formatCompanyCode(formData.companyCode.trim())
-        : (formData.id ? formatCompanyCode(formData.id) : undefined);
+      const normalizedCode = (formData.companyCode && formData.companyCode.trim())
+        ? formData.companyCode.trim().toUpperCase().slice(0, 10)
+        : (isEditing && formData.id ? formatCompanyCode(formData.id).slice(0, 10) : nextAutoCompanyCode);
 
       const payload = {
         ...formData,
@@ -380,9 +395,9 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
 
       if (res.ok) {
         if (data.company) {
-          saveLocalCompanyOverride({ ...payload, id: data.company.id, companyCode: formatCompanyCode(data.company.companyCode || data.company.id) });
+          saveLocalCompanyOverride({ ...payload, id: data.company.id, companyCode: normalizedCode });
         }
-        setSuccess(isEditing ? `Company "${payload.name}" (${payload.companyCode}) updated in Master successfully!` : `Company "${payload.name}" saved to Approved Companies Master!`);
+        setSuccess(isEditing ? `Company "${payload.name}" (${normalizedCode}) updated in Master successfully!` : `Company "${payload.name}" (${normalizedCode}) saved to Approved Companies Master!`);
         resetForm();
         fetchCompanies();
         try {
@@ -953,7 +968,7 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
           </div>
 
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.48rem' }}>
-            {/* Company Code (Max 10 Chars) */}
+            {/* Company Code (Strict Sequential Auto Number: Next = MAX + 1, No Jumping, Max 10 Chars) */}
             <div style={{ display: 'grid', gridTemplateColumns: '102px 1fr', alignItems: 'center', gap: '0.35rem' }}>
               <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#0f172a', margin: 0 }}>
                 Company Code <span style={{ color: '#dc2626' }}>*</span>
@@ -962,11 +977,11 @@ const CompanyMasterView = ({ onBack, onSelectCompany }) => {
                 type="text"
                 name="companyCode"
                 maxLength={10}
-                value={formData.companyCode || ''}
+                readOnly={!isEditing}
+                value={isEditing ? (formData.companyCode || '') : nextAutoCompanyCode}
                 onChange={handleInputChange}
-                placeholder="Max 10 Chars (C0950)"
-                required={isEditing}
-                style={{ width: '100%', padding: '0.34rem 0.5rem', borderRadius: '0.35rem', border: '1.5px solid #93c5fd', backgroundColor: '#eff6ff', color: '#1d4ed8', fontWeight: '800', fontFamily: 'monospace', fontSize: '0.8rem', boxSizing: 'border-box' }}
+                title={isEditing ? 'Company Code (Max 10 Chars)' : `Auto Number: ${nextAutoCompanyCode} (Next +1, No Jumping)`}
+                style={{ width: '100%', padding: '0.34rem 0.5rem', borderRadius: '0.35rem', border: '1.5px solid #93c5fd', backgroundColor: isEditing ? '#ffffff' : '#eff6ff', color: '#1d4ed8', fontWeight: '900', fontFamily: 'monospace', fontSize: '0.84rem', boxSizing: 'border-box', cursor: isEditing ? 'text' : 'not-allowed' }}
               />
             </div>
 
