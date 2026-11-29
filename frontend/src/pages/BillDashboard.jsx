@@ -4,6 +4,7 @@ import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLef
 import MasterBillsView from './MasterBillsView';
 import CompanyMasterView from './CompanyMasterView';
 import CentralMasterTableView from '../components/CentralMasterTableView';
+import BillingDbBackupView from '../components/BillingDbBackupView';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { LiveReportModal } from '../components/LiveReportModal';
 import { SuccessModal } from '../components/UIComponents';
@@ -4035,6 +4036,31 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
               <Building2 size={20} style={{ flexShrink: 0 }} />
               <span>Company Details</span>
             </button>
+            <button
+              className={`bill-nav-item ${activeTab === 'DB_MASTER' ? 'active' : ''}`}
+              onClick={() => setActiveTab('DB_MASTER')}
+              title={isSidebarCollapsed ? "DB Master (Auto Save Backup)" : ""}
+              style={{
+                marginTop: '0.35rem',
+                border: activeTab === 'DB_MASTER' ? '1.5px solid #1d4ed8' : '1.5px solid #bfdbfe',
+                backgroundColor: activeTab === 'DB_MASTER' ? '#dbeafe' : '#f0f9ff',
+                borderRadius: '0.55rem',
+                padding: isSidebarCollapsed ? '0.55rem 0.4rem' : '0.55rem 0.7rem',
+              }}
+            >
+              <div style={{ position: 'relative', display: 'inline-flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0 }}>
+                <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Database size={22} color="#1d4ed8" />
+                  <Clock size={11} color="#0f172a" style={{ position: 'absolute', right: -3, bottom: -2, backgroundColor: '#ffffff', borderRadius: '50%' }} />
+                </div>
+                {!isSidebarCollapsed && (
+                  <span style={{ fontSize: '0.55rem', fontWeight: '900', backgroundColor: '#0f294a', color: '#ffffff', padding: '0.05rem 0.3rem', borderRadius: '0.2rem', marginTop: '0.15rem', letterSpacing: '0.02em', lineHeight: 1.2 }}>
+                    Auto Save
+                  </span>
+                )}
+              </div>
+              <span style={{ fontWeight: '900', color: '#0f172a' }}>DB Master</span>
+            </button>
           </div>
           <div className="bill-sidebar-footer">
             <button 
@@ -4072,6 +4098,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 { id: 'MASTER_B1', label: 'B1 Master Table' },
                 { id: 'MASTER_B4', label: 'B4 (CMCHIS) Master' },
                 { id: 'COMPANY_MASTER', label: 'Company Details' },
+                { id: 'DB_MASTER', label: 'DB Master (Auto Save)' },
               ].map((t) => (
                 <button
                   key={t.id}
@@ -6322,6 +6349,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                     setActiveTab('NEW_BILL');
                   }}
                 />
+              </ErrorBoundary>
+            </div>
+          )}
+
+          {activeTab === 'DB_MASTER' && (
+            <div style={{ flexGrow: 1, overflowY: 'auto' }}>
+              <ErrorBoundary>
+                <BillingDbBackupView onBack={() => setActiveTab('NEW_BILL')} />
               </ErrorBoundary>
             </div>
           )}
