@@ -1513,16 +1513,20 @@ export default function ManualTenderDashboard({
     }
   }, [winningCompanyGroups, selectedSupplyOrderCompany]);
 
-  // Top Half ("To Be Red Round") Lock State — Locks & Dims ALL input fields in 3. Add Company + Comparative Statement Top Header upon Save
-  const isTopHalfRedRoundLocked = Boolean(
-    currentManualRecord.isTopHalfLocked ||
-      currentManualRecord.isDateLocked ||
-      currentManualRecord.isLocked
-  );
+  // STRICT DECOUPLING:
+  // 1. 6 Date Fields Lock (ONLY locks the 6 Date Fields across all pages — NEVER locks Reference No. or Add Company!)
+  const isSixDatesLocked = Boolean(currentManualRecord.isDateLocked);
+  const isTopHalfRedRoundLocked = isSixDatesLocked;
 
-  // Unlock ONLY via Authorised OTP Verification (rajaji.gh@gmail.com)
+  // 2. Company List Lock (ONLY locks Add Company inputs/buttons — NEVER locks Reference No.!)
   const [addNewCompanyUnlocked, setAddNewCompanyUnlocked] = useState(false);
-  const isAddNewCompanyDisabled = isTopHalfRedRoundLocked && !addNewCompanyUnlocked;
+  const isCompanyListLocked =
+    Boolean(currentManualRecord.isCompanyListLocked || currentManualRecord.isLocked) &&
+    !addNewCompanyUnlocked;
+  const isAddNewCompanyDisabled = isCompanyListLocked;
+
+  // Standardised Company Box Full-Details Popup (Name 15 / Address 20 / Email 20 -> Click to View/Edit Full Details)
+  const [companyDetailPopup, setCompanyDetailPopup] = useState(null);
 
   // Save All Success Popup -> Save & Lock All -> Lock Confirmation Popup + Report Viewer Modal
   const [saveAllSuccessPopup, setSaveAllSuccessPopup] = useState({ open: false, count: 0 });
@@ -2273,13 +2277,11 @@ export default function ManualTenderDashboard({
         }),
       ]);
 
-      // Immediately Lock & Disable ALL Entry Fields in React State + localStorage persistence
+      // Immediately Lock & Disable ONLY Company List Entry Fields (Reference No. & 6 Dates stay independent!)
       updateCurrentManualRecord({
         companies: cleanedCompanies,
+        isCompanyListLocked: true,
         isLocked: true,
-        isDateLocked: true,
-        isTopHalfLocked: true,
-        dateSaveStatus: 'Locked',
       });
       setAddNewCompanyUnlocked(false);
       setCompanySearchPanelOpen(false);
@@ -2305,9 +2307,44 @@ export default function ManualTenderDashboard({
     }
   };
 
+  // Dedicated Save & Lock for ONLY the 6 Quotation Date Fields (NEVER locks Reference No. or Page 1 – Add Company!)
+  const handleSaveAndLockSixDates = async () => {
+    if (currentManualRecord.isClearedState) {
+      showToast('⚠️ முதலில் Reference No. தேர்வு செய்யவும்.');
+      return;
+    }
+    try {
+      await updateQuotationDateLockInSql({
+        referenceNo: currentManualRecord.referenceNo,
+        financialYear: currentManualRecord.financialYear,
+        quotationPeriod: currentManualRecord.quotationPeriod,
+        periodFromDate: currentManualRecord.periodFromDate || currentManualRecord.quotationPeriodFrom,
+        periodToDate: currentManualRecord.periodToDate || currentManualRecord.quotationPeriodTo,
+        quotationDate: currentManualRecord.quotationDate,
+        lastDateForReceipt: currentManualRecord.lastDateForReceipt,
+        comparativeDate: currentManualRecord.comparativeDate,
+        tenderOpenDate: currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate,
+        lockStatus: true,
+        savedBy: 'Tender Assistant',
+        userRole: 'Tender Assistant',
+        remarks: `6 Quotation Date Fields Locked (${currentManualRecord.referenceNo})`,
+      });
+      updateCurrentManualRecord({
+        isDateLocked: true,
+        dateSaveStatus: 'Locked',
+      });
+      setQuotationDateSettingsList(loadLocalQuotationDateSettings());
+      setQuotationDateBackupsList(loadLocalQuotationDateBackups());
+      showToast('🔒 6 Quotation Dates Saved & Locked! (Reference No. மற்றும் Add Company தொடர்ந்து செயல்படும்)');
+    } catch (err) {
+      console.error('Lock 6 dates failed:', err);
+      showToast('⚠️ தேதிகளை Lock செய்ய முடியவில்லை. மீண்டும் முயற்சிக்கவும்.');
+    }
+  };
+
   const handleRemoveCompany = (companyId, companyName) => {
-    if (isTopHalfRedRoundLocked) {
-      showToast('🔒 To Be Red Round பகுதி Save செய்யப்பட்டு Lock செய்யப்பட்டுள்ளது. மீண்டும் Edit செய்ய அனுமதியில்லை.');
+    if (isCompanyListLocked) {
+      showToast('🔒 Company List Lock செய்யப்பட்டுள்ளது. Unlock OTP மூலம் திறக்கவும்.');
       return;
     }
     let nextCompsSnapshot = [];
@@ -7368,7 +7405,7 @@ export default function ManualTenderDashboard({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      {/* ── QUICK QUOTATION PERIOD & 4 DATES TOP BAR (Always visible & synced with Comparative Statement DB fields) ── */}
+      {/* ── TOP 6-DATE SETTINGS BAR (ONLY these 6 Date Fields Lock Independently — Dim Grey Read-Only when Locked) ── */}
       {(() => {
         const toIsoForDateInput = (val) => {
           const s = String(val || '').trim();
@@ -7382,98 +7419,170 @@ export default function ManualTenderDashboard({
           const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
           return m ? `${m[3]}-${m[2]}-${m[1]}` : s;
         };
+        const dimDateStyle = (baseBorder = '#cbd5e1', baseBg = '#ffffff') => ({
+          padding: '0.3rem 0.45rem',
+          fontSize: '0.78rem',
+          fontWeight: '800',
+          border: `1.5px solid ${isSixDatesLocked ? '#cbd5e1' : baseBorder}`,
+          borderRadius: '6px',
+          backgroundColor: isSixDatesLocked ? '#e2e8f0' : baseBg,
+          color: isSixDatesLocked ? '#64748b' : '#0f172a',
+          opacity: isSixDatesLocked ? 0.85 : 1,
+          cursor: isSixDatesLocked ? 'not-allowed' : 'pointer',
+          height: '32px',
+          boxSizing: 'border-box',
+        });
         return (
           <div
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-              gap: '0.75rem',
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '0.65rem',
               backgroundColor: '#f8fafc',
-              border: '1.5px solid #93c5fd',
+              border: '1.5px solid #cbd5e1',
               borderRadius: '10px',
-              padding: '0.65rem 0.9rem',
-              alignItems: 'center',
+              padding: '0.55rem 0.85rem',
+              alignItems: 'flex-end',
+              justifyContent: 'space-between',
             }}
           >
-            {/* Left: Quotation Period (From / To) */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', backgroundColor: '#eff6ff', padding: '0.5rem 0.7rem', borderRadius: '8px', border: '1px solid #bfdbfe' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', flexWrap: 'wrap' }}>
-                <span style={{ fontWeight: '900', fontSize: '0.78rem', color: '#1e3a8a' }}>
+            {/* 1 & 2. Quotation Period (From Date & To Date) + Blue Period Pill */}
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.55rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                <span style={{ fontWeight: '900', fontSize: '0.74rem', color: '#0f172a' }}>
                   Quotation Period <span style={{ color: '#dc2626' }}>*</span>
                 </span>
-                <span style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0369a1' }}>
-                  {dynamicQuotationPeriodDisplay || 'Select Dates'}
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#334155' }}>From *:</label>
+                  <input
+                    type="date"
+                    disabled={isSixDatesLocked}
+                    readOnly={isSixDatesLocked}
+                    value={toIsoForDateInput(currentManualRecord.periodFromDate || currentManualRecord.quotationPeriodFrom)}
+                    onChange={(e) => {
+                      const dmy = fromIsoToDmy(e.target.value);
+                      updateCurrentManualRecord({ periodFromDate: dmy, quotationPeriodFrom: dmy });
+                    }}
+                    style={dimDateStyle('#93c5fd', '#ffffff')}
+                  />
+                  <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#334155' }}>To *:</label>
+                  <input
+                    type="date"
+                    disabled={isSixDatesLocked}
+                    readOnly={isSixDatesLocked}
+                    value={toIsoForDateInput(currentManualRecord.periodToDate || currentManualRecord.quotationPeriodTo)}
+                    onChange={(e) => {
+                      const dmy = fromIsoToDmy(e.target.value);
+                      updateCurrentManualRecord({ periodToDate: dmy, quotationPeriodTo: dmy });
+                    }}
+                    style={dimDateStyle('#93c5fd', '#ffffff')}
+                  />
+                </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#334155' }}>From *:</label>
+              <div
+                style={{
+                  backgroundColor: '#dbeafe',
+                  color: '#1e3a8a',
+                  border: '1px solid #93c5fd',
+                  borderRadius: '6px',
+                  padding: '0.35rem 0.75rem',
+                  fontSize: '0.78rem',
+                  fontWeight: '900',
+                  height: '32px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  boxSizing: 'border-box',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {dynamicQuotationPeriodDisplay || 'Select Dates'}
+              </div>
+            </div>
+
+            {/* 3, 4, 5, 6. Four Mandatory Quotation Dates */}
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.55rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>
+                  Quotation Call Date <span style={{ color: '#dc2626' }}>*</span>
+                </label>
                 <input
                   type="date"
-                  disabled={isTopHalfRedRoundLocked}
-                  value={toIsoForDateInput(currentManualRecord.periodFromDate || currentManualRecord.quotationPeriodFrom)}
-                  onChange={(e) => {
-                    const dmy = fromIsoToDmy(e.target.value);
-                    updateCurrentManualRecord({ periodFromDate: dmy, quotationPeriodFrom: dmy });
-                  }}
-                  style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #93c5fd', borderRadius: '5px', backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff' }}
+                  disabled={isSixDatesLocked}
+                  readOnly={isSixDatesLocked}
+                  value={toIsoForDateInput(currentManualRecord.quotationDate)}
+                  onChange={(e) => updateCurrentManualRecord({ quotationDate: fromIsoToDmy(e.target.value) })}
+                  style={dimDateStyle('#cbd5e1', '#ffffff')}
                 />
-                <label style={{ fontSize: '0.74rem', fontWeight: '800', color: '#334155' }}>To *:</label>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#991b1b' }}>
+                  Last Date for Receipt <span style={{ color: '#dc2626' }}>*</span>
+                </label>
                 <input
                   type="date"
-                  disabled={isTopHalfRedRoundLocked}
-                  value={toIsoForDateInput(currentManualRecord.periodToDate || currentManualRecord.quotationPeriodTo)}
-                  onChange={(e) => {
-                    const dmy = fromIsoToDmy(e.target.value);
-                    updateCurrentManualRecord({ periodToDate: dmy, quotationPeriodTo: dmy });
-                  }}
-                  style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #93c5fd', borderRadius: '5px', backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff' }}
+                  disabled={isSixDatesLocked}
+                  readOnly={isSixDatesLocked}
+                  value={toIsoForDateInput(currentManualRecord.lastDateForReceipt)}
+                  onChange={(e) => updateCurrentManualRecord({ lastDateForReceipt: fromIsoToDmy(e.target.value) })}
+                  style={dimDateStyle('#fca5a5', '#fff1f2')}
+                />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>
+                  Comparative Statement Date <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <input
+                  type="date"
+                  disabled={isSixDatesLocked}
+                  readOnly={isSixDatesLocked}
+                  value={toIsoForDateInput(currentManualRecord.comparativeDate)}
+                  onChange={(e) => updateCurrentManualRecord({ comparativeDate: fromIsoToDmy(e.target.value) })}
+                  style={dimDateStyle('#cbd5e1', '#ffffff')}
+                />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>
+                  Tender Open Date <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <input
+                  type="date"
+                  disabled={isSixDatesLocked}
+                  readOnly={isSixDatesLocked}
+                  value={toIsoForDateInput(currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate)}
+                  onChange={(e) => updateCurrentManualRecord({ tenderOpenDate: fromIsoToDmy(e.target.value) })}
+                  style={dimDateStyle('#cbd5e1', '#ffffff')}
                 />
               </div>
             </div>
 
-            {/* Right: 4 Mandatory Quotation Dates */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.45rem' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>Quotation Call Date <span style={{ color: '#dc2626' }}>*</span></label>
-                <input
-                  type="date"
-                  disabled={isTopHalfRedRoundLocked}
-                  value={toIsoForDateInput(currentManualRecord.quotationDate)}
-                  onChange={(e) => updateCurrentManualRecord({ quotationDate: fromIsoToDmy(e.target.value) })}
-                  style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #cbd5e1', borderRadius: '5px', backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff' }}
-                />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#991b1b' }}>Last Date for Receipt <span style={{ color: '#dc2626' }}>*</span></label>
-                <input
-                  type="date"
-                  disabled={isTopHalfRedRoundLocked}
-                  value={toIsoForDateInput(currentManualRecord.lastDateForReceipt)}
-                  onChange={(e) => updateCurrentManualRecord({ lastDateForReceipt: fromIsoToDmy(e.target.value) })}
-                  style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #fca5a5', borderRadius: '5px', backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#fff1f2' }}
-                />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>Comparative Statement Date <span style={{ color: '#dc2626' }}>*</span></label>
-                <input
-                  type="date"
-                  disabled={isTopHalfRedRoundLocked}
-                  value={toIsoForDateInput(currentManualRecord.comparativeDate)}
-                  onChange={(e) => updateCurrentManualRecord({ comparativeDate: fromIsoToDmy(e.target.value) })}
-                  style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #cbd5e1', borderRadius: '5px', backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff' }}
-                />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <label style={{ fontSize: '0.72rem', fontWeight: '800', color: '#0f172a' }}>Tender Open Date <span style={{ color: '#dc2626' }}>*</span></label>
-                <input
-                  type="date"
-                  disabled={isTopHalfRedRoundLocked}
-                  value={toIsoForDateInput(currentManualRecord.tenderOpenDate || currentManualRecord.comparativeDate)}
-                  onChange={(e) => updateCurrentManualRecord({ tenderOpenDate: fromIsoToDmy(e.target.value) })}
-                  style={{ padding: '0.24rem 0.4rem', fontSize: '0.76rem', fontWeight: '800', border: '1px solid #cbd5e1', borderRadius: '5px', backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff' }}
-                />
-              </div>
-            </div>
+            {/* Save & Lock Dates / Dates Locked ✓ Button (Locks ONLY the 6 Date Fields) */}
+            <button
+              type="button"
+              disabled={isSixDatesLocked || currentManualRecord.isClearedState}
+              onClick={handleSaveAndLockSixDates}
+              title={
+                isSixDatesLocked
+                  ? '6 Quotation Dates are Locked (Read-Only across all pages; Add Company & Reference No. remain active)'
+                  : 'Save & Lock ONLY the 6 Quotation Date Fields'
+              }
+              style={{
+                height: '34px',
+                padding: '0 0.95rem',
+                borderRadius: '7px',
+                border: isSixDatesLocked ? '1.5px solid #94a3b8' : '1.5px solid #15803d',
+                backgroundColor: isSixDatesLocked ? '#94a89a' : '#16a34a',
+                color: '#ffffff',
+                fontWeight: '900',
+                fontSize: '0.78rem',
+                cursor: isSixDatesLocked ? 'not-allowed' : 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {isSixDatesLocked ? '🔒 Dates Locked ✓' : '🔒 Save & Lock Dates'}
+            </button>
           </div>
         );
       })()}
@@ -7795,16 +7904,16 @@ export default function ManualTenderDashboard({
                 </span>
               </button>
 
-              {isTopHalfRedRoundLocked && !addNewCompanyUnlocked ? (
+              {isCompanyListLocked ? (
                 <button
                   type="button"
                   onClick={() => {
                     setUnlockOtpModalOpen(true);
                     sendUnlockOtpToGmail();
                   }}
-                  title={`Send 6-Digit OTP to ${AUTHORISED_UNLOCK_OTP_EMAIL} to Unlock All`}
+                  title={`Send 6-Digit OTP to ${AUTHORISED_UNLOCK_OTP_EMAIL} to Unlock Companies`}
                   style={{
-                    background: 'linear-gradient(180deg, #9333ea 0%, #6b21a8 100%)',
+                    background: 'linear-gradient(180deg, #a855f7 0%, #7e22ce 100%)',
                     color: '#ffffff',
                     border: '2px solid #581c87',
                     borderRadius: '10px',
@@ -7821,8 +7930,8 @@ export default function ManualTenderDashboard({
                 >
                   <span style={{ fontSize: '1rem' }}>🔓</span>
                   <span>
-                    <span style={{ display: 'block', fontSize: '0.84rem' }}>UNLOCK ALL</span>
-                    <span style={{ display: 'block', fontSize: '0.67rem', fontWeight: 700, color: '#fde047' }}>OTP → rajaji.gh@gmail.com</span>
+                    <span style={{ display: 'block', fontSize: '0.84rem' }}>Unlock Companies</span>
+                    <span style={{ display: 'block', fontSize: '0.67rem', fontWeight: 700, color: '#fde047' }}>OTP – rajaji.gh@gmail.com</span>
                   </span>
                 </button>
               ) : (
@@ -7841,7 +7950,7 @@ export default function ManualTenderDashboard({
                       ? '#94a3b8'
                       : 'linear-gradient(180deg, #7c3aed 0%, #5b21b6 100%)',
                     color: '#ffffff',
-                    border: '2px solid #4c1d95',
+                    border: '2px solid #be185d',
                     borderRadius: '10px',
                     padding: '0.42rem 1.15rem',
                     fontWeight: '900',
@@ -7854,10 +7963,10 @@ export default function ManualTenderDashboard({
                     lineHeight: 1.15
                   }}
                 >
-                  <span style={{ fontSize: '1rem' }}>🔒</span>
+                  <Save size={17} />
                   <span>
-                    <span style={{ display: 'block', fontSize: '0.84rem' }}>SAVE &amp; LOCK ALL</span>
-                    <span style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, opacity: 0.92 }}>(Final Save &amp; Lock)</span>
+                    <span style={{ display: 'block', fontSize: '0.84rem' }}>SAVE ALL COMPANIES</span>
+                    <span style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, opacity: 0.92 }}>(Lock Company List)</span>
                   </span>
                 </button>
               )}
@@ -8689,334 +8798,330 @@ export default function ManualTenderDashboard({
               இடம்பெறும்.
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-              {(currentManualRecord.companies || []).map((comp, idx) => {
-                const exportKey = String(comp.companyId || comp.id || idx);
-                const isSelectedForExport = !deselectedExportCompanyIds.has(exportKey);
-                const isNewRow = Boolean(comp.isNewlyAdded);
-                return (
-                <div
-                  key={comp.id || idx}
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '132px minmax(160px, 1fr) minmax(260px, 1.8fr) minmax(175px, 1fr) auto',
-                    gap: '0.5rem',
-                    alignItems: 'center',
-                    backgroundColor: isNewRow
-                      ? '#f0fdf4'
-                      : isTopHalfRedRoundLocked
-                      ? '#f1f5f9'
-                      : idx % 2 === 0
-                      ? '#f0f9ff'
-                      : '#ffffff',
-                    border: isNewRow ? '2px solid #22c55e' : isTopHalfRedRoundLocked ? '1px solid #cbd5e1' : '1px solid #bae6fd',
-                    borderRadius: '8px',
-                    padding: '0.42rem 0.6rem',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <input
-                      type="checkbox"
-                      checked={isSelectedForExport}
-                      onChange={(e) => {
-                        setDeselectedExportCompanyIds((prev) => {
-                          const next = new Set(prev);
-                          if (e.target.checked) next.delete(exportKey);
-                          else next.add(exportKey);
-                          return next;
-                        });
-                      }}
-                      title="Select for Address Export / Labels"
-                      style={{ cursor: 'pointer' }}
-                    />
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                        <span
-                          style={{
-                            fontSize: '0.72rem',
-                            fontWeight: '900',
-                            color: '#1e3a8a',
-                            backgroundColor: '#dbeafe',
-                            padding: '1px 7px',
-                            borderRadius: '4px',
-                            display: 'inline-block',
-                            width: 'fit-content',
-                          }}
-                        >
-                          Company {idx + 1}
-                        </span>
-                        {isNewRow && (
-                          <span style={{ fontSize: '0.62rem', fontWeight: '900', backgroundColor: '#16a34a', color: '#ffffff', padding: '1px 5px', borderRadius: '4px' }}>
-                            NEW
-                          </span>
-                        )}
-                      </div>
-                      <span style={{ fontSize: '0.68rem', fontWeight: '800', color: '#475569' }}>
-                        ID: {comp.companyId || `COMP-${String(idx + 1).padStart(3, '0')}`}
-                      </span>
-                    </div>
+            (() => {
+              const allComps = currentManualRecord.companies || [];
+              const allChecked =
+                allComps.length > 0 &&
+                allComps.every((c, i) => !deselectedExportCompanyIds.has(String(c.companyId || c.id || i)));
+              const truncText = (val, limit) => {
+                const s = String(val || '').trim();
+                if (!s) return '—';
+                return s.length > limit ? `${s.slice(0, limit)}...` : s;
+              };
+              const stdBoxStyle = (widthPx) => ({
+                width: `${widthPx}px`,
+                minWidth: `${widthPx}px`,
+                maxWidth: `${widthPx}px`,
+                height: '34px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '6px',
+                padding: '0 8px',
+                borderRadius: '6px',
+                border: isCompanyListLocked ? '1px solid #cbd5e1' : '1px solid #93c5fd',
+                backgroundColor: isCompanyListLocked ? '#e2e8f0' : '#ffffff',
+                color: isCompanyListLocked ? '#475569' : '#0f172a',
+                cursor: 'pointer',
+                boxSizing: 'border-box',
+                overflow: 'hidden',
+              });
+              return (
+                <>
+                  <div style={{ width: '100%', overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '8px', backgroundColor: '#ffffff' }}>
+                    <table style={{ width: '100%', minWidth: '1060px', borderCollapse: 'collapse', tableLayout: 'fixed', fontSize: '0.8rem' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#0b4a8b', color: '#ffffff' }}>
+                          <th style={{ width: '42px', padding: '8px 4px', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.2)' }}>
+                            <input
+                              type="checkbox"
+                              checked={allChecked}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setDeselectedExportCompanyIds(new Set());
+                                } else {
+                                  setDeselectedExportCompanyIds(new Set(allComps.map((c, i) => String(c.companyId || c.id || i))));
+                                }
+                              }}
+                              title="Select / Deselect All Companies"
+                              style={{ cursor: 'pointer', width: '15px', height: '15px' }}
+                            />
+                          </th>
+                          <th style={{ width: '52px', padding: '8px 4px', textAlign: 'center', fontWeight: '900', borderRight: '1px solid rgba(255,255,255,0.2)' }}>Sl.No</th>
+                          <th style={{ width: '230px', padding: '8px 8px', textAlign: 'center', fontWeight: '900', borderRight: '1px solid rgba(255,255,255,0.2)' }}>Company Name (First 15 Chars)</th>
+                          <th style={{ width: '260px', padding: '8px 8px', textAlign: 'center', fontWeight: '900', borderRight: '1px solid rgba(255,255,255,0.2)' }}>Company Address (First 20 Chars)</th>
+                          <th style={{ width: '245px', padding: '8px 8px', textAlign: 'center', fontWeight: '900', borderRight: '1px solid rgba(255,255,255,0.2)' }}>Company Email ID (First 20 Chars)</th>
+                          <th style={{ width: '64px', padding: '8px 4px', textAlign: 'center', fontWeight: '900', borderRight: '1px solid rgba(255,255,255,0.2)' }}>Letter</th>
+                          <th style={{ width: '62px', padding: '8px 4px', textAlign: 'center', fontWeight: '900', borderRight: '1px solid rgba(255,255,255,0.2)' }}>PDF</th>
+                          <th style={{ width: '92px', padding: '8px 4px', textAlign: 'center', fontWeight: '900', borderRight: '1px solid rgba(255,255,255,0.2)' }}>Company Mail</th>
+                          <th style={{ width: '82px', padding: '8px 4px', textAlign: 'center', fontWeight: '900', borderRight: '1px solid rgba(255,255,255,0.2)' }}>Admin Mail</th>
+                          <th style={{ width: '64px', padding: '8px 4px', textAlign: 'center', fontWeight: '900' }}>Delete</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {allComps.map((comp, idx) => {
+                          const exportKey = String(comp.companyId || comp.id || idx);
+                          const isSelectedForExport = !deselectedExportCompanyIds.has(exportKey);
+                          const isNewRow = Boolean(comp.isNewlyAdded);
+                          const openFullPopup = (focusField) =>
+                            setCompanyDetailPopup({
+                              companyId: comp.id,
+                              idx,
+                              focusField,
+                              name: comp.name || '',
+                              address: comp.address || '',
+                              email: comp.email || '',
+                            });
+                          const compMailSent = comp.emailStatus === 'Sent' || Boolean(comp.sentAt);
+                          const compMailFailed = comp.emailStatus === 'Failed' || Boolean(comp.errorMessage);
+                          return (
+                            <tr
+                              key={comp.id || idx}
+                              style={{
+                                backgroundColor: isNewRow ? '#f0fdf4' : idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                                borderBottom: '1px solid #e2e8f0',
+                              }}
+                            >
+                              <td style={{ padding: '6px 4px', textAlign: 'center', verticalAlign: 'middle' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={isSelectedForExport}
+                                  onChange={(e) => {
+                                    setDeselectedExportCompanyIds((prev) => {
+                                      const next = new Set(prev);
+                                      if (e.target.checked) next.delete(exportKey);
+                                      else next.add(exportKey);
+                                      return next;
+                                    });
+                                  }}
+                                  style={{ cursor: 'pointer', width: '15px', height: '15px' }}
+                                />
+                              </td>
+                              <td style={{ padding: '6px 4px', textAlign: 'center', fontWeight: '900', color: '#0f172a', verticalAlign: 'middle' }}>
+                                {idx + 1}
+                              </td>
+                              {/* Fixed-Width Company Name Box (First 15 Chars + Click for Full Name) */}
+                              <td style={{ padding: '6px 6px', textAlign: 'center', verticalAlign: 'middle' }}>
+                                <div
+                                  onClick={() => openFullPopup('name')}
+                                  title={`${comp.name || 'Click to view/edit full Company Name'} (Click for full details)`}
+                                  style={stdBoxStyle(214)}
+                                >
+                                  <span style={{ fontWeight: '800', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}>
+                                    {truncText(comp.name, 15)}
+                                  </span>
+                                  <span style={{ color: '#2563eb', fontWeight: '900', fontSize: '0.8rem', flexShrink: 0 }}>↗</span>
+                                </div>
+                              </td>
+                              {/* Fixed-Width Company Address Box (First 20 Chars + Click for Full Address) */}
+                              <td style={{ padding: '6px 6px', textAlign: 'center', verticalAlign: 'middle' }}>
+                                <div
+                                  onClick={() => openFullPopup('address')}
+                                  title={`${comp.address || 'Click to view/edit full Company Address'} (Click for full details)`}
+                                  style={stdBoxStyle(244)}
+                                >
+                                  <span style={{ fontWeight: '700', fontSize: '0.77rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}>
+                                    {truncText(comp.address, 20)}
+                                  </span>
+                                  <span style={{ color: '#2563eb', fontWeight: '900', fontSize: '0.8rem', flexShrink: 0 }}>↗</span>
+                                </div>
+                              </td>
+                              {/* Fixed-Width Company Email ID Box (First 20 Chars + Click for Full Email) */}
+                              <td style={{ padding: '6px 6px', textAlign: 'center', verticalAlign: 'middle' }}>
+                                <div
+                                  onClick={() => openFullPopup('email')}
+                                  title={`${comp.email || 'Click to view/edit full Company Email ID'} (Click for full details)`}
+                                  style={stdBoxStyle(230)}
+                                >
+                                  <span style={{ fontWeight: '700', fontSize: '0.77rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}>
+                                    {truncText(comp.email, 20)}
+                                  </span>
+                                  <span style={{ color: '#2563eb', fontWeight: '900', fontSize: '0.8rem', flexShrink: 0 }}>↗</span>
+                                </div>
+                              </td>
+                              {/* Letter */}
+                              <td style={{ padding: '6px 4px', textAlign: 'center', verticalAlign: 'middle' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedQuotationCompanyId(comp.id);
+                                    setActivePreviewModal('QUOTATION_LETTER');
+                                  }}
+                                  title={`View Quotation Call Letter for ${comp.name}`}
+                                  style={{ backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '6px', width: '34px', height: '32px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.95rem' }}
+                                >
+                                  📄
+                                </button>
+                              </td>
+                              {/* PDF */}
+                              <td style={{ padding: '6px 4px', textAlign: 'center', verticalAlign: 'middle' }}>
+                                <button
+                                  type="button"
+                                  disabled={downloadingPdf}
+                                  onClick={() => handleDownloadSingleCompanyQuotationPdf(comp)}
+                                  title={`Download Individual PDF for ${comp.name}`}
+                                  style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', borderRadius: '6px', width: '34px', height: '32px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.72rem', fontWeight: '900' }}
+                                >
+                                  PDF
+                                </button>
+                              </td>
+                              {/* Company Mail */}
+                              <td style={{ padding: '6px 4px', textAlign: 'center', verticalAlign: 'middle' }}>
+                                <button
+                                  type="button"
+                                  disabled={sendingTargetMailKey === `${comp.companyId || comp.id}_COMPANY`}
+                                  onClick={() => handleSendCompanyOrAdminMail(comp, 'COMPANY')}
+                                  title={`Send Company Mail to ${comp.email || 'Company Email'}`}
+                                  style={{ position: 'relative', backgroundColor: '#f0fdf4', color: '#15803d', border: '1px solid #86efac', borderRadius: '6px', width: '40px', height: '32px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.95rem' }}
+                                >
+                                  {sendingTargetMailKey === `${comp.companyId || comp.id}_COMPANY` ? '…' : '✉️'}
+                                  <span style={{ position: 'absolute', top: '-4px', right: '-4px', width: '14px', height: '14px', borderRadius: '50%', backgroundColor: compMailSent ? '#16a34a' : compMailFailed ? '#dc2626' : '#f59e0b', color: '#fff', fontSize: '0.58rem', fontWeight: '900', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                                    {compMailSent ? '✓' : compMailFailed ? '✕' : '•'}
+                                  </span>
+                                </button>
+                              </td>
+                              {/* Admin Mail */}
+                              <td style={{ padding: '6px 4px', textAlign: 'center', verticalAlign: 'middle' }}>
+                                <button
+                                  type="button"
+                                  disabled={sendingTargetMailKey === `${comp.companyId || comp.id}_ADMIN`}
+                                  onClick={() => handleSendCompanyOrAdminMail(comp, 'ADMIN')}
+                                  title={`Send Admin Mail Copy to ${AUTHORISED_UNLOCK_OTP_EMAIL}`}
+                                  style={{ position: 'relative', backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #93c5fd', borderRadius: '6px', width: '40px', height: '32px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.95rem' }}
+                                >
+                                  {sendingTargetMailKey === `${comp.companyId || comp.id}_ADMIN` ? '…' : '✉️'}
+                                </button>
+                              </td>
+                              {/* Delete */}
+                              <td style={{ padding: '6px 4px', textAlign: 'center', verticalAlign: 'middle' }}>
+                                <button
+                                  type="button"
+                                  disabled={isCompanyListLocked}
+                                  onClick={() => handleRemoveCompany(comp.id, comp.name)}
+                                  title={isCompanyListLocked ? 'Company List Locked' : `Delete ${comp.name}`}
+                                  style={{ backgroundColor: isCompanyListLocked ? '#e2e8f0' : '#fef2f2', color: isCompanyListLocked ? '#94a3b8' : '#dc2626', border: `1px solid ${isCompanyListLocked ? '#cbd5e1' : '#fca5a5'}`, borderRadius: '6px', width: '34px', height: '32px', cursor: isCompanyListLocked ? 'not-allowed' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.9rem' }}
+                                >
+                                  🗑
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
 
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: '800', color: '#0b3558' }}>
-                      Company Name <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      disabled={isTopHalfRedRoundLocked}
-                      readOnly={isTopHalfRedRoundLocked}
-                      value={comp.name || ''}
-                      onChange={(e) => handleUpdateAddedCompanyField(comp.id, 'name', e.target.value)}
-                      placeholder="Company Name"
-                      style={{
-                        width: '100%',
-                        padding: '4px 7px',
-                        borderRadius: '5px',
-                        border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #60a5fa',
-                        fontWeight: '800',
-                        fontSize: '0.78rem',
-                        boxSizing: 'border-box',
-                        backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                        color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                        opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                        cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
-                      }}
-                    />
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: '800', color: '#0b3558' }}>
-                      Company Address (கடித முகவரி – Auto-used in Quotation Call Letter){' '}
-                      <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      disabled={isTopHalfRedRoundLocked}
-                      readOnly={isTopHalfRedRoundLocked}
-                      value={comp.address || ''}
-                      onChange={(e) => handleUpdateAddedCompanyField(comp.id, 'address', e.target.value)}
-                      placeholder="Full Company Address for Quotation Letter"
-                      style={{
-                        width: '100%',
-                        padding: '4px 7px',
-                        borderRadius: '5px',
-                        border: isTopHalfRedRoundLocked ? '1.5px solid #94a3b8' : '1.5px solid #2563eb',
-                        fontWeight: '700',
-                        fontSize: '0.78rem',
-                        boxSizing: 'border-box',
-                        backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                        color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                        opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                        cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
-                      }}
-                    />
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: '800', color: '#0b3558' }}>
-                      Company Email ID <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <input
-                        type="email"
-                        required
-                        disabled={isTopHalfRedRoundLocked}
-                        readOnly={isTopHalfRedRoundLocked}
-                        value={comp.email || ''}
-                        onChange={(e) => handleUpdateAddedCompanyField(comp.id, 'email', e.target.value)}
-                        placeholder="company@gmail.com"
-                        style={{
-                          flex: 1,
-                          minWidth: 0,
-                          padding: '4px 7px',
-                          borderRadius: '5px',
-                          border: isTopHalfRedRoundLocked ? '1px solid #94a3b8' : '1px solid #60a5fa',
-                          fontWeight: '700',
-                          fontSize: '0.78rem',
-                          boxSizing: 'border-box',
-                          backgroundColor: isTopHalfRedRoundLocked ? '#e2e8f0' : '#ffffff',
-                          color: isTopHalfRedRoundLocked ? '#475569' : '#0f172a',
-                          opacity: isTopHalfRedRoundLocked ? 0.68 : 1,
-                          cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'text',
-                        }}
-                      />
-                      <button
-                        type="button"
-                        disabled={sendingTargetMailKey === `${comp.companyId || comp.id}_COMPANY`}
-                        onClick={() => handleSendCompanyOrAdminMail(comp, 'COMPANY')}
-                        title={`Send Company Mail to ${comp.email || 'Company Email'}`}
-                        style={{
-                          backgroundColor: '#15803d',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '5px',
-                          padding: '4px 7px',
-                          fontSize: '0.7rem',
-                          fontWeight: '800',
-                          cursor: 'pointer',
-                          whiteSpace: 'nowrap',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {sendingTargetMailKey === `${comp.companyId || comp.id}_COMPANY` ? '...' : '✉️ Mail'}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', paddingTop: '6px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedQuotationCompanyId(comp.id);
-                          setActivePreviewModal('QUOTATION_LETTER');
-                        }}
-                        title={`View Quotation Call Letter + Rate Form for ${comp.name}`}
-                        style={{
-                          backgroundColor: '#9d174d',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '5px',
-                          padding: '4px 8px',
-                          fontSize: '0.72rem',
-                          fontWeight: '800',
-                          cursor: 'pointer',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        📄 Letter
-                      </button>
-                      <button
-                        type="button"
-                        disabled={downloadingPdf}
-                        onClick={() => handleDownloadSingleCompanyQuotationPdf(comp)}
-                        title={`Download Individual PDF for ${comp.name} ONLY`}
-                        style={{
-                          backgroundColor: '#1e3a8a',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '5px',
-                          padding: '4px 8px',
-                          fontSize: '0.72rem',
-                          fontWeight: '800',
-                          cursor: 'pointer',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        📥 PDF
-                      </button>
-                      <button
-                        type="button"
-                        disabled={sendingTargetMailKey === `${comp.companyId || comp.id}_ADMIN`}
-                        onClick={() => handleSendCompanyOrAdminMail(comp, 'ADMIN')}
-                        title={`Send Admin Mail Copy to ${AUTHORISED_UNLOCK_OTP_EMAIL}`}
-                        style={{
-                          backgroundColor: '#15803d',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '5px',
-                          padding: '4px 8px',
-                          fontSize: '0.72rem',
-                          fontWeight: '800',
-                          cursor: 'pointer',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {sendingTargetMailKey === `${comp.companyId || comp.id}_ADMIN` ? 'Sending...' : '✉️ Mail'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isTopHalfRedRoundLocked}
-                        onClick={() => handleRemoveCompany(comp.id, comp.name)}
-                        title={
-                          isTopHalfRedRoundLocked
-                            ? 'Locked (Editing Disabled)'
-                            : `Remove ${comp.name}`
-                        }
-                        style={{
-                          backgroundColor: isTopHalfRedRoundLocked ? '#94a3b8' : '#ef4444',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '5px',
-                          padding: '4px 8px',
-                          fontSize: '0.72rem',
-                          fontWeight: '900',
-                          cursor: isTopHalfRedRoundLocked ? 'not-allowed' : 'pointer',
-                          opacity: isTopHalfRedRoundLocked ? 0.55 : 1,
-                        }}
-                      >
-                        ✕
-                      </button>
-                    </div>
-                    {/* Permanent Dispatch & Email Status Strip */}
+                  {/* Full Company Details Popup Modal (Opens when clicking Name / Address / Email standardised box) */}
+                  {companyDetailPopup && (
                     <div
+                      onClick={() => setCompanyDetailPopup(null)}
                       style={{
+                        position: 'fixed',
+                        inset: 0,
+                        zIndex: 9999,
+                        backgroundColor: 'rgba(15, 23, 42, 0.55)',
+                        backdropFilter: 'blur(5px)',
+                        WebkitBackdropFilter: 'blur(5px)',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '4px',
-                        flexWrap: 'wrap',
-                        fontSize: '0.65rem',
-                        fontWeight: '800',
+                        justifyContent: 'center',
+                        padding: '1rem',
                       }}
                     >
-                      <span
+                      <div
+                        onClick={(e) => e.stopPropagation()}
                         style={{
-                          backgroundColor: '#f1f5f9',
-                          color: '#334155',
-                          border: '1px solid #cbd5e1',
-                          padding: '1px 5px',
-                          borderRadius: '4px',
-                        }}
-                        title={`Letter No: ${comp.letterNumber || `${currentManualRecord.referenceNo}/${comp.companyId}`} | PDF: ${comp.pdfFilePath || ''}`}
-                      >
-                        #{comp.letterNumber || `${currentManualRecord.referenceNo}/${comp.companyId}`}
-                      </span>
-                      <span
-                        style={{
-                          backgroundColor:
-                            comp.dispatchStatus === 'Dispatched' || comp.downloadedAt ? '#ede9fe' : '#e0f2fe',
-                          color: comp.dispatchStatus === 'Dispatched' || comp.downloadedAt ? '#5b21b6' : '#0369a1',
-                          padding: '1px 5px',
-                          borderRadius: '4px',
+                          width: 'min(620px, 92vw)',
+                          backgroundColor: '#ffffff',
+                          borderRadius: '12px',
+                          border: '2px solid #0b4a8b',
+                          boxShadow: '0 24px 55px rgba(15, 23, 42, 0.35)',
+                          overflow: 'hidden',
                         }}
                       >
-                        {comp.dispatchStatus || 'Letter Generated'}
-                      </span>
-                      <span
-                        style={{
-                          backgroundColor:
-                            comp.emailStatus === 'Sent'
-                              ? '#dcfce7'
-                              : comp.emailStatus === 'Failed'
-                              ? '#fee2e2'
-                              : '#fef3c7',
-                          color:
-                            comp.emailStatus === 'Sent'
-                              ? '#166534'
-                              : comp.emailStatus === 'Failed'
-                              ? '#991b1b'
-                              : '#92400e',
-                          padding: '1px 5px',
-                          borderRadius: '4px',
-                        }}
-                        title={comp.errorMessage || (comp.sentAt ? `Sent at: ${comp.sentAt}` : 'Email Status')}
-                      >
-                        Mail: {comp.emailStatus || 'Pending'}
-                        {comp.retryCount > 0 ? ` (Retry #${comp.retryCount})` : ''}
-                      </span>
-                    </div>
-                    {comp.errorMessage && (
-                      <div style={{ fontSize: '0.64rem', color: '#dc2626', fontWeight: '800', maxWidth: '240px' }}>
-                        ⚠️ {comp.errorMessage}
+                        <div style={{ backgroundColor: '#0b4a8b', color: '#ffffff', padding: '0.75rem 1.1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontWeight: '900', fontSize: '0.95rem' }}>
+                            🏢 Company #{companyDetailPopup.idx + 1} – Full Details ({isCompanyListLocked ? 'Read-Only' : 'Editable'})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setCompanyDetailPopup(null)}
+                            style={{ background: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 'none', borderRadius: '50%', width: '28px', height: '28px', fontWeight: '900', fontSize: '1rem', cursor: 'pointer' }}
+                          >
+                            ×
+                          </button>
+                        </div>
+                        <div style={{ padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '900', color: '#0b3558', marginBottom: '4px' }}>
+                              Company Name (முழுப் பெயர்) *
+                            </label>
+                            <input
+                              type="text"
+                              disabled={isCompanyListLocked}
+                              readOnly={isCompanyListLocked}
+                              value={companyDetailPopup.name}
+                              onChange={(e) => setCompanyDetailPopup((p) => ({ ...p, name: e.target.value }))}
+                              style={{ width: '100%', padding: '0.5rem 0.7rem', borderRadius: '6px', border: '1.5px solid #93c5fd', fontWeight: '800', fontSize: '0.86rem', boxSizing: 'border-box', backgroundColor: isCompanyListLocked ? '#e2e8f0' : '#ffffff', color: '#0f172a' }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '900', color: '#0b3558', marginBottom: '4px' }}>
+                              Company Address (முழு முகவரி) *
+                            </label>
+                            <textarea
+                              rows={3}
+                              disabled={isCompanyListLocked}
+                              readOnly={isCompanyListLocked}
+                              value={companyDetailPopup.address}
+                              onChange={(e) => setCompanyDetailPopup((p) => ({ ...p, address: e.target.value }))}
+                              style={{ width: '100%', padding: '0.5rem 0.7rem', borderRadius: '6px', border: '1.5px solid #93c5fd', fontWeight: '700', fontSize: '0.84rem', boxSizing: 'border-box', backgroundColor: isCompanyListLocked ? '#e2e8f0' : '#ffffff', color: '#0f172a', resize: 'vertical' }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '900', color: '#0b3558', marginBottom: '4px' }}>
+                              Company Email ID (முழு Email ID) *
+                            </label>
+                            <input
+                              type="email"
+                              disabled={isCompanyListLocked}
+                              readOnly={isCompanyListLocked}
+                              value={companyDetailPopup.email}
+                              onChange={(e) => setCompanyDetailPopup((p) => ({ ...p, email: e.target.value }))}
+                              style={{ width: '100%', padding: '0.5rem 0.7rem', borderRadius: '6px', border: '1.5px solid #93c5fd', fontWeight: '700', fontSize: '0.86rem', boxSizing: 'border-box', backgroundColor: isCompanyListLocked ? '#e2e8f0' : '#ffffff', color: '#0f172a' }}
+                            />
+                          </div>
+                        </div>
+                        <div style={{ padding: '0.7rem 1.15rem', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: '0.55rem' }}>
+                          {!isCompanyListLocked && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleUpdateAddedCompanyField(companyDetailPopup.companyId, 'name', companyDetailPopup.name);
+                                handleUpdateAddedCompanyField(companyDetailPopup.companyId, 'address', companyDetailPopup.address);
+                                handleUpdateAddedCompanyField(companyDetailPopup.companyId, 'email', companyDetailPopup.email);
+                                showToast('✓ Company full details updated!');
+                                setCompanyDetailPopup(null);
+                              }}
+                              style={{ padding: '0.45rem 1.1rem', backgroundColor: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '6px', fontWeight: '900', fontSize: '0.82rem', cursor: 'pointer' }}
+                            >
+                              💾 Save Changes
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setCompanyDetailPopup(null)}
+                            style={{ padding: '0.45rem 1.1rem', backgroundColor: '#0b4a8b', color: '#ffffff', border: 'none', borderRadius: '6px', fontWeight: '900', fontSize: '0.82rem', cursor: 'pointer' }}
+                          >
+                            Close (×)
+                          </button>
+                        </div>
                       </div>
-                    )}
-                  </div>
-                </div>
-                );
-              })}
-            </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()
           )}
         </div>
       </div>
