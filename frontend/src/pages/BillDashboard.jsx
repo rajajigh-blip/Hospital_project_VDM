@@ -3577,6 +3577,7 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
 
   const triggerBulkFileInput = () => {
     if (bulkFileInputRef.current) {
+      bulkFileInputRef.current.value = '';
       bulkFileInputRef.current.click();
     }
   };
@@ -4853,7 +4854,16 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                 </form>
                 ) : (
                   <div className="bulk-upload-container" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', height: '100%', overflowY: 'auto', paddingRight: '0.2rem' }}>
-                        {/* Compact Header Row: Bulk Sheet 2.0 + Company Details + Single Bill Entry (Company Name Dropdown Removed) */}
+                        {/* Persistent hidden file input so New Bulk Upload & Step 5 always work even when a file is loaded */}
+                        <input
+                          type="file"
+                          ref={bulkFileInputRef}
+                          onChange={handleBulkFileChange}
+                          accept=".xlsx, .xlsm, .xls, .csv"
+                          style={{ display: 'none' }}
+                        />
+
+                        {/* Compact Header Row: Bulk Sheet 2.0 + New Bulk Upload + Company Details + Single Bill Entry */}
                         <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #cbd5e1', borderRadius: '0.55rem', padding: '0.45rem 0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                             <FileSpreadsheet size={20} color="#059669" />
@@ -4862,6 +4872,14 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                             </h2>
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              onClick={triggerBulkFileInput}
+                              style={{ padding: '0.35rem 0.85rem', borderRadius: '0.45rem', border: 'none', backgroundColor: '#15803d', color: '#ffffff', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', boxShadow: '0 1px 3px rgba(21, 128, 61, 0.35)' }}
+                              title="Select & upload a new Excel / CSV bulk bill file"
+                            >
+                              <UploadCloud size={14} /> New Bulk Upload
+                            </button>
                             <button
                               type="button"
                               onClick={(e) => { e.preventDefault(); e.stopPropagation(); setActiveTab('COMPANY_MASTER'); }}
@@ -4909,13 +4927,6 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                                   Click to select filled Bulk Sheet (.xlsx, .xlsm, .xls, .csv)
                                 </div>
                               </div>
-                              <input
-                                type="file"
-                                ref={bulkFileInputRef}
-                                onChange={handleBulkFileChange}
-                                accept=".xlsx, .xlsm, .xls, .csv"
-                                style={{ display: 'none' }}
-                              />
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                               <button
@@ -4949,6 +4960,22 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
                               </span>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                onClick={triggerBulkFileInput}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#15803d', color: '#ffffff', border: 'none', fontWeight: '800', padding: '0.36rem 0.75rem', fontSize: '0.76rem', borderRadius: '0.4rem', cursor: 'pointer' }}
+                                title="Upload another Excel / CSV file"
+                              >
+                                <UploadCloud size={13} /> New Bulk Upload
+                              </button>
+                              <button
+                                type="button"
+                                onClick={clearBulkFile}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', backgroundColor: '#fef2f2', color: '#dc2626', border: '1.5px solid #fca5a5', fontWeight: '800', padding: '0.34rem 0.68rem', fontSize: '0.76rem', borderRadius: '0.4rem', cursor: 'pointer' }}
+                                title="Clear loaded file"
+                              >
+                                <X size={13} /> Clear File
+                              </button>
                               <button
                                 type="button"
                                 onClick={downloadTemplate}
