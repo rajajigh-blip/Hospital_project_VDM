@@ -4,6 +4,7 @@ import { Receipt, FileText, LogOut, UploadCloud, CheckCircle2, Package, ArrowLef
 import MasterBillsView from './MasterBillsView';
 import CompanyMasterView from './CompanyMasterView';
 import CentralMasterTableView from '../components/CentralMasterTableView';
+import DbMaster521View from '../components/DbMaster521View';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { LiveReportModal } from '../components/LiveReportModal';
 import { SuccessModal } from '../components/UIComponents';
@@ -6353,29 +6354,10 @@ const BillDashboard = ({ isUnifiedView, onBackToDash }) => {
           )}
 
           {activeTab === 'DB_MASTER' && (
-            <div style={{ flexGrow: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', backgroundColor: '#f8fafc' }}>
-              <div style={{ maxWidth: '480px', width: '100%', backgroundColor: '#ffffff', border: '1.5px solid #bfdbfe', borderRadius: '0.85rem', padding: '2rem 1.5rem', textAlign: 'center', boxShadow: '0 6px 20px rgba(15, 23, 42, 0.08)' }}>
-                <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', marginBottom: '0.85rem' }}>
-                  <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '64px', height: '64px', borderRadius: '14px', backgroundColor: '#eff6ff', border: '1.5px solid #93c5fd' }}>
-                    <Database size={34} color="#1d4ed8" />
-                    <Clock size={16} color="#0f172a" style={{ position: 'absolute', right: 6, bottom: 6, backgroundColor: '#ffffff', borderRadius: '50%' }} />
-                  </div>
-                  <span style={{ fontSize: '0.68rem', fontWeight: '900', backgroundColor: '#0f294a', color: '#ffffff', padding: '0.15rem 0.55rem', borderRadius: '0.25rem', marginTop: '0.35rem' }}>
-                    Auto Save
-                  </span>
-                </div>
-                <h2 style={{ margin: '0 0 0.4rem', fontSize: '1.25rem', fontWeight: '900', color: '#0f172a' }}>DB Master</h2>
-                <p style={{ margin: '0 0 1.2rem', fontSize: '0.88rem', color: '#475569', fontWeight: '600', lineHeight: 1.5 }}>
-                  DB Master பட்டன் வெற்றிகரமாகச் சேர்க்கப்பட்டுள்ளது. அடுத்தகட்ட Input வழங்கப்பட்டதும் இதற்கான செயல்பாடுகள் இணைக்கப்படும்.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('NEW_BILL')}
-                  style={{ padding: '0.5rem 1.1rem', borderRadius: '0.45rem', border: '1.5px solid #cbd5e1', backgroundColor: '#f1f5f9', color: '#1e293b', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer' }}
-                >
-                  ← Back to New Bill Details
-                </button>
-              </div>
+            <div style={{ flexGrow: 1, overflowY: 'auto' }}>
+              <ErrorBoundary>
+                <DbMaster521View />
+              </ErrorBoundary>
             </div>
           )}
         </div>
