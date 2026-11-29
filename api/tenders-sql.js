@@ -2092,6 +2092,63 @@ export default async function handler(req, res) {
       }
     }
 
+    // 9B. Control B Dedicated Company List Lock Endpoint (`quotation_company_locks` — strictly isolated from Control A Comparative Statement / Dates)
+    if (route === 'quotation-company-lock') {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS quotation_company_locks (
+          reference_no TEXT PRIMARY KEY,
+          company_list_locked BOOLEAN DEFAULT FALSE,
+          updated_by TEXT,
+          updated_at TIMESTAMPTZ DEFAULT NOW()
+        )
+      `);
+      if (req.method === 'GET') {
+        const refFilter = String(req.query?.referenceNo || '').split(/\s+Dated:/i)[0].trim();
+        if (!refFilter) {
+          const allQ = await db.query(`SELECT reference_no, company_list_locked, updated_by, updated_at FROM quotation_company_locks ORDER BY updated_at DESC LIMIT 500`);
+          return res.status(200).json(
+            allQ.rows.map((r) => ({
+              referenceNo: r.reference_no,
+              companyListLocked: Boolean(r.company_list_locked),
+              updatedBy: r.updated_by || '',
+              updatedAt: r.updated_at,
+            }))
+          );
+        }
+        const q = await db.query(
+          `SELECT reference_no, company_list_locked, updated_by, updated_at FROM quotation_company_locks WHERE LOWER(reference_no) = LOWER($1) LIMIT 1`,
+          [refFilter]
+        );
+        const row = q.rows[0] || null;
+        return res.status(200).json({
+          referenceNo: refFilter,
+          companyListLocked: Boolean(row?.company_list_locked),
+          updatedBy: row?.updated_by || '',
+          updatedAt: row?.updated_at || null,
+        });
+      }
+      if (req.method === 'POST') {
+        const body = req.body || {};
+        const refClean = String(body.referenceNo || '').split(/\s+Dated:/i)[0].trim();
+        if (!refClean) return res.status(400).json({ error: 'referenceNo is required' });
+        const lockedFlag = Boolean(body.companyListLocked);
+        const updatedBy = String(body.updatedBy || 'Tender Assistant').trim();
+        await db.query(
+          `INSERT INTO quotation_company_locks (reference_no, company_list_locked, updated_by, updated_at)
+           VALUES ($1, $2, $3, NOW())
+           ON CONFLICT (reference_no)
+           DO UPDATE SET company_list_locked = EXCLUDED.company_list_locked, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+          [refClean, lockedFlag, updatedBy]
+        );
+        return res.status(200).json({
+          ok: true,
+          referenceNo: refClean,
+          companyListLocked: lockedFlag,
+          updatedBy,
+        });
+      }
+    }
+
     // 10. Quotation Companies (`quotation_company_list`, `quotation_companies`, `quotation_letter_dispatch`)
     if (route === 'quotation-companies') {
       if (req.method === 'GET') {

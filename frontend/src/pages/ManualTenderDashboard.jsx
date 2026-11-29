@@ -1131,6 +1131,7 @@ export default function ManualTenderDashboard({
       isLocked: resolvedIsLocked,
       isDateLocked: resolvedTopHalfLocked,
       isTopHalfLocked: resolvedTopHalfLocked,
+      isCompanyListLocked: Boolean(saved?.isCompanyListLocked),
       isDateHidden: isSectionHidden,
       isComparativeHidden: isSectionHidden,
       dateSaveStatus: saved?.dateSaveStatus || sqlDateRow?.saveStatus || (sqlTaRow ? 'Saved' : 'Draft'),
@@ -1513,17 +1514,39 @@ export default function ManualTenderDashboard({
     }
   }, [winningCompanyGroups, selectedSupplyOrderCompany]);
 
-  // STRICT DECOUPLING:
-  // 1. 6 Date Fields Lock (ONLY locks the 6 Date Fields across all pages — NEVER locks Reference No. or Add Company!)
+  // STRICT ISOLATION OF CONTROL A & CONTROL B:
+  // Control A – Comparative Statement & 6 Date Fields ONLY (NEVER touches Company List!)
   const isSixDatesLocked = Boolean(currentManualRecord.isDateLocked);
   const isTopHalfRedRoundLocked = isSixDatesLocked;
 
-  // 2. Company List Lock (ONLY locks Add Company inputs/buttons — NEVER locks Reference No.!)
+  // Control B – Company List Control ONLY (Dedicated API `quotation-company-lock`, NEVER reads Control A's isLocked / isDateLocked!)
   const [addNewCompanyUnlocked, setAddNewCompanyUnlocked] = useState(false);
+  const [unlockOtpScope, setUnlockOtpScope] = useState('CONTROL_B_COMPANY'); // 'CONTROL_A_COMPARATIVE' | 'CONTROL_B_COMPANY'
   const isCompanyListLocked =
-    Boolean(currentManualRecord.isCompanyListLocked || currentManualRecord.isLocked) &&
-    !addNewCompanyUnlocked;
+    Boolean(currentManualRecord.isCompanyListLocked) && !addNewCompanyUnlocked;
   const isAddNewCompanyDisabled = isCompanyListLocked;
+
+  // Hydrate Control B Company Lock strictly from its own dedicated API endpoint (race-condition safe per Reference No.)
+  useEffect(() => {
+    const cleanRef = String(currentManualRecord.referenceNo || '').split(/\s+Dated:/i)[0].trim();
+    if (!cleanRef || currentManualRecord.isClearedState || cleanRef.startsWith('--')) return;
+    let cancelled = false;
+    fetch(`/api/tenders-sql?route=quotation-company-lock&referenceNo=${encodeURIComponent(cleanRef)}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data || typeof data.companyListLocked !== 'boolean') return;
+        updateCurrentManualRecord((rec) =>
+          Boolean(rec.isCompanyListLocked) === data.companyListLocked
+            ? {}
+            : { isCompanyListLocked: data.companyListLocked }
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentManualRecord.referenceNo, currentManualRecord.isClearedState]);
 
   // Standardised Company Box Full-Details Popup (Name 15 / Address 20 / Email 20 -> Click to View/Edit Full Details)
   const [companyDetailPopup, setCompanyDetailPopup] = useState(null);
@@ -2256,7 +2279,8 @@ export default function ManualTenderDashboard({
       return rest;
     });
     try {
-      const [syncRes, lockRes] = await Promise.all([
+      const cleanRef = String(currentManualRecord.referenceNo || '').split(/\s+Dated:/i)[0].trim();
+      await Promise.all([
         syncQuotationCompaniesToSql({
           referenceNo: currentManualRecord.referenceNo,
           companies: cleanedCompanies,
@@ -2264,24 +2288,24 @@ export default function ManualTenderDashboard({
           financialYear: currentManualRecord.financialYear,
           quotationPeriod: currentManualRecord.quotationPeriod,
           savedBy: 'Tender Assistant',
-          action: 'Final Save & Lock All Companies to SQL',
-          remarks: `Final Save & Lock of ${cleanedCompanies.length} companies linked with ${currentManualRecord.referenceNo}`,
+          action: 'Control B – Save & Lock Company List to SQL',
+          remarks: `Control B Company Lock (${cleanedCompanies.length} companies) for ${currentManualRecord.referenceNo}`,
         }),
-        updateQuotationDateLockInSql({
-          referenceNo: currentManualRecord.referenceNo,
-          financialYear: currentManualRecord.financialYear,
-          lockStatus: true,
-          savedBy: 'Tender Assistant',
-          userRole: 'Tender Assistant',
-          remarks: `Final Save & Lock All (${cleanedCompanies.length} Companies)`,
+        fetch('/api/tenders-sql?route=quotation-company-lock', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            referenceNo: cleanRef,
+            companyListLocked: true,
+            updatedBy: 'Tender Assistant',
+          }),
         }),
       ]);
 
-      // Immediately Lock & Disable ONLY Company List Entry Fields (Reference No. & 6 Dates stay independent!)
+      // Control B ONLY: Lock ONLY Company List (NEVER touches Control A's isDateLocked / isLocked!)
       updateCurrentManualRecord({
         companies: cleanedCompanies,
         isCompanyListLocked: true,
-        isLocked: true,
       });
       setAddNewCompanyUnlocked(false);
       setCompanySearchPanelOpen(false);
@@ -3596,6 +3620,7 @@ export default function ManualTenderDashboard({
   };
 
   const handleAuthorisedUnlock = () => {
+    setUnlockOtpScope('CONTROL_A_COMPARATIVE');
     setUnlockOtpModalOpen(true);
     sendUnlockOtpToGmail();
   };
@@ -3653,38 +3678,64 @@ export default function ManualTenderDashboard({
       }
     }
 
-    // Verified successfully — clear challenge so OTP is single-use and unlock record
+    // Verified successfully — strictly isolate Unlock by Scope (Control A vs Control B)
     setUnlockOtpChallenge(null);
-    updateCurrentManualRecord((rec) => ({
-      isLocked: false,
-      isDateLocked: false,
-      isTopHalfLocked: false,
-      dateSaveStatus: 'Draft',
-      topHalfSavedSig: '',
-      unlockHistory: [
-        {
-          unlockedAt: new Date().toISOString(),
-          reason: `Authorised Unlock (${AUTHORISED_UNLOCK_OTP_EMAIL})`,
-        },
-        ...(rec.unlockHistory || []),
-      ],
-    }));
-    updateQuotationDateLockInSql({
-      referenceNo: currentManualRecord.referenceNo,
-      financialYear: currentManualRecord.financialYear,
-      lockStatus: false,
-      savedBy: 'Authorised Officer',
-      userRole: 'JAO / Hospital Superintendent',
-      remarks: 'Authorised Unlock of Quotation Date Fields & Comparative Statement',
-    }).then(() => {
-      setQuotationDateSettingsList(loadLocalQuotationDateSettings());
-      setQuotationDateBackupsList(loadLocalQuotationDateBackups());
-    });
+    const cleanRef = String(currentManualRecord.referenceNo || '').split(/\s+Dated:/i)[0].trim();
+    if (unlockOtpScope === 'CONTROL_B_COMPANY') {
+      // Control B ONLY: Unlock Company List via dedicated API — NEVER touches Control A (Comparative Statement / Dates)!
+      updateCurrentManualRecord((rec) => ({
+        isCompanyListLocked: false,
+        unlockHistory: [
+          {
+            unlockedAt: new Date().toISOString(),
+            reason: `Control B – Company List Unlocked (${AUTHORISED_UNLOCK_OTP_EMAIL})`,
+          },
+          ...(rec.unlockHistory || []),
+        ],
+      }));
+      fetch('/api/tenders-sql?route=quotation-company-lock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          referenceNo: cleanRef,
+          companyListLocked: false,
+          updatedBy: 'Authorised Officer (OTP)',
+        }),
+      }).catch(() => {});
+      setAddNewCompanyUnlocked(true);
+      showToast(`🔓 Control B – Company List மட்டும் Unlock செய்யப்பட்டது (${AUTHORISED_UNLOCK_OTP_EMAIL})! Control A பாதிக்கப்படவில்லை.`);
+    } else {
+      // Control A ONLY: Unlock Comparative Statement / 6 Dates — NEVER touches Control B (Company List)!
+      updateCurrentManualRecord((rec) => ({
+        isLocked: false,
+        isDateLocked: false,
+        isTopHalfLocked: false,
+        dateSaveStatus: 'Draft',
+        topHalfSavedSig: '',
+        unlockHistory: [
+          {
+            unlockedAt: new Date().toISOString(),
+            reason: `Control A – Comparative Statement Unlocked (${AUTHORISED_UNLOCK_OTP_EMAIL})`,
+          },
+          ...(rec.unlockHistory || []),
+        ],
+      }));
+      updateQuotationDateLockInSql({
+        referenceNo: currentManualRecord.referenceNo,
+        financialYear: currentManualRecord.financialYear,
+        lockStatus: false,
+        savedBy: 'Authorised Officer',
+        userRole: 'JAO / Hospital Superintendent',
+        remarks: 'Control A – Authorised Unlock of Quotation Date Fields & Comparative Statement',
+      }).then(() => {
+        setQuotationDateSettingsList(loadLocalQuotationDateSettings());
+        setQuotationDateBackupsList(loadLocalQuotationDateBackups());
+      });
+      showToast(`🔓 Control A – Comparative Statement & 6 Dates மட்டும் Unlock செய்யப்பட்டது! Control B பாதிக்கப்படவில்லை.`);
+    }
     setUnlockOtpModalOpen(false);
     setEnteredUnlockOtp('');
     setUnlockOtpError('');
-    setAddNewCompanyUnlocked(true);
-    showToast(`🔓 Authorised Unlock சரிபார்க்கப்பட்டது (${AUTHORISED_UNLOCK_OTP_EMAIL})! Reference No., Search Company & Add Company அனைத்தும் Unlock செய்யப்பட்டது.`);
   };
 
   // 2. Approved & Added to Approved Rate List -> Green Success Notification (Preserves all previously approved records)
@@ -7908,6 +7959,7 @@ export default function ManualTenderDashboard({
                 <button
                   type="button"
                   onClick={() => {
+                    setUnlockOtpScope('CONTROL_B_COMPANY');
                     setUnlockOtpModalOpen(true);
                     sendUnlockOtpToGmail();
                   }}
