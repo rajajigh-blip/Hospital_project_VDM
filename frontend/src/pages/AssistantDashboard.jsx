@@ -4621,8 +4621,8 @@ const AssistantDashboard = ({ isUnifiedView, unifiedType, onBackToDash }) => {
 
   // Duplicate Entry Rule Check & Verification Engine for current bills
   const duplicateReport = useMemo(() => {
-    return analyzeDuplicateBills(bills || []);
-  }, [bills]);
+    return analyzeDuplicateBills([...(bills || []), ...(paidBills || [])]);
+  }, [bills, paidBills]);
 
   const batchEntryBillsList = useMemo(() => {
     const idSet = new Set(Array.from(batchEntryBillIds).map(String));

@@ -237,11 +237,10 @@ export const analyzeDuplicateBills = (billsList = []) => {
 
     const compKey = getNormalizedCompanyKey(b);
     const invKey = getNormalizedInvoiceKey(b);
-    const invDate = formatDateOnly(b.invoiceDate);
-    const amt = (parseFloat(b.amount || b.invoiceAmount || b.billNetAmount || 0) || 0).toFixed(2);
 
+    // Strict rule: Same Company + Same Invoice Number is ALWAYS a duplicate (regardless of Date or Amount)
     if (compKey && invKey) {
-      const compInvKey = `${compKey}::${invKey}::${invDate}::${amt}`;
+      const compInvKey = `${compKey}::${invKey}`;
       if (!byComposite.has(compInvKey)) byComposite.set(compInvKey, []);
       byComposite.get(compInvKey).push(b);
     }
@@ -279,7 +278,7 @@ export const analyzeDuplicateBills = (billsList = []) => {
       const sample = group[0];
       duplicateGroups.push({
         ruleType: 'DUPLICATE_INVOICE_ENTRY',
-        ruleLabel: `Same Company + Invoice No (${sample.invoiceNo || '—'}) + Date + Amount`,
+        ruleLabel: `Same Company + Invoice No (${sample.invoiceNo || '—'})`,
         key: compInvKey,
         count: group.length,
         bills: group,
